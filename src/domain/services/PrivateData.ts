@@ -37,6 +37,7 @@ export function suspectedNames(text: string) {
             "학교",
             "회사",
             "친구",
+            "만원", "천원", "억원", "금액", "날짜", "장소", "오전", "오후",
           ].includes(n),
       ),
     ),

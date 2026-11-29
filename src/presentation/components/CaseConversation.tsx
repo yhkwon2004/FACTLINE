@@ -39,7 +39,9 @@ export function CaseConversation({item, vault, commit}: {
     const context = [source && "참고 자료 발췌\n" + source.text.slice(0, 1200),
       ...history.map(t => "사용자: " + t.text.slice(0, 500) + (t.reply ? "\n도우미 초안: " + t.reply.answer.slice(0, 300) : "")),
     ].filter(Boolean).join("\n\n") || "첫 대화";
-    setReview({turn, context, terms: suspectedNames(context + "\n" + turn.text).join("\n")});
+    const combined = context + "\n" + turn.text;
+    const known = turns.flatMap(t => t.hiddenTerms ?? []).filter(term => combined.includes(term));
+    setReview({turn, context, terms: [...new Set([...known, ...suspectedNames(combined)])].join("\n")});
   }
   const preview = review && redactInterview(review.context, review.turn.text, review.terms.split(/[,\n]/));
   async function send() {
@@ -52,7 +54,9 @@ export function CaseConversation({item, vault, commit}: {
         c.conversation ??= [];
         const existing = c.conversation.find(t => t.id === turn.id);
         if (existing?.reply) throw Error("이미 답변이 도착했어요.");
-        if (!existing) c.conversation.push(turn);
+        const hiddenTerms = review.terms.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
+        if (existing) existing.hiddenTerms = hiddenTerms;
+        else c.conversation.push({...turn, hiddenTerms});
       });
       if (draft.trim() === turn.text) setDraft("");
       const data = await privateAnalysis("interview", preview.context, preview.message.text, turn.date);
