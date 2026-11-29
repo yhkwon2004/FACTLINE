@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Plus,
   Mic,
+  MessageCircle,
   FolderOpen,
   Upload,
   Download,
@@ -45,8 +46,6 @@ import {
   anonymize,
   restoreInspection,
   suspectedNames,
-  residualIdentifiers,
-  consentPayload,
 } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
 import { indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
@@ -60,16 +59,8 @@ import { RelationshipCanvas } from "./RelationshipCanvas";
 import { AudioTranscript } from "./AudioTranscript";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { Button, Card, Input, Textarea, Field } from "./UI";
-const digest = async (text: string | ArrayBuffer) =>
-  Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        typeof text === "string" ? new TextEncoder().encode(text) : text,
-      ),
-    ),
-    (b) => b.toString(16).padStart(2, "0"),
-  ).join("");
+import { digest, privateAnalysis } from "../../infrastructure/ai/private-analysis";
+import { CaseConversation } from "./CaseConversation";
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(
       new Blob([JSON.stringify(value)], { type: "application/json" }),
@@ -386,7 +377,8 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
                 throw Error("2~120자로 입력해 주세요.");
               const c = newCase(title);
               await store.commit((s) => s.cases.unshift(c));
-              router.push("/vault/cases/" + c.id);
+              const conversation = new URLSearchParams(location.search).get("start") === "conversation";
+              router.push("/vault/cases/" + c.id + (conversation ? "/conversation" : ""));
             } catch (e) {
               setError(e instanceof Error ? e.message : "저장 실패");
             }
@@ -473,6 +465,7 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
   if (mobile) return <section className="phone-notebook">
     <p className="phone-date">{new Intl.DateTimeFormat("ko-KR",{month:"long",day:"numeric",weekday:"long"}).format(new Date())}</p>
     <h1>기록 수첩</h1>
+    <Link className="phone-record" href={state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation"}><MessageCircle/><span>대화로 정리<small>{state.cases[0]?.title ?? "새 사건에서 시작"}</small></span><ArrowRight size={18}/></Link>
     <Link className="phone-record" href="/vault/life"><Mic/><span>오늘 일 기록하기<small>녹음하거나 파일 가져오기</small></span><ArrowRight size={18}/></Link>
     <div className="section-heading"><h2>최근 사건</h2><Link href="/vault/cases">전체 보기</Link></div>
     <CaseList cases={state.cases.slice(0,3)}/><DemoLoader/>
@@ -489,6 +482,11 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
       </div>
       <div className="home-actions">
         {[
+          {
+            label: "대화로 정리", hint: state.cases[0]?.title ?? "새 사건에서 시작",
+            href: state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation",
+            Icon: MessageCircle,
+          },
           {
             label: "음성 기록",
             hint: "기기에서 녹음 변환",
@@ -539,7 +537,7 @@ function PhoneCase({item}:{item:DeviceCase}) {
     <h1>{item.title}</h1><p className="device-help">자료 {item.evidence.length} · 확인한 기록 {item.events.length}</p>
     <Link href={base+"/evidence#capture"} className="phone-record"><Mic/><span>자료 기록하기<small>녹음 · 메모 · 파일</small></span><Plus size={20}/></Link>
     <h2>사건 살펴보기</h2><nav className="phone-case-menu" aria-label="사건 살펴보기">
-    {([["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
+    {([["conversation","대화로 정리","AI와 한 문장씩"],["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
       <Link href={base+"/"+slug} key={slug}><span>{title}<small>{hint}</small></span><ArrowRight size={16}/></Link>)}</nav>
   </section>;
 }
@@ -773,31 +771,14 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     if (!e || !redacted || !approved) return;
     setBusy("승인한 익명 자료를 분석하는 중…");
     try {
-      if (residualIdentifiers(review).length)
-        throw Error("연락처 등의 식별 정보를 먼저 가려 주세요.");
       if (task === "inspect" && review !== redacted.text)
         throw Error(
           "근거 위치를 보존하려면 가릴 정보 목록에 추가해 주세요. 직접 수정한 본문은 질문·법률 검토에 사용할 수 있어요.",
         );
-      const r = await fetch("/api/private/analyze", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            task,
-            anonymousText: review,
-            question,
-            consent: true,
-            digest: await digest(
-              consentPayload(task, review, question, e.date),
-            ),
-            referenceDate: e.date,
-          }),
-        }),
-        d = await r.json();
-      if (!r.ok) throw Error(d.error || "분석 연결을 확인해 주세요.");
+      const result = await privateAnalysis(task, review, question, e.date);
       if (task === "inspect") {
         const analysis = restoreInspection(
-          d.result as Inspection,
+          result as Inspection,
           e.text,
           redacted,
         );
@@ -811,7 +792,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
             );
           original.analysis = analysis;
         });
-      } else setResult(d.result);
+      } else setResult(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : "분석 실패");
     } finally {
@@ -871,6 +852,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       <nav className="case-tabs" aria-label="사건 메뉴">
         {[
           ["evidence", "자료·관계도"],
+          ["conversation", "대화로 정리"],
           ["review", "기록 검토"],
           ["timeline", "타임라인"],
           ["legal-reference", "법률 검토"],
@@ -895,7 +877,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           {error}
         </p>
       )}
-      {tab === "review" ? <CaseIndexInspector index={index} urls={urls}/> : tab === "timeline" ? (
+      {tab === "conversation" ? <CaseConversation key={item.id} item={item} vault={vault} commit={commit} /> : tab === "review" ? <CaseIndexInspector index={index} urls={urls}/> : tab === "timeline" ? (
         <DeviceTimeline item={item} timeline={index.timeline} />
       ) : tab === "report" ? (
         <Card>

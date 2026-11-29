@@ -41,7 +41,13 @@ export type DeviceCase = {
   locked: boolean;
   evidence: DeviceEvidence[];
   events: DeviceEvent[];
+  conversation?: InterviewTurn[];
   diagram: DiagramSnapshot;
+};
+export type InterviewTurn = {
+  id: string; text: string; date: string; createdAt: string;
+  sourceId?: string; reviewedIntent?: string;
+  reply?: { answer: string; intent: string; model: string; inspection: Inspection };
 };
 export type DeviceState = { version: 1; cases: DeviceCase[] };
 export const newState = (): DeviceState => ({ version: 1, cases: [] });
@@ -83,6 +89,12 @@ const workspaceSchema = z.object({
       versions: z.array(z.object({text, analysis: analysis.optional(), createdAt: date})).optional(),
       segments: z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text})).optional(),
     })).refine(uniqueIds),
+    conversation: z.array(z.object({
+      id, text: text.min(1).max(1000), date: z.iso.date(), createdAt: date,
+      sourceId: id.optional(), reviewedIntent: text.optional(), reply: z.object({answer:text, intent:text, model:text, inspection:analysis.extend({
+        classification:z.array(z.object({label:text,score:z.number()}))
+      })}).optional(),
+    })).refine(uniqueIds).optional(),
     events: z.array(z.object({
       id, evidenceId: text, candidateId: id, quote:text, datetime: date.nullable(), approximate: z.boolean(),
       actor: text.nullable(), location: text.nullable(), createdAt: date,

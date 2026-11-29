@@ -1,0 +1,23 @@
+.chat {max-width: 780px; margin: 16px auto; padding: clamp(16px,4vw,40px); border: 1px solid #dbe3ed; border-radius: 24px; background: white; color: #253549; overflow-wrap: anywhere;}
+.chat header {display:flex; align-items:center; gap:10px; color:#185abc;}
+.chat h2 {font-size:22px; font-weight:650; letter-spacing:-.04em;}
+.chat small {color:#566478; display:block; font-size:12px;}
+.welcome {margin:24px 0; max-width:34em; line-height:1.8;}
+.thread {display:grid; gap:24px; margin:20px 0; list-style:none; padding:0;}
+.user,.assistant {width:fit-content; max-width:95%; padding:14px 18px; border-radius:18px;}
+.user {margin-left:auto; background:#edf4ff;}
+.assistant {margin:10px 0 0; background:#f6f8fa;}
+.chat p,.chat blockquote,.chat pre {line-height:1.75; white-space:pre-wrap; word-break:break-word;}
+.chat pre {font:inherit; font-size:14px; max-height:14em; overflow:auto; border-left:2px solid #b5c8e3; padding-left:12px;}
+.chat details {margin:8px 0;}
+.chat summary {cursor:pointer; padding:8px 0; color:#24549a; font-size:14px;}
+.chat select {width:100%; border:1px solid #ccd8e6; border-radius:8px; min-height:42px; padding:6px 10px; background:white;}
+.chat label {margin:6px 0;}
+.chat [role="alert"] {color:#9c3228;}
+.chat [role="status"] {font-size:14px; color:#435b7d;}
+.candidate,.review,.composer {display:grid; gap:10px;}
+.candidate {border-top:1px solid #d5dde7; margin-top:10px; padding-top:10px;}
+.review,.composer {border-top:1px solid #dbe3ed; margin-top:22px; padding-top:18px;}
+.review h3 {font-weight:650;}
+.review div {display:flex; gap:8px; flex-wrap:wrap;}
+.composer>button,.candidate>button {justify-self:end;}

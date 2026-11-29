@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   anonymize,
+  redactInterview,
   residualIdentifiers,
   restoreInspection,
 } from "./PrivateData";
@@ -24,6 +25,11 @@ import type {
 const source =
   "🙂 인물A는 김민수에게 연락했다. 김민수의 연락처는 010-1234-5678, x@example.test이다.";
 const redacted = anonymize(source, ["김민수"]);
+const conversation = redactInterview("김민수는 인물A를 만났다.", "🙂 김민수에게 전화했다.", ["김민수"]);
+const alias = conversation.message.mappings[0].token;
+assert.equal(conversation.context, alias + "는 인물A를 만났다.");
+assert.equal(conversation.message.text, "🙂 " + alias + "에게 전화했다.");
+assert.equal(conversation.message.spans.find(s => s.from === 3)?.start, 3);
 assert(!redacted.text.includes("김민수"));
 assert(!redacted.text.includes("010-1234-5678"));
 assert(!redacted.text.includes("x@example.test"));

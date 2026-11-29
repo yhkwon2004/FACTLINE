@@ -8,6 +8,11 @@ test("device mode permits only anonymous text jobs at the worker boundary", () =
     process.env.PRIVACY_MODE = "device";
     checkWorkerPayload("inspect", { text: "인물A는 인물B에게 송금했다.", referenceDate: "2026-11-19" });
     checkWorkerPayload("status", {});
+    const turn = {context:"첫 대화", message:"오후 세 시였어요.", referenceDate:"2026-11-29"};
+    checkWorkerPayload("interview", turn);
+    assert.throws(() => checkWorkerPayload("interview", {...turn, context:"연락처 010-1234-5678"}));
+    assert.throws(() => checkWorkerPayload("interview", {...turn, message:"a".repeat(1001)}));
+    assert.throws(() => checkWorkerPayload("interview", {...turn, sourceFile:"original"}));
     assert.throws(() => checkWorkerPayload("extract", { content: "file bytes" }));
     assert.throws(() => checkWorkerPayload("inspect", { text: "memo", documents: [] }));
     assert.throws(() => checkWorkerPayload("legal", { text: "가상 연락처 010-1234-5678" }));

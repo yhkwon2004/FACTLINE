@@ -11,6 +11,7 @@ const privateJob = z.discriminatedUnion("task", [
   z.object({ task: z.literal("inspect"), payload: z.strictObject({ text: anonymousText, referenceDate: z.iso.date().optional() }) }),
   z.object({ task: z.literal("legal"), payload: z.strictObject({ text: anonymousText }) }),
   z.object({ task: z.literal("chat"), payload: z.strictObject({ context: anonymousText, question: anonymousText.max(1000) }) }),
+  z.object({ task: z.literal("interview"), payload: z.strictObject({ context: anonymousText.max(8000), message: anonymousText.max(1000), referenceDate: z.iso.date() }) }),
 ]);
 
 export function checkWorkerPayload(task: string, payload: unknown) {

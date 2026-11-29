@@ -190,7 +190,22 @@ def inspect(text,reference_date=None,segments=None):
     langs=Counter('ko' if re.match('[가-힣]',c) else 'en' if re.match('[A-Za-z]',c) else 'number' if c.isdigit() else 'other' for c in text if not c.isspace())
     return dict(schemaVersion=2,text=text,detectedLanguages=identified,tokens=ts[:600],keywords=[dict(text=w,count=n) for w,n in counts.most_common(16)],languages=dict(langs),classification=scores,uncertain=scores[0]['score']<0.55,candidates=candidates,relations=relations,associations=associations,references=search(text[:4000]),model='Kiwi + 다국어 E5 + 학습 분류기',notice='분류 점수는 내부 상대 점수입니다. 사건의 진위·법적 책임을 판정하지 않습니다.')
 
+def is_legal_question(question):
+    return re.search(r'(?<!방)(?<!문)법|판례|규정|신고|형사|민사|무죄|유죄|범죄|죄가|죄로|사기죄|책임|승소|패소|처벌|고소|고발|기소|소송|재판|벌금|형량|손해배상|criminal|lawsuit|liable|legal',question, re.I)
+
+def legal_reply(question,context,selected):
+    from legal_review import review
+    coverage=review(context,corpus)
+    questions=[c['question'] for issue in coverage['issues'] for c in issue['checks'] if c['status']=='missing'][:4]
+    answer='이 기록만으로 법적 책임을 단정할 수 없습니다.'
+    if questions:answer+='\n\n확인할 내용:\n'+'\n'.join('· '+q for q in questions)
+    else:answer+=' 원문과 사건 당시 적용 법령을 먼저 대조해 주세요.'
+    return dict(answer=answer,evidenceQuotes=selected,references=search(question+' '+context[:2000]),coverage=coverage,model='E5 retrieval + source-linked legal checklist',method='legal-checklist',notice='요건 충족이나 책임을 판정하지 않는 원문 확인 목록입니다.')
+
 def run(task,p):
+    if task=='interview':
+        from interview import respond
+        return respond(p, inspect, is_legal_question, legal_reply)
     if task=='history':
         from semantic import embed
         docs=p.get('documents',[])[:30]
@@ -249,14 +264,8 @@ def run(task,p):
             selected=[chunks[int(i)] for i in np.argsort(scores)[::-1][:4]]
         context=p.get('context','')
         if selected: context+='\n\n업로드 자료의 관련 구간:\n'+'\n'.join(x['name']+': '+x['text'] for x in selected)
-        if re.search(r'(?<!방)(?<!문)법|판례|규정|신고|형사|민사|무죄|유죄|범죄|죄가|죄로|사기죄|책임|승소|패소|처벌|고소|고발|기소|소송|재판|벌금|형량|손해배상|criminal|lawsuit|liable|legal',p['question'], re.I):
-            from legal_review import review
-            coverage=review(context,corpus)
-            questions=[c['question'] for issue in coverage['issues'] for c in issue['checks'] if c['status']=='missing'][:4]
-            answer='이 기록만으로 법적 책임을 단정할 수 없습니다.'
-            if questions:answer+='\n\n확인할 내용:\n'+'\n'.join('· '+q for q in questions)
-            else:answer+=' 원문과 사건 당시 적용 법령을 먼저 대조해 주세요.'
-            return dict(answer=answer,evidenceQuotes=selected,references=search(p['question']+' '+context[:2000]),coverage=coverage,model='E5 retrieval + source-linked legal checklist',method='legal-checklist',notice='요건 충족이나 책임을 판정하지 않는 원문 확인 목록입니다.')
+        if is_legal_question(p['question']):
+            return legal_reply(p['question'],context,selected)
         return dict(answer=generate(p['question'],context),evidenceQuotes=selected,references=search(p['question']),model='Qwen3-1.7B · Korean dialogue LoRA / local RAG',notice='로컬 생성 초안 · 인용 원문을 확인해 주세요.')
     if task=='draft': return generate('사용자가 확인한 사실을 시간 순서대로 진술서 초안으로 정리하라. 추측과 법적 판단을 추가하지 말라.',json.dumps(p,ensure_ascii=False),640)
     raise ValueError('지원하지 않는 작업')

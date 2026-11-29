@@ -10,7 +10,7 @@ import {
 export const maxDuration = 300;
 const schema = z
   .object({
-    task: z.enum(["inspect", "chat", "legal"]),
+    task: z.enum(["inspect", "chat", "legal", "interview"]),
     anonymousText: z.string().min(1).max(20000),
     question: z.string().max(1000).optional(),
     consent: z.literal(true),
@@ -20,7 +20,10 @@ const schema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(data => data.task !== "interview" || (data.anonymousText.length <= 8000 &&
+    Boolean(data.question?.trim()) && z.iso.date().safeParse(data.referenceDate).success),
+  "대화에 보낼 본문, 메시지와 기준일을 확인해 주세요.");
 export async function POST(request: NextRequest) {
   try {
     await requireSession({allowGuest: true});
@@ -45,7 +48,9 @@ export async function POST(request: NextRequest) {
         "연락처 등 식별 정보가 남아 있습니다. 기기에서 다시 가려 주세요.",
       );
     const payload =
-      input.task === "inspect"
+      input.task === "interview"
+        ? { context: input.anonymousText, message: input.question, referenceDate: input.referenceDate }
+        : input.task === "inspect"
         ? { text: input.anonymousText, referenceDate: input.referenceDate }
         : input.task === "chat"
           ? {

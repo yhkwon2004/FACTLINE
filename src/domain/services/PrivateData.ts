@@ -58,6 +58,9 @@ export function anonymize(text: string, terms: string[]) {
         String.fromCharCode(65 + (i % 26)) +
         (i >= 26 ? String(Math.floor(i / 26)) : ""),
     }));
+  return replaceTerms(text, mappings);
+}
+function replaceTerms(text: string, mappings: Redaction[]) {
   const spans: Array<{ from: number; to: number; start: number; end: number }> =
     [];
   let anonymous = "",
@@ -76,6 +79,14 @@ export function anonymize(text: string, terms: string[]) {
     at += length;
   }
   return { text: anonymous, mappings, spans };
+}
+// Use one token dictionary so the same person has the same alias in both fields.
+export function redactInterview(context: string, message: string, terms: string[]) {
+  const {mappings} = anonymize(context + "\u0000" + message, terms);
+  return {
+    context: replaceTerms(context, mappings).text,
+    message: replaceTerms(message, mappings),
+  };
 }
 export function residualIdentifiers(text: string) {
   return patterns.flatMap((p) =>

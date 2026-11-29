@@ -20,6 +20,7 @@ const tasks = new Set([
   "legal",
   "structure",
   "chat",
+  "interview",
   "draft",
   "search",
 ]);
