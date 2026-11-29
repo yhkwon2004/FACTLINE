@@ -38,6 +38,8 @@ import {
   fictionalCase,
   validateState,
   confirmCandidate,
+  knowledgeSources,
+  caseScenes,
   type DeviceState,
   type DeviceCase,
   type DeviceEvidence,
@@ -48,7 +50,7 @@ import {
   suspectedNames,
 } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
-import { indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
+import { caseTimeLabel, consultationRecord, indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
 import {
   diagramSchema,
@@ -78,6 +80,7 @@ type Store = {
   state: DeviceState;
   commit: (change: (s: DeviceState) => void) => Promise<void>;
   lock: () => void;
+  recordingActivity: () => void;
 };
 const Context = createContext<Store | null>(null);
 const useVault = () => {
@@ -286,7 +289,9 @@ export function DeviceVaultProvider({
       </div>
     );
   return (
-    <Context.Provider value={{ userId, isGuest, vault, state, commit, lock }}>
+    <Context.Provider value={{ userId, isGuest, vault, state, commit, lock, recordingActivity: () => {
+      if (current.current === vault && !document.hidden) active.current = Date.now();
+    } }}>
       <div className="device-status">
         <span>
           <ShieldCheck size={15} />{isGuest ? "게스트 보관함" : "이 기기에 보관 중"}
@@ -634,7 +639,7 @@ function DeviceVoice() {
   );
 }
 function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; mobile: boolean }) {
-  const { vault, commit } = useVault(),
+  const { vault, commit, recordingActivity } = useVault(),
     [selected, setSelected] = useState<string | null>(null),
     [urls, setUrls] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState(""),
@@ -659,14 +664,16 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   const redacted = e
     ? anonymize(e.text, terms.split(/[\n,]/).filter(Boolean))
     : null;
+  const mediaIds = JSON.stringify(item.evidence.filter(f=>!f.type.startsWith("audio/") || f.id===e?.id).map(f=>[f.id,f.fileId ?? f.id]));
   useEffect(() => {
     let stopped = false;
     const created: string[] = [];
     Promise.all(
-      item.evidence.map(async (e) => {
-        const url = URL.createObjectURL(await vault.file(e.fileId ?? e.id));
+      (JSON.parse(mediaIds) as [string,string][]).map(async ([id,fileId]) => {
+        const url = URL.createObjectURL(await vault.file(fileId));
+        if (stopped) { URL.revokeObjectURL(url); return [id,""]; }
         created.push(url);
-        return [e.id, url];
+        return [id, url];
       }),
     )
       .then((rows) => {
@@ -680,7 +687,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       stopped = true;
       created.forEach(URL.revokeObjectURL);
     };
-  }, [vault, item.evidence.map((e) => e.id).join("|")]);
+  }, [vault, mediaIds]);
   useEffect(() => {
     setTerms(e ? suspectedNames(e.text).join("\n") : "");
     setReview("");
@@ -694,6 +701,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     }
   }, [e?.text, terms]);
   const index = useMemo(() => indexCase(item), [item]);
+  const reviewedRows = useMemo(()=>new Map(index.rows.filter(r=>r.reviewedId).map(r=>[r.reviewedId!,r])),[index]);
   const graph = index.graph;
   async function accept(evidenceId: string, candidateId: string) {
     try {
@@ -715,8 +723,8 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       setError(e instanceof Error ? e.message : "저장 실패");
     }
   }
-  async function add(file: File) {
-    setBusy("원본을 기기에 암호화해 보관하는 중…");
+  async function add(file: File, archiveOnly = false) {
+    if (!archiveOnly) setBusy("원본을 기기에 암호화해 보관하는 중…");
     setError("");
     let originalSaved = false;
     try {
@@ -737,10 +745,13 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           new Date().toLocaleDateString("sv-SE"),
         createdAt: new Date().toISOString(),
       };
-      await commit((s) =>
-        s.cases.find((c) => c.id === item.id)!.evidence.push(entry),
-      );
+      await commit(s => {
+        const target = s.cases.find(c => c.id === item.id);
+        if (!target || target.locked) throw Error("사건이 잠겼거나 삭제되었어요.");
+        target.evidence.push(entry);
+      });
       originalSaved = true;
+      if (archiveOnly) { recordingActivity(); return true; }
       setSelected(id);
       const { readDeviceFile } = await import(
         "../../infrastructure/ai/browser-media"
@@ -760,7 +771,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       setError(originalSaved ? "원본은 보관함에 저장했습니다. " + detail : detail);
       return originalSaved;
     } finally {
-      setBusy("");
+      if (!archiveOnly) setBusy("");
     }
   }
   async function analyze(
@@ -877,18 +888,19 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           {error}
         </p>
       )}
-      {tab === "conversation" ? <CaseConversation key={item.id} item={item} vault={vault} commit={commit} /> : tab === "review" ? <CaseIndexInspector index={index} urls={urls}/> : tab === "timeline" ? (
-        <DeviceTimeline item={item} timeline={index.timeline} />
+      {tab === "conversation" ? <CaseConversation key={item.id} item={item} vault={vault} commit={commit} /> : tab === "review" ? <CaseIndexInspector index={index} urls={urls} onOpenSource={setSelected}/> : tab === "timeline" ? (
+        <DeviceTimeline item={item} timeline={index.timeline} reviewedRows={reviewedRows} />
       ) : tab === "report" ? (
         <Card>
-          <h2>확인한 기록 {item.events.length}</h2>
+          <h2>상담 준비 기록</h2>
+          <p className="device-help">확인한 원문 {item.events.length}개 · 장면 {new Set(item.events.map(e=>e.sceneId ?? e.id)).size}개</p>
           <div className="my-6 space-y-4">
             {index.timeline.map((v) => (
               <p key={v.id}>
-                {v.datetime
-                  ? new Date(v.datetime).toLocaleString("ko-KR")
-                  : "시점 확인 필요"}{" "}
+                {caseTimeLabel(v.datetime,reviewedRows.get(v.id)?.dayOnly)}{v.approximate && v.datetime ? " · 대략" : ""}{" "}
                 · {v.quote}
+                <small className="block text-slate-600">근거 · {item.evidence.find(f=>f.id===v.evidenceId)?.name ?? "원본 확인 필요"}{v.location ? " · "+v.location : ""} · {v.basis ?? "알게 된 경위 미확인"}</small>
+                {!!reviewedRows.get(v.id)?.missing.length && <small className="block text-slate-600">상담에서 확인 · {reviewedRows.get(v.id)!.missing.join(", ")}</small>}
               </p>
             ))}
           </div>
@@ -900,6 +912,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                     format: "EUMLOG-local-report",
                     title: item.title,
                     events: index.timeline,
+                    consultation: consultationRecord(index),
                     notice: "사용자가 확인한 기록. 법적 책임 판정이 아닙니다.",
                   },
                   "이음로그-확인기록.json",
@@ -919,7 +932,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           {tab !== "legal-reference" && (
             <>
               <div className="device-add" id="capture">
-                <VoiceRecorder disabled={!!busy || item.locked} onSave={add}/>
+                <VoiceRecorder disabled={!!busy || item.locked} onSave={add} onArchive={file=>add(file,true)}/>
                 <label className="file-upload-action">
                   <Upload size={17} />
                   자료 추가
@@ -1086,7 +1099,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                       }
                     }}
                   >
-                    선택한 품질로 다시 읽기
+                    {e.text ? "선택한 품질로 다시 읽기" : "기기에서 구간 전사"}
                   </Button>
                 )}
                 {e.type.startsWith("image/") && urls[e.id] && (
@@ -1348,9 +1361,10 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     </div>
   );
 }
-function DeviceTimeline({ item, timeline }: { item: DeviceCase; timeline: CaseIndex["timeline"] }) {
+function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; timeline: CaseIndex["timeline"]; reviewedRows: Map<string,CaseIndex["rows"][number]> }) {
   const { commit } = useVault(),
     [error, setError] = useState("");
+  const scenes = caseScenes(item);
   return (
     <div className="device-timeline">
       {!item.events.length && (
@@ -1361,10 +1375,8 @@ function DeviceTimeline({ item, timeline }: { item: DeviceCase; timeline: CaseIn
       {timeline.map((ev) => (
         <Card key={ev.id}>
           <p className="device-date">
-            {ev.datetime
-              ? new Date(ev.datetime).toLocaleString("ko-KR")
-              : "시점 확인 필요"}
-            {ev.approximate ? " · 대략" : ""}
+            {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly)}
+            {ev.approximate && ev.datetime ? " · 대략" : ""}
           </p>
           <h2>{ev.quote}</h2>
           <p className="device-help">
@@ -1378,7 +1390,7 @@ function DeviceTimeline({ item, timeline }: { item: DeviceCase; timeline: CaseIn
               : ""}
           </p>
           <details>
-            <summary>시점·장소 수정</summary>
+            <summary>장면과 진술 정보 확인</summary>
             <form
               className="device-form"
               onSubmit={async (e) => {
@@ -1396,6 +1408,9 @@ function DeviceTimeline({ item, timeline }: { item: DeviceCase; timeline: CaseIn
                       ? new Date(date).toISOString()
                       : null;
                     target.approximate = data.get("approximate") === "on";
+                    target.basis = knowledgeSources.find(b=>b===data.get("basis"));
+                    const scene = String(data.get("scene") ?? "");
+                    if (scene===ev.id || caseScenes(c).has(scene)) target.sceneId = scene;
                     target.location =
                       String(data.get("location") ?? "") || null;
                   });
@@ -1430,6 +1445,15 @@ function DeviceTimeline({ item, timeline }: { item: DeviceCase; timeline: CaseIn
               </label>
               <Field label="장소">
                 <Input name="location" defaultValue={ev.location ?? ""} />
+              </Field>
+              <Field label="어떻게 알게 되었나요?">
+                <select name="basis" defaultValue={ev.basis ?? ""}><option value="">미확인</option>{knowledgeSources.map(b=><option key={b}>{b}</option>)}</select>
+              </Field>
+              <Field label="어느 장면의 기록인가요?">
+                <select name="scene" defaultValue={ev.sceneId ?? ev.id}>
+                  {ev.sceneId && !scenes.has(ev.id) && <option value={ev.id}>이 기록을 별도 장면으로</option>}
+                  {[...scenes].map(([id,label],i)=><option key={id} value={id}>{i+1}. {label.slice(0,45)}</option>)}
+                </select>
               </Field>
               <Button disabled={item.locked}>기기에 저장</Button>
             </form>

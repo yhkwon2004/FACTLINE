@@ -2,12 +2,13 @@ export type SourceRelation={id:string;candidateId:string;actor:string;target:str
 export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string};
 export type RelationshipEdge={id:string;source:string;target:string;action:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
 export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number};
-type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;audioRange?:{start:number;end:number}};
+type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;audioRange?:{start:number;end:number}};
 type Input={id:string;name:string;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
 type Fact={id:string;title:string;rawStatement:string;actor?:string|null;evidenceIds:string[];candidateId?:string};
 const koreanTime = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Seoul", dateStyle:"short", timeStyle:"short"});
 function statementTime(candidate?: GraphCandidate) {
  if (!candidate) return;
+ if (candidate.reviewedTime !== undefined) return candidate.reviewedTime || undefined;
  const wording = candidate.approximateTimeText?.split(" · ")[0].trim();
  if (candidate.dateSource === "explicit" && candidate.datetime && candidate.isApproximateTime === false) {
    const timestamp = Date.parse(candidate.datetime);

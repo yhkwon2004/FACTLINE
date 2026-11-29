@@ -9,7 +9,7 @@ import {
 
 type File = Pick<
   DeviceEvidence,
-  "id" | "name" | "text" | "analysis" | "versions"
+  "id" | "name" | "text" | "analysis" | "versions" | "segments"
 >;
 type Span = { start: number; end: number };
 type Person = {
@@ -31,10 +31,16 @@ type CaseRow = {
   dayOnly: boolean;
   location: string | null;
   reviewedId: string | null;
+  sceneId: string | null;
   relations: SourceRelation[];
   missing: string[];
+  audioRange: {start:number; end:number} | null;
 };
 const unknown = "unknown";
+const koreanDay = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium"});
+const koreanClock = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"});
+export const caseTimeLabel = (value:string|null, dayOnly=false) =>
+  value ? (dayOnly ? koreanDay : koreanClock).format(new Date(value)) : "시점 미상";
 const recordKey = (file: string, candidate: string, quote: string) =>
   JSON.stringify([file, candidate, quote]);
 const validSpan = (text: string, quote: string, span?: Span) =>
@@ -77,6 +83,18 @@ export function indexCase(item: {
   const filesById = new Map(item.evidence.map((f) => [f.id, f]));
   const graphFiles: Parameters<typeof relationshipGraph>[0] = [];
   const graphFacts: Parameters<typeof relationshipGraph>[1] = [];
+  const rangesByFile = new Map(item.evidence.map(file => {
+    let at = 0;
+    const ranges = [];
+    for (const s of file.segments ?? []) {
+      if (!s.text.trim()) continue;
+      const start = file.text.indexOf(s.text, at);
+      if (start < 0 || file.text.slice(at,start).trim() || !Number.isFinite(s.start) || !Number.isFinite(s.end) || s.end<=s.start || s.start<0 || (ranges.length && s.start<ranges[ranges.length-1].start)) {ranges.length=0; break;}
+      at = start + s.text.length;
+      ranges.push({from:start,to:at,start:s.start,end:s.end});
+    }
+    return [file.id, file.text.slice(at).trim() ? [] : ranges] as const;
+  }));
 
   function add(
     file: File | undefined,
@@ -184,7 +202,9 @@ export function indexCase(item: {
       missing.push("금액");
     if (!span) missing.push(sourceText === null ? "근거 원문" : "원문 위치");
     if (previousVersion) missing.push("현재 원문 대조");
+    const audio = !previousVersion && span ? rangesByFile.get(fileId)?.filter(s => s.from < span.end && s.to > span.start) : [];
     rows.push({
+      audioRange: audio?.length ? {start:audio[0].start,end:audio[audio.length-1].end} : null,
       id: JSON.stringify([
         item.id,
         fileId,
@@ -202,6 +222,7 @@ export function indexCase(item: {
       dayOnly,
       relations,
       reviewedId: reviewed?.id ?? null,
+      sceneId: reviewed?.sceneId ?? reviewed?.id ?? null,
       missing,
       location: reviewed ? reviewed.location : (candidate?.location ?? null),
     });
@@ -226,6 +247,7 @@ export function indexCase(item: {
       relationsByCandidate.set(r.candidateId, list);
     }
     const validRelations: SourceRelation[] = [];
+    const validCandidates = [];
     for (const candidate of analysis.candidates) {
       if (!candidate.quote || !file.text.includes(candidate.quote)) continue;
       if (
@@ -255,11 +277,15 @@ export function indexCase(item: {
         });
       }
       add(file, candidate, reviewed, relations, file.text, false);
+      const row = rows[rows.length-1];
+      const revised = reviewed && (reviewed.datetime !== candidate.datetime || reviewed.approximate !== (candidate.isApproximateTime !== false));
+      const reviewedTime = revised ? (row.datetime ? caseTimeLabel(row.datetime,row.dayOnly)+(row.approximate ? " 무렵" : "") : "") : undefined;
+      validCandidates.push({...candidate, reviewedTime, audioRange:row.audioRange ?? undefined});
     }
     graphFiles.push({
       id: file.id,
       name: file.name,
-      analysis: { relations: validRelations, candidates: analysis.candidates },
+      analysis: { relations: validRelations, candidates: validCandidates },
     });
   }
   for (const reviewed of item.events) {
@@ -315,6 +341,30 @@ export function indexCase(item: {
 }
 export type CaseIndex = ReturnType<typeof indexCase>;
 
+// A sparse person × time × scene array. Each coordinate points back to the reviewed statements.
+export function consultationRecord(index: CaseIndex) {
+  const events = new Map(index.timeline.map(e => [e.id,e]));
+  const people: CaseIndex["people"] = [], times: CaseIndex["times"] = [], scenes: string[] = [];
+  const coordinates = new Map<string,{at:[number,number,number]; records:string[]}>();
+  const personSlots = new Map<number,number>(), timeSlots = new Map<number,number>(), sceneSlots = new Map<string,number>();
+  for (const [p,t,row] of index.cells) {
+    const id = index.rows[row].reviewedId;
+    if (!id) continue;
+    const scene = events.get(id)?.sceneId ?? id;
+    if (!personSlots.has(p)) personSlots.set(p, people.push(index.people[p])-1);
+    if (!timeSlots.has(t)) timeSlots.set(t, times.push(index.times[t])-1);
+    if (!sceneSlots.has(scene)) sceneSlots.set(scene, scenes.push(scene)-1);
+    const at: [number,number,number] = [personSlots.get(p)!,timeSlots.get(t)!,sceneSlots.get(scene)!];
+    const key = at.join(",");
+    if (!coordinates.has(key)) coordinates.set(key,{at,records:[]});
+    coordinates.get(key)!.records.push(id);
+  }
+  const sources = index.rows.filter(r=>r.reviewedId).map(r=>({recordId:r.reviewedId,evidenceId:r.evidenceId,
+    name:r.fileName,quote:r.quote,span:r.span,audioRange:r.audioRange,dayOnly:r.dayOnly,previousVersion:r.previousVersion,missing:r.missing,
+    relations:r.relations.map(v=>({from:v.actor,to:v.target,action:v.action,kind:v.kind,polarity:v.polarity}))}));
+  return {version:1,people,times,scenes,cells:[...coordinates.values()],timeline:index.timeline,sources};
+}
+
 export function selectCaseRows(
   index: CaseIndex,
   person: string,
@@ -326,7 +376,7 @@ export function selectCaseRows(
   for (const [p, t, e] of index.cells) {
     if (person && index.people[p].id !== person) continue;
     if (time && (index.times[t] ?? unknown) !== time) continue;
-    if (event && index.rows[e].id !== event) continue;
+    if (event && index.rows[e].id !== event && index.rows[e].sceneId !== event) continue;
     if (!missingOnly || index.rows[e].missing.length) indices.add(e);
   }
   return Array.from(indices, (i) => index.rows[i]).sort(

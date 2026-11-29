@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   selectCaseRows,
+  caseTimeLabel,
   type CaseIndex,
 } from "../../domain/services/CaseIndex";
 import { Button, Card, Field } from "./UI";
@@ -13,24 +14,17 @@ const polarity = {
   planned: "예정·요청",
   uncertain: "전언·미확인",
 };
-const timestamp = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-const day = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  dateStyle: "medium",
-});
 const control =
   "w-full max-w-full min-w-0 min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm";
 
 export function CaseIndexInspector({
   index,
   urls = {},
+  onOpenSource,
 }: {
   index: CaseIndex;
   urls?: Record<string, string>;
+  onOpenSource?: (evidenceId:string)=>void;
 }) {
   const [person, setPerson] = useState(""),
     [time, setTime] = useState(""),
@@ -43,6 +37,11 @@ export function CaseIndexInspector({
     [index, person, time, event, missingOnly],
   );
   const missingCount = index.rows.filter((row) => row.missing.length).length;
+  const scenes = new Map<string,string>();
+  for (const row of index.rows) {
+    const key = row.sceneId ?? row.id;
+    if (!scenes.has(key)) scenes.set(key,row.quote);
+  }
   if (!index.rows.length)
     return (
       <Card>
@@ -97,14 +96,12 @@ export function CaseIndexInspector({
                 )
                 .map((t) => (
                   <option key={t ?? "unknown"} value={t ?? "unknown"}>
-                    {t
-                      ? (t.length === 10 ? day : timestamp).format(new Date(t))
-                      : "시점 미상"}
+                    {caseTimeLabel(t,t?.length===10)}
                   </option>
                 ))}
             </select>
           </Field>
-          <Field label="사건">
+          <Field label="장면">
             <select
               className={control}
               value={event}
@@ -113,10 +110,10 @@ export function CaseIndexInspector({
                 setLimit(12);
               }}
             >
-              <option value="">모든 사건</option>
-              {index.rows.map((r, i) => (
-                <option key={r.id} value={r.id}>
-                  {i + 1}. {r.quote.slice(0, 60)}
+              <option value="">모든 장면</option>
+              {[...scenes].map(([id,quote], i) => (
+                <option key={id} value={id}>
+                  {i + 1}. {quote.slice(0, 60)}
                 </option>
               ))}
             </select>
@@ -143,9 +140,7 @@ export function CaseIndexInspector({
       {rows.slice(0, limit).map((row) => (
         <Card key={row.id}>
           <p className="device-date">
-            {row.datetime
-              ? (row.dayOnly ? day : timestamp).format(new Date(row.datetime))
-              : "시점 미상"}
+            {caseTimeLabel(row.datetime,row.dayOnly)}
             {row.datetime && row.approximate ? " · 대략" : ""} ·{" "}
             {row.reviewedId ? "기록 확인됨" : "검토 전"}
           </p>
@@ -168,7 +163,7 @@ export function CaseIndexInspector({
             type="button"
             aria-expanded={open === row.id}
             className="mt-3 min-h-11 text-left text-sm font-medium text-blue-700"
-            onClick={() => setOpen(open === row.id ? "" : row.id)}
+            onClick={() => {if(open!==row.id) onOpenSource?.(row.evidenceId); setOpen(open === row.id ? "" : row.id);}}
           >
             근거 원문 · {row.fileName}
           </button>
@@ -192,6 +187,8 @@ export function CaseIndexInspector({
                   row.sourceText
                 )}
               </p>
+              {row.audioRange && urls[row.evidenceId] && <div className="mt-3"><p className="device-help">녹음 위치 약 {Math.floor(row.audioRange.start)}–{Math.ceil(row.audioRange.end)}초</p>
+                <audio aria-label="근거 구간 듣기" controls preload="none" src={urls[row.evidenceId]+"#t="+row.audioRange.start+","+row.audioRange.end}/></div>}
               {urls[row.evidenceId] && (
                 <a
                   href={urls[row.evidenceId]}

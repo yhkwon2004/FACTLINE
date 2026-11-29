@@ -21,3 +21,4 @@
 .review h3 {font-weight:650;}
 .review div {display:flex; gap:8px; flex-wrap:wrap;}
 .composer>button,.candidate>button {justify-self:end;}
+.actions {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;}

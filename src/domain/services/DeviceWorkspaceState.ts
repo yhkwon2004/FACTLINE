@@ -21,7 +21,10 @@ export type DeviceEvidence = {
   segments?: AudioSegment[];
   createdAt: string;
 };
+export const knowledgeSources = ["직접 경험", "전해 들음", "자료에서 확인", "기억나지 않음"] as const;
 export type DeviceEvent = {
+  basis?: typeof knowledgeSources[number];
+  sceneId?: string;
   id: string;
   evidenceId: string;
   candidateId: string;
@@ -45,11 +48,23 @@ export type DeviceCase = {
   diagram: DiagramSnapshot;
 };
 export type InterviewTurn = {
-  id: string; text: string; date: string; createdAt: string;
+  id: string; text: string; date: string; createdAt: string; sceneId?: string;
   sourceId?: string; reviewedIntent?: string; hiddenTerms?: string[];
-  reply?: { answer: string; intent: string; model: string; inspection: Inspection };
+  reply?: { answer: string; intent: string; model: string; inspection: Inspection; topic?: string };
 };
 export type DeviceState = { version: 1; cases: DeviceCase[] };
+export function caseScenes(item: Pick<DeviceCase,"conversation"|"events">) {
+  const scenes = new Map<string,string>();
+  for (const turn of item.conversation ?? []) {
+    const id = turn.sceneId ?? turn.id;
+    if (!scenes.has(id)) scenes.set(id, turn.text);
+  }
+  for (const event of item.events) {
+    const id = event.sceneId ?? event.id;
+    if (!scenes.has(id)) scenes.set(id,event.quote);
+  }
+  return scenes;
+}
 export const newState = (): DeviceState => ({ version: 1, cases: [] });
 export const newCase = (title: string): DeviceCase => ({
   id: crypto.randomUUID(),
@@ -90,13 +105,13 @@ const workspaceSchema = z.object({
       segments: z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text})).optional(),
     })).refine(uniqueIds),
     conversation: z.array(z.object({
-      id, text: text.min(1).max(1000), date: z.iso.date(), createdAt: date,
-      sourceId: id.optional(), reviewedIntent: text.optional(), hiddenTerms: z.array(text).optional(), reply: z.object({answer:text, intent:text, model:text, inspection:analysis.extend({
+      id, text: text.min(1).max(1000), date: z.iso.date(), createdAt: date, sceneId:id.optional(),
+      sourceId: id.optional(), reviewedIntent: text.optional(), hiddenTerms: z.array(text).optional(), reply: z.object({answer:text, intent:text, model:text, topic:text.optional(), inspection:analysis.extend({
         classification:z.array(z.object({label:text,score:z.number()}))
       })}).optional(),
     })).refine(uniqueIds).optional(),
     events: z.array(z.object({
-      id, evidenceId: text, candidateId: id, quote:text, datetime: date.nullable(), approximate: z.boolean(),
+      id, sceneId:id.optional(), basis:z.enum(knowledgeSources).optional(), evidenceId: text, candidateId: id, quote:text, datetime: date.nullable(), approximate: z.boolean(),
       actor: text.nullable(), location: text.nullable(), createdAt: date,
     })).refine(uniqueIds),
     diagram: z.object({revision:z.number().int().nonnegative(),updatedAt:date.nullable(),document:diagramSchema}),
@@ -124,6 +139,7 @@ export function confirmCandidate(
   )
     c.events.push({
       id: crypto.randomUUID(),
+      sceneId: c.conversation?.find(t => t.id === evidenceId)?.sceneId,
       evidenceId,
       candidateId: candidate.id,
       quote: candidate.quote,

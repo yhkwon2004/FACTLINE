@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fictionalCase, type FictionalScenario } from "./DeviceWorkspaceState";
-import { indexCase, selectCaseRows } from "./CaseIndex";
+import { consultationRecord, indexCase, selectCaseRows } from "./CaseIndex";
 import { anonymize, restoreInspection } from "./PrivateData";
 import { arrangeDiagram, composeBoard } from "./DiagramLayout";
 
@@ -12,6 +12,32 @@ const demo: FictionalScenario = JSON.parse(
     "utf8",
   ),
 );
+
+test("confirmed statements share a scene and retain only traceable audio offsets", () => {
+  const sample = fictionalCase(demo);
+  const [first, second] = sample.events;
+  first.sceneId = second.sceneId = "scene1";
+  first.basis = "직접 경험";
+  const unconfirmed = sample.events.pop()!;
+  const file = sample.evidence.find(f=>f.id===first.evidenceId)!;
+  file.segments = [{start:2,end:7,text:file.text}];
+  first.datetime = null;
+  const arrow = indexCase(sample).graph.edges.find(v=>v.evidenceId===first.evidenceId && v.candidateId===first.candidateId)!;
+  assert.equal(arrow.when,undefined);
+  assert.deepEqual(arrow.audioRange,{start:2,end:7});
+  const record = consultationRecord(indexCase(sample));
+  assert.deepEqual(selectCaseRows(indexCase(sample),"","","scene1",false).map(r=>r.reviewedId).sort(),[first.id,second.id].sort());
+  assert.equal(record.scenes.length, sample.events.length - 1);
+  assert.deepEqual(record.timeline.find(e=>e.id===first.id)?.basis,"직접 경험");
+  assert.deepEqual(record.sources.find(s=>s.recordId===first.id)?.audioRange, {start:2,end:7});
+  assert.ok(!record.sources.some(s=>s.recordId===unconfirmed.id));
+  for (const {at:[p,t,s],records} of record.cells) {
+    assert.ok(record.people[p] && t in record.times && s in record.scenes);
+    for (const id of records) assert.equal(record.scenes[s], sample.events.find(e=>e.id===id)?.sceneId ?? id);
+  }
+  file.text = "바꾼 문장 " + file.text;
+  assert.equal(consultationRecord(indexCase(sample)).sources.find(s=>s.recordId===first.id)?.audioRange,null);
+});
 
 test("the public sample uses generated positions and labels derived from its six source statements", () => {
   const sample = fictionalCase(demo);
