@@ -23,7 +23,7 @@ export function GoogleSignIn({ next = "/dashboard", mode = "login", link = false
   const [buttonReady, setButtonReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [signupCredential, setSignupCredential] = useState("");
+  const [pending, setPending] = useState<{ step: "signup" | "link"; credential: string; nonce: string } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,7 +44,7 @@ export function GoogleSignIn({ next = "/dashboard", mode = "login", link = false
     return () => window.clearTimeout(timer);
   }, [buttonReady, error, config?.configured]);
 
-  const submit = useCallback(async (credential: string, intent: Mode, nonce: string) => {
+  const submit = useCallback(async (credential: string, intent: Mode, nonce: string, linkPassword?: string) => {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
@@ -53,15 +53,16 @@ export function GoogleSignIn({ next = "/dashboard", mode = "login", link = false
       const response = await fetch("/api/auth/google", {
         method: "POST",
         headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify({ credential, nonce, next, mode: intent, link, password: link ? password.current : undefined }),
+        body: JSON.stringify({ credential, nonce, next, mode: intent, link,
+          confirmLink: linkPassword !== undefined, password: link ? password.current : linkPassword }),
       });
       const data = await response.json().catch(() => null);
-      if (response.status === 409 && data?.code === "SIGNUP_REQUIRED") {
-        setSignupCredential(credential);
+      if (response.status === 409 && (data?.code === "SIGNUP_REQUIRED" || data?.code === "LINK_PASSWORD_REQUIRED")) {
+        setPending({step: data.code === "SIGNUP_REQUIRED" ? "signup" : "link", credential, nonce});
         return;
       }
       if (!response.ok || !data?.user?.id) {
-        if (data?.code === "CHALLENGE_EXPIRED" || data?.code === "CREDENTIAL_INVALID") setSignupCredential("");
+        if (data?.code === "CHALLENGE_EXPIRED" || data?.code === "CREDENTIAL_INVALID") setPending(null);
         throw new Error(data?.error || "로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.");
       }
       notifyAuthChange(data.user.id);
@@ -105,15 +106,24 @@ export function GoogleSignIn({ next = "/dashboard", mode = "login", link = false
     {link && <Field label="현재 비밀번호"><Input type="password" autoComplete="current-password"
       onChange={e => { password.current = e.target.value; setPasswordLength(e.target.value.length); }} /></Field>}
     <div ref={container} className={"google-button-container " + (buttonReady ? "is-ready" : "")}
-      hidden={Boolean(signupCredential)} inert={busy || (link && passwordLength < 8) ? true : undefined} />
+      hidden={Boolean(pending)} inert={busy || (link && passwordLength < 8) ? true : undefined} />
     {!buttonReady && !error && <div role="status" aria-label="Google 로그인 준비 중" className="auth-skeleton"><span/><span/><span/></div>}
-    {signupCredential && <div className="space-y-2">
+    {pending?.step === "signup" && <div className="space-y-2">
       <p role="status" className="text-sm text-slate-700">처음 오셨네요. 선택한 Google 계정으로 가입할까요?</p>
-      <Button type="button" className="w-full" disabled={busy} onClick={() => void submit(signupCredential, "register", config!.nonce!)}>이 Google 계정으로 가입</Button>
-      <button type="button" disabled={busy} className="min-h-11 text-sm text-blue-700" onClick={() => { setSignupCredential(""); setError(""); }}>다른 계정 선택</button>
+      <Button type="button" className="w-full" disabled={busy} onClick={() => void submit(pending.credential, "register", pending.nonce)}>이 Google 계정으로 가입</Button>
     </div>}
+    {pending?.step === "link" && <form method="post" className="space-y-3" onSubmit={event => {
+      event.preventDefault();
+      const value = new FormData(event.currentTarget).get("password");
+      if (typeof value === "string") void submit(pending.credential, mode, pending.nonce, value);
+    }}>
+      <p role="status" className="text-sm text-slate-700">같은 이메일로 가입한 계정이 있어요. 이음로그 비밀번호로 한 번만 확인하면 다음부터 Google로 로그인할 수 있어요.</p>
+      <Field label="이음로그 비밀번호"><Input autoFocus required name="password" type="password" autoComplete="current-password" /></Field>
+      <Button type="submit" className="w-full" disabled={busy}>Google 연결하고 로그인</Button>
+    </form>}
     {busy && <p role="status" className="auth-progress"><span/>계정을 확인하고 있어요.</p>}
     {error && <div role="alert" className="mt-2 text-sm text-slate-700"><p>{error}</p>
-      <button type="button" className="min-h-11 font-medium text-blue-700" onClick={() => window.location.reload()}>Google 로그인 다시 시작</button></div>}
+      {!pending && <button type="button" className="min-h-11 font-medium text-blue-700" onClick={() => window.location.reload()}>Google 로그인 다시 시작</button>}</div>}
+    {pending && <button type="button" disabled={busy} className="min-h-11 text-sm text-blue-700" onClick={() => { setPending(null); setError(""); }}>다른 계정 선택</button>}
   </div>;
 }

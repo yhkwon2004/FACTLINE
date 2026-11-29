@@ -4,7 +4,7 @@ import { User } from "../../domain/entities";
 import type { IUserRepository } from "../../domain/repositories";
 import { HashService } from "../../infrastructure/security/HashService";
 import { JwtSessionService } from "../../infrastructure/security/JwtSessionService";
-import { AuthService, GoogleSignupRequiredError } from "./AuthService";
+import { AuthService, GoogleLinkPasswordRequiredError, GoogleSignupRequiredError } from "./AuthService";
 
 class InMemoryUserRepository implements IUserRepository {
   private readonly users = new Map<string, User>();
@@ -63,11 +63,27 @@ describe("AuthService", () => {
 it("never links an existing private account by email without password reauthentication",async()=>{
  const service=createService();const owner=await service.register({name:"테스터",email:"owner@example.test",password:"Factline123"});
  const identity={subject:"google-subject-1",email:"owner@example.test",name:"소유자"};
- await assert.rejects(service.googleLogin(identity),/기존 계정/);
- await assert.rejects(service.googleLogin(identity,{userId:owner.user.id,password:"wrong"}),/기존 계정/);
+ await assert.rejects(service.googleLogin(identity),GoogleLinkPasswordRequiredError);
+ await assert.rejects(service.googleLogin(identity,{userId:owner.user.id,password:"wrong"}),/비밀번호/);
  const linked=await service.googleLogin(identity,{userId:owner.user.id,password:"Factline123"});
  assert.equal(linked.user.id,owner.user.id);assert(linked.user.googleConnected);
  assert.equal((await service.googleLogin({...identity,email:"changed@example.test"})).user.id,owner.user.id);
+});
+it("links inline after verifying the existing account password and preserves its vault ID", async () => {
+  const service = createService();
+  const email = "returning@example.test", password = "Fixture2026";
+  const owner = await service.register({name: "시연 계정", email, password});
+  const identity = {email, subject: "fixture-returning", name: "시연"};
+  await assert.rejects(service.googleLogin(identity, undefined, "register"), GoogleLinkPasswordRequiredError);
+  await assert.rejects(service.googleLogin(identity, {password: "incorrect"}), /비밀번호/);
+  await assert.rejects(service.googleLogin(identity, {password, userId: "another-member"}), /현재 로그인한 계정/);
+  assert.equal((await service.activeUser(owner.user.id))?.googleConnected, false);
+  const result = await service.googleLogin(identity, {password});
+  assert.equal(result.user.id, owner.user.id);
+  assert.equal((await service.googleLogin(identity)).user.id, owner.user.id);
+  assert.equal((await service.login({email, password})).user.id, owner.user.id);
+  await assert.rejects(service.googleLogin({...identity, subject: "different-google"}, {password}), /기존에 연결한/);
+  await assert.rejects(service.googleLogin({...identity, email:"unknown@example.test", subject:"unused"}, {password}, "register"));
 });
 it("creates Google-only accounts using the stable subject",async()=>{
  const repo=new InMemoryUserRepository(),service=new AuthService(repo,new HashService(),new JwtSessionService());

@@ -11,6 +11,7 @@ import {
 } from "../../infrastructure/security/AccountPrivacy";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export class GoogleSignupRequiredError extends Error {}
+export class GoogleLinkPasswordRequiredError extends Error {}
 
 export class AuthService {
   constructor(
@@ -82,7 +83,7 @@ export class AuthService {
 
   async googleLogin(
     identity: { subject: string; email: string; name: string },
-    link?: { userId: string; password: string },
+    link?: { userId?: string; password: string },
     mode: "login" | "register" = "login",
   ) {
     const subject = localPrivacy()
@@ -93,7 +94,7 @@ export class AuthService {
       (localPrivacy()
         ? await this.users.findByGoogleSubject(identity.subject)
         : null);
-    if (linked && link && linked.id !== link.userId)
+    if (linked && link?.userId && linked.id !== link.userId)
       throw new Error("다른 계정에 연결된 Google 계정입니다.");
     let user = linked;
     if (!user) {
@@ -107,20 +108,14 @@ export class AuthService {
           ? await this.users.findByEmail(identity.email.toLowerCase())
           : null);
       if (existing) {
-        if (
-          !link ||
-          link.userId !== existing.id ||
-          !existing.passwordHash ||
-          !(await this.hashService.verifyPassword(
-            link.password,
-            existing.passwordHash,
-          ))
-        )
-          throw new Error(
-            "기존 계정으로 로그인한 뒤 내 정보에서 비밀번호를 확인하고 Google을 연결해 주세요.",
-          );
-        if (existing.googleSubject)
-          throw new Error("이미 다른 Google 계정이 연결되어 있습니다.");
+        if (link?.userId && link.userId !== existing.id)
+          throw new Error("현재 로그인한 계정과 같은 이메일의 Google 계정을 선택해 주세요.");
+        if (existing.googleSubject || !existing.passwordHash)
+          throw new Error("기존에 연결한 Google 계정으로 로그인해 주세요.");
+        if (!link)
+          throw new GoogleLinkPasswordRequiredError("같은 이메일로 가입한 이음로그 계정이 있어요.");
+        if (!link.password || !(await this.hashService.verifyPassword(link.password, existing.passwordHash)))
+          throw new Error("기존 이음로그 계정의 비밀번호를 확인해 주세요.");
         existing.googleSubject = subject;
         user = await this.users.save(existing);
       } else {
