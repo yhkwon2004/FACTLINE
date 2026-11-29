@@ -10,13 +10,13 @@ const links=[
  {href:"/life",label:"기록",icon:NotebookPen},
  {href:"/mypage",label:"내 정보",icon:Settings},
 ];
-export function AppShell({children,surface}:{children:React.ReactNode;surface:"mobile"|"desktop"}){
+export function AppShell({children,surface,isGuest}:{children:React.ReactNode;surface:"mobile"|"desktop";isGuest:boolean}){
  const pathname=usePathname();
- const pagePath=pathname.startsWith("/vault")?(pathname.slice(6)||"/dashboard"):pathname;
+ const pagePath=pathname.startsWith("/vault")?(pathname.slice("/vault".length)||"/dashboard"):pathname;
  const route=(href:string)=>href==="/models"?href:"/vault"+(href==="/dashboard"?"":href);
  const active=(href:string)=>href==="/cases"?pagePath.startsWith("/cases"):pagePath===href;
  const title=pagePath.startsWith("/cases")?"내 사건":links.find(l=>active(l.href))?.label??(pagePath==="/models"?"AI 정보":pagePath==="/integrations"?"대화 가져오기":"설정");
- const chooser=<form action={changeWorkspaceSurface}><button className="surface-choice" name="view" value={surface==="mobile"?"desktop":"mobile"}>{surface==="mobile"?"웹 작업대":"모바일 수첩"}로 전환</button></form>;
+ const chooser=<form action={changeWorkspaceSurface}><button className="surface-choice" name="view" value={surface==="mobile"?"desktop":"mobile"}>{surface==="mobile"?"웹 작업대로 전환":"모바일 수첩으로 전환"}</button></form>;
  if(surface==="mobile") return <div className="phone-frame" data-surface="mobile">
  <a className="skip-link" href="#workspace">본문으로 이동</a>
  <header className="phone-top"><Link href="/vault" aria-label="이음로그 수첩 홈">이음로그<span>.</span></Link>{chooser}</header>
@@ -30,7 +30,7 @@ export function AppShell({children,surface}:{children:React.ReactNode;surface:"m
   <nav aria-label="주 메뉴">{links.map(item=><Link key={item.href} href={route(item.href)} aria-current={active(item.href)?"page":undefined} className={cn("nav-link",active(item.href)&&"active")}><item.icon size={20}/>{item.label}</Link>)}</nav>
   <div className="sidebar-bottom">
    <Link href="/vault/integrations" className="subtle-link"><MessagesSquare size={17}/>대화 가져오기</Link>
-   <Link href="/models" className="subtle-link"><BrainCircuit size={17}/>AI 정보</Link>
+   <Link href={isGuest?"/demo/training":"/models"} className="subtle-link"><BrainCircuit size={17}/>AI 정보</Link>
    <Link href="/vault/settings/security" className="subtle-link"><ShieldCheck size={17}/>보관 및 보안</Link>
    {chooser}
   </div>

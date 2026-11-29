@@ -9,6 +9,7 @@ export default function PrivacyPage() {
       <h1 className="mt-8 text-3xl">개인정보 처리방침</h1>
       <p className="mt-3">이음로그(EUMLOG) · TEAM MAZE / FACTLINE · 기기 보관 방식 버전 1.0</p>
       <section className="mt-8"><h2>계정과 로그인</h2>
+        <p>게스트는 이름이나 이메일 없이 시작합니다. 브라우저에 서명된 쿠키를 두어 같은 게스트 보관함을 다시 엽니다. 재방문 쿠키는 게스트 진입 시점부터 최대 1년간 유지되며 보관함을 열려면 별도의 기기 암호가 필요합니다.</p>
         <p>Google 가입·로그인을 선택하면 Google에서 발급한 인증 정보를 받아 계정을 확인합니다. 서버에는 계정 식별자와 비밀 키로 변환한 이메일·Google 식별자를 보관합니다. 이메일 가입을 사용한 경우 비밀번호 검증값도 보관합니다. 브라우저는 로그인 상태를 유지하는 쿠키를 사용합니다.</p>
       </section>
       <section className="mt-8"><h2>사건 원본과 분석</h2>

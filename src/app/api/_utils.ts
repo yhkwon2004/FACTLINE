@@ -1,6 +1,9 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { cache } from "react";
 import { createContainer } from "../../infrastructure/di/container";
+import { localPrivacy } from "../../infrastructure/security/AccountPrivacy";
+import { isGuestId } from "../../infrastructure/security/JwtSessionService";
 
 export const SESSION_COOKIE = "factline_session";
 
@@ -23,6 +26,7 @@ export async function parseRequestBody(request: NextRequest) {
       chunks.push(value);
     }
   }
+  if (!total) return {};
   const buffered = new Request(request.url, {
     method: request.method,
     headers: request.headers,
@@ -35,18 +39,22 @@ export async function parseRequestBody(request: NextRequest) {
   return Object.fromEntries(form.entries());
 }
 
-export async function currentSession() {
+export const currentSession = cache(async () => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const container = createContainer();
   const session = await container.sessionService.verify(token);
-  const user = session && await container.authService.activeUser(session.userId);
-  return user ? { userId: user.id, email: user.email } : null;
-}
+  if (!session) return null;
+  if (isGuestId(session.userId))
+    return localPrivacy() ? { ...session, isGuest: true } : null;
+  const user = await container.authService.activeUser(session.userId);
+  return user ? { userId: user.id, email: user.email, isGuest: false } : null;
+});
 
-export async function requireSession() {
+export async function requireSession({allowGuest = false}: {allowGuest?: boolean} = {}) {
   const session = await currentSession();
   if (!session?.userId) throw new Error("로그인이 필요합니다.");
+  if (session.isGuest && !allowGuest) throw new Error("회원 계정으로 로그인해 주세요.");
   return session;
 }
 

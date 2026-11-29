@@ -4,7 +4,7 @@ import { User } from "../../domain/entities";
 import type { IUserRepository } from "../../domain/repositories";
 import { HashService } from "../../infrastructure/security/HashService";
 import { JwtSessionService } from "../../infrastructure/security/JwtSessionService";
-import { AuthService } from "./AuthService";
+import { AuthService, GoogleSignupRequiredError } from "./AuthService";
 
 class InMemoryUserRepository implements IUserRepository {
   private readonly users = new Map<string, User>();
@@ -70,8 +70,14 @@ it("never links an existing private account by email without password reauthenti
  assert.equal((await service.googleLogin({...identity,email:"changed@example.test"})).user.id,owner.user.id);
 });
 it("creates Google-only accounts using the stable subject",async()=>{
- const service=createService();const a=await service.googleLogin({subject:"google-new",email:"new@example.test",name:"신규"});
- assert.equal((await service.googleLogin({subject:"google-new",email:"new@example.test",name:"신규"})).user.id,a.user.id);
+ const repo=new InMemoryUserRepository(),service=new AuthService(repo,new HashService(),new JwtSessionService());
+ const identity={subject:"google-new",email:"new@example.test",name:"신규"};
+ await assert.rejects(service.googleLogin(identity),GoogleSignupRequiredError);
+ assert.equal(await repo.findByEmail(identity.email),null);
+ await assert.rejects(service.googleLogin(identity),GoogleSignupRequiredError);
+ const a=await service.googleLogin(identity,undefined,"register");
+ assert.equal((await service.googleLogin(identity)).user.id,a.user.id);
+ assert.equal((await service.googleLogin(identity,undefined,"register")).user.id,a.user.id);
  await assert.rejects(service.login({email:"new@example.test",password:"Factline123"}));
 });
 

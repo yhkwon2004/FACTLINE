@@ -41,11 +41,8 @@ export class AuthNavigationPolicy {
     if (typeof value !== "string" || value.length === 0) return "/dashboard";
     if (value.includes("\\") || /[\u0000-\u001f]/.test(value)) return "/dashboard";
     if (!value.startsWith("/") || value.startsWith("//")) return "/dashboard";
-    if (
-      value.startsWith("/api/") ||
-      value === "/login" ||
-      value === "/register"
-    )
+    const path = new URL(value, "https://app.invalid").pathname.replace(/\/+$/, "");
+    if (!path || path.startsWith("//") || path === "/api" || path.startsWith("/api/") || this.isAuthPage(path))
       return "/dashboard";
     return value;
   }

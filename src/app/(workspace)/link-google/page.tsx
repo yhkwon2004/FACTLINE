@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireSession } from "../../api/_utils";
 import { createContainer } from "../../../infrastructure/di/container";
 import { GoogleSignIn } from "../../../presentation/components/GoogleSignIn";
 import { Card } from "../../../presentation/components/UI";
 export default async function Page() {
-  const session = await requireSession(),
-    user = await createContainer().authService.activeUser(session.userId);
+  const session = await requireSession({allowGuest: true});
+  if (session.isGuest) redirect("/register?next=%2Fvault%2Fmypage");
+  const user = await createContainer().authService.activeUser(session.userId);
   return (
     <Card className="auth-card mx-auto max-w-md">
       <h1>Google 계정 연결</h1>

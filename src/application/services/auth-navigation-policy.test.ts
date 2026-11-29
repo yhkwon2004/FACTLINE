@@ -45,5 +45,8 @@ describe("AuthNavigationPolicy", () => {
     assert.equal(policy.normalizeReturnPath("/\\example.test"), "/dashboard");
     assert.equal(policy.normalizeReturnPath("/\n/example.test"), "/dashboard");
     assert.equal(policy.normalizeReturnPath("/cases/new"), "/cases/new");
+    assert.equal(policy.normalizeReturnPath("/login?next=/"), "/dashboard");
+    assert.equal(policy.normalizeReturnPath("/?next=/"), "/dashboard");
+    assert.equal(policy.normalizeReturnPath("/vault/cases?sort=date"), "/vault/cases?sort=date");
   });
 });

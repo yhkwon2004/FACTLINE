@@ -1,0 +1,69 @@
+.screen {
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  color: #202124;
+  background: radial-gradient(ellipse at 50% 40%, #fff 22%, #f7faff 90%);
+}
+.header, .footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(100%, 1280px);
+  margin-inline: auto;
+  padding: 24px clamp(20px, 5vw, 72px);
+}
+.wordmark {font-size: 21px; font-weight: 750; letter-spacing: -.055em;}
+.wordmark span, .switchAccount a {color: #0b57d0;}
+.demoLink, .footer span, .guest, .email summary {display: inline-flex; align-items: center; gap: 8px;}
+.demoLink, .footer a {padding-block: 10px; font-size: 13px; color: #45546b;}
+.panel {
+  align-self: center;
+  justify-self: center;
+  width: min(calc(100% - 32px), 468px);
+  margin-block: 32px;
+  padding: clamp(24px, 5vw, 46px);
+  background: white;
+  border: 1px solid #dde4ee;
+  border-radius: 28px;
+  box-shadow: 0 8px 40px #28476b08;
+}
+.intro {text-align: center; word-break: keep-all;}
+.intro h1 {margin: 23px 0 10px; font-size: clamp(28px, 5vw, 34px); font-weight: 650; letter-spacing: -.055em;}
+.intro p, .switchAccount {font-size: 14px; line-height: 1.7; color: #566378;}
+.mark {
+  display: inline-flex;
+  width: 58px; height: 58px;
+  justify-content: center; align-items: center; gap: 4px;
+  border-radius: 18px;
+  background: #eaf2ff;
+}
+.mark i {width: 6px; height: 15px; border-radius: 6px; background: #185abc;}
+.mark i:nth-child(2) {height: 30px;}
+.mark i:nth-child(3) {height: 21px;}
+.actions {display: grid; gap: 12px; margin-top: 30px;}
+.guest {justify-content: center; width: 100%; min-height: 44px; border-radius: 24px; background: #eff3f8; color: #33445a; font-weight: 550; font-size: 14px;}
+.guest:hover {background: #e3ebf5;}
+.switchAccount {margin: 9px 0 0; text-align: center;}
+.switchAccount a {display: inline-block; padding: 9px; font-weight: 600;}
+.email {border-top: 1px solid #e4e8ee; margin-top: 6px; font-size: 13px;}
+.email summary {width: 100%; min-height: 44px; justify-content: center; color: #536176; cursor: pointer; list-style: none;}
+.email summary::-webkit-details-marker {display: none;}
+.email[open] summary svg {transform: rotate(180deg);}
+.footer {font-size: 12px; flex-wrap: wrap; color: #5d6879;}
+.error {color: #a12c2c; margin-top: 8px; font-size: 13px;}
+.screen :focus-visible {outline: 2px solid #185abc; outline-offset: 3px;}
+@media (prefers-reduced-motion: no-preference) {
+  .panel {animation: appear .3s ease-out;}
+  .mark i {animation: rise .45s ease-out both;}
+  .mark i:nth-child(2) {animation-delay: .06s;}
+  .mark i:nth-child(3) {animation-delay: .12s;}
+}
+@keyframes appear {from {transform: translateY(5px); opacity: .6;} to {transform: translateY(0); opacity: 1;}}
+@keyframes rise {from {transform: scaleY(.45);} to {transform: scaleY(1);}}
+@media (max-width: 520px) {
+  .screen {background: #fff;}
+  .panel {width: 100%; border: 0; box-shadow: none; padding: 22px max(24px, 7vw);}
+  .header, .footer {padding: 16px 22px;}
+}

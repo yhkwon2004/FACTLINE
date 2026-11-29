@@ -5,8 +5,10 @@ export default async function Layout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireSession();
+  const user = await requireSession({ allowGuest: true });
   return (
-    <DeviceVaultProvider userId={user.userId}>{children}</DeviceVaultProvider>
+    <DeviceVaultProvider key={user.userId} userId={user.userId} isGuest={user.isGuest}>
+      {children}
+    </DeviceVaultProvider>
   );
 }

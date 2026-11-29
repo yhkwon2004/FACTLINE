@@ -82,6 +82,7 @@ function download(value: unknown, name: string) {
 }
 type Store = {
   userId: string;
+  isGuest: boolean;
   vault: DeviceVault;
   state: DeviceState;
   commit: (change: (s: DeviceState) => void) => Promise<void>;
@@ -95,9 +96,11 @@ const useVault = () => {
 };
 export function DeviceVaultProvider({
   userId,
+  isGuest,
   children,
 }: {
   userId: string;
+  isGuest: boolean;
   children: ReactNode;
 }) {
   const [vault, setVault] = useState<DeviceVault | null>(null),
@@ -107,7 +110,34 @@ export function DeviceVaultProvider({
     [clientReady, setClientReady] = useState(false);
   const [existingVault,setExistingVault]=useState<boolean|null>(null);
   useEffect(()=>{let stopped=false;DeviceVault.exists(userId).then(value=>{if(!stopped){setExistingVault(value);setClientReady(true);}}).catch(()=>{if(!stopped)setError('이 브라우저의 기기 보관 기능을 사용할 수 없습니다. 브라우저 설정을 확인해 주세요.');});return()=>{stopped=true;};},[userId]);
-  useEffect(()=>{if(typeof BroadcastChannel==='undefined')return;const auth=new BroadcastChannel('eumlog-auth-v1');auth.onmessage=e=>{if(e.data.userId===userId)return;lock();if(e.data.userId)location.reload();else location.href='/login';};return()=>auth.close();},[userId]);
+  useEffect(() => {
+    const auth = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("eumlog-auth-v1");
+    const controller = new AbortController();
+    function checkOwner(id: string | null) {
+      if (id === userId || controller.signal.aborted) return;
+      lock();
+      if (id) location.reload();
+      else location.replace("/login");
+    }
+    if (auth) auth.onmessage = e => checkOwner(e.data.userId);
+    // A suspended tab can miss the broadcast during an account switch.
+    async function verifyOwner() {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/auth/me", {cache:"no-store", signal:controller.signal});
+        if (response.ok) checkOwner((await response.json()).session?.userId ?? null);
+      } catch { /* Offline access keeps the encrypted vault's own lock. */ }
+    }
+    const onRestore = (event: PageTransitionEvent) => { if (event.persisted) void verifyOwner(); };
+    document.addEventListener("visibilitychange", verifyOwner);
+    window.addEventListener("pageshow", onRestore);
+    return () => {
+      controller.abort();
+      auth?.close();
+      document.removeEventListener("visibilitychange", verifyOwner);
+      window.removeEventListener("pageshow", onRestore);
+    };
+  }, [userId]);
   const channel = useRef<BroadcastChannel | null>(null);
   const current = useRef<DeviceVault | null>(null),
     stateRef = useRef(state),
@@ -222,10 +252,10 @@ export function DeviceVaultProvider({
       <div className="device-unlock">
         <Card>
           <ShieldCheck size={32} />
-          <h1>이 기기의 보관함</h1>
-          <p>원본과 실명은 암호화해 이 브라우저에 보관해요.</p>
+          <h1>{isGuest ? "게스트 보관함" : "이 기기의 보관함"}</h1>
+          <p>{isGuest ? "기록은 이 브라우저에 암호화해 보관해요. 다음에도 게스트로 들어와 같은 암호로 열 수 있어요." : "원본과 실명은 암호화해 이 브라우저에 보관해요."}</p>
           <form onSubmit={open}>
-            <Field label="이 기기의 보관함 암호">
+            <Field label={existingVault === false ? "새 보관함 암호" : "보관함 암호"}>
               <Input
                 disabled={!clientReady || busy}
                 name="password"
@@ -233,13 +263,13 @@ export function DeviceVaultProvider({
                 autoComplete="off"
                 minLength={10}
                 required
-                placeholder="Google 비밀번호와 다른 10자 이상"
+                placeholder="10자 이상"
               />
             </Field>
             {existingVault===false&&<Field label="보관함 암호 확인"><Input type="password" name="confirmPassword" required minLength={10} autoComplete="off" disabled={!clientReady||busy}/></Field>}
             <Button disabled={!clientReady || busy}>
               <LockKeyhole size={17} />
-              {busy ? "여는 중…" : existingVault===false?"이 기기에 보관함 만들기":"보관함 열기"}
+              {busy ? "여는 중…" : !clientReady ? "보관함 확인 중…" : existingVault===false?"이 기기에 보관함 만들기":"보관함 열기"}
             </Button>
           </form>
           {error && (
@@ -257,15 +287,20 @@ export function DeviceVaultProvider({
             </p>
           </details>
           <RestoreVault userId={userId} ready={clientReady} onRestore={() => setExistingVault(true)} />
+          <div className="mt-6 flex flex-wrap items-center gap-5">
+            {isGuest && <Link className="text-sm text-blue-700" href="/register?next=%2Fvault">회원가입</Link>}
+            <SessionExit guest={isGuest} lock={lock}/>
+          </div>
         </Card>
       </div>
     );
   return (
-    <Context.Provider value={{ userId, vault, state, commit, lock }}>
+    <Context.Provider value={{ userId, isGuest, vault, state, commit, lock }}>
       <div className="device-status">
         <span>
-          <ShieldCheck size={15} />이 기기에 보관 중
+          <ShieldCheck size={15} />{isGuest ? "게스트 보관함" : "이 기기에 보관 중"}
         </span>
+        {isGuest && <Link className="ml-auto text-blue-700" href="/register?next=%2Fvault">회원가입</Link>}
         <button type="button" onClick={lock}>
           <LockKeyhole size={14} />
           잠그기
@@ -1527,8 +1562,27 @@ function TokenTransfer({
     </dialog>
   );
 }
+function SessionExit({guest, lock}: {guest:boolean; lock:()=>void}) {
+  const [busy,setBusy] = useState(false), [error,setError] = useState("");
+  async function leave() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/logout", {method:"POST",headers:{accept:"application/json"}});
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      lock();
+      notifyAuthChange(null);
+      location.replace("/login");
+    } catch {
+      setError("로그아웃하지 못했어요. 다시 시도해 주세요.");
+      setBusy(false);
+    }
+  }
+  return <div><Button variant="outline" disabled={busy} onClick={leave}>{busy ? "나가는 중…" : guest ? "게스트 나가기" : "로그아웃"}</Button>
+    {error && <p role="alert" className="notice error">{error}</p>}</div>;
+}
 function VaultSettings() {
-  const { vault, lock, commit, state } = useVault(),
+  const { vault, lock, commit, state, isGuest } = useVault(),
     [status, setStatus] = useState("");
   return (
     <div className="space-y-5">
@@ -1588,33 +1642,23 @@ function VaultSettings() {
           </label>
         ))}
       </Card>
-      <LegacyMigration />
+      {!isGuest && <LegacyMigration />}
       <Card>
-        <h2>Google 계정</h2>
+        <h2>{isGuest ? "게스트로 사용 중" : "Google 계정"}</h2>
         <Link
-          href="/link-google"
+          href={isGuest ? "/register?next=%2Fvault" : "/link-google"}
           className="mt-4 inline-flex text-sm text-blue-700"
         >
-          Google 연결 상태·기존 계정 연결 →
+          {isGuest ? "Google로 회원가입" : "Google 계정 연결"}
         </Link>
         <p className="device-help">
-          가입과 로그인은 같은 Google 버튼으로 진행합니다. 실명·이메일·사진은
-          신규 계정의 서버 프로필에 보관하지 않고 계정 식별용 HMAC을 사용합니다.
-          Google과 호스팅 제공자의 인증·접속 기록까지 없어진다는 뜻은 아닙니다.
+          {isGuest
+            ? "회원 보관함은 별도로 열려요. 게스트 기록을 옮기려면 암호화 백업을 받은 뒤 새 회원 보관함을 만들기 전에 ‘백업 복원’을 선택하세요."
+            : "기존 이메일 계정에 같은 이메일의 Google 계정을 연결할 수 있어요."}
         </p>
-        <Button
-          variant="outline"
-          onClick={async () => {
-            lock();
-            notifyAuthChange(null);
-            await fetch("/api/auth/logout", { method: "POST" });
-            location.href = "/login";
-          }}
-        >
-          로그아웃
-        </Button>
+        <SessionExit guest={isGuest} lock={lock}/>
       </Card>
-      <Card><h2>계정 관리</h2><DeleteAccount localMode/></Card>
+      {!isGuest && <Card><h2>계정 관리</h2><DeleteAccount localMode/></Card>}
       {status && (
         <p role="status" className="notice">
           {status}

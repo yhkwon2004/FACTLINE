@@ -8,6 +8,7 @@ export default async function WorkspaceLayout({
 }: {
   children: React.ReactNode;
 }) {
-  if (!(await currentSession())) redirect("/login");
-  return <AppShell surface={await workspaceSurface()}>{children}</AppShell>;
+  const session = await currentSession();
+  if (!session) redirect("/login");
+  return <AppShell surface={await workspaceSurface()} isGuest={session.isGuest}>{children}</AppShell>;
 }

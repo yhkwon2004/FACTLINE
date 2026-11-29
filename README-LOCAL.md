@@ -57,6 +57,7 @@ Vercel 함수에는 Python 가중치를 넣지 않습니다. 새 익명 본문 �
 ```powershell
 npm run lint
 npm test
+node scripts/check-guest.mjs
 npm run ai:check-relations
 npm run ai:check-training
 node scripts/python.mjs timeline.py

@@ -10,6 +10,7 @@ import {
   privateEmail,
 } from "../../infrastructure/security/AccountPrivacy";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export class GoogleSignupRequiredError extends Error {}
 
 export class AuthService {
   constructor(
@@ -82,6 +83,7 @@ export class AuthService {
   async googleLogin(
     identity: { subject: string; email: string; name: string },
     link?: { userId: string; password: string },
+    mode: "login" | "register" = "login",
   ) {
     const subject = localPrivacy()
       ? accountKey("google", identity.subject)
@@ -126,6 +128,8 @@ export class AuthService {
           throw new Error(
             "기존 계정과 같은 이메일의 Google 계정으로 연결해 주세요.",
           );
+        if (mode !== "register")
+          throw new GoogleSignupRequiredError("이 Google 계정은 아직 가입하지 않았어요.");
         user = await this.users.save(
           new User({
             id: crypto.randomUUID(),

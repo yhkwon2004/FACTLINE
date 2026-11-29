@@ -1,9 +1,7 @@
 "use client";
 
 import {notifyAuthChange} from "./auth-notify";
-import { useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import { LockKeyhole, Mail, ShieldCheck, UserRound } from "lucide-react";
 import { LEGAL_SAFETY_NOTICE } from "../../domain/constants";
 import { Button, Field, Input } from "./UI";
@@ -13,8 +11,6 @@ type NoticeState = {
   title: string;
   description: string;
   tone: "info" | "success" | "warning" | "danger";
-  actionLabel?: string;
-  onAction?: () => void;
 };
 
 function passwordIssue(password: string) {
@@ -24,7 +20,6 @@ function passwordIssue(password: string) {
 }
 
 export function RegisterForm({ next }: { next: string }) {
-  const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -69,13 +64,7 @@ export function RegisterForm({ next }: { next: string }) {
       if (!response.ok) throw new Error(payload.error ?? "회원가입을 완료할 수 없습니다.");
 
       notifyAuthChange(payload.user.id);
-      setNotice({
-        title: "계정이 생성되었습니다",
-        description: "이제 일상 기록과 사건 정리를 계정 단위로 안전하게 이어갈 수 있습니다.",
-        tone: "success",
-        actionLabel: "작업공간으로 이동",
-        onAction: () => router.push(payload.next ?? next),
-      });
+      window.location.replace(payload.next ?? next);
     } catch (error) {
       setNotice({
         title: "회원가입을 완료하지 못했습니다",
@@ -117,7 +106,7 @@ export function RegisterForm({ next }: { next: string }) {
         </Field>
         <label className="flex items-start gap-3 rounded-lg border border-stone-200 bg-stone-50 p-3 text-sm leading-6 text-slate-700">
           <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} className="mt-1 h-4 w-4 rounded border-stone-300" />
-          <span>FACTLINE은 법률 자문이 아니라 사실 정리 도구라는 안내를 확인했습니다.</span>
+          <span>이음로그는 사건의 사실관계를 정리하는 도구이며, 법률 자문을 제공하지 않는다는 점을 확인했습니다.</span>
         </label>
         <Button type="submit" className="w-full" disabled={isSubmitting}>
           <ShieldCheck size={16} />
@@ -129,28 +118,15 @@ export function RegisterForm({ next }: { next: string }) {
         title={notice?.title ?? ""}
         description={notice?.description ?? ""}
         tone={notice?.tone}
-        actionLabel={notice?.actionLabel}
         onClose={() => setNotice(null)}
-        onAction={notice?.onAction}
       />
     </>
   );
 }
 
-export function LoginForm({ next, isAuthRequired }: { next: string; isAuthRequired: boolean }) {
-  const router = useRouter();
+export function LoginForm({ next }: { next: string }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [notice, setNotice] = useState<NoticeState | null>(
-    isAuthRequired
-      ? {
-          title: "로그인이 필요합니다",
-          description: "사건 생성과 상담 준비 자료 작성은 로그인 후 이용할 수 있습니다.",
-          tone: "warning",
-        }
-      : null,
-  );
-
-  const registerHref = useMemo(() => `/register?next=${encodeURIComponent(next)}`, [next]);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,7 +144,7 @@ export function LoginForm({ next, isAuthRequired }: { next: string; isAuthRequir
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error ?? "로그인할 수 없습니다.");
       notifyAuthChange(payload.user.id);
-      router.push(payload.next ?? next);
+      window.location.replace(payload.next ?? next);
     } catch (error) {
       setNotice({
         title: "로그인 정보를 확인해 주세요",
@@ -200,12 +176,6 @@ export function LoginForm({ next, isAuthRequired }: { next: string; isAuthRequir
           {isSubmitting ? "로그인 중" : "로그인"}
         </Button>
       </form>
-      <p className="text-center text-sm text-slate-600">
-        계정이 없나요?{" "}
-        <Link href={registerHref} className="font-semibold text-emerald-800">
-          회원가입
-        </Link>
-      </p>
       <NoticeModal
         open={Boolean(notice)}
         title={notice?.title ?? ""}

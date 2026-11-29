@@ -23,7 +23,7 @@ const schema = z
   .strict();
 export async function POST(request: NextRequest) {
   try {
-    await requireSession();
+    await requireSession({allowGuest: true});
     const input = schema.parse(await parseRequestBody(request));
     if (
       createHash("sha256")

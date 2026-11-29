@@ -1,37 +1,119 @@
 "use client";
-import {notifyAuthChange} from "./auth-notify";
+
 import Script from "next/script";
-import {useEffect,useRef,useState} from "react";
-import {useRouter} from "next/navigation";
-import {Field,Input} from "./UI";
-type GoogleClient={accounts:{id:{initialize:(options:{client_id:string;nonce:string;callback:(value:{credential:string})=>void;auto_select:boolean})=>void;renderButton:(element:HTMLElement,options:Record<string,string|number>)=>void}}};
-declare global {interface Window {google?:GoogleClient}}
-export function GoogleSignIn({next="/dashboard",link=false}:{next?:string;link?:boolean}) {
- const router=useRouter(),container=useRef<HTMLDivElement>(null),passwordValue=useRef("");
- const [config,setConfig]=useState<{configured:boolean;clientId?:string;nonce?:string}|null>(null);
- const [ready,setReady]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false),[password,setPassword]=useState("");
- useEffect(()=>{const controller=new AbortController();fetch("/api/auth/google/config",{cache:"no-store",signal:controller.signal}).then(r=>r.json()).then(setConfig).catch(e=>{if(e.name!=="AbortError")setError("로그인 설정을 불러오지 못했습니다.");});return()=>controller.abort();},[]);
- useEffect(()=>{
-  if(!ready||!config?.clientId||!config.nonce||!container.current||!window.google)return;
-  window.google.accounts.id.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,callback:async value=>{
-   setBusy(true);setError("");
-   try{
-    const response=await fetch("/api/auth/google",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({credential:value.credential,nonce:config.nonce,next,link,password:link?passwordValue.current:undefined})});
-    const data=await response.json();if(!response.ok)throw new Error(data.error||"Google 로그인에 실패했습니다.");
-    notifyAuthChange(data.user.id);
-    router.push(link?"/mypage":data.next);router.refresh();
-   }catch(e){setError(e instanceof Error?e.message:"로그인에 실패했습니다.");}finally{setBusy(false);}
-  }});
-  container.current.replaceChildren();
-  window.google.accounts.id.renderButton(container.current,{type:"standard",theme:"outline",size:"large",shape:"pill",text:"continue_with",locale:"ko",width:Math.min(380,Math.max(200,container.current.clientWidth))});
- },[ready,config,link,next,router]);
- if(config&&!config.configured)return <p className="text-xs leading-5 text-stone-500">Google 로그인은 연결 준비 중입니다. 기존 이메일로 계속할 수 있어요.</p>;
- return <div className={"google-sign-in "+(link?"is-link ":"")+(busy?"is-signing":"")} aria-busy={busy}>
-  {config?.configured?<Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={()=>setReady(true)} onError={()=>setError("Google 로그인 창을 불러오지 못했습니다.")}/>:null}
-  {link?<Field label="현재 비밀번호"><Input type="password" autoComplete="current-password" value={password} onChange={e=>{setPassword(e.target.value);passwordValue.current=e.target.value;}} placeholder="기존 계정 확인 후 Google 연결"/></Field>:null}
-  <div ref={container} className={"google-button-container "+(ready?"is-ready":"")} inert={busy||(link&&password.length<8)?true:undefined}/>
-  {!ready?<div role="status" aria-label="Google 로그인 준비 중" className="auth-skeleton"><span/><span/><span/></div>:null}
-  {busy?<p role="status" className="auth-progress"><span/>보관함으로 연결하는 중…</p>:null}
-  {error?<p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>:null}
- </div>;
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Field, Input } from "./UI";
+import { notifyAuthChange } from "./auth-notify";
+
+type Mode = "login" | "register";
+type GoogleConfig = { configured: boolean; clientId?: string; nonce?: string };
+type GoogleClient = { accounts: { id: {
+  initialize(options: { client_id: string; nonce: string; callback(value: { credential: string }): void; auto_select: boolean }): void;
+  renderButton(element: HTMLElement, options: Record<string, string | number>): void;
+} } };
+declare global { interface Window { google?: GoogleClient } }
+
+export function GoogleSignIn({ next = "/dashboard", mode = "login", link = false }: { next?: string; mode?: Mode; link?: boolean }) {
+  const container = useRef<HTMLDivElement>(null);
+  const password = useRef("");
+  const submitting = useRef(false);
+  const [passwordLength, setPasswordLength] = useState(0);
+  const [config, setConfig] = useState<GoogleConfig | null>(null);
+  const [sdkReady, setSdkReady] = useState(false);
+  const [buttonReady, setButtonReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [signupCredential, setSignupCredential] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/auth/google/config", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw Error();
+        const value: GoogleConfig = await response.json();
+        if (typeof value.configured !== "boolean" || (value.configured && !(value.nonce && value.clientId))) throw Error();
+        if (!controller.signal.aborted) setConfig(value);
+      })
+      .catch(() => { if (!controller.signal.aborted) setError("Google 로그인 설정을 불러오지 못했어요."); });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (buttonReady || error || config?.configured === false) return;
+    const timer = window.setTimeout(() => setError("Google 로그인 버튼을 불러오지 못했어요. 연결 상태를 확인해 주세요."), 12000);
+    return () => window.clearTimeout(timer);
+  }, [buttonReady, error, config?.configured]);
+
+  const submit = useCallback(async (credential: string, intent: Mode, nonce: string) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ credential, nonce, next, mode: intent, link, password: link ? password.current : undefined }),
+      });
+      const data = await response.json().catch(() => null);
+      if (response.status === 409 && data?.code === "SIGNUP_REQUIRED") {
+        setSignupCredential(credential);
+        return;
+      }
+      if (!response.ok || !data?.user?.id) {
+        if (data?.code === "CHALLENGE_EXPIRED" || data?.code === "CREDENTIAL_INVALID") setSignupCredential("");
+        throw new Error(data?.error || "로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      }
+      notifyAuthChange(data.user.id);
+      window.location.replace(data.next);
+    } catch (cause) {
+      setError(cause instanceof TypeError ? "네트워크 연결을 확인한 뒤 다시 시도해 주세요."
+        : cause instanceof Error ? cause.message : "로그인을 완료하지 못했어요.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }, [link, next]);
+
+  useEffect(() => {
+    const element = container.current;
+    if (!sdkReady || !config?.clientId || !config.nonce || !element) return;
+    let active = true;
+    try {
+      const google = window.google?.accounts?.id;
+      if (!google) throw Error();
+      const nonce = config.nonce;
+      google.initialize({ client_id: config.clientId, nonce, auto_select: false, callback: ({ credential }) => {
+        if (active) void submit(credential, mode, nonce);
+      } });
+      element.replaceChildren();
+      google.renderButton(element, { type: "standard", theme: "filled_blue", size: "large", shape: "pill",
+        text: link ? "continue_with" : mode === "register" ? "signup_with" : "signin_with", locale: "ko",
+        width: Math.min(400, Math.max(200, element.clientWidth)) });
+      setButtonReady(true);
+      setError("");
+    } catch {
+      setError("Google 로그인 버튼을 준비하지 못했어요.");
+    }
+    return () => { active = false; };
+  }, [sdkReady, config, submit, mode, link]);
+
+  if (config?.configured === false) return <p role="status" className="text-sm text-slate-600">현재 Google 로그인을 사용할 수 없어요.</p>;
+  return <div className={"google-sign-in " + (link ? "is-link " : "") + (busy ? "is-signing" : "")} aria-busy={busy}>
+    {config?.configured && <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive"
+      onReady={() => setSdkReady(true)} onError={() => setError("Google 로그인 버튼을 불러오지 못했어요.")} />}
+    {link && <Field label="현재 비밀번호"><Input type="password" autoComplete="current-password"
+      onChange={e => { password.current = e.target.value; setPasswordLength(e.target.value.length); }} /></Field>}
+    <div ref={container} className={"google-button-container " + (buttonReady ? "is-ready" : "")}
+      hidden={Boolean(signupCredential)} inert={busy || (link && passwordLength < 8) ? true : undefined} />
+    {!buttonReady && !error && <div role="status" aria-label="Google 로그인 준비 중" className="auth-skeleton"><span/><span/><span/></div>}
+    {signupCredential && <div className="space-y-2">
+      <p role="status" className="text-sm text-slate-700">처음 오셨네요. 선택한 Google 계정으로 가입할까요?</p>
+      <Button type="button" className="w-full" disabled={busy} onClick={() => void submit(signupCredential, "register", config!.nonce!)}>이 Google 계정으로 가입</Button>
+      <button type="button" disabled={busy} className="min-h-11 text-sm text-blue-700" onClick={() => { setSignupCredential(""); setError(""); }}>다른 계정 선택</button>
+    </div>}
+    {busy && <p role="status" className="auth-progress"><span/>계정을 확인하고 있어요.</p>}
+    {error && <div role="alert" className="mt-2 text-sm text-slate-700"><p>{error}</p>
+      <button type="button" className="min-h-11 font-medium text-blue-700" onClick={() => window.location.reload()}>Google 로그인 다시 시작</button></div>}
+  </div>;
 }
