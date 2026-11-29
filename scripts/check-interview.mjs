@@ -20,6 +20,7 @@ async function send(context, message) {
 const statement = "11월 18일 오후 세 시에 인물A가 인물B에게 7만원을 송금했어요.";
 const first = await send("첫 대화", statement);
 assert.equal(first.intent, "진술");
+assert.equal(first.inspection.candidates[0].datetime,"2026-11-18T15:00:00+09:00");
 assert.ok(first.inspection.relations.some(r => r.actor === "인물A" && r.target === "인물B"));
 const context = "사용자: " + statement + "\n도우미 초안: " + first.answer;
 const next = await send(context, "제가 앞에서 말한 금액이 얼마였나요?");
