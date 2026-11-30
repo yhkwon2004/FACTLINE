@@ -193,7 +193,12 @@ describe("softmax", () => {
     const correct = pairs.filter(([label, text]) => classifyIntent(text)[0].label === label).length;
     assert.ok(correct / pairs.length >= 0.85, `intent ${correct}/${pairs.length}`);
     const report = json("../../../ai/training/engine-run.json");
-    assert.equal(report.runs.length, 3);
+    assert.deepEqual(report.runs.map((run: { name: string }) => run.name), ["event", "relation", "intent", "reply"]);
+    // The report is what the documentation quotes; it must describe the shipped weights.
+    for (const run of report.runs) {
+      assert.ok(run.crossValidation.folds === 5 && run.crossValidation.tried.length >= 6, run.name);
+      assert.ok(run.calibration.errorAfter <= run.calibration.errorBefore, run.name);
+    }
   });
 });
 

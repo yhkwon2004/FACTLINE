@@ -12,8 +12,8 @@ import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import { isVerbalWord } from "./vocabulary";
 
-export const ENGINE_NAME = "이음 엔진 v1";
-export const ENGINE_MODEL = "이음 엔진 v1 · 자체 개발 한국어 분석기(기기 실행)";
+export const ENGINE_NAME = "이음 엔진 v2";
+export const ENGINE_MODEL = ENGINE_NAME + " · 자체 개발 한국어 분석기(기기 실행)";
 export const ENGINE_NOTICE =
   "분류 점수는 내부 상대 점수입니다. 사건의 진위·법적 책임을 판정하지 않습니다.";
 

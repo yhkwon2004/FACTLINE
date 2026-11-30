@@ -53,7 +53,9 @@ export function statementSummary(inspection: Pick<Inspection, "relations">, cand
   if (!relation) return { title: candidate.quote.replace(/[\s.!?…]+$/, ""), tag: "" };
   const who = relation.target ? `${relation.actor} → ${relation.target}` : relation.actor;
   const label = relationLabel(relation);
-  return { title: [who, label, relation.amount].filter(Boolean).join(" · "), tag: POLARITY[relation.polarity] ?? "" };
+  // A threat is worded as a plan ("죽이겠다고") but is itself something that happened.
+  const tag = relation.kind === "threat" && relation.polarity === "planned" ? "" : (POLARITY[relation.polarity] ?? "");
+  return { title: [who, label, relation.amount].filter(Boolean).join(" · "), tag };
 }
 
 /** Name of the text record a turn becomes, so it can be found among the files. */
@@ -75,6 +77,15 @@ export function eventSupports(item: Pick<DeviceCase, "evidence">, event: Pick<De
     quote: s.quote,
     notes: s.notes ?? [],
   }));
+}
+
+/** "김민수 → 이서연 · 송금 · 30만 원" for a timeline record, when its sentence says who did what. */
+export function eventTitle(item: Pick<DeviceCase, "evidence">, event: Pick<DeviceEvent, "evidenceId" | "candidateId" | "quote">) {
+  const analysis = item.evidence.find((e) => e.id === event.evidenceId)?.analysis;
+  const candidate = analysis?.candidates.find((c) => c.id === event.candidateId && c.quote === event.quote);
+  if (!analysis || !candidate || !analysis.relations?.some((r) => r.candidateId === candidate.id)) return "";
+  const { title, tag } = statementSummary(analysis, candidate);
+  return tag ? `${title} · ${tag}` : title;
 }
 
 /** One line on what a record rests on: its own source and the files linked to it. */

@@ -2,20 +2,21 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mulberry32 } from "../softmax";
 import {
-  adamStep, backward, createAdam, createDecoder, forward, initParameters, parameterShapes, zeroLike, type TransformerConfig,
+  adamStep, backward, createAdam, createDecoder, forward, initParameters, parameterShapes, zeroLike, type TrainingNoise, type TransformerConfig,
 } from "./transformer";
 
 const tiny: TransformerConfig = { vocab: 11, context: 8, width: 8, heads: 2, layers: 2, hidden: 12 };
 
 describe("transformer", () => {
-  it("has a backward pass that matches finite differences for every tensor", () => {
+  /** Compare the analytic gradient of every tensor with central differences of the loss. */
+  function checkGradients(noise: () => TrainingNoise) {
     const random = mulberry32(7);
     const p = initParameters(tiny, random);
     // Larger weights than the training initialisation, so every path carries a measurable gradient.
     for (const name in p) for (let i = 0; i < p[name].length; i++) p[name][i] += (random() - 0.5) * 0.6;
     const tokens = [3, 1, 4, 1, 5, 9, 2, 6];
     const gradients = zeroLike(p);
-    backward(tiny, p, forward(tiny, p, tokens).cache, gradients);
+    backward(tiny, p, forward(tiny, p, tokens, noise()).cache, gradients);
     let checked = 0;
     for (const [name, size] of parameterShapes(tiny)) {
       for (let trial = 0; trial < Math.min(size, 6); trial++) {
@@ -23,9 +24,9 @@ describe("transformer", () => {
         const saved = p[name][at];
         const step = 1e-5;
         p[name][at] = saved + step;
-        const up = forward(tiny, p, tokens).loss;
+        const up = forward(tiny, p, tokens, noise()).loss;
         p[name][at] = saved - step;
-        const down = forward(tiny, p, tokens).loss;
+        const down = forward(tiny, p, tokens, noise()).loss;
         p[name][at] = saved;
         const numeric = (up - down) / (2 * step);
         const analytic = gradients[name][at];
@@ -35,6 +36,36 @@ describe("transformer", () => {
       }
     }
     assert.ok(checked > 150);
+  }
+
+  it("has a backward pass that matches finite differences for every tensor", () => {
+    checkGradients(() => ({}));
+  });
+
+  it("keeps that agreement with label smoothing and dropout switched on", () => {
+    checkGradients(() => ({ smoothing: 0.1 }));
+    // The same seed gives the same masks, so the loss is a fixed function of the weights.
+    checkGradients(() => ({ smoothing: 0.1, dropout: { rate: 0.25, random: mulberry32(99) } }));
+  });
+
+  it("smooths the target and drops units only while training", () => {
+    const p = initParameters(tiny, mulberry32(3));
+    const tokens = [2, 7, 1, 8, 2, 8, 1];
+    const plain = forward(tiny, p, tokens);
+    assert.equal(forward(tiny, p, tokens, {}).loss, plain.loss);
+    assert.ok(forward(tiny, p, tokens, { smoothing: 0.2 }).loss !== plain.loss);
+    const dropped = forward(tiny, p, tokens, { dropout: { rate: 0.5, random: mulberry32(1) } });
+    assert.ok(dropped.cache.dropEmbedding!.some((v) => v === 0) && dropped.cache.dropEmbedding!.some((v) => v === 2));
+    assert.ok(dropped.loss !== plain.loss);
+  });
+
+  it("decays weights but not biases or normalisation gains", () => {
+    const p = initParameters(tiny, mulberry32(4));
+    for (const name in p) p[name].fill(1);
+    adamStep(p, zeroLike(p), createAdam(p), 0.1, 1, 0.5);
+    assert.ok(Math.abs(p["l0.q.w"][0] - 0.95) < 1e-12 && Math.abs(p.token[0] - 0.95) < 1e-12);
+    assert.equal(p["l0.q.b"][0], 1);
+    assert.equal(p["ln.g"][0], 1);
   });
 
   it("decodes incrementally to the same distribution as the full forward pass", () => {

@@ -14,12 +14,12 @@
  */
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { answerQuestion, coreOf, timeLabel, type AnswerDocument, type EvidenceQuote, type RecordStatus } from "./answer";
-import { classifyIntent } from "./classifiers";
+import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
-import { LOCATION_SUFFIX } from "./lexicon";
+import { FIRST_PERSON, LOCATION_SUFFIX } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import type { Act } from "./nn/utterances";
 
@@ -38,15 +38,30 @@ export const TOPIC_ACTS: Record<string, Act> = {
 
 const DECLINE =
   /^(?:(?:지금은?|오늘은)\s*)?(?:그만(?:할래요?|할게요)?|건너뛰(?:기|고\s*싶어요|어\s*주세요)|쉬고\s*싶어요|말하(?:기\s*싫어요|고\s*싶지\s*않아요)|잘\s*모르겠어요|모르겠어요|(?:정확한\s*날짜는\s*)?기억(?:이)?\s*(?:안\s*나요|나지\s*않아요))[.!\s]*$/;
-const YES = /^(?:네네?|넵|넹|예|응|웅|어|ㅇㅇ|ㅇㅋ|오케이|ok(?:ay)?|그래요?|좋아요?|맞아요?|물론이죠|당연하죠|부탁해요?|(?:네|예|응)[,\s]*.{0,14}(?:주세요|할게요|해요|줘요?)|(?:기록|연결|남겨|저장)해?\s*(?:주세요|줘요?))[.!~\s]*$/i;
+const YES = /^(?:네네?|넵|넹|예|응|웅|어|ㅇㅇ|ㅇㅋ|오케이|ok(?:ay)?|그래요?|그럼요?|좋아요?|좋습니다|맞아요?|물론이죠|당연하죠|부탁해요?|부탁드려요|부탁드립니다|그렇게\s*해\s*(?:요|주세요|줘요?)?|(?:네|예|응)[,\s]*.{0,14}(?:주세요|할게요|해요|줘요?)|(?:기록|연결|남겨|저장)해?\s*(?:주세요|줘요?))[.!~\s]*$/i;
 const NO = /^(?:아니요?|아뇨|아니에요|ㄴㄴ|됐어요|괜찮아요|싫어요|안\s*할래요|넘어갈게요|하지\s*마세요|(?:아니요?|아뇨)[,\s]*.{0,16})[.!~\s]*$/;
 const HAS_MATERIAL = /있어요|있습니다|있어$|첨부할게|올릴게|보낼게|찾았어/;
-const NO_MATERIAL = /없어요|없습니다|없어$|못\s*찾|지웠|삭제했|안\s*남/;
+const NO_MATERIAL = /없어요|없습니다|없어$|없네요|없는데요?|못\s*찾|지웠|지워\s*버렸|지워졌|삭제했|날아갔|안\s*남/;
 const LATER = /나중|다음에|찾아\s*볼게|찾아\s*보고|천천히/;
 const GREETING = /^(?:안녕(?:하세요|하십니까)?|반가워요|반갑습니다|처음\s*(?:왔어요|써\s*봐요)|도와\s*주세요|시작(?:할게요|해요|하고\s*싶어요))[.!~?？\s]*$/;
 const HELP = /(?:뭘|무엇을|무얼|뭐를?|어떤\s*(?:걸|것을|일을))\s*(?:할\s*수|해\s*줄|해\s*주|도와)|어떻게\s*(?:쓰|써|사용|시작|하면\s*(?:돼|되))|사용법|사용\s*방법|도움말|쓰는지\s*알려/;
 /** "I'll tell you what happened": an announcement, not yet a statement. */
 const ANNOUNCE = /(?:적어|말해|이야기해|얘기해|써|남겨|기록해|정리해)\s*(?:볼게요|볼께요|드릴게요|볼래요|보려고)|(?:이야기|얘기|말씀)\s*(?:할게요|드릴게요|하려고)|(?:기록|정리)(?:을|를)?\s*(?:하고|남기고)\s*싶어요/;
+const THANKS = /^(?:정말\s*|너무\s*)?(?:고마워요?|고맙습니다|감사합니다|감사해요|감사드려요|땡큐|ㄱㅅ)[.!~\s]*$/;
+/**
+ * "Take that record back": a request to the assistant, in so many words.
+ * "그 사람이 통화 기록을 삭제했어요" is a statement about someone else and must not match.
+ */
+const CANCEL_RECORD =
+  /(?:기록|방금\s*(?:거|것|건)|아까\s*(?:거|것|건)|그거|이거|그\s*내용).{0,10}(?:취소(?:해\s*(?:주세요|줘요?|주실래요)|할게요|할래요|하고\s*싶어요)|(?:지워|삭제해|빼)\s*(?:주세요|줘요?|주실래요)|없던\s*(?:걸|것으)로\s*해)|^(?:방금\s*|그\s*)?기록\s*(?:취소|삭제)[.!\s]*$/;
+/** Words for how the user feels, as opposed to what happened. */
+const FEELING = /힘들|무서|무섭|두렵|두려|불안|우울|괴로|괴롭|슬프|슬퍼|억울|속상|막막|외로|지쳤|지쳐|지친|눈물|화가\s*나|화나|겁나|겁이\s*나|답답|서러|서럽|미치겠/;
+/** Signs that the user may be thinking of harming themselves. Answered with fixed wording, never generated. */
+const CRISIS = /죽고\s*싶|죽어\s*버리고\s*싶|죽어버리고\s*싶|자살|극단적인?\s*(?:선택|생각)|살고\s*싶지\s*않|살기\s*싫|사라지고\s*싶|목숨을\s*끊|스스로\s*(?:목숨|생을)/;
+const CRISIS_REPLY =
+  "지금 많이 힘드시군요. 혼자 견디지 않으셔도 돼요. 자살예방 상담전화 109에서 24시간 이야기를 들어 드려요. 지금 위험한 상황이라면 112나 119에 바로 연락해 주세요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
+/** A remark made alongside the conversation rather than an answer to what was asked. */
+const aside = (message: string) => THANKS.test(message) || GREETING.test(message) || HELP.test(message) || FEELING.test(message) || CRISIS.test(message);
 const UPLOAD_INTENT = /(?:자료|파일|캡처|녹음|녹취|사진|문서|영상|문자|카톡)[^.?!]{0,12}(?:올릴게|올릴께|첨부할게|보낼게|올리고\s*싶|올려도|부터\s*올)/;
 
 export type Pending =
@@ -60,6 +75,7 @@ export type TurnAction =
   | { type: "record"; turnId: string }
   | { type: "link"; turnId: string; evidenceId: string; quote: string; status: SupportStatus; notes: string[] }
   | { type: "attach"; turnId?: string }
+  | { type: "unrecord"; turnId: string }
   | { type: "text-only"; turnId: string }
   | { type: "detail"; turnId: string; datetime?: string; approximate?: boolean; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인" };
 
@@ -73,6 +89,8 @@ export type InterviewInput = {
   pending?: Pending | null;
   /** The day the pending statement was made, when it differs from today: "yesterday" in it counts from then. */
   statementDate?: string;
+  /** The statement most recently filed on the timeline, so "take that back" has something to refer to. */
+  lastRecorded?: { turnId: string; text: string } | null;
   /** Earlier turns of the same scene, oldest first. */
   history?: InterviewHistory[];
   /** Topics already asked about or already answered in this scene. */
@@ -126,6 +144,24 @@ const DETAIL_CHIPS: Record<string, string[]> = {
 
 const CORRECTION_CUE = /아니요?[,\s]|아뇨|아니라|아니고|아니었|사실은|실제로는|정정|수정|잘못\s*(?:말|적)|착각|틀렸|바로잡|고칠게|고쳐|다시\s*말하|말실수|헷갈렸|알고\s*보니|정확히는/;
 const MATERIAL_CUE = /자료|파일|캡처|녹음|녹취|사진|문서|계약서|영수증|내역|스크린샷|영상|문자|카톡|메시지|메일|진단서|기록물/;
+
+/**
+ * What a short answer to the assistant's question means. Fixed phrases are read
+ * by rule; anything else goes to the trained classifier, which only answers
+ * when it is sure, because "yes" files a record.
+ */
+export function replyAct(message: string): ReplyAct {
+  const text = message.trim();
+  if (text.length > 40 || /[?？]/.test(text)) return "other";
+  if (DECLINE.test(text)) return "unsure";
+  if (YES.test(text)) return "affirm";
+  if (NO_MATERIAL.test(text)) return "lack";
+  if (NO.test(text)) return "deny";
+  if (LATER.test(text)) return "defer";
+  if (HAS_MATERIAL.test(text)) return "have";
+  const learned = classifyReply(text);
+  return learned.sure ? learned.act : "other";
+}
 
 export function detectIntent(message: string): Intent {
   const top = classifyIntent(message)[0]?.label as Intent | undefined;
@@ -182,7 +218,10 @@ function composer(seedText: string) {
 }
 
 function reflectAct(analysis: Inspection, candidateId: string): Act {
-  const polarity = analysis.relations?.find((r) => r.candidateId === candidateId)?.polarity;
+  const relation = analysis.relations?.find((r) => r.candidateId === candidateId);
+  const polarity = relation?.polarity;
+  // "죽이겠다고 협박했다" is worded as a plan, but a threat is something that happened.
+  if (polarity === "planned" && relation?.kind === "threat") return "REFLECT";
   return polarity === "denied" ? "REFLECT_DENIED" : polarity === "uncertain" ? "REFLECT_HEARSAY" : polarity === "planned" ? "REFLECT_PLANNED" : "REFLECT";
 }
 
@@ -270,14 +309,35 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     wording: flow.wording,
   });
 
+  // --- "Take that back" comes before everything else it could be mistaken for --
+  if (guided && message.length <= 40 && CANCEL_RECORD.test(message) && !inspect(message).relations?.length) {
+    const analysis = inspect(message);
+    if (pending?.type === "record") {
+      // Nothing is filed yet: this is "don't record it".
+      flow.say("SKIP_RECORD");
+      return finish({ intent: "정정", inspection: empty(analysis), suggestions: CHIPS.question });
+    }
+    // The record under discussion, or else the one filed most recently.
+    const target = pending ? pending.turnId : input.lastRecorded?.turnId;
+    if (target) {
+      flow.say("UNRECORDED");
+      return finish({ intent: "정정", inspection: empty(analysis), action: { type: "unrecord", turnId: target }, suggestions: CHIPS.question });
+    }
+  }
+
   // --- A short answer to what the assistant just asked -----------------------
   if (pending && message.length <= 120) {
     const short = message.length <= 40;
     const statement = { turnId: pending.turnId, text: pending.text };
     const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames });
-    const yes = short && YES.test(message), no = short && NO.test(message);
-    if (pending.type === "record" && (yes || no)) {
-      if (no) {
+    const act = replyAct(message);
+    if (pending.type === "record" && act !== "other") {
+      if (act === "have" || act === "lack") {
+        // An answer about material does not say whether to file the statement.
+        flow.say("CLARIFY");
+        return finish({ intent: "진술", inspection: empty(about), suggestions: CHIPS.record, ask: pending });
+      }
+      if (act !== "affirm") {
         flow.say("SKIP_RECORD");
         return finish({ intent: "진술", inspection: empty(about), suggestions: CHIPS.question });
       }
@@ -302,8 +362,12 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         suggestions: CHIPS.evidence, ask: { type: "evidence", ...statement },
       });
     }
-    if (pending.type === "link" && (yes || no)) {
-      if (yes) {
+    if (pending.type === "link" && act !== "other") {
+      if (act === "have") {
+        flow.say("CLARIFY");
+        return finish({ intent: "진술", inspection: empty(about), suggestions: CHIPS.link, ask: pending });
+      }
+      if (act === "affirm") {
         flow.say("LINKED", { F: pending.evidenceName });
         const next = continueWithDetail(flow, statement, about, input.covered ?? []);
         return finish({
@@ -314,29 +378,27 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       flow.say("DECLINE_LINK");
       return finish({ intent: "진술", inspection: empty(about), suggestions: CHIPS.evidence, ask: { type: "evidence", ...statement } });
     }
-    if (pending.type === "evidence" && short && !/[?？]/.test(message)) {
-      if (NO_MATERIAL.test(message) || no) {
+    if (pending.type === "evidence" && act !== "other") {
+      if (act === "lack" || act === "deny") {
         flow.say("TEXT_ONLY");
         const next = continueWithDetail(flow, statement, about, input.covered ?? []);
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "text-only", turnId: pending.turnId } });
       }
-      if (LATER.test(message)) {
+      if (act === "defer" || act === "unsure") {
         flow.say("LATER");
         const next = continueWithDetail(flow, statement, about, input.covered ?? []);
         return finish({ intent: "진술", inspection: empty(about), ...next });
       }
-      if (HAS_MATERIAL.test(message) || yes) {
-        flow.say("ASK_ATTACH");
-        return finish({
-          intent: "자료 설명", inspection: empty(about), action: { type: "attach", turnId: pending.turnId },
-          suggestions: ["지금은 없어요", "나중에 할게요"], ask: { type: "evidence", ...statement },
-        });
-      }
+      flow.say("ASK_ATTACH");
+      return finish({
+        intent: "자료 설명", inspection: empty(about), action: { type: "attach", turnId: pending.turnId },
+        suggestions: ["지금은 없어요", "나중에 할게요"], ask: { type: "evidence", ...statement },
+      });
     }
     if (pending.type === "detail" && !/[?？]/.test(message)) {
       // A new statement is not an answer; it starts its own record below.
-      const answersOnly = short || !inspect(message).relations?.length;
-      if (DECLINE.test(message)) {
+      const answersOnly = (short || !inspect(message).relations?.length) && !aside(message);
+      if (DECLINE.test(message) || (short && !aside(message) && ["unsure", "deny", "defer"].includes(act))) {
         flow.say("PAUSE");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next, model: "상담 진행 안내" });
@@ -369,7 +431,17 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const open = pending
     ? { ask: pending, suggestions: pending.type === "detail" ? (DETAIL_CHIPS[pending.topic] ?? []) : CHIPS[pending.type] }
     : null;
+  // Someone who may be in danger is told where to turn before anything else.
+  const selfSpoken = !analysis.relations?.length || analysis.relations.every((r) => FIRST_PERSON.has(r.actor));
+  if (CRISIS.test(message) && selfSpoken && !/[?？]/.test(message)) {
+    flow.add(CRISIS_REPLY);
+    return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: [], ...open });
+  }
   if (!analysis.relations?.length && message.length <= 40) {
+    if (THANKS.test(message)) {
+      flow.say("WELCOME");
+      return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: CHIPS.question, ...open });
+    }
     if (GREETING.test(message) || HELP.test(message)) {
       flow.say("GREET");
       return finish({ intent: "질문", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
@@ -397,23 +469,45 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     return finish({ intent: "질문", inspection: empty(analysis), evidenceQuotes: reply.evidenceQuotes, model: reply.model, suggestions: CHIPS.question, ...open });
   }
 
-  if (intent === "정정") flow.say("THANKS_CORRECTION");
-  else if (intent === "자료 설명") flow.say("THANKS_MATERIAL");
-  else if (!input.history?.length) flow.say("ACK");
+  const opening = () => {
+    if (intent === "정정") flow.say("THANKS_CORRECTION");
+    else if (intent === "자료 설명") flow.say("THANKS_MATERIAL");
+    else if (!input.history?.length) flow.say("ACK");
+  };
 
   if (guided && worthRecording(analysis, message, intent, pending?.type === "detail")) {
+    opening();
     const target = recordable(analysis)[0];
     flow.say(reflectAct(analysis, target.id), { Q: coreOf(target.quote) });
     flow.say("ASK_RECORD");
     return finish({ intent, inspection: analysis, suggestions: CHIPS.record, ask: { type: "record", turnId: input.turnId!, text: message } });
   }
 
-  // Nothing to file from this turn. The record-keeping chat asks for a sentence it can file.
+  // Nothing to file from this turn.
   if (guided) {
+    // A description of material with nothing to file: ask for the file itself.
+    if (intent === "자료 설명") {
+      flow.say("THANKS_MATERIAL");
+      const about = pending && pending.type !== "record" ? pending.turnId : undefined;
+      flow.say(about ? "ASK_ATTACH" : "ASK_UPLOAD");
+      return finish({ intent, inspection: empty(analysis), action: { type: "attach", turnId: about }, suggestions: [], ...open });
+    }
+    // A feeling is acknowledged before anything is asked for.
+    if (FEELING.test(message)) {
+      flow.say("EMPATHY");
+      return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
+    }
+    // An answer the assistant could not read leaves its question open and says so.
+    if (open && pending!.type !== "detail" && message.length <= 40) {
+      flow.say("CLARIFY");
+      return finish({ intent, inspection: empty(analysis), ...open });
+    }
+    // Otherwise the record-keeping chat asks for a sentence it can file.
     flow.say("NO_CANDIDATE");
     return finish({ intent, inspection: empty(analysis), suggestions: [CHIPS.start[1]] });
   }
   // Without a record to build, reflect what was said and ask about what is missing.
+  opening();
   const main = analysis.candidates.find((c) => analysis.relations?.some((r) => r.candidateId === c.id));
   if (main) flow.say(reflectAct(analysis, main.id), { Q: coreOf(main.quote) });
   const topic = followUpOptions(analysis, input.covered ?? [], message).find((t) => t in TOPIC_ACTS);

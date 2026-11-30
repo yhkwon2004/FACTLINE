@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, Cpu, FileText, Link2, MessageCircle, Paperclip } from "lucide-react";
+import Link from "next/link";
+import { ArrowUp, CalendarDays, Check, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
-  caseScenes, detailTurn, linkSupport, recordTurn, turnEvents,
+  caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
 import type { Pending } from "../../domain/ai/interview";
@@ -19,6 +20,13 @@ import styles from "./CaseConversation.module.css";
 
 const intents = ["진술", "정정", "질문", "자료 설명"];
 const START_CHIPS = ["어떻게 쓰는지 알려 주세요", "자료부터 올릴게요"];
+/** A sentence to edit, for someone who does not know how to begin. */
+const EXAMPLE = "어제 ○○가 저에게 30만 원을 빌려 갔어요.";
+const STEPS = [
+  ["말하기", "있었던 일을 한 문장씩"],
+  ["글 기록", "타임라인에 먼저 남기고"],
+  ["자료 연결", "녹음·캡처를 근거로"],
+];
 /** Quick replies that open the file picker instead of sending words. */
 const ATTACH_CHIPS = new Set(["자료 첨부할게요", "자료부터 올릴게요"]);
 const RECORD_YES = "네, 기록해 주세요";
@@ -54,6 +62,9 @@ export function CaseConversation({ item, vault, commit }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [nudge, setNudge] = useState(false);
+  /** The record whose removal is waiting for a second tap. */
+  const [undoing, setUndoing] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
   const running = useRef(false);
   const end = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -70,8 +81,16 @@ export function CaseConversation({ item, vault, commit }: {
   /** What the assistant is waiting for. It only stays live while its statement is still in the conversation. */
   const pending = useMemo(() => {
     const ask = toPending(last?.reply?.ask);
-    return ask && turns.some((t) => t.id === ask.turnId && t.text === ask.text && t.reply) ? ask : null;
-  }, [last, turns]);
+    if (!ask || !turns.some((t) => t.id === ask.turnId && t.text === ask.text && t.reply)) return null;
+    // Questions about linking and details presuppose a filed record; they lapse when it is taken back.
+    if (ask.type !== "record" && !item.events.some((e) => e.evidenceId === ask.turnId)) return null;
+    return ask;
+  }, [last, turns, item.events]);
+  /** The statement most recently filed, so "방금 기록 취소해 주세요" has something to refer to. */
+  const lastRecorded = useMemo(() => {
+    const turn = [...turns].reverse().find((t) => !t.attachment && item.events.some((e) => e.evidenceId === t.id));
+    return turn ? { turnId: turn.id, text: turn.text } : null;
+  }, [turns, item.events]);
   /** A file attached now is linked to the record under discussion, if there is one. */
   const attachTo = pending && turnEvents(item, pending.turnId).length ? pending.turnId : null;
 
@@ -86,7 +105,7 @@ export function CaseConversation({ item, vault, commit }: {
   }
   async function run(label: string, work: () => Promise<void>, fallback: string) {
     if (item.locked || running.current) return;
-    running.current = true; setError(""); setNotice(""); setNudge(false); setBusy(label);
+    running.current = true; setError(""); setNotice(""); setNudge(false); setUndoing(""); setBusy(label);
     try { await work(); }
     catch (e) { setError(e instanceof Error ? e.message : fallback); }
     finally { running.current = false; setBusy(""); }
@@ -115,7 +134,7 @@ export function CaseConversation({ item, vault, commit }: {
         confirmed: item.events.filter((e) => (e.sceneId ?? e.id) === sceneId).slice(-5).map((e) => e.quote),
         documents: item.evidence.filter((e) => e.text && !preceding.some((t) => t.id === e.id)).slice(0, 40)
           .map((e) => ({ id: e.id, name: e.name, text: e.text, date: e.date, analysis: e.analysis })),
-        materials, records,
+        materials, records, lastRecorded,
       });
       const action = result.action;
       const file = action?.type === "record" && about ? await textFile(about) : null;
@@ -137,7 +156,9 @@ export function CaseConversation({ item, vault, commit }: {
         } else if (action?.type === "link") {
           linkSupport(c, action.turnId, { evidenceId: action.evidenceId, quote: action.quote, status: action.status, notes: action.notes });
         } else if (action?.type === "detail") detailTurn(c, action.turnId, action);
+        else if (action?.type === "unrecord") unrecordTurn(c, action.turnId);
       });
+      if (action?.type === "unrecord") await vault.removeFile(action.turnId).catch(() => { /* The record is already off the timeline. */ });
       if (draft.trim().slice(0, 1000) === value) setDraft("");
       setScene(sceneId);
       if (action?.type === "attach") { setNudge(true); attachButton.current?.focus(); }
@@ -243,21 +264,40 @@ export function CaseConversation({ item, vault, commit }: {
       setNotice("타임라인에 글 기록으로 남겼어요. 이 카드에서 자료를 연결할 수 있어요.");
     }, "기록하지 못했어요.");
   }
+  /** Take a text record back off the timeline. The words stay in the conversation. */
+  function unrecord(turn: InterviewTurn) {
+    void run("기록을 취소하고 있어요…", async () => {
+      await change((c) => { unrecordTurn(c, turn.id); });
+      await vault.removeFile(turn.id).catch(() => { /* The record is already off the timeline. */ });
+      setNotice("타임라인에서 이 기록을 뺐어요. 말씀하신 내용은 대화에 그대로 남아 있어요.");
+    }, "기록을 취소하지 못했어요.");
+  }
+  function useExample() {
+    setDraft(EXAMPLE);
+    input.current?.focus();
+  }
   function pick(turnId: string | null) {
     if (item.locked || running.current) return;
     target.current = turnId;
     picker.current?.click();
   }
 
-  const chips = busy ? [] : last?.reply?.suggestions?.length ? last.reply.suggestions : !turns.length ? START_CHIPS : [];
+  // Quick replies to a question that has lapsed would answer nothing.
+  const lapsed = !!last?.reply?.ask && !pending;
+  const chips = busy || lapsed ? [] : last?.reply?.suggestions?.length ? last.reply.suggestions : !turns.length ? START_CHIPS : [];
   const backed = records.filter((r) => r.supports.length).length;
   const textOnly = records.filter((r) => r.textOnly && !r.supports.length).length;
 
   return <section className={styles.chat} aria-label="대화로 기록">
     <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />자체 AI · 이 기기에서만 실행</small></header>
-    {records.length > 0 && <p className={styles.summary}>타임라인 기록 {records.length}개 · 근거 자료 연결 {backed}개 · 글 기록만 {textOnly}개</p>}
-    {!turns.length && <p className={styles.welcome}>있었던 일을 편한 말로 적어 주세요. 글 기록으로 먼저 남기고, 녹음이나 캡처 같은 자료는 그 기록에 연결해요. 자료가 아직 없어도 괜찮아요.</p>}
-    <ol className={styles.thread} aria-live="polite">{turns.map((t) => {
+    {records.length > 0 && <Link className={styles.summary} href={`/vault/cases/${item.id}/timeline`}>
+      <span>타임라인 기록 <b>{records.length}</b>개</span><span>근거 자료 연결 <b>{backed}</b>개</span>
+      <span data-warn={textOnly > 0 || undefined}>글 기록만 <b>{textOnly}</b>개</span><em>타임라인 보기</em></Link>}
+    {!turns.length && <div className={styles.welcome}>
+      <p>있었던 일을 편한 말로 적어 주세요. 글 기록으로 먼저 남기고, 녹음이나 캡처 같은 자료는 그 기록에 연결해요. 자료가 아직 없어도 괜찮아요.</p>
+      <ol className={styles.steps} aria-label="기록하는 순서">{STEPS.map(([title, hint], i) => <li key={title}><b>{i + 1}</b><span>{title}<small>{hint}</small></span></li>)}</ol>
+    </div>}
+    <ol className={styles.thread} aria-live="polite">{turns.map((t, at) => {
       const reply = t.reply;
       const kind = t.reviewedIntent ?? reply?.intent;
       const candidates = reply && !t.attachment && kind !== "질문" ? recordableCandidates(reply.inspection) : [];
@@ -265,6 +305,7 @@ export function CaseConversation({ item, vault, commit }: {
       const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
       const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
       return <li key={t.id}>
+        {t.date !== turns[at - 1]?.date && <p className={styles.day}><span>{dayLabel(t.date)}</span></p>}
         <div className={styles.user}><small>나</small>
           {t.attachment ? <p className={styles.file}><Paperclip size={15} aria-hidden />{t.attachment.name}</p> : <p>{t.text}</p>}</div>
         {reply && <div className={styles.assistant}>
@@ -279,19 +320,28 @@ export function CaseConversation({ item, vault, commit }: {
             <ul>{candidates.map((v) => {
               const summary = statementSummary(reply.inspection, v);
               const event = filed.find((e) => e.candidateId === v.id);
-              const when = event ? (event.datetime ? dayLabel(event.datetime) : "시점 미확인")
-                : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "시점 미확인");
+              const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
+              const where = (event ? event.location : v.location) ?? "";
               return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}
-                <small>{when} · {(event ? event.location : v.location) ?? "장소 미확인"}{event?.basis ? " · " + event.basis : ""}</small></li>;
+                <span className={styles.facts}>
+                  <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
+                  <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
+                  {!!filed.length && <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>}
+                </span></li>;
             })}</ul>
             {supports.map((s) => <p className={styles.support} data-status={s.status} key={s.evidenceId}>
-              <Link2 size={14} aria-hidden /><span>{s.name} · {s.label}</span></p>)}
+              <Link2 size={14} aria-hidden /><span>{s.name} · {s.label}{s.notes.length > 0 && <small>{s.notes.join(" · ")}</small>}</span></p>)}
             <div className={styles.cardActions}>
               {!filed.length ? <Button disabled={!!busy || item.locked} onClick={() => recordNow(t)}><Check size={15} />타임라인에 기록</Button> : <>
                 <Button variant="outline" disabled={!!busy || item.locked} onClick={() => pick(t.id)}><Paperclip size={15} />자료 첨부</Button>
                 {unlinked.length > 0 && <select aria-label="보관한 자료 연결" value="" disabled={!!busy || item.locked}
                   onChange={(e) => { if (e.target.value) linkStored(t, e.target.value); }}>
                   <option value="">보관한 자료 연결…</option>{unlinked.map((m) => <option key={m.id} value={m.id}>{shortName(m.name)}</option>)}</select>}
+                {undoing === t.id
+                  ? <span className={styles.confirm} role="group" aria-label="기록 취소 확인">타임라인에서 뺄까요?
+                    <button type="button" disabled={!!busy || item.locked} onClick={() => unrecord(t)}>네, 취소해요</button>
+                    <button type="button" onClick={() => setUndoing("")}>그대로 둘게요</button></span>
+                  : <button type="button" className={styles.undo} disabled={!!busy || item.locked} onClick={() => setUndoing(t.id)}><Undo2 size={14} aria-hidden />기록 취소</button>}
               </>}
             </div>
             <details><summary>원문과 분류 확인</summary>
@@ -309,15 +359,18 @@ export function CaseConversation({ item, vault, commit }: {
           </section>}
         </div>}
       </li>;
-    })}</ol>
+    })}
+      {busy && <li className={styles.typing} aria-hidden><span /><span /><span /></li>}
+    </ol>
     <input ref={picker} type="file" hidden accept={ACCEPT} aria-label="대화에 첨부할 자료"
       onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) addFile(file); }} />
     {paused ? <div className={styles.composer}><p role="status">편할 때 이야기를 이어 가세요.</p>
       <Button variant="outline" onClick={() => setPaused(false)}>이어서 이야기하기</Button></div> : <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
       {chips.length > 0 && <div className={styles.chips} aria-label="바로 보낼 수 있는 답">{chips.map((text) =>
         <button type="button" key={text} disabled={!!busy || item.locked} onClick={() => (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text))}>
-          {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}</div>}
-      <Field label="내 메시지"><Textarea value={draft} maxLength={1000} required rows={3} disabled={!!busy || item.locked}
+          {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
+        {!turns.length && <button type="button" disabled={!!busy || item.locked} onClick={useExample}><PenLine size={14} aria-hidden />예시 문장으로 시작하기</button>}</div>}
+      <Field label="내 메시지"><Textarea ref={input} value={draft} maxLength={1000} required rows={3} disabled={!!busy || item.locked}
         placeholder="있었던 일을 적거나, 기록에 대해 물어보세요. Enter로 보내고 Shift+Enter로 줄을 바꿔요."
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} /></Field>

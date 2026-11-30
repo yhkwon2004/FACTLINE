@@ -1,4 +1,4 @@
-import type {
+import type { Ref,
   ButtonHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
@@ -76,7 +76,7 @@ export function Input({
 export function Textarea({
   className,
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
   return (
     <textarea
       className={cn(

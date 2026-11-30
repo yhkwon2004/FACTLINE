@@ -228,6 +228,21 @@ export function recordTurn(
   return turnEvents(c, turnId);
 }
 
+/**
+ * Take a turn's text record back off the timeline: its records and the text
+ * record made for it are removed. The words stay in the conversation, and any
+ * files that were linked stay in the case.
+ */
+export function unrecordTurn(c: DeviceCase, turnId: string) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  const record = c.evidence.find((e) => e.id === turnId);
+  if (record && !isChatRecord(c, record)) throw Error("대화에서 남긴 글 기록만 취소할 수 있어요.");
+  const removed = turnEvents(c, turnId).length;
+  c.events = c.events.filter((e) => e.evidenceId !== turnId);
+  c.evidence = c.evidence.filter((e) => e.id !== turnId);
+  return removed;
+}
+
 /** Attach material to every record filed from a turn. Linking the same file again updates it. */
 export function linkSupport(c: DeviceCase, turnId: string, link: Omit<SupportLink, "linkedAt">) {
   if (c.locked) throw Error("잠긴 사건입니다.");

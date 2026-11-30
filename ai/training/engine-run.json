@@ -1,20 +1,28 @@
 {
   "engine": "eum-engine",
-  "version": 1,
-  "description": "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights.",
+  "version": 2,
+  "description": "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   "data": {
     "ai/data/supervision.json": "6926cdb5f94a68d2853431d304ba156803ad97684c23b9d2afbcbccf36ffb599",
     "ai/data/relation-supervision.json": "20ff4baf143073b727b75fd57aafed0c941b47ba4bf21b81814028e2a02e70b5",
     "ai/data/interview-intents.json": "48d833494e639bb6cd2c1f2b239b627748e179c08a52e146825641d0af0f6264",
+    "ai/data/chat-supervision.json": "69849b94c43a44de32495cc1773fd9153fa0a1fd524c0078cd03e60a1b3de5b1",
+    "ai/data/chat-eval.json": "2adccfba804d56a2b4f683a1782b01af2d932aab191c5e6b98be2fbeaf19f2cc",
+    "ai/data/reply-acts.json": "0fc9460d6346cc0308acd7ab95605d3c7371943ec591f920dd11691bfcd35bba",
     "ai/data/corpus.json": "0fb40636a35db8b47df772dc8bee514364c2c5dc46183f29183a0b42aabd37fe"
   },
   "commonStems": 3650,
   "runs": [
     {
       "name": "event",
-      "trainingExamples": 360,
+      "trainingExamples": 504,
+      "trainingExamplesWithVariants": 504,
       "heldOutExamples": 120,
-      "accuracy": 0.7166666666666667,
+      "accuracy": 0.8333333333333334,
+      "interval95": [
+        0.7565,
+        0.8894
+      ],
       "labels": [
         "금품·강요",
         "따돌림·사이버",
@@ -25,43 +33,43 @@
       ],
       "confusionMatrix": [
         [
-          14,
+          18,
           0,
+          0,
+          0,
+          0,
+          2
+        ],
+        [
+          0,
+          20,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          20,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        [
+          0,
+          18,
           0,
           0,
           2,
-          4
-        ],
-        [
-          0,
-          10,
-          0,
-          0,
-          10,
-          0
-        ],
-        [
-          0,
-          0,
-          20,
-          0,
-          0,
-          0
-        ],
-        [
-          0,
-          0,
-          0,
-          20,
-          0,
-          0
-        ],
-        [
-          0,
-          8,
-          0,
-          0,
-          12,
           0
         ],
         [
@@ -69,18 +77,18 @@
           0,
           0,
           0,
-          10,
-          10
+          0,
+          20
         ]
       ],
       "perClass": {
         "금품·강요": {
           "examples": 20,
-          "correct": 14
+          "correct": 18
         },
         "따돌림·사이버": {
           "examples": 20,
-          "correct": 10
+          "correct": 20
         },
         "상담·정서": {
           "examples": 20,
@@ -92,16 +100,61 @@
         },
         "언어·협박": {
           "examples": 20,
-          "correct": 12
+          "correct": 2
         },
         "일반 기록": {
           "examples": 20,
-          "correct": 10
+          "correct": 20
         }
       },
       "mistakes": [
         {
+          "text": "2026년 3월 2일 교실에서 민수가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 4월 3일 복도에서 지훈가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 5월 4일 운동장에서 A 학생가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 7월 6일 급식실에서 친구가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 8월 7일 교실에서 민수가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 3월 8일 복도에서 지훈가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 4월 9일 운동장에서 A 학생가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 6월 11일 급식실에서 친구가 나쁜 소문을 퍼뜨렸다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
           "text": "2026년 3월 2일 교실에서 민수가 단체방에서 비난했다.",
+          "expected": "언어·협박",
+          "predicted": "따돌림·사이버"
+        },
+        {
+          "text": "2026년 4월 3일 복도에서 지훈가 단체방에서 비난했다.",
           "expected": "언어·협박",
           "predicted": "따돌림·사이버"
         },
@@ -114,118 +167,263 @@
           "text": "2026년 6월 5일 단체 대화방에서 상대방가 단체방에서 비난했다.",
           "expected": "언어·협박",
           "predicted": "따돌림·사이버"
-        },
-        {
-          "text": "2026년 7월 6일 급식실에서 친구가 단체방에서 비난했다.",
-          "expected": "언어·협박",
-          "predicted": "따돌림·사이버"
-        },
-        {
-          "text": "2026년 8월 7일 교실에서 민수가 단체방에서 비난했다.",
-          "expected": "언어·협박",
-          "predicted": "따돌림·사이버"
-        },
-        {
-          "text": "2026년 4월 9일 운동장에서 A 학생가 단체방에서 비난했다.",
-          "expected": "언어·협박",
-          "predicted": "따돌림·사이버"
-        },
-        {
-          "text": "2026년 5월 10일 단체 대화방에서 상대방가 단체방에서 비난했다.",
-          "expected": "언어·협박",
-          "predicted": "따돌림·사이버"
-        },
-        {
-          "text": "2026년 6월 11일 급식실에서 친구가 단체방에서 비난했다.",
-          "expected": "언어·협박",
-          "predicted": "따돌림·사이버"
-        },
-        {
-          "text": "2026년 3월 2일 교실에서 민수가 여러 명이 계속 무시했다.",
-          "expected": "따돌림·사이버",
-          "predicted": "언어·협박"
-        },
-        {
-          "text": "2026년 4월 3일 복도에서 지훈가 여러 명이 계속 무시했다.",
-          "expected": "따돌림·사이버",
-          "predicted": "언어·협박"
-        },
-        {
-          "text": "2026년 5월 4일 운동장에서 A 학생가 여러 명이 계속 무시했다.",
-          "expected": "따돌림·사이버",
-          "predicted": "언어·협박"
-        },
-        {
-          "text": "2026년 6월 5일 단체 대화방에서 상대방가 여러 명이 계속 무시했다.",
-          "expected": "따돌림·사이버",
-          "predicted": "언어·협박"
         }
       ],
-      "activeFeatures": 710,
-      "bytes": 9717,
-      "sha256": "474f2edadc601342d1f81358b732d84fc47e7e4c80eb8f69369d3351ec9827b0",
+      "conversational": {
+        "note": "Sentences in the way people type in the chat, written before the conversational training sentences and used for no choice.",
+        "examples": 72,
+        "accuracy": 0.8888888888888888,
+        "interval95": [
+          0.7958,
+          0.9426
+        ],
+        "calibrationError": 0.0465,
+        "perClass": {
+          "금품·강요": {
+            "examples": 12,
+            "correct": 12
+          },
+          "따돌림·사이버": {
+            "examples": 12,
+            "correct": 10
+          },
+          "상담·정서": {
+            "examples": 12,
+            "correct": 11
+          },
+          "신체 피해": {
+            "examples": 12,
+            "correct": 12
+          },
+          "언어·협박": {
+            "examples": 12,
+            "correct": 9
+          },
+          "일반 기록": {
+            "examples": 12,
+            "correct": 10
+          }
+        },
+        "confusionMatrix": [
+          [
+            12,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            10,
+            0,
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            11,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            12,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            2,
+            0,
+            9,
+            0
+          ],
+          [
+            1,
+            0,
+            1,
+            0,
+            0,
+            10
+          ]
+        ]
+      },
+      "crossValidation": {
+        "folds": 5,
+        "grouping": "one phrasing with all its variants",
+        "accuracy": 0.9127,
+        "deviation": 0.0359,
+        "loss": 0.3418,
+        "tried": [
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.8943,
+            "deviation": 0.0462,
+            "loss": 0.2985
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.9,
+            "deviation": 0.0427,
+            "loss": 0.3001
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.9034,
+            "deviation": 0.0372,
+            "loss": 0.3154
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.9071,
+            "deviation": 0.0355,
+            "loss": 0.3164
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.9127,
+            "deviation": 0.0359,
+            "loss": 0.3418
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.911,
+            "deviation": 0.0391,
+            "loss": 0.34
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": true,
+            "accuracy": 0.885,
+            "deviation": 0.0586,
+            "loss": 0.3082
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": true,
+            "accuracy": 0.885,
+            "deviation": 0.0586,
+            "loss": 0.3125
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": true,
+            "accuracy": 0.885,
+            "deviation": 0.0586,
+            "loss": 0.3194
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": true,
+            "accuracy": 0.8869,
+            "deviation": 0.0518,
+            "loss": 0.3235
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": true,
+            "accuracy": 0.9036,
+            "deviation": 0.0372,
+            "loss": 0.3406
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": true,
+            "accuracy": 0.9073,
+            "deviation": 0.0374,
+            "loss": 0.344
+          }
+        ]
+      },
+      "calibration": {
+        "temperature": 0.723,
+        "errorBefore": 0.0807,
+        "errorAfter": 0.0376,
+        "measuredOn": "out-of-fold predictions"
+      },
+      "activeFeatures": 2370,
+      "bytes": 31849,
+      "sha256": "fc8892117e735722859b148cf42480b57092a908909f8a627715ecdcde4791db",
       "optimizer": {
-        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2",
-        "epochs": 80,
+        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
+        "epochs": 30,
         "learningRate": 0.5,
-        "l2": 0.0002,
+        "l2": 0.001,
+        "augment": false,
         "seed": 42,
         "dimension": 65536
       },
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.18301,
-          "trainAccuracy": 0.9528
+          "loss": 0.31068,
+          "trainAccuracy": 0.9107
         },
         {
           "epoch": 10,
-          "loss": 0.00557,
+          "loss": 0.01844,
           "trainAccuracy": 1
         },
         {
           "epoch": 20,
-          "loss": 0.00443,
+          "loss": 0.01523,
           "trainAccuracy": 1
         },
         {
           "epoch": 30,
-          "loss": 0.00398,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 40,
-          "loss": 0.00372,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 50,
-          "loss": 0.00355,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 60,
-          "loss": 0.00343,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 70,
-          "loss": 0.00333,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 80,
-          "loss": 0.00324,
+          "loss": 0.01401,
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.22
+      "seconds": 7.68
     },
     {
       "name": "relation",
-      "trainingExamples": 816,
+      "trainingExamples": 1014,
+      "trainingExamplesWithVariants": 2938,
       "heldOutExamples": 157,
-      "accuracy": 0.9936305732484076,
+      "accuracy": 1,
+      "interval95": [
+        0.9761,
+        1
+      ],
       "labels": [
         "communication",
         "family",
@@ -256,8 +454,8 @@
         ],
         [
           0,
-          1,
-          12,
+          0,
+          13,
           0,
           0,
           0,
@@ -311,7 +509,7 @@
         },
         "other": {
           "examples": 13,
-          "correct": 12
+          "correct": 13
         },
         "payment": {
           "examples": 24,
@@ -330,68 +528,281 @@
           "correct": 24
         }
       },
-      "mistakes": [
-        {
-          "text": "오늘 일기에는 날씨와 점심 메뉴만 적혀 있다.",
-          "expected": "other",
-          "predicted": "family"
-        }
-      ],
-      "activeFeatures": 351,
-      "bytes": 5371,
-      "sha256": "40c581e5f0026019488c2c20f621e64dd0e1f9e9d923cd6007841f99db72d2d7",
+      "mistakes": [],
+      "conversational": {
+        "note": "Sentences in the way people type in the chat, written before the conversational training sentences and used for no choice.",
+        "examples": 98,
+        "accuracy": 0.9795918367346939,
+        "interval95": [
+          0.9286,
+          0.9944
+        ],
+        "calibrationError": 0.032,
+        "perClass": {
+          "communication": {
+            "examples": 14,
+            "correct": 14
+          },
+          "family": {
+            "examples": 14,
+            "correct": 14
+          },
+          "other": {
+            "examples": 14,
+            "correct": 14
+          },
+          "payment": {
+            "examples": 14,
+            "correct": 14
+          },
+          "threat": {
+            "examples": 14,
+            "correct": 12
+          },
+          "violence": {
+            "examples": 14,
+            "correct": 14
+          },
+          "work": {
+            "examples": 14,
+            "correct": 14
+          }
+        },
+        "confusionMatrix": [
+          [
+            14,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            14,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            14,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            14,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            2,
+            12,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            14,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            14
+          ]
+        ]
+      },
+      "crossValidation": {
+        "folds": 5,
+        "grouping": "one phrasing with all its variants",
+        "accuracy": 0.928,
+        "deviation": 0.1041,
+        "loss": 0.1182,
+        "tried": [
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.9265,
+            "deviation": 0.1071,
+            "loss": 0.1399
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.9265,
+            "deviation": 0.1071,
+            "loss": 0.136
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.9225,
+            "deviation": 0.1129,
+            "loss": 0.1581
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.9209,
+            "deviation": 0.1159,
+            "loss": 0.1567
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.924,
+            "deviation": 0.1137,
+            "loss": 0.1918
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.9256,
+            "deviation": 0.1106,
+            "loss": 0.1913
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": true,
+            "accuracy": 0.928,
+            "deviation": 0.1041,
+            "loss": 0.1182
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": true,
+            "accuracy": 0.9249,
+            "deviation": 0.1102,
+            "loss": 0.119
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": true,
+            "accuracy": 0.9234,
+            "deviation": 0.1098,
+            "loss": 0.1309
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": true,
+            "accuracy": 0.9225,
+            "deviation": 0.1093,
+            "loss": 0.1296
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": true,
+            "accuracy": 0.924,
+            "deviation": 0.1098,
+            "loss": 0.1509
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": true,
+            "accuracy": 0.9225,
+            "deviation": 0.1129,
+            "loss": 0.1494
+          }
+        ]
+      },
+      "calibration": {
+        "temperature": 0.802,
+        "errorBefore": 0.0372,
+        "errorAfter": 0.027,
+        "measuredOn": "out-of-fold predictions"
+      },
+      "activeFeatures": 2860,
+      "bytes": 42175,
+      "sha256": "886f0227fe18a17fcb6b984412199dd87babc1940a1b3aa11b8dd4b195646018",
       "optimizer": {
-        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2",
-        "epochs": 60,
+        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
+        "epochs": 30,
         "learningRate": 0.5,
-        "l2": 0.0002,
+        "l2": 0.0001,
+        "augment": true,
         "seed": 42,
         "dimension": 65536
       },
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.07109,
-          "trainAccuracy": 0.9841
+          "loss": 0.06002,
+          "trainAccuracy": 0.986
         },
         {
           "epoch": 10,
-          "loss": 0.00336,
+          "loss": 0.00289,
           "trainAccuracy": 1
         },
         {
           "epoch": 20,
-          "loss": 0.00275,
+          "loss": 0.00213,
           "trainAccuracy": 1
         },
         {
           "epoch": 30,
-          "loss": 0.0025,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 40,
-          "loss": 0.00236,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 50,
-          "loss": 0.00228,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 60,
-          "loss": 0.00223,
+          "loss": 0.00185,
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.22
+      "seconds": 12.06
     },
     {
       "name": "intent",
-      "trainingExamples": 64,
+      "trainingExamples": 192,
+      "trainingExamplesWithVariants": 192,
       "heldOutExamples": 16,
       "accuracy": 0.9375,
+      "interval95": [
+        0.7167,
+        0.9889
+      ],
       "labels": [
         "자료 설명",
         "정정",
@@ -412,10 +823,10 @@
           0
         ],
         [
-          0,
+          1,
           0,
           3,
-          1
+          0
         ],
         [
           0,
@@ -444,91 +855,558 @@
       },
       "mistakes": [
         {
-          "text": "그날 점심을 먹고 은행에 갔습니다",
+          "text": "마지막 연락 뒤에는 만나지 않았어요",
           "expected": "진술",
-          "predicted": "질문"
+          "predicted": "자료 설명"
         }
       ],
-      "activeFeatures": 1019,
-      "bytes": 11041,
-      "sha256": "59388caf4c68ef52462cb264614a1c4d3cb9ae53ff57cbbde79e26c18c100c06",
+      "conversational": {
+        "note": "Sentences in the way people type in the chat, written before the conversational training sentences and used for no choice.",
+        "examples": 64,
+        "accuracy": 0.96875,
+        "interval95": [
+          0.893,
+          0.9914
+        ],
+        "calibrationError": 0.0523,
+        "perClass": {
+          "자료 설명": {
+            "examples": 16,
+            "correct": 16
+          },
+          "정정": {
+            "examples": 16,
+            "correct": 15
+          },
+          "진술": {
+            "examples": 16,
+            "correct": 16
+          },
+          "질문": {
+            "examples": 16,
+            "correct": 15
+          }
+        },
+        "confusionMatrix": [
+          [
+            16,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            15,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            16,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            15
+          ]
+        ]
+      },
+      "crossValidation": {
+        "folds": 5,
+        "grouping": "one phrasing with all its variants",
+        "accuracy": 0.9228,
+        "deviation": 0.0266,
+        "loss": 0.3021,
+        "tried": [
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.9189,
+            "deviation": 0.0504,
+            "loss": 0.2276
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.9189,
+            "deviation": 0.0504,
+            "loss": 0.2291
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.9189,
+            "deviation": 0.0504,
+            "loss": 0.2475
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.9189,
+            "deviation": 0.0504,
+            "loss": 0.2553
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.9183,
+            "deviation": 0.0416,
+            "loss": 0.2899
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.9228,
+            "deviation": 0.0266,
+            "loss": 0.3021
+          }
+        ]
+      },
+      "calibration": {
+        "temperature": 0.634,
+        "errorBefore": 0.0954,
+        "errorAfter": 0.0508,
+        "measuredOn": "out-of-fold predictions"
+      },
+      "activeFeatures": 2268,
+      "bytes": 24359,
+      "sha256": "8388a7e4120449f0b3ccf7c51fd63317438b511161ca3a117a850b1b9679c7ae",
       "optimizer": {
-        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2",
-        "epochs": 120,
+        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
+        "epochs": 60,
         "learningRate": 0.5,
-        "l2": 0.0005,
+        "l2": 0.001,
+        "augment": false,
         "seed": 42,
         "dimension": 65536
       },
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.75842,
-          "trainAccuracy": 0.6875
+          "loss": 0.46607,
+          "trainAccuracy": 0.849
         },
         {
           "epoch": 10,
-          "loss": 0.01421,
+          "loss": 0.01893,
           "trainAccuracy": 1
         },
         {
           "epoch": 20,
-          "loss": 0.01013,
+          "loss": 0.0155,
           "trainAccuracy": 1
         },
         {
           "epoch": 30,
-          "loss": 0.00869,
+          "loss": 0.01416,
           "trainAccuracy": 1
         },
         {
           "epoch": 40,
-          "loss": 0.0079,
+          "loss": 0.01335,
           "trainAccuracy": 1
         },
         {
           "epoch": 50,
-          "loss": 0.00741,
+          "loss": 0.01289,
           "trainAccuracy": 1
         },
         {
           "epoch": 60,
-          "loss": 0.00708,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 70,
-          "loss": 0.00683,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 80,
-          "loss": 0.00662,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 90,
-          "loss": 0.00647,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 100,
-          "loss": 0.00633,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 110,
-          "loss": 0.00623,
-          "trainAccuracy": 1
-        },
-        {
-          "epoch": 120,
-          "loss": 0.00614,
+          "loss": 0.01251,
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.08
+      "seconds": 1.06
+    },
+    {
+      "name": "reply",
+      "trainingExamples": 196,
+      "trainingExamplesWithVariants": 196,
+      "heldOutExamples": 84,
+      "accuracy": 0.9285714285714286,
+      "interval95": [
+        0.8528,
+        0.9669
+      ],
+      "labels": [
+        "affirm",
+        "defer",
+        "deny",
+        "have",
+        "lack",
+        "other",
+        "unsure"
+      ],
+      "confusionMatrix": [
+        [
+          11,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          12,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          12,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          12,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          1,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          11,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          10
+        ]
+      ],
+      "perClass": {
+        "affirm": {
+          "examples": 12,
+          "correct": 11
+        },
+        "defer": {
+          "examples": 12,
+          "correct": 12
+        },
+        "deny": {
+          "examples": 12,
+          "correct": 12
+        },
+        "have": {
+          "examples": 12,
+          "correct": 12
+        },
+        "lack": {
+          "examples": 12,
+          "correct": 10
+        },
+        "other": {
+          "examples": 12,
+          "correct": 11
+        },
+        "unsure": {
+          "examples": 12,
+          "correct": 10
+        }
+      },
+      "mistakes": [
+        {
+          "text": "그럼요",
+          "expected": "affirm",
+          "predicted": "deny"
+        },
+        {
+          "text": "캡처를 안 해 놨어요",
+          "expected": "lack",
+          "predicted": "have"
+        },
+        {
+          "text": "찾아봤는데 없더라고요",
+          "expected": "lack",
+          "predicted": "defer"
+        },
+        {
+          "text": "기억나는 게 없어요",
+          "expected": "unsure",
+          "predicted": "lack"
+        },
+        {
+          "text": "헷갈려요",
+          "expected": "unsure",
+          "predicted": "affirm"
+        },
+        {
+          "text": "고마워요",
+          "expected": "other",
+          "predicted": "affirm"
+        }
+      ],
+      "conversational": {
+        "note": "Sentences in the way people type in the chat, written before the conversational training sentences and used for no choice.",
+        "examples": 0,
+        "accuracy": null,
+        "interval95": [
+          0,
+          0
+        ],
+        "calibrationError": 0,
+        "perClass": {
+          "affirm": {
+            "examples": 0,
+            "correct": 0
+          },
+          "defer": {
+            "examples": 0,
+            "correct": 0
+          },
+          "deny": {
+            "examples": 0,
+            "correct": 0
+          },
+          "have": {
+            "examples": 0,
+            "correct": 0
+          },
+          "lack": {
+            "examples": 0,
+            "correct": 0
+          },
+          "other": {
+            "examples": 0,
+            "correct": 0
+          },
+          "unsure": {
+            "examples": 0,
+            "correct": 0
+          }
+        },
+        "confusionMatrix": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "crossValidation": {
+        "folds": 5,
+        "grouping": "one phrasing with all its variants",
+        "accuracy": 0.76,
+        "deviation": 0.0277,
+        "loss": 0.8203,
+        "tried": [
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.7552,
+            "deviation": 0.0248,
+            "loss": 0.8025
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": false,
+            "accuracy": 0.7552,
+            "deviation": 0.0248,
+            "loss": 0.8015
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.76,
+            "deviation": 0.0277,
+            "loss": 0.8203
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0003,
+            "augment": false,
+            "accuracy": 0.76,
+            "deviation": 0.0277,
+            "loss": 0.8264
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.7514,
+            "deviation": 0.0431,
+            "loss": 0.8697
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.001,
+            "augment": false,
+            "accuracy": 0.7248,
+            "deviation": 0.0632,
+            "loss": 0.8779
+          }
+        ]
+      },
+      "calibration": {
+        "temperature": 0.771,
+        "errorBefore": 0.1019,
+        "errorAfter": 0.0829,
+        "measuredOn": "out-of-fold predictions"
+      },
+      "activeFeatures": 2924,
+      "bytes": 43095,
+      "sha256": "94c3d12d0b0611c1c9bcd991328d5c84df6755ef7fc2b1474479c83b1161cf4a",
+      "optimizer": {
+        "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
+        "epochs": 30,
+        "learningRate": 0.5,
+        "l2": 0.0003,
+        "augment": false,
+        "seed": 42,
+        "dimension": 65536
+      },
+      "loss": [
+        {
+          "epoch": 1,
+          "loss": 1.1204,
+          "trainAccuracy": 0.6531
+        },
+        {
+          "epoch": 10,
+          "loss": 0.02284,
+          "trainAccuracy": 0.9949
+        },
+        {
+          "epoch": 20,
+          "loss": 0.01775,
+          "trainAccuracy": 0.9949
+        },
+        {
+          "epoch": 30,
+          "loss": 0.01577,
+          "trainAccuracy": 0.9898
+        }
+      ],
+      "seconds": 1.61,
+      "decision": {
+        "threshold": 0.95,
+        "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",
+        "reachedTarget": false,
+        "outOfFold": {
+          "said": 54,
+          "precision": 0.963,
+          "coverage": 0.3095,
+          "wrongAffirm": 0
+        },
+        "heldOut": {
+          "said": 43,
+          "precision": 1,
+          "coverage": 0.5972,
+          "wrongAffirm": 0
+        }
+      }
     }
   ],
-  "limitation": "저장소의 합성 문장에서 학습하고, 학습에 쓰지 않은 표현군으로 평가했습니다. 개념 사전은 사람이 작성했습니다. 실제 상담·사건 문장에서의 정확도나 법적 판단 성능을 뜻하지 않습니다."
+  "limitation": "저장소의 합성 문장에서 학습했습니다. 설정은 학습 문장의 그룹 교차검증으로만 골랐고, 평가 문장은 고르는 데 쓰지 않았습니다. 대화 말투 평가 문장은 학습 문장을 쓰기 전에 고정했지만 같은 사람이 같은 분야의 어휘로 썼으므로 완전히 독립된 평가는 아닙니다. 개념 사전은 사람이 작성했습니다. 실제 상담·사건 문장에서의 정확도나 법적 판단 성능을 뜻하지 않습니다."
 }

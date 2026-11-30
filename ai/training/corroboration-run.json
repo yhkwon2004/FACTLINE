@@ -1,0 +1,35 @@
+{
+ "note": "진술과 자료를 대조하는 규칙의 평가용. expected는 match(같은 일을 뒷받침), conflict(같은 일인데 금액·날짜가 다르거나 부인), none(연결을 제안하면 안 됨). dev는 규칙을 고칠 때 보았고, test는 규칙을 고친 뒤 한 번만 채점했습니다.",
+ "dev": {
+  "cases": 24,
+  "accuracy": 0.9583,
+  "offer": {
+   "precision": 1,
+   "recall": 0.9333,
+   "offered": 14,
+   "shouldOffer": 15
+  },
+  "difference": {
+   "precision": 1,
+   "recall": 1,
+   "flagged": 5,
+   "shouldFlag": 5
+  }
+ },
+ "test": {
+  "cases": 26,
+  "accuracy": 0.8077,
+  "offer": {
+   "precision": 0.9167,
+   "recall": 0.7333,
+   "offered": 12,
+   "shouldOffer": 15
+  },
+  "difference": {
+   "precision": 1,
+   "recall": 1,
+   "flagged": 5,
+   "shouldFlag": 5
+  }
+ }
+}

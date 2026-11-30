@@ -21,7 +21,7 @@ export const RELATION_LABELS: Record<string, string> = {
   other: "기타",
 };
 
-export const RELATION_MODEL = "이음 엔진 v1 · 자체 관계 분류기 + 조사 기반 역할 분석";
+export const RELATION_MODEL = "이음 엔진 v2 · 자체 관계 분류기 + 조사 기반 역할 분석";
 
 const UNIT = "(?:억|천만|백만|십만|만|천|백)";
 /**

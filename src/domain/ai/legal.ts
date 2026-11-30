@@ -223,7 +223,7 @@ export async function legalAnswer(question: string, context: string) {
     coverage,
     references: await searchLegal(question + " " + context.slice(0, 2000)),
     method: "legal-checklist" as const,
-    model: "이음 엔진 v1 · 원문 연결 법률 확인 목록",
+    model: "이음 엔진 v2 · 원문 연결 법률 확인 목록",
     notice: "요건 충족이나 책임을 판정하지 않는 원문 확인 목록입니다.",
   };
 }

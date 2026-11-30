@@ -66,7 +66,7 @@ import { digest, engineStatus, privateStream, type EngineStatus, type Verificati
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
-import { caseKnownNames, eventBacking, eventSupports, pendingAnalysis } from "./case-ai";
+import { caseKnownNames, eventBacking, eventSupports, eventTitle, pendingAnalysis } from "./case-ai";
 import { TimelineSupports } from "./TimelineSupports";
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(
@@ -475,7 +475,7 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
   if (mobile) return <section className="phone-notebook">
     <p className="phone-date">{new Intl.DateTimeFormat("ko-KR",{month:"long",day:"numeric",weekday:"long"}).format(new Date())}</p>
     <h1>기록 수첩</h1>
-    <Link className="phone-record" href={state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation"}><MessageCircle/><span>대화로 정리<small>{state.cases[0]?.title ?? "새 사건에서 시작"}</small></span><ArrowRight size={18}/></Link>
+    <Link className="phone-record" href={state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation"}><MessageCircle/><span>대화로 기록<small>{state.cases[0]?.title ?? "말하면 기록되고, 자료를 연결해요"}</small></span><ArrowRight size={18}/></Link>
     <Link className="phone-record" href="/vault/life"><Mic/><span>오늘 일 기록하기<small>녹음하거나 파일 가져오기</small></span><ArrowRight size={18}/></Link>
     <div className="section-heading"><h2>최근 사건</h2><Link href="/vault/cases">전체 보기</Link></div>
     <CaseList cases={state.cases.slice(0,3)}/><DemoLoader/>
@@ -493,7 +493,7 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
       <div className="home-actions">
         {[
           {
-            label: "대화로 정리", hint: state.cases[0]?.title ?? "새 사건에서 시작",
+            label: "대화로 기록", hint: state.cases[0]?.title ?? "말하면 기록되고, 자료를 연결해요",
             href: state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation",
             Icon: MessageCircle,
           },
@@ -547,7 +547,7 @@ function PhoneCase({item}:{item:DeviceCase}) {
     <h1>{item.title}</h1><p className="device-help">자료 {item.evidence.length} · 확인한 기록 {item.events.length}</p>
     <Link href={base+"/evidence#capture"} className="phone-record"><Mic/><span>자료 기록하기<small>녹음 · 메모 · 파일</small></span><Plus size={20}/></Link>
     <h2>사건 살펴보기</h2><nav className="phone-case-menu" aria-label="사건 살펴보기">
-    {([["conversation","대화로 정리","말하면 기록 · 자료 연결"],["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
+    {([["conversation","대화로 기록","말하면 기록 · 자료 연결"],["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
       <Link href={base+"/"+slug} key={slug}><span>{title}<small>{hint}</small></span><ArrowRight size={16}/></Link>)}</nav>
   </section>;
 }
@@ -976,7 +976,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       <nav className="case-tabs" aria-label="사건 메뉴">
         {[
           ["evidence", "자료·관계도"],
-          ["conversation", "대화로 정리"],
+          ["conversation", "대화로 기록"],
           ["review", "기록 검토"],
           ["timeline", "타임라인"],
           ["legal-reference", "법률 검토"],
@@ -1591,21 +1591,41 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
 }
 function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; timeline: CaseIndex["timeline"]; reviewedRows: Map<string,CaseIndex["rows"][number]> }) {
   const { commit } = useVault(),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [bareOnly, setBareOnly] = useState(false);
   const scenes = caseScenes(item);
+  // A record rests on words alone when it was filed from the chat and no file is linked to it.
+  const bare = (ev: CaseIndex["timeline"][number]) =>
+    !ev.supports?.length && item.evidence.some((f) => f.id === ev.evidenceId && isChatRecord(item, f));
+  const bareCount = timeline.filter(bare).length;
+  const shown = bareOnly ? timeline.filter(bare) : timeline;
   return (
     <div className="device-timeline">
       {!item.events.length && (
         <Card>
-          <p>대화에서 있었던 일을 글 기록으로 남기거나, 자료에서 원문을 확인해 타임라인에 연결해 주세요.</p>
+          <p>아직 타임라인에 기록이 없어요. 대화에서 있었던 일을 글 기록으로 남기거나, 자료에서 원문을 확인해 연결해 주세요.</p>
+          <Link className="device-timeline-start" href={`/vault/cases/${item.id}/conversation`}><MessageCircle size={16} aria-hidden="true" />대화로 기록 시작하기</Link>
         </Card>
       )}
-      {timeline.map((ev) => (
+      {item.events.length > 0 && (
+        <div className="device-timeline-bar">
+          <p>기록 <b>{timeline.length}</b>개 · 근거 자료 연결 <b>{timeline.filter((ev) => ev.supports?.length).length}</b>개 · 글 기록만 <b>{bareCount}</b>개</p>
+          {bareCount > 0 && (
+            <button type="button" aria-pressed={bareOnly} onClick={() => setBareOnly(!bareOnly)}>
+              {bareOnly ? "전체 보기" : "근거 자료 없는 기록만 보기"}
+            </button>
+          )}
+        </div>
+      )}
+      {shown.map((ev) => (
         <Card key={ev.id}>
           <p className="device-date">
             {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly || dayOnlyEvent(ev))}
             {ev.approximate && ev.datetime ? " · 대략" : ""}
+            {ev.location ? " · " + ev.location : ""}
+            {ev.basis ? " · " + ev.basis : ""}
           </p>
+          {eventTitle(item, ev) && <p className="device-timeline-title">{eventTitle(item, ev)}</p>}
           <h2>{ev.quote}</h2>
           <TimelineSupports item={item} event={ev} commit={commit} />
           <details>

@@ -76,3 +76,31 @@ export function featureList(sentence: string): Array<[string, number]> {
 export function featurize(sentence: string, dimension = FEATURE_DIMENSION): SparseVector {
   return vectorize(featureList(sentence), dimension);
 }
+
+/**
+ * Features of a short answer to a yes/no kind of question ("네, 그렇게 해 주세요").
+ * Such answers are a few syllables long and carry their meaning in particles and
+ * endings, so character n-grams of the whole reply are used instead of the
+ * event-oriented features above.
+ */
+export function replyFeatureList(reply: string): Array<[string, number]> {
+  const text = reply.normalize("NFKC").toLowerCase().replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-z0-9\s?]/g, " ").replace(/\s+/g, " ").trim();
+  const features: Array<[string, number]> = [["bias", 0.3]];
+  const words = text.split(" ").filter(Boolean);
+  for (const word of words) features.push(["w:" + word, 1]);
+  if (words.length) {
+    features.push(["first:" + words[0], 1.2], ["last:" + words[words.length - 1], 1.2]);
+    features.push(["end2:" + text.slice(-2), 0.8]);
+  }
+  const squeezed = "^" + text.replace(/ /g, "_") + "$";
+  for (let n = 2; n <= 4; n++)
+    for (let i = 0; i + n <= squeezed.length; i++) features.push([`g${n}:` + squeezed.slice(i, i + n), n === 2 ? 0.5 : 0.7]);
+  if (text.includes("?")) features.push(["q:mark", 2]);
+  features.push(["len:" + Math.min(5, words.length), 0.5]);
+  return features;
+}
+
+export function featurizeReply(reply: string, dimension = FEATURE_DIMENSION): SparseVector {
+  return vectorize(replyFeatureList(reply), dimension);
+}
+

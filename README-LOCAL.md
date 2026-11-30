@@ -32,16 +32,23 @@ npm run start
 npm run ai:engine
 ```
 
-`ai/data`의 합성 감독 데이터로 사건·관계·발화 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 평가 기록을 씁니다. 몇 초 안에 끝나며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요.
+`ai/data`의 합성 문장으로 사건·관계·발화·짧은 답 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 교차검증·평가 기록을 씁니다. 설정을 그룹 교차검증으로 고르기 때문에 20초쯤 걸리며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요. `chat-eval.json`과 `reply-acts.json`의 test, `corroboration-eval.json`의 test는 평가 전용이니 학습 문장으로 옮기거나 틀린 문장에 맞춰 규칙을 고치지 마세요.
 
 대화 도우미의 언어 모델은 따로 학습합니다.
+
+```powershell
+npm run ai:generator-search
+```
 
 ```powershell
 npm run ai:generator
 ```
 
-`src/domain/ai/nn/utterances.ts`의 안내 문장으로 트랜스포머를 처음부터 학습해 `src/domain/ai/models/generator.json`(int8 가중치)과 `ai/training/generator-run.json`(손실 곡선·표본 평가)을 씁니다. CPU에서 5분 정도 걸리고 같은 문장과 시드에서 같은 가중치가 나옵니다. 안내 문장을 고치면 가중치의 말뭉치 해시가 맞지 않아 모델을 쓰지 않고 사람이 쓴 문장으로 답하므로, 문장을 고친 뒤에는 반드시 다시 실행하세요. 생성 검증 규칙만 고쳤다면 `EVAL_ONLY=1`을 붙여 평가만 다시 합니다.
+첫 명령은 설정 여덟 가지를 비교합니다. 행위마다 한 문장을 빼 두고 나머지로 학습해 빼 둔 문장의 손실을 재며, 두 가지 분할에 대해 16번 학습하므로 CPU 코어 3~4개로 40분 안팎이 걸립니다. 결과는 `ai/training/generator-search.json`에 남습니다. 둘째 명령은 거기서 고른 설정과 반복 횟수로 모든 문장을 학습해 `src/domain/ai/models/generator.json`(int8 가중치)과 `ai/training/generator-run.json`(손실 곡선·선택 근거·표본 평가)을 씁니다. 같은 문장과 시드에서 같은 가중치가 나옵니다.
 
+`src/domain/ai/nn/utterances.ts`의 안내 문장을 고치면 가중치의 말뭉치 해시가 맞지 않아 모델을 쓰지 않고 사람이 쓴 문장으로 답하므로, 문장을 고친 뒤에는 두 명령을 다시 실행하세요. 탐색 없이 둘째 명령만 실행하면 기본 설정으로 학습합니다. 생성 검증 규칙만 고쳤다면 `EVAL_ONLY=1`을 붙여 평가만 다시 합니다. `ONLY="wider,wider and deeper" SCHEDULE_EPOCHS=70`처럼 일부 설정만 다른 길이로 다시 비교할 수도 있습니다.
+
+자료 대조 규칙을 고친 뒤에는 `npm run ai:check-corroboration`으로 다시 채점합니다.
 
 ## 익명 본문을 분석할 PC 준비하기 (선택)
 

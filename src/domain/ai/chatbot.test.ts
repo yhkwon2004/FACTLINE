@@ -1,20 +1,23 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  detailTurn, linkSupport, newCase, recordTurn, setEventSupport, turnEvents, validateState, isChatRecord,
+  detailTurn, linkSupport, newCase, recordTurn, setEventSupport, turnEvents, unrecordTurn, validateState, isChatRecord,
   type DeviceCase, type InterviewTurn,
 } from "../services/DeviceWorkspaceState";
 import { relationshipGraph } from "../services/RelationshipGraph";
 import { answerQuestion } from "./answer";
 import { caseBrief } from "./brief";
+import { classifyEvent, classifyIntent, classifyRelation, classifyReply } from "./classifiers";
 import { corroborate } from "./corroborate";
 import { inspectText } from "./inspect";
-import { attachmentTurn, interviewTurn, readDetail, recordable, type InterviewReply, type Pending } from "./interview";
+import { attachmentTurn, interviewTurn, readDetail, recordable, replyAct, type InterviewReply, type Pending } from "./interview";
 import { actionLabel, relationLabel } from "./labels";
 import weights from "./models/generator.json";
-import { clausesOf, createGenerator, realize, wellFormed, type SerializedGenerator } from "./nn/generator";
+import { sentencesOf, createGenerator, realize, wellFormed, type SerializedGenerator } from "./nn/generator";
 import { ACTS, UTTERANCES, requiredSlots } from "./nn/utterances";
-import { mulberry32 } from "./softmax";
+import { logits, mulberry32, predict, trainSoftmax, vectorize, withTemperature } from "./softmax";
+import { styleVariants } from "./style";
 
 const DATE = "2026-11-30";
 const inspect = (text: string) => inspectText(text, { referenceDate: DATE });
@@ -93,9 +96,91 @@ describe("corroboration", () => {
     assert.deepEqual(corroborate(statement("12월 1일에 김민수가 이서연에게 욕설 문자를 보냈어요."), [transfer], inspect), []);
     assert.deepEqual(corroborate(statement("김민수가 이서연에게 30만 원을 송금했어요."), [material("김민수는 이서연을 때리지 않았다고 말했다.", "녹취.txt")], inspect), []);
   });
+  it("does not match a phone call with a remark about something else", () => {
+    const memo = material("박지훈은 최유나를 밀치지 않았다고 말했다.", "통화메모.txt");
+    assert.deepEqual(corroborate(statement("12월 2일에 박지훈이 저한테 전화했어요."), [memo], inspect), []);
+    const [call] = corroborate(statement("박지훈이 최유나에게 전화했어요."), [material("박지훈은 최유나에게 여러 번 전화했다.", "통화기록.txt")], inspect);
+    assert.equal(call.status, "supports");
+  });
+  it("does not offer the same act done to someone else", () => {
+    assert.deepEqual(corroborate(statement("이하은이 정우진에게 30만 원을 빌려줬어요."), [material("이하은이 강민지에게 30만원을 빌려주었다.")], inspect), []);
+  });
+  it("reads a receipt whose names and amount are on separate lines", () => {
+    const [match] = corroborate(statement("이하은이 정우진에게 계약금 100만 원을 보냈어요."), [material("입금 확인\n보내는 분 이하은\n받는 분 정우진\n금액 1,000,000원", "입금확인.txt")], inspect);
+    assert.equal(match.status, "partial");
+    assert.equal(match.quote, "금액 1,000,000원");
+    assert.deepEqual(corroborate(statement("이하은이 정우진에게 계약금 100만 원을 보냈어요."), [material("입금 확인\n보내는 분 이하은\n받는 분 최서윤\n금액 1,000,000원")], inspect), []);
+  });
   it("does not offer a document that only shares wording", () => {
     assert.deepEqual(corroborate(statement("김민수가 이서연에게 30만 원을 송금했어요."), [material("오늘 회의는 3시에 시작했다. 송금 절차 안내 자료를 배포했다.")], inspect), []);
     assert.deepEqual(corroborate(statement("김민수가 이서연에게 30만 원을 송금했어요."), [{ id: "empty", name: "녹음.m4a", text: "" }], inspect), []);
+  });
+});
+
+describe("precise training", () => {
+  const data = (file: string) => JSON.parse(readFileSync(new URL("../../../ai/data/" + file, import.meta.url), "utf8"));
+
+  it("writes a sentence in the other speech levels", () => {
+    assert.deepEqual(styleVariants("김민수는 이서연에게 12만원을 송금했다."), ["김민수는 이서연에게 12만원을 송금했어요.", "김민수는 이서연에게 12만원을 송금했습니다."]);
+    assert.deepEqual(styleVariants("조현우가 저를 때렸어요."), ["조현우가 저를 때렸다.", "조현우가 저를 때렸습니다."]);
+    assert.deepEqual(styleVariants("박준서는 제 외삼촌이에요."), ["박준서는 제 외삼촌이다.", "박준서는 제 외삼촌입니다."]);
+    assert.deepEqual(styleVariants("알 수 없다."), ["알 수 없어요.", "알 수 없습니다."]);
+    assert.deepEqual(styleVariants("윤하늘는 강지우의 언니다.", { copula: true }), ["윤하늘는 강지우의 언니예요.", "윤하늘는 강지우의 언니입니다."]);
+    // Endings that do not convert by rule are left alone rather than guessed.
+    assert.deepEqual(styleVariants("마음이 무겁고 힘들어요."), []);
+    assert.deepEqual(styleVariants("빌린 돈을 전부 갚았대요."), []);
+    assert.deepEqual(styleVariants("윤하늘는 강지우의 언니다."), []);
+  });
+  it("averages weights and calibrates without changing which label wins", () => {
+    const examples = Array.from({ length: 60 }, (_, i) => ({
+      vector: vectorize([[i % 3 === 0 ? "a" : i % 3 === 1 ? "b" : "c", 1], ["noise" + (i % 7), 0.3]], 512),
+      label: i % 3 === 0 ? "x" : i % 3 === 1 ? "y" : "z",
+    }));
+    const { model } = trainSoftmax(examples, { dimension: 512, epochs: 20, average: true });
+    const cooled = withTemperature(model, 2);
+    for (const example of examples.slice(0, 9)) {
+      const before = predict(model, example.vector), after = predict(cooled, example.vector);
+      const top = before.indexOf(Math.max(...before));
+      assert.equal(model.labels[top], example.label);
+      assert.equal(after.indexOf(Math.max(...after)), top);
+      assert.ok(after[top] < before[top], "a higher temperature lowers confidence");
+      assert.ok(Math.abs(logits(cooled, example.vector)[top] * 2 - logits(model, example.vector)[top]) < 1e-9);
+    }
+  });
+  it("keeps its accuracy on conversational sentences it was not trained on", () => {
+    const evaluation = data("chat-eval.json");
+    const training = data("chat-supervision.json");
+    const accuracy = (set: Record<string, string[]>, label: (text: string) => string) => {
+      let right = 0, n = 0;
+      for (const [gold, texts] of Object.entries(set)) for (const text of texts) { n++; if (label(text) === gold) right++; }
+      return right / n;
+    };
+    assert.ok(accuracy(evaluation.relation, (t) => classifyRelation(t)[0].label) >= 0.9);
+    assert.ok(accuracy(evaluation.intent, (t) => classifyIntent(t)[0].label) >= 0.9);
+    assert.ok(accuracy(evaluation.event, (t) => classifyEvent([t])[0].label) >= 0.8);
+    // No evaluation sentence may also be a training sentence.
+    for (const task of ["relation", "intent", "event"] as const) {
+      const held = new Set(Object.values(evaluation[task] as Record<string, string[]>).flat());
+      for (const text of Object.values(training[task] as Record<string, string[]>).flat()) assert.ok(!held.has(text), text);
+    }
+  });
+  it("only takes a short answer as “yes” when it is sure", () => {
+    const replies = data("reply-acts.json");
+    assert.ok(!Object.values(replies.train as Record<string, string[]>).flat().some((t) => Object.values(replies.test as Record<string, string[]>).flat().includes(t)));
+    let read = 0, total = 0;
+    for (const [gold, texts] of Object.entries(replies.test as Record<string, string[]>))
+      for (const text of texts) {
+        const act = replyAct(text);
+        if (gold !== "affirm") assert.notEqual(act, "affirm", `“${text}” must not be read as yes`);
+        if (gold !== "other") { total++; if (act === gold) read++; }
+      }
+    assert.ok(read / total >= 0.6, `read ${read} of ${total} held-out answers`);
+    assert.equal(replyAct("네, 기록해 주세요"), "affirm");
+    assert.equal(replyAct("지금은 없어요"), "lack");
+    assert.equal(replyAct("그 사람이 저를 때렸어요"), "other");
+    assert.equal(replyAct("타임라인은 어디서 봐요?"), "other");
+    const { sure, score } = classifyReply("ㅁㄴㅇㄹ");
+    assert.ok(!sure || score >= 0.95);
   });
 });
 
@@ -110,6 +195,12 @@ describe("language model", () => {
     assert.equal(wellFormed("ATTACHED_CONFLICT", "‘{F}’ 자료를 연결했어요. 원본을 확인해 주세요."), false);
     assert.equal(wellFormed("REFLECT", "부분을 기록 후보로 잡아 두었어요."), false);
     assert.equal(wellFormed("PAUSE", "괜찮아요. 괜찮아요. 준비되면 언제든 이어 가요."), false);
+    // Sentences from different replies may be combined, unless together they say the same thing twice.
+    assert.equal(wellFormed("INVITE", "좋아요. 편한 말로 적어 주세요. 한 문장씩이어도 괜찮아요."), true);
+    assert.equal(wellFormed("INVITE", "좋아요. 있었던 일을 한 문장씩 적어 주세요. 한 문장씩이어도 괜찮아요."), false);
+    assert.equal(wellFormed("NO_MORE", "여기서 잠시 쉬어도 괜찮아요. 쉬었다가 이어 가셔도 괜찮아요."), false);
+    // A clause that ends in a comma is never separated from the rest of its sentence.
+    assert.equal(wellFormed("NO_MORE", "여기서 쉬거나, 쉬었다가 이어 가셔도 괜찮아요."), false);
   });
   it("loads the shipped weights and writes valid sentences for every act", () => {
     const generator = createGenerator(model);
@@ -124,7 +215,7 @@ describe("language model", () => {
     }
     assert.ok(written >= ACTS.length - 2, `the model wrote ${written} of ${ACTS.length} acts`);
   });
-  it("recombines authored clauses rather than only repeating whole sentences", () => {
+  it("recombines authored sentences rather than only repeating whole replies", () => {
     const generator = createGenerator(model)!;
     const authored = new Set<string>(UTTERANCES.GREET);
     const novel = new Set<string>();
@@ -133,8 +224,8 @@ describe("language model", () => {
       if (sentence && !authored.has(sentence)) novel.add(sentence);
     }
     assert.ok(novel.size >= 1, "at least one sentence that is not in the corpus");
-    const clauses = new Set(UTTERANCES.GREET.flatMap(clausesOf));
-    for (const sentence of novel) for (const clause of clausesOf(sentence)) assert.ok(clauses.has(clause), clause);
+    const clauses = new Set(UTTERANCES.GREET.flatMap(sentencesOf));
+    for (const sentence of novel) for (const clause of sentencesOf(sentence)) assert.ok(clauses.has(clause), clause);
   });
   it("is reproducible, varies by seed and copies facts instead of writing them", () => {
     assert.deepEqual(realize("ASK_RECORD", {}, 7), realize("ASK_RECORD", {}, 7));
@@ -246,6 +337,58 @@ describe("record-keeping conversation", () => {
     assert.deepEqual(reply.suggestions, ["자료 첨부할게요", "지금은 없어요", "나중에 할게요"]);
     assert.equal(answerQuestion("증거가 있는 기록은 뭐예요?", [], { records: [] }).method, "no-evidence");
   });
+  it("asks again instead of guessing when it cannot read an answer", async () => {
+    const pending: Pending = { type: "record", turnId: "s1", text: "김민수가 저를 밀쳤어요." };
+    const unclear = await turn("음 그건 좀", pending, { history: [{ text: pending.text }] });
+    assert.equal(unclear.action, undefined);
+    assert.deepEqual(unclear.ask, pending);
+    assert.deepEqual(unclear.suggestions, ["네, 기록해 주세요", "아니요, 넘어갈게요"]);
+    // An answer about material does not say whether to file the statement.
+    assert.deepEqual((await turn("캡처 있어요", pending)).ask, pending);
+    assert.equal((await turn("캡처 있어요", pending)).action, undefined);
+  });
+  it("answers a feeling, thanks and a crisis without losing the open question", async () => {
+    const pending: Pending = { type: "detail", topic: "알게 된 경위", turnId: "s1", text: "김민수가 저를 밀쳤어요." };
+    const feeling = await turn("너무 힘들어요", pending);
+    assert.equal(feeling.action, undefined);
+    assert.deepEqual(feeling.ask, pending);
+    assert.ok(/힘드셨겠어요|무거우셨겠어요|쉽지 않으셨을|드실 만해요/.test(feeling.answer));
+    const thanks = await turn("고마워요", { type: "evidence", turnId: "s1", text: pending.text });
+    assert.equal(thanks.ask?.type, "evidence");
+    assert.ok(/다행이에요|별말씀을요/.test(thanks.answer));
+    const crisis = await turn("다 그만두고 죽고 싶어요");
+    assert.ok(crisis.answer.includes("109") && crisis.answer.includes("112"));
+    assert.equal(crisis.ask, undefined);
+    assert.equal(crisis.inspection.candidates.length, 0);
+    // Someone else's threat is a statement to record, not a crisis.
+    const threat = await turn("김민수가 죽이겠다고 협박했어요");
+    assert.equal(threat.ask?.type, "record");
+    assert.ok(!threat.answer.includes("109") && !/예정이나 요청|약속이나 요청/.test(threat.answer));
+  });
+  it("takes a record back when asked", async () => {
+    const lastRecorded = { turnId: "s1", text: "김민수가 저를 밀쳤어요." };
+    const undone = await turn("방금 기록 취소해 주세요", null, { lastRecorded });
+    assert.deepEqual(undone.action, { type: "unrecord", turnId: "s1" });
+    assert.equal((await turn("방금 기록 취소해 주세요")).action, undefined, "nothing to take back");
+    // A statement about someone deleting something is not a request to delete a record.
+    for (const statement of ["김민수가 통화 기록을 삭제했어요", "그 사람이 대화 기록을 다 지웠어요", "이서연이 그 내용을 취소했대요"])
+      assert.equal((await turn(statement, null, { lastRecorded })).action, undefined, statement);
+    for (const request of ["기록 취소", "방금 거 지워 주세요", "그 기록 삭제해 줘", "아까 건 없던 걸로 해 주세요"])
+      assert.deepEqual((await turn(request, null, { lastRecorded })).action, { type: "unrecord", turnId: "s1" }, request);
+    // While a detail of a record is being asked, it is that record that is taken back.
+    const asking: Pending = { type: "detail", topic: "장소", turnId: "s2", text: "박지훈이 저한테 전화했어요." };
+    assert.deepEqual((await turn("방금 기록 취소해 주세요", asking, { lastRecorded })).action, { type: "unrecord", turnId: "s2" });
+    // Before anything is filed, it only means "don't record this".
+    const proposed = await turn("기록 취소해 주세요", { type: "record", turnId: "s3", text: "박지훈이 저한테 전화했어요." }, { lastRecorded });
+    assert.equal(proposed.action, undefined);
+    assert.equal(proposed.ask, undefined);
+  });
+  it("asks for the file when the user only describes it", async () => {
+    const described = await turn("이건 카톡 캡처예요");
+    assert.deepEqual(described.action, { type: "attach", turnId: undefined });
+    const pending: Pending = { type: "evidence", turnId: "s1", text: "김민수가 저를 밀쳤어요." };
+    assert.deepEqual((await turn("이건 카톡 캡처예요", pending)).action, { type: "attach", turnId: "s1" });
+  });
   it("reports on an attached file according to what was compared", () => {
     const statement = { turnId: "s1", text: "어제 김민수가 이서연에게 30만 원을 송금했어요." };
     const matched = attachmentTurn({ fileName: "이체내역.txt", referenceDate: DATE, statement, outcome: { status: "supports", quote: materialText, notes: ["인물 일치", "금액 일치"] } });
@@ -304,6 +447,21 @@ describe("stored records", () => {
     assert.equal(event.supports?.[0].status, "attached");
     c.locked = true;
     assert.throws(() => setEventSupport(c, event.id, { evidenceId: "file-1", remove: true }), /잠긴 사건/);
+  });
+  it("takes a text record back off the timeline and keeps linked files", () => {
+    const { c, candidateIds } = caseWithTurn();
+    recordTurn(c, "turn-1", file, candidateIds);
+    linkSupport(c, "turn-1", { evidenceId: "file-1", status: "supports" });
+    assert.equal(unrecordTurn(c, "turn-1"), 1);
+    assert.deepEqual(c.events, []);
+    assert.deepEqual(c.evidence.map((e) => e.id), ["file-1"]);
+    assert.equal(c.conversation!.length, 1, "the words stay in the conversation");
+    assert.equal(unrecordTurn(c, "turn-1"), 0);
+    assert.throws(() => unrecordTurn(c, "file-1"), /글 기록만 취소/);
+    recordTurn(c, "turn-1", file, candidateIds);
+    c.locked = true;
+    assert.throws(() => unrecordTurn(c, "turn-1"), /잠긴 사건/);
+    validateState({ version: 1, cases: [c] });
   });
   it("writes details onto the record and validates the stored question", () => {
     const { c, candidateIds } = caseWithTurn();

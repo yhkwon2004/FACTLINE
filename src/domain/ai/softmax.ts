@@ -87,6 +87,12 @@ export type TrainOptions = {
   learningRate?: number;
   l2?: number;
   seed?: number;
+  /**
+   * Return the mean of the weights at the end of each epoch of the second half
+   * of training instead of the last iterate. Per-example updates make the last
+   * iterate depend on which example happened to come last; the mean does not.
+   */
+  average?: boolean;
 };
 
 export type TrainingTrace = { epoch: number; loss: number; accuracy: number };
@@ -95,7 +101,7 @@ export function trainSoftmax(
   examples: Array<{ vector: SparseVector; label: string }>,
   options: TrainOptions,
 ) {
-  const { dimension, epochs = 60, learningRate = 0.5, l2 = 1e-4, seed = 42 } = options;
+  const { dimension, epochs = 60, learningRate = 0.5, l2 = 1e-4, seed = 42, average = false } = options;
   const labels = [...new Set(examples.map((e) => e.label))].sort();
   const classes = labels.length;
   const target = examples.map((e) => labels.indexOf(e.label));
@@ -107,6 +113,10 @@ export function trainSoftmax(
   const order = examples.map((_, i) => i);
   const logits = new Float64Array(classes);
   const trace: TrainingTrace[] = [];
+  const averageFrom = Math.floor(epochs / 2) + 1;
+  const meanWeights = average ? new Float32Array(dimension * classes) : null;
+  const meanBias = new Float64Array(classes);
+  let averaged = 0;
 
   for (let epoch = 1; epoch <= epochs; epoch++) {
     for (let i = order.length - 1; i > 0; i--) {
@@ -141,8 +151,43 @@ export function trainSoftmax(
       }
     }
     trace.push({ epoch, loss: loss / order.length, accuracy: correct / order.length });
+    if (meanWeights && epoch >= averageFrom) {
+      averaged++;
+      for (let i = 0; i < weights.length; i++) meanWeights[i] += weights[i];
+      for (let c = 0; c < classes; c++) meanBias[c] += bias[c];
+    }
+  }
+  if (meanWeights && averaged) {
+    for (let i = 0; i < meanWeights.length; i++) meanWeights[i] /= averaged;
+    return { model: quantize(labels, dimension, meanWeights, Array.from(meanBias, (v) => v / averaged)), trace };
   }
   return { model: quantize(labels, dimension, weights, Array.from(bias)), trace };
+}
+
+/**
+ * Divide the logits by a temperature. Fitted on held-out predictions, it makes
+ * the reported probabilities match how often the model is right; the ranking
+ * of the labels does not change.
+ */
+export function withTemperature(model: SoftmaxModel, temperature: number): SoftmaxModel {
+  return { ...model, scale: model.scale / temperature, bias: model.bias.map((b) => b / temperature) };
+}
+
+/** Logits before the softmax, for fitting a temperature. */
+export function logits(model: SoftmaxModel, vector: SparseVector) {
+  const classes = model.labels.length;
+  const out = Float64Array.from(model.bias);
+  const { rows } = model;
+  let r = 0;
+  for (let k = 0; k < vector.index.length; k++) {
+    const want = vector.index[k];
+    while (r < rows.length && rows[r] < want) r++;
+    if (r === rows.length) break;
+    if (rows[r] !== want) continue;
+    const base = r * classes;
+    for (let c = 0; c < classes; c++) out[c] += model.weights[base + c] * model.scale * vector.value[k];
+  }
+  return out;
 }
 
 function quantize(labels: string[], dimension: number, dense: Float32Array, bias: number[]): SoftmaxModel {
@@ -169,20 +214,7 @@ function quantize(labels: string[], dimension: number, dense: Float32Array, bias
 }
 
 export function predict(model: SoftmaxModel, vector: SparseVector) {
-  const classes = model.labels.length;
-  const logits = Float64Array.from(model.bias);
-  const { rows } = model;
-  // Both lists are sorted, so a single merge pass finds the shared features.
-  let r = 0;
-  for (let k = 0; k < vector.index.length; k++) {
-    const want = vector.index[k];
-    while (r < rows.length && rows[r] < want) r++;
-    if (r === rows.length) break;
-    if (rows[r] !== want) continue;
-    const base = r * classes;
-    for (let c = 0; c < classes; c++) logits[c] += model.weights[base + c] * model.scale * vector.value[k];
-  }
-  return softmaxInPlace(logits);
+  return softmaxInPlace(logits(model, vector));
 }
 
 export function rank(model: SoftmaxModel, vector: SparseVector) {

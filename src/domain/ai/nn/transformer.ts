@@ -161,27 +161,49 @@ type BlockCache = {
   input: Float64Array; norm1: NormCache; a: Float64Array;
   q: Float64Array; k: Float64Array; v: Float64Array; attention: Float64Array; mixed: Float64Array;
   middle: Float64Array; norm2: NormCache; m: Float64Array; activated: Float64Array;
+  /** Dropout masks of the two residual branches; absent when dropout is off. */
+  dropAttention?: Float64Array; dropFeed?: Float64Array;
 };
 
 export type ForwardCache = {
   tokens: number[]; blocks: BlockCache[]; finalInput: Float64Array; finalNorm: NormCache;
   final: Float64Array; probabilities: Float64Array;
+  smoothing: number; dropEmbedding?: Float64Array;
 };
+
+/** Regularisers used while training. Leave empty to evaluate. */
+export type TrainingNoise = {
+  /** Label smoothing ε: the target keeps 1 − ε and the rest is spread evenly over the vocabulary. */
+  smoothing?: number;
+  /** Inverted dropout on the embedding and on both residual branches of every block. */
+  dropout?: { rate: number; random: () => number };
+};
+
+function dropMask(size: number, rate: number, random: () => number) {
+  const mask = new Float64Array(size);
+  const keep = 1 / (1 - rate);
+  for (let i = 0; i < size; i++) mask[i] = random() < rate ? 0 : keep;
+  return mask;
+}
 
 /**
  * Run the model over a sequence. Position t predicts token t+1, so the loss is
  * the mean cross-entropy of tokens[1..] given tokens[..−1].
  */
-export function forward(config: TransformerConfig, p: Parameters, tokens: number[]) {
+export function forward(config: TransformerConfig, p: Parameters, tokens: number[], noise: TrainingNoise = {}) {
   const { width: d, heads, hidden, vocab, layers } = config;
   const T = tokens.length - 1;
   if (T < 1 || T > config.context) throw new Error("sequence length out of range");
   const headWidth = d / heads;
   const scale = 1 / Math.sqrt(headWidth);
+  const smoothing = noise.smoothing ?? 0;
+  const drop = noise.dropout && noise.dropout.rate > 0 ? noise.dropout : null;
 
   let h = new Float64Array(T * d);
   for (let t = 0; t < T; t++)
     for (let i = 0; i < d; i++) h[t * d + i] = p.token[tokens[t] * d + i] + p.position[t * d + i];
+  const dropEmbedding = drop ? dropMask(T * d, drop.rate, drop.random) : undefined;
+  if (dropEmbedding) for (let i = 0; i < h.length; i++) h[i] *= dropEmbedding[i];
 
   const blocks: BlockCache[] = [];
   for (let l = 0; l < layers; l++) {
@@ -214,6 +236,8 @@ export function forward(config: TransformerConfig, p: Parameters, tokens: number
       }
     }
     const projected = linear(mixed, T, d, d, p[`l${l}.o.w`], p[`l${l}.o.b`]);
+    const dropAttention = drop ? dropMask(T * d, drop.rate, drop.random) : undefined;
+    if (dropAttention) for (let i = 0; i < projected.length; i++) projected[i] *= dropAttention[i];
     const middle = new Float64Array(T * d);
     for (let i = 0; i < middle.length; i++) middle[i] = input[i] + projected[i];
 
@@ -222,9 +246,11 @@ export function forward(config: TransformerConfig, p: Parameters, tokens: number
     const activated = linear(m, T, d, hidden, p[`l${l}.f1.w`], p[`l${l}.f1.b`]);
     for (let i = 0; i < activated.length; i++) if (activated[i] < 0) activated[i] = 0;
     const fed = linear(activated, T, hidden, d, p[`l${l}.f2.w`], p[`l${l}.f2.b`]);
+    const dropFeed = drop ? dropMask(T * d, drop.rate, drop.random) : undefined;
+    if (dropFeed) for (let i = 0; i < fed.length; i++) fed[i] *= dropFeed[i];
     h = new Float64Array(T * d);
     for (let i = 0; i < h.length; i++) h[i] = middle[i] + fed[i];
-    blocks.push({ input, norm1: n1.cache, a, q, k, v, attention, mixed, middle, norm2: n2.cache, m, activated });
+    blocks.push({ input, norm1: n1.cache, a, q, k, v, attention, mixed, middle, norm2: n2.cache, m, activated, dropAttention, dropFeed });
   }
 
   const finalInput = h;
@@ -245,9 +271,16 @@ export function forward(config: TransformerConfig, p: Parameters, tokens: number
     let total = 0;
     for (let w = 0; w < vocab; w++) total += probabilities[row + w] = Math.exp(probabilities[row + w] - peak);
     for (let w = 0; w < vocab; w++) probabilities[row + w] /= total;
-    loss -= Math.log(Math.max(probabilities[row + tokens[t + 1]], 1e-300));
+    const hit = -Math.log(Math.max(probabilities[row + tokens[t + 1]], 1e-300));
+    if (!smoothing) loss += hit;
+    else {
+      // Cross-entropy against the smoothed target: (1 − ε)·one-hot + ε/V.
+      let all = 0;
+      for (let w = 0; w < vocab; w++) all -= Math.log(Math.max(probabilities[row + w], 1e-300));
+      loss += (1 - smoothing) * hit + (smoothing / vocab) * all;
+    }
   }
-  const cache: ForwardCache = { tokens, blocks, finalInput, finalNorm: fn.cache, final, probabilities };
+  const cache: ForwardCache = { tokens, blocks, finalInput, finalNorm: fn.cache, final, probabilities, smoothing, dropEmbedding };
   return { loss: loss / T, cache };
 }
 
@@ -259,12 +292,15 @@ export function backward(config: TransformerConfig, p: Parameters, cache: Forwar
   const headWidth = d / heads;
   const scale = 1 / Math.sqrt(headWidth);
 
-  // Softmax with cross-entropy: d(loss)/d(logit) = (probability − one-hot) / T.
+  // Softmax with cross-entropy: d(loss)/d(logit) = (probability − target) / T,
+  // where the target is the one-hot label, smoothed when smoothing is on.
   const dFinal = new Float64Array(T * d);
+  const { smoothing } = cache;
+  const floor = smoothing / vocab;
   for (let t = 0; t < T; t++) {
     const row = t * vocab;
     for (let w = 0; w < vocab; w++) {
-      const delta = (cache.probabilities[row + w] - (w === tokens[t + 1] ? 1 : 0)) / T;
+      const delta = (cache.probabilities[row + w] - floor - (w === tokens[t + 1] ? 1 - smoothing : 0)) / T;
       if (delta === 0) continue;
       g["out.b"][w] += delta;
       for (let i = 0; i < d; i++) {
@@ -278,14 +314,24 @@ export function backward(config: TransformerConfig, p: Parameters, cache: Forwar
   for (let l = layers - 1; l >= 0; l--) {
     const b = cache.blocks[l];
     // MLP branch; the residual passes dh straight through to `middle`.
-    const dActivated = linearBackward(dh, b.activated, T, hidden, d, p[`l${l}.f2.w`], g[`l${l}.f2.w`], g[`l${l}.f2.b`]);
+    let dFed = dh;
+    if (b.dropFeed) {
+      dFed = new Float64Array(dh.length);
+      for (let i = 0; i < dh.length; i++) dFed[i] = dh[i] * b.dropFeed[i];
+    }
+    const dActivated = linearBackward(dFed, b.activated, T, hidden, d, p[`l${l}.f2.w`], g[`l${l}.f2.w`], g[`l${l}.f2.b`]);
     for (let i = 0; i < dActivated.length; i++) if (b.activated[i] <= 0) dActivated[i] = 0;
     const dm = linearBackward(dActivated, b.m, T, d, hidden, p[`l${l}.f1.w`], g[`l${l}.f1.w`], g[`l${l}.f1.b`]);
     const dMiddle = layerNormBackward(dm, b.norm2, T, d, p[`l${l}.ln2.g`], g[`l${l}.ln2.g`], g[`l${l}.ln2.b`]);
     for (let i = 0; i < dMiddle.length; i++) dMiddle[i] += dh[i];
 
     // Attention branch.
-    const dMixed = linearBackward(dMiddle, b.mixed, T, d, d, p[`l${l}.o.w`], g[`l${l}.o.w`], g[`l${l}.o.b`]);
+    let dProjected = dMiddle;
+    if (b.dropAttention) {
+      dProjected = new Float64Array(dMiddle.length);
+      for (let i = 0; i < dMiddle.length; i++) dProjected[i] = dMiddle[i] * b.dropAttention[i];
+    }
+    const dMixed = linearBackward(dProjected, b.mixed, T, d, d, p[`l${l}.o.w`], g[`l${l}.o.w`], g[`l${l}.o.b`]);
     const dq = new Float64Array(T * d), dk = new Float64Array(T * d), dv = new Float64Array(T * d);
     const dWeight = new Float64Array(T);
     for (let head = 0; head < heads; head++) {
@@ -323,10 +369,12 @@ export function backward(config: TransformerConfig, p: Parameters, cache: Forwar
     for (let i = 0; i < dh.length; i++) dh[i] += dMiddle[i];
   }
 
+  const mask = cache.dropEmbedding;
   for (let t = 0; t < T; t++)
     for (let i = 0; i < d; i++) {
-      g.token[tokens[t] * d + i] += dh[t * d + i];
-      g.position[t * d + i] += dh[t * d + i];
+      const gradient = mask ? dh[t * d + i] * mask[t * d + i] : dh[t * d + i];
+      g.token[tokens[t] * d + i] += gradient;
+      g.position[t * d + i] += gradient;
     }
 }
 
@@ -338,8 +386,15 @@ export type AdamState = { m: Parameters; v: Parameters; step: number };
 
 export const createAdam = (parameters: Parameters): AdamState => ({ m: zeroLike(parameters), v: zeroLike(parameters), step: 0 });
 
-/** One Adam step with global-norm gradient clipping. Returns the gradient norm before clipping. */
-export function adamStep(parameters: Parameters, gradients: Parameters, state: AdamState, rate: number, clip = 1) {
+/** Weight matrices and embeddings are decayed; biases and normalisation gains are not. */
+const decays = (name: string) => name.endsWith(".w") || name === "token" || name === "position";
+
+/**
+ * One Adam step with global-norm gradient clipping. With `decay` it is AdamW:
+ * the weights shrink by rate × decay, separately from the gradient step.
+ * Returns the gradient norm before clipping.
+ */
+export function adamStep(parameters: Parameters, gradients: Parameters, state: AdamState, rate: number, clip = 1, decay = 0) {
   let squared = 0;
   for (const name in gradients) for (const value of gradients[name]) squared += value * value;
   const norm = Math.sqrt(squared);
@@ -349,7 +404,9 @@ export function adamStep(parameters: Parameters, gradients: Parameters, state: A
   const correction1 = 1 - b1 ** state.step, correction2 = 1 - b2 ** state.step;
   for (const name in parameters) {
     const w = parameters[name], g = gradients[name], m = state.m[name], v = state.v[name];
+    const shrinkage = decay && decays(name) ? 1 - rate * decay : 1;
     for (let i = 0; i < w.length; i++) {
+      if (shrinkage !== 1) w[i] *= shrinkage;
       const gradient = g[i] * shrink;
       m[i] = b1 * m[i] + (1 - b1) * gradient;
       v[i] = b2 * v[i] + (1 - b2) * gradient * gradient;

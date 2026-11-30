@@ -1,9 +1,10 @@
 /** Trained classifiers of the engine, loaded once from the bundled weights. */
-import { featurize } from "./features";
+import { featurize, featurizeReply } from "./features";
 import { deserialize, predict, rank, type SerializedSoftmax, type SoftmaxModel } from "./softmax";
 import eventWeights from "./models/event.json";
 import intentWeights from "./models/intent.json";
 import relationWeights from "./models/relation.json";
+import replyWeights from "./models/reply.json";
 
 const cache = new Map<string, SoftmaxModel>();
 function model(name: string, data: unknown) {
@@ -41,3 +42,18 @@ export function classifyEvent(sentences: string[]): Score[] {
     .map((label, i) => ({ label, score: Math.round((total[i] / used.length) * 1000) / 1000 }))
     .sort((a, b) => b.score - a.score);
 }
+
+export const REPLY_ACTS = ["affirm", "deny", "defer", "have", "lack", "unsure", "other"] as const;
+export type ReplyAct = (typeof REPLY_ACTS)[number];
+
+/**
+ * What a short answer to the assistant's question means: go ahead, don't,
+ * later, I have material, I have none, I don't know — or none of these.
+ * `sure` is true only above a confidence threshold set on out-of-fold
+ * predictions (see scripts/train-engine.ts), because the caller acts on the answer.
+ */
+export function classifyReply(message: string): { act: ReplyAct; score: number; sure: boolean } {
+  const [top] = rank(model("reply", replyWeights), featurizeReply(message));
+  return { act: top.label as ReplyAct, score: top.score, sure: top.score >= (replyWeights as { threshold: number }).threshold };
+}
+

@@ -4,12 +4,15 @@
  * The model was trained from scratch on the sentences in utterances.ts and
  * writes one character at a time, conditioned on a dialogue act. Three things
  * keep what it writes safe to show:
- *   1. Decoding is constrained so every four-token window also occurs in the
- *      corpus of that act: the model chooses how sentences continue, but each
- *      local step is one a person wrote.
- *   2. The finished sentence must contain each required slot exactly once and
- *      have the shape of its act (a question asks once, a statement does not).
- *   3. If no sample passes, an authored sentence is used as written.
+ *   1. Decoding is constrained to the act's sentence grammar: at every step
+ *      only characters that continue a sentence a person wrote for that
+ *      position of that act are allowed. The model chooses which sentences to
+ *      say and how to combine them; it cannot write a sentence nobody wrote,
+ *      and the sentence that carries a warning stays where the warning goes.
+ *   2. The finished reply must contain each required slot exactly once, have
+ *      the shape of its act (a question asks once, a statement does not) and,
+ *      when it is a new combination, not say the same thing twice.
+ *   3. If no sample passes, an authored reply is used as written.
  * Names, amounts and dates never come from the model: slots are filled
  * afterwards with text copied from the record.
  */
@@ -18,7 +21,6 @@ import { createDecoder, parameterShapes, type Parameters, type TransformerConfig
 import { ACTS, SLOTS, UTTERANCES, requiredSlots, type Act, type Slot } from "./utterances";
 import weights from "../models/generator.json";
 
-export const GUARD_ORDER = 4;
 const EOS = "<EOS>";
 
 export type SerializedGenerator = {
@@ -87,34 +89,27 @@ export function createVocabulary(characters: string, acts: readonly string[] = A
   };
 }
 
-/** Every window of GUARD_ORDER tokens that occurs in the corpus of one act. */
-export function guardFor(vocabulary: Vocabulary, act: Act, order = GUARD_ORDER) {
-  const windows = new Set<string>();
-  for (const sentence of UTTERANCES[act]) {
-    const tokens = vocabulary.encode(act, sentence);
-    for (let i = 0; i + order <= tokens.length; i++) windows.add(tokens.slice(i, i + order).join(","));
-    // Short prefixes, so the first tokens after the act are constrained too.
-    for (let n = 2; n < order; n++) windows.add(tokens.slice(0, n).join(","));
-  }
-  return windows;
-}
-
-/** A sentence cut where a person would pause: after a comma or at the end of a sentence. */
-export const clausesOf = (sentence: string) => sentence.split(/(?<=[.?!,])\s+/).filter(Boolean);
+/**
+ * A reply cut into its sentences. Sentences are the unit of recombination: a
+ * clause that ends in a comma depends on what follows it ("여기서 쉬거나, …"),
+ * so it is never separated from the rest of its sentence.
+ */
+export const sentencesOf = (reply: string) => reply.split(/(?<=[.?!])\s+/).filter(Boolean);
 
 const grammars = new Map<Act, Map<number, Array<Set<string>>>>();
 /**
  * What may stand at each position of an act's reply, read off the authored
- * sentences: for replies of n clauses, the clauses a person wrote at position
- * i. A generated reply has to fit this, so every clause is one a person wrote
- * and each still does its job: the warning stays where the warning goes.
+ * replies: for replies of n sentences, the sentences a person wrote at
+ * position i. A generated reply has to fit this, so every sentence is one a
+ * person wrote and each still does its job: the warning stays where the
+ * warning goes.
  */
 function grammarFor(act: Act) {
   let grammar = grammars.get(act);
   if (!grammar) {
     grammar = new Map();
     for (const sentence of UTTERANCES[act]) {
-      const clauses = clausesOf(sentence);
+      const clauses = sentencesOf(sentence);
       let positions = grammar.get(clauses.length);
       if (!positions) grammar.set(clauses.length, (positions = clauses.map(() => new Set<string>())));
       clauses.forEach((clause, i) => positions![i].add(clause));
@@ -126,7 +121,7 @@ function grammarFor(act: Act) {
 
 /** Does a finished sentence have the shape its act requires? */
 export function wellFormed(act: Act, sentence: string) {
-  const clauses = clausesOf(sentence);
+  const clauses = sentencesOf(sentence);
   const positions = grammarFor(act).get(clauses.length);
   if (!positions || !clauses.every((clause, i) => positions[i].has(clause))) return false;
   const required = requiredSlots(act);
@@ -143,8 +138,31 @@ export function wellFormed(act: Act, sentence: string) {
   // At most as many sentences as the longest authored variant: no run-ons from looping.
   const count = (text: string) => text.split(/[.?!]\s/).length;
   if (count(sentence) > Math.max(...authored.map(count))) return false;
-  // The same clause twice is a loop through shared wording.
-  return new Set(clauses).size === clauses.length;
+  // The same sentence twice is a loop through shared wording.
+  if (new Set(clauses).size !== clauses.length) return false;
+  // Two sentences a person wrote for different replies can say the same thing twice
+  // ("한 문장씩 적어 주세요. 한 문장씩이어도 괜찮아요."). A new combination may not.
+  if (authored.includes(sentence)) return true;
+  const bare = clauses.map((clause) => clause.replace(/[^가-힣]/g, ""));
+  for (let i = 0; i < bare.length; i++)
+    for (let j = i + 1; j < bare.length; j++) if (sharedRun(bare[i], bare[j]) >= 4) return false;
+  return true;
+}
+
+/** Length of the longest run of characters two strings have in common. */
+function sharedRun(a: string, b: string) {
+  let best = 0;
+  let previous = new Uint16Array(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    const current = new Uint16Array(b.length + 1);
+    for (let j = 1; j <= b.length; j++)
+      if (a[i - 1] === b[j - 1]) {
+        current[j] = previous[j - 1] + 1;
+        if (current[j] > best) best = current[j];
+      }
+    previous = current;
+  }
+  return best;
 }
 
 export function loadParameters(model: SerializedGenerator): Parameters {
@@ -166,41 +184,57 @@ export type Generator = {
   sample: (act: Act, random: () => number, attempts?: number) => string | null;
 };
 
-export function createGenerator(model: SerializedGenerator, temperature = 0.9, order = GUARD_ORDER, margin = 3.5): Generator | null {
+/** The sentence grammar of an act as token sequences: for replies of n sentences, the sentences allowed at each position. */
+type TokenGrammar = Map<number, number[][][]>;
+
+export function createGenerator(model: SerializedGenerator, temperature = 0.9, margin = 3.5): Generator | null {
   // Weights trained on a different corpus would be asked for sentences they never saw.
   if (model.corpusHash !== corpusHash() || model.acts.join() !== ACTS.join()) return null;
   const vocabulary = createVocabulary(model.characters, model.acts);
   const parameters = loadParameters(model);
-  const guards = new Map<Act, Set<string>>();
+  const space = vocabulary.encode(ACTS[0], " ")[1];
+  const grammars = new Map<Act, TokenGrammar>();
+  const tokenGrammar = (act: Act) => {
+    let grammar = grammars.get(act);
+    if (!grammar) {
+      grammar = new Map();
+      for (const [count, positions] of grammarFor(act))
+        grammar.set(count, positions.map((clauses) => [...clauses].map((clause) => vocabulary.encode(act, clause).slice(1, -1))));
+      grammars.set(act, grammar);
+    }
+    return grammar;
+  };
   return {
-    sample(act, random, attempts = 4) {
-      let guard = guards.get(act);
-      if (!guard) guards.set(act, (guard = guardFor(vocabulary, act, order)));
+    sample(act, random, attempts = 3) {
+      const grammar = tokenGrammar(act);
       for (let attempt = 0; attempt < attempts; attempt++) {
         const decoder = createDecoder(model.config, parameters);
         const tokens = [vocabulary.act(act)];
-        for (;;) {
-          if (tokens.length >= model.config.context) break;
+        // Sentences that can still be the one being written, each with the reply length it belongs to.
+        let index = 0;
+        let written = 0;
+        let open = [...grammar].flatMap(([count, positions]) => positions[0].map((clause) => ({ count, clause })));
+        let finished = false;
+        while (tokens.length < model.config.context) {
           const logProbabilities = decoder.step(tokens[tokens.length - 1]);
-          const recent = tokens.slice(-(order - 1));
-          // Only continuations a person wrote in this local context.
-          const allowed: Array<[token: number, weight: number]> = [];
-          let best = -Infinity;
-          for (let token = 0; token < vocabulary.size; token++) {
-            if (!guard.has([...recent, token].join(","))) continue;
-            allowed.push([token, logProbabilities[token]]);
-            if (logProbabilities[token] > best) best = logProbabilities[token];
+          // Only what continues a sentence a person wrote for this position, or ends it where one ends.
+          const allowed = new Map<number, number>();
+          for (const { count, clause } of open) {
+            const next = written < clause.length ? clause[written] : count === index + 1 ? vocabulary.eos : space;
+            allowed.set(next, logProbabilities[next]);
           }
-          if (!allowed.length) break;
+          if (!allowed.size) break;
+          let best = -Infinity;
+          for (const logP of allowed.values()) if (logP > best) best = logP;
           // Drop continuations the model finds far-fetched, then sample by temperature.
           let total = 0;
-          const kept = allowed
-            .filter(([, logP]) => logP > best - margin)
-            .map(([token, logP]) => {
-              const weight = Math.exp((logP - best) / temperature);
-              total += weight;
-              return [token, weight] as [number, number];
-            });
+          const kept: Array<[number, number]> = [];
+          for (const [token, logP] of allowed) {
+            if (logP <= best - margin) continue;
+            const weight = Math.exp((logP - best) / temperature);
+            total += weight;
+            kept.push([token, weight]);
+          }
           let pick = random() * total;
           let chosen = kept[kept.length - 1][0];
           for (const [token, weight] of kept) {
@@ -211,9 +245,24 @@ export function createGenerator(model: SerializedGenerator, temperature = 0.9, o
             }
           }
           tokens.push(chosen);
-          if (chosen === vocabulary.eos) break;
+          if (chosen === vocabulary.eos) {
+            finished = true;
+            break;
+          }
+          // Complete sentences that are not the last of their reply are followed by a space.
+          const ended = open.filter(({ count, clause }) => written === clause.length && count > index + 1);
+          if (ended.length && chosen === space) {
+            // The next sentence comes from the reply lengths the finished one belongs to.
+            index++;
+            written = 0;
+            const counts = new Set(ended.map(({ count }) => count));
+            open = [...counts].flatMap((count) => grammar.get(count)![index].map((clause) => ({ count, clause })));
+          } else {
+            open = open.filter(({ clause }) => clause[written] === chosen);
+            written++;
+          }
         }
-        if (tokens[tokens.length - 1] !== vocabulary.eos) continue;
+        if (!finished) continue;
         const sentence = vocabulary.decode(tokens.slice(1, -1));
         if (wellFormed(act, sentence)) return sentence;
       }

@@ -44,14 +44,23 @@ function people(relation?: SourceRelation) {
 const SAYING = new Set<Concept>(["speech", "question"]);
 const actConcepts = (relation: SourceRelation) =>
   new Set([...conceptCounts(relation.action.split(/\s+/), []).keys()].filter((concept) => !SAYING.has(concept)));
+/** What a whole sentence is about, apart from the saying of it. */
+const topics = (relation: SourceRelation) =>
+  new Set([...conceptCounts(relation.quote.split(/\s+/), []).keys()].filter((concept) => !SAYING.has(concept)));
+const overlap = <T>(a: Set<T>, b: Set<T>) => [...a].some((value) => b.has(value));
 /**
  * Are two relations about the same act? "때리지 않았다고 말했다" is filed as
- * something said, yet it is about hitting, so the kind alone cannot tell.
+ * something said, yet it is about hitting, so the kind alone cannot tell. And
+ * two things both filed as communication are the same act only when what was
+ * communicated matches: a phone call is not a remark about something else.
  */
 function sameAct(a: SourceRelation, b: SourceRelation) {
-  if (a.kind === b.kind && a.kind !== "other") return true;
-  const theirs = actConcepts(b);
-  return [...actConcepts(a)].some((concept) => theirs.has(concept));
+  if (a.kind === b.kind && a.kind !== "other") {
+    if (a.kind !== "communication") return true;
+    const mine = topics(a), theirs = topics(b);
+    return !mine.size || !theirs.size || overlap(mine, theirs);
+  }
+  return overlap(actConcepts(a), actConcepts(b));
 }
 
 function compare(statement: Statement, candidate: Candidate, relation: SourceRelation | undefined, lexical: number) {
@@ -78,7 +87,9 @@ function compare(statement: Statement, candidate: Candidate, relation: SourceRel
 
   const act = !!statement.relation && !!relation && sameAct(statement.relation, relation);
   // The same people at another time doing something else is a different event, not evidence of this one.
-  const related = shared.length > 0 && (act || sameAmount);
+  // Neither is the same act with someone else in the other person's place ("빌려줬다" to a different borrower).
+  const someoneElse = !!relation && mine.size >= 2 && shared.length < mine.size && theirs.size > shared.length;
+  const related = shared.length > 0 && (act || sameAmount) && !someoneElse;
 
   if (related && myAmount !== null && theirAmounts.size && !sameAmount) differs.push(`금액 다름: 자료에는 ${[...theirAmounts.values()][0]}`);
   const myDay = dayOf(statement.candidate.datetime);
@@ -100,6 +111,25 @@ function compare(statement: Statement, candidate: Candidate, relation: SourceRel
     if (denied(statement.relation!) !== denied(relation!)) differs.push("한쪽은 부인하는 내용");
   }
   return { score, agrees, differs, related };
+}
+
+/**
+ * A receipt or a transfer notice puts the names and the amount on separate
+ * lines, so no single line matches. For a short document, every person the
+ * statement names and its amount appearing anywhere is offered as a partial
+ * match, quoting the line with the amount.
+ */
+function acrossLines(statement: Statement, material: Material): Corroboration | null {
+  const amount = statement.relation?.amount ? parseWon(statement.relation.amount) : null;
+  const names = people(statement.relation);
+  if (amount === null || !names.size || material.text.length > 600) return null;
+  if (![...names].every((name) => material.text.includes(name))) return null;
+  const line = material.text.split(/\n+/).map((l) => l.trim()).find((l) => amountsIn(l).has(amount));
+  if (!line) return null;
+  return {
+    evidenceId: material.id, evidenceName: material.name, quote: line, status: "partial", score: 0.6,
+    agrees: ["인물 일치", "금액 일치"], differs: [],
+  };
 }
 
 /**
@@ -129,6 +159,7 @@ export function corroborate(statement: Statement, materials: Material[], analyse
       if (!best || score > best.score)
         best = { evidenceId: material.id, evidenceName: material.name, quote: candidate.quote, status, score: Math.round(score * 1000) / 1000, agrees, differs };
     }
+    best ??= acrossLines(statement, material);
     if (best) results.push(best);
   }
   return results.sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score);
