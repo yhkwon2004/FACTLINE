@@ -16,9 +16,9 @@ const schema = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
-    // Which engine words the reply. It is not part of the consent digest: it changes who
-    // processes the approved text, which the review screen states, not what is sent.
-    engine: z.enum(["auto", "builtin", "claude", "worker"]).optional(),
+    // Which of the project's own engines answers. It is not part of the consent digest: it does
+    // not change what is sent, and the review screen states where the approved text goes.
+    engine: z.enum(["auto", "builtin", "worker"]).optional(),
   })
   .strict()
   .refine(

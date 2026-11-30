@@ -193,10 +193,21 @@ export function conceptCounts(eojeols: string[], stems: string[]) {
   return counts;
 }
 
-/** True when an eojeol is a conjugated form of any verb the lexicon knows. */
-export function isKnownVerb(eojeol: string) {
-  return COMPILED.some((entry) => entry.verbs.some((verb) => matchVerb(eojeol, verb)));
+const KNOWN_NOUNS = new Set(COMPILED.flatMap((entry) => entry.nouns));
+/** A word the lexicon lists as a noun, e.g. 배우자, 송금, 동료. */
+export const isKnownNoun = (word: string) => KNOWN_NOUNS.has(word);
+
+/** The longest lexicon stem an eojeol is a conjugated form of, or null. */
+export function knownVerbStem(eojeol: string) {
+  let best: string | null = null;
+  for (const entry of COMPILED)
+    for (const verb of entry.verbs)
+      if ((!best || verb.length > best.length) && matchVerb(eojeol, verb)) best = verb;
+  return best;
 }
+
+/** True when an eojeol is a conjugated form of any verb the lexicon knows. */
+export const isKnownVerb = (eojeol: string) => knownVerbStem(eojeol) !== null;
 
 // ---------------------------------------------------------------------------
 // People, roles and organisations

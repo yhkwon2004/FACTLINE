@@ -6,8 +6,13 @@
  * supported surface; everything else is an implementation detail.
  */
 export { inspectText, ENGINE_NAME, ENGINE_MODEL, type InspectOptions } from "./inspect";
-export { interviewTurn, parseInterviewContext, detectIntent, followUpOptions, INTENTS, TOPIC_PROMPTS, type InterviewInput, type InterviewReply, type Intent } from "./interview";
-export { answerQuestion, questionKind, particle, timeLabel, type AnswerDocument, type GroundedAnswer, type EvidenceQuote } from "./answer";
+export {
+  interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, recordable, readDetail, INTENTS, CHIPS,
+  type InterviewInput, type InterviewReply, type Intent, type Pending, type TurnAction,
+} from "./interview";
+export { answerQuestion, questionKind, particle, timeLabel, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";
+export { corroborate, SUPPORT_LABEL, type Corroboration, type Material, type SupportStatus } from "./corroborate";
+export { actionLabel, relationLabel } from "./labels";
 export { searchLegal, reviewLegal, legalAnswer, isLegalQuestion, loadLegalCorpus, type LegalReview } from "./legal";
 export { caseBrief, briefText, type CaseBrief, type BriefEvent } from "./brief";
 export { summarize, rankSentences } from "./textrank";
@@ -16,3 +21,4 @@ export { suggestNames, findMentions } from "./mentions";
 export { parseDate } from "./dates";
 export { splitSentences } from "./text";
 export { classifyEvent, classifyIntent, classifyRelation } from "./classifiers";
+export { realize } from "./nn/generator";

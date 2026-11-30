@@ -5,6 +5,7 @@
  */
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { coreOf, missingInformation, timeLabel, type AnswerDocument } from "./answer";
+import { SUPPORT_LABEL } from "./support";
 import { ENGINE_NAME } from "./inspect";
 import { reviewLegal } from "./legal";
 import { summarize } from "./textrank";
@@ -17,6 +18,10 @@ export type BriefEvent = {
   location?: string | null;
   basis?: string;
   evidenceName?: string;
+  /** Filed from the user's own words in the conversation rather than from a document. */
+  textOnly?: boolean;
+  /** Files linked to the record as backing, and how each compared with it. */
+  supports?: Array<{ name: string; label: string }>;
 };
 export type CaseBrief = {
   title: string;
@@ -49,7 +54,10 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
       relation ? POLARITY_NOTE[relation.polarity] : "",
       event.basis ?? "",
       event.location ?? "",
-      event.evidenceName ? "근거 · " + event.evidenceName : "",
+      event.textOnly ? "글 기록" : event.evidenceName ? "근거 · " + event.evidenceName : "",
+      event.supports?.length
+        ? "연결 자료 · " + event.supports.map((s) => `${s.name}(${s.label})`).join(", ")
+        : event.textOnly ? "근거 자료 미연결" : "",
     ].filter(Boolean);
     return {
       when: timeLabel({ datetime: event.datetime, isApproximateTime: event.approximate, approximateTimeText: null, dateSource: undefined }),
@@ -73,7 +81,14 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
       core: coreOf(candidate.quote),
     })),
   );
-  const gaps = missingInformation(rows).slice(0, 8).map((g) => `${g.label} — ${g.detail}: ‘${g.row.core}’`);
+  // A record that rests on words alone is the first thing to settle before a consultation.
+  const unbacked = ordered.filter((e) => e.textOnly && !e.supports?.length);
+  const differing = ordered.filter((e) => e.supports?.some((s) => s.label === SUPPORT_LABEL.conflict));
+  const gaps = [
+    ...unbacked.slice(0, 4).map((e) => `근거 자료 미연결 — 글 기록만 있어요: ‘${coreOf(e.quote)}’`),
+    ...differing.slice(0, 2).map((e) => `자료와 다른 부분 — 원본을 확인해 주세요: ‘${coreOf(e.quote)}’`),
+    ...missingInformation(rows).map((g) => `${g.label} — ${g.detail}: ‘${g.row.core}’`),
+  ].slice(0, 8);
 
   const allText = documents.map((d) => d.text).join("\n");
   const highlights = summarize(allText, 3).map((s) => s.text);
@@ -88,8 +103,11 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
       : dated.length === 1
         ? timeLabel({ datetime: dated[0].datetime, isApproximateTime: false, approximateTimeText: null, dateSource: undefined })
         : "";
+  const backed = events.filter((e) => e.supports?.length).length;
   const overview = events.length
-    ? `확인한 문장 ${events.length}개${span ? ` · ${span}` : ""}${people.length ? ` · 등장 인물 ${people.map((p) => p.name).join(", ")}` : ""}`
+    ? `확인한 문장 ${events.length}개${span ? ` · ${span}` : ""}${people.length ? ` · 등장 인물 ${people.map((p) => p.name).join(", ")}` : ""}${
+        unbacked.length || backed ? ` · 근거 자료 연결 ${backed}개, 글 기록만 ${unbacked.length}개` : ""
+      }`
     : documents.length
       ? `자료 ${documents.length}개를 분석했어요. 타임라인에 넣을 문장을 확인하면 시간순 요약이 만들어져요.`
       : "아직 자료가 없어요.";

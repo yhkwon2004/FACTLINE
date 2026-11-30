@@ -15,20 +15,16 @@ npm run start
 
 브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 관계·시점 분석, 대화, 질문, 법률 근거 검색은 브라우저의 내장 엔진이 처리하므로 Python이나 API 키 없이 내 자료에도 바로 쓸 수 있습니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
 
-## 확장 AI 켜기 · Claude (선택)
+## 외부 AI 서비스 없이 동작합니다
 
-서버 환경에 `ANTHROPIC_API_KEY`를 설정하면 사건 화면에 **확장 AI · Claude 연결됨**이 표시되고, 사용자가 가릴 표현을 확인해 승인한 익명 본문에 한해 Claude가 답변 문장을 만듭니다. 키는 서버에서만 읽으며 브라우저로 전달되지 않습니다. 키가 없거나 호출이 실패하면 같은 요청을 내장 엔진이 처리합니다.
+분석·대화·법률 검색·자료 대조는 모두 이 저장소의 코드와 가중치로 실행합니다. 외부 AI API 키는 필요하지 않고, 설정할 곳도 없습니다. 선택 사항인 분석 PC(아래 ‘분석 PC 연결’)도 운영자가 직접 설치한 Python 분석기이며, 연결했을 때에만 자료 질문의 답변 작성에 쓰입니다.
 
 | 변수 | 기본값 | 뜻 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | 없음 | 있으면 확장 AI 사용. Vercel에는 Production 환경 변수로 등록합니다. |
-| `EUMLOG_LLM_MODEL` | `claude-opus-5-5` | 답변에 쓸 모델 ID |
-| `EUMLOG_LLM_EFFORT` | `low` | `low`·`medium`·`high`. 높을수록 느리고 비용이 늘어납니다. |
-| `EUMLOG_LLM` | — | `off`이면 키가 있어도 확장 AI를 쓰지 않습니다. |
-| `EUMLOG_LLM_BURST` / `EUMLOG_LLM_PER_MINUTE` | 20 / 4 | 사용자 한 명의 요청 한도와 분당 회복량. 접속 주소 기준으로는 그 두 배입니다. |
-| `EUMLOG_LLM_GLOBAL_BURST` / `EUMLOG_LLM_GLOBAL_PER_MINUTE` | 120 / 60 | 서버 인스턴스 하나의 전체 한도 |
+| `EUMLOG_WORKER_BURST` / `EUMLOG_WORKER_PER_MINUTE` | 20 / 4 | 연결 PC 분석기에 대한 사용자 한 명의 요청 한도와 분당 회복량. 접속 주소 기준으로는 그 두 배입니다. |
+| `EUMLOG_WORKER_GLOBAL_BURST` / `EUMLOG_WORKER_GLOBAL_PER_MINUTE` | 60 / 30 | 서버 인스턴스 하나의 전체 한도 |
 
-한도는 서버 인스턴스의 메모리에서 계산하므로 여러 인스턴스가 뜨는 환경에서는 인스턴스마다 적용됩니다. 게스트도 확장 AI를 쓸 수 있으니 Anthropic Console에서 월 지출 한도를 함께 설정하세요. 한도를 넘은 요청은 오류 없이 내장 엔진이 처리합니다.
+한도는 서버 인스턴스의 메모리에서 계산하므로 여러 인스턴스가 뜨는 환경에서는 인스턴스마다 적용됩니다. 한도를 넘거나 분석 PC가 응답하지 않는 요청은 오류 없이 내장 엔진이 처리합니다.
 
 ## 내장 엔진 다시 학습하기
 
@@ -37,6 +33,15 @@ npm run ai:engine
 ```
 
 `ai/data`의 합성 감독 데이터로 사건·관계·발화 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 평가 기록을 씁니다. 몇 초 안에 끝나며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요.
+
+대화 도우미의 언어 모델은 따로 학습합니다.
+
+```powershell
+npm run ai:generator
+```
+
+`src/domain/ai/nn/utterances.ts`의 안내 문장으로 트랜스포머를 처음부터 학습해 `src/domain/ai/models/generator.json`(int8 가중치)과 `ai/training/generator-run.json`(손실 곡선·표본 평가)을 씁니다. CPU에서 5분 정도 걸리고 같은 문장과 시드에서 같은 가중치가 나옵니다. 안내 문장을 고치면 가중치의 말뭉치 해시가 맞지 않아 모델을 쓰지 않고 사람이 쓴 문장으로 답하므로, 문장을 고친 뒤에는 반드시 다시 실행하세요. 생성 검증 규칙만 고쳤다면 `EVAL_ONLY=1`을 붙여 평가만 다시 합니다.
+
 
 ## 익명 본문을 분석할 PC 준비하기 (선택)
 
@@ -63,7 +68,7 @@ node scripts/python.mjs download_dialogue.py
 | `ACCOUNT_HASH_KEY` | 선택적 계정 검색용 장기 키. 없으면 ENCRYPTION_KEY, 다음으로 JWT_SECRET을 사용합니다. 프로필 생성 후 이 값을 임의 교체하면 가명 계정과의 대응을 잃습니다. |
 | `FACTLINE_STORAGE_MODE`, `BLOB_READ_WRITE_TOKEN` | 계정·운영 상태 및 구버전 사본용 local 또는 private Blob. 토큰은 서버에서만 사용합니다. |
 | `AI_WORKER_TOKEN`, `LOCAL_PYTHON` | 웹·분석 PC의 브리지 자격 증명, 로컬 가상환경 경로 재지정. |
-| `ANTHROPIC_API_KEY`, `EUMLOG_LLM_*` | 선택. 확장 AI(Claude) 사용과 요청 한도. 위 ‘확장 AI 켜기’ 참고. |
+| `EUMLOG_WORKER_*` | 선택. 연결 PC 분석기의 요청 한도. 위 표 참고. |
 | `PRIVACY_MODE` | 기본값은 기기 보관. 이전 동작을 활성화하는 `legacy`는 원본을 기기에만 보관해야 하는 배포에 설정하지 않습니다. |
 
 ```powershell
@@ -92,4 +97,4 @@ node --env-file=.env.local --import tsx scripts/check-private.mjs
 
 ## 저장·분석 한도
 
-파일당 20MB, 녹음 20분, PDF 80쪽·스캔 12쪽입니다. 추출 본문은 대략 6만 자까지이며 익명 분석 요청은 본문 2만 자, 질문 1천 자까지 받습니다. 관계 후보는 첫 90문장 범위에서 추출합니다. 자동 관계도는 최근 자료 12개·관계 36개를 대상으로 그립니다. 기기 전체 백업은 암호화 JSON 100MB까지입니다. 브라우저 공간·코덱·성능은 기기마다 다릅니다. 확장 AI나 연결 PC가 중단되면 내장 엔진이 대신 답합니다. 서버 지속 큐, 상시 GPU, 여러 기기 간 자동 원본 복제는 제공하지 않습니다.
+파일당 20MB, 녹음 20분, PDF 80쪽·스캔 12쪽입니다. 추출 본문은 대략 6만 자까지이며 익명 분석 요청은 본문 2만 자, 질문 1천 자까지 받습니다. 관계 후보는 첫 90문장 범위에서 추출합니다. 자동 관계도는 최근 자료 12개·관계 36개를 대상으로 그립니다. 기기 전체 백업은 암호화 JSON 100MB까지입니다. 브라우저 공간·코덱·성능은 기기마다 다릅니다. 연결 PC가 중단되면 내장 엔진이 대신 답합니다. 서버 지속 큐, 상시 GPU, 여러 기기 간 자동 원본 복제는 제공하지 않습니다.

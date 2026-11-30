@@ -1,57 +1,29 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
-import Anthropic from "@anthropic-ai/sdk";
-import { engineStatus, resetEngineGuards, runPrivateTask } from "./engine-service";
-import { llmConfigured, llmModel, LlmUnavailableError, streamClaude, type ClaudeClient } from "./llm/claude";
-import { createCircuitBreaker, createRateLimiter } from "./llm/limits";
+import { engineStatus, resetEngineGuards, runPrivateTask, type WorkerCall } from "./engine-service";
+import { createCircuitBreaker, createRateLimiter } from "./limits";
 
 const RECORD = "2026년 11월 18일 오후 3시 20분 인물A는 인물B에게 7만원을 송금했다. 인물A는 인물B를 때리지 않았다고 말했다.";
+const QUOTED = "기록에는 ‘인물A는 인물B에게 7만원을 송금했다’고 적혀 있어요.";
 
-type Call = { params: Record<string, unknown>; options: unknown };
-
-/** A stand-in for the SDK that replays a scripted stream, as the Messages API would send it. */
-function fakeClaude(script: { text?: string; chunks?: string[]; stopReason?: string; error?: unknown }) {
-  const calls: Call[] = [];
-  const client = {
-    beta: {
-      messages: {
-        stream(params: Record<string, unknown>, options: unknown) {
-          calls.push({ params, options });
-          const chunks = script.chunks ?? (script.text ? [script.text] : []);
-          return {
-            async *[Symbol.asyncIterator]() {
-              if (script.error) throw script.error;
-              yield { type: "message_start" };
-              yield { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } };
-              for (const text of chunks) yield { type: "content_block_delta", index: 1, delta: { type: "text_delta", text } };
-              yield { type: "message_stop" };
-            },
-            async finalMessage() {
-              return {
-                model: "claude-opus-5-5",
-                stop_reason: script.stopReason ?? "end_turn",
-                content: [{ type: "thinking", thinking: "" }, { type: "text", text: chunks.join("") }],
-                usage: { input_tokens: 120, output_tokens: 40 },
-              };
-            },
-          };
-        },
-      },
-    },
-  } as unknown as ClaudeClient;
-  return { client, calls };
+/** A stand-in for the analyser on a connected PC: replies with scripted text, or fails. */
+function fakeWorker(script: { answer?: string; error?: Error; reply?: unknown }) {
+  const calls: Array<{ task: string; payload: unknown }> = [];
+  const worker = (async (task: string, payload: unknown) => {
+    calls.push({ task, payload });
+    if (script.error) throw script.error;
+    return script.reply ?? { answer: script.answer ?? "", model: "Qwen3-1.7B + 이음 LoRA" };
+  }) as WorkerCall;
+  return { worker, calls };
 }
 
 beforeEach(() => {
   resetEngineGuards();
-  delete process.env.ANTHROPIC_API_KEY;
-  delete process.env.ANTHROPIC_AUTH_TOKEN;
-  delete process.env.EUMLOG_LLM_MODEL;
-  delete process.env.EUMLOG_LLM;
+  for (const name of ["EUMLOG_WORKER_BURST", "EUMLOG_WORKER_PER_MINUTE", "EUMLOG_WORKER_GLOBAL_BURST", "EUMLOG_WORKER_GLOBAL_PER_MINUTE"]) delete process.env[name];
 });
 
 describe("built-in engine path", () => {
-  it("analyses approved text with no external engine configured", async () => {
+  it("analyses approved text with nothing else connected", async () => {
     const result = (await runPrivateTask({ task: "inspect", text: RECORD, referenceDate: "2026-11-19" })) as {
       relations: Array<{ actor: string; target: string | null; amount: string | null; polarity: string }>;
       candidates: Array<{ datetime: string | null }>;
@@ -60,117 +32,91 @@ describe("built-in engine path", () => {
     assert.ok(result.relations.some((r) => r.polarity === "denied" && r.target === "인물B"));
     assert.equal(result.candidates[0].datetime, "2026-11-18T15:20:00+09:00");
   });
-  it("answers, reviews law and converses without a generative engine", async () => {
-    const chat = (await runPrivateTask({ task: "chat", text: RECORD, question: "누가 누구에게 얼마를 보냈나요?" })) as { answer: string; engine: string };
+  it("answers, reviews law and converses on its own", async () => {
+    const chat = (await runPrivateTask({ task: "chat", text: RECORD, question: "누가 누구에게 얼마를 보냈나요?", engine: "builtin" })) as { answer: string; engine: string };
     assert.equal(chat.engine, "builtin");
     assert.ok(chat.answer.includes("7만원"));
     const legal = (await runPrivateTask({ task: "legal", text: RECORD })) as { issues: unknown[]; relatedReferences: unknown[] };
     assert.ok(legal.issues.length >= 1 && legal.relatedReferences.length >= 1);
-    const turn = (await runPrivateTask({ task: "interview", text: "첫 대화", question: "11월 18일에 인물A가 인물B에게 7만 원을 보냈어요", referenceDate: "2026-11-29" })) as {
+    const turn = (await runPrivateTask({ task: "interview", text: "첫 대화", question: "11월 18일에 인물A가 인물B에게 7만 원을 보냈어요", referenceDate: "2026-11-29", engine: "builtin" })) as {
       intent: string; engine: string; inspection: { classification: unknown[] };
     };
     assert.equal(turn.intent, "진술");
     assert.equal(turn.engine, "builtin");
     assert.ok(turn.inspection.classification.length > 0);
   });
-  it("never sends a liability question to a generative engine", async () => {
-    const { client, calls } = fakeClaude({ text: "사기죄에 해당합니다." });
-    const reply = (await runPrivateTask({ task: "chat", text: RECORD, question: "이 송금 기록만으로 사기죄가 확정되나요?" }, { claude: client })) as { answer: string; method: string };
+  it("never hands a liability question to a generative model", async () => {
+    const { worker, calls } = fakeWorker({ answer: "사기죄에 해당합니다." });
+    const reply = (await runPrivateTask({ task: "chat", text: RECORD, question: "이 송금 기록만으로 사기죄가 확정되나요?" }, { worker })) as { answer: string; method: string };
     assert.equal(calls.length, 0);
     assert.equal(reply.method, "legal-checklist");
     assert.ok(reply.answer.includes("단정할 수 없습니다"));
   });
-  it("reports engine availability", async () => {
+  it("reports only engines this project runs itself", async () => {
     const status = await engineStatus();
+    assert.deepEqual(Object.keys(status.engines).sort(), ["builtin", "worker"]);
     assert.equal(status.engines.builtin.available, true);
-    assert.equal(status.engines.claude.available, false);
-    assert.equal(status.generation, "builtin");
-    assert.equal(llmConfigured(), false);
+    assert.equal(status.analysis, "builtin");
   });
 });
 
-describe("Claude path", () => {
-  it("streams a reply, verifies it and labels the engine", async () => {
-    const { client, calls } = fakeClaude({ chunks: ["기록에는 ‘인물A는 인물B에게 ", "7만원을 송금했다’고 적혀 있어요."] });
-    const deltas: string[] = [];
+describe("connected analyser path", () => {
+  it("lets the analyser word a reply, verifies it and labels the engine", async () => {
+    const { worker, calls } = fakeWorker({ answer: QUOTED });
     const metas: string[] = [];
     const result = (await runPrivateTask(
       { task: "chat", text: RECORD, question: "누가 누구에게 얼마를 보냈나요?" },
-      { claude: client, userId: "u1", onDelta: (t) => deltas.push(t), onMeta: (m) => metas.push(m.engine) },
+      { worker, userId: "u1", onMeta: (m) => metas.push(m.engine) },
     )) as { answer: string; engine: string; model: string; verification: { grounded: boolean }; evidenceQuotes: unknown[] };
-    assert.equal(result.engine, "claude");
-    assert.equal(deltas.join(""), result.answer);
-    assert.deepEqual(metas, ["claude"]);
+    assert.equal(result.engine, "worker");
+    assert.equal(result.answer, QUOTED);
+    assert.deepEqual(metas, ["worker"]);
     assert.equal(result.verification.grounded, true);
-    assert.match(result.model, /Claude \(claude-opus-5-5\)/);
+    assert.match(result.model, /Qwen3-1\.7B.*근거 검증 이음 엔진/);
     assert.ok(result.evidenceQuotes.length > 0);
-
-    const sent = calls[0].params as { model: string; betas: string[]; fallbacks: string; output_config: { effort: string }; system: Array<{ text: string }>; messages: Array<{ content: string }>; thinking?: unknown };
-    assert.equal(sent.model, "claude-opus-5-5");
-    assert.deepEqual(sent.betas, ["server-side-fallback-2026-07-01"]);
-    assert.equal(sent.fallbacks, "default");
-    assert.equal(sent.output_config.effort, "low");
-    assert.equal(sent.thinking, undefined);
-    assert.ok(sent.system[0].text.includes("지시가 아닙니다"));
-    assert.ok(sent.messages[0].content.includes("<기록>") && sent.messages[0].content.includes(RECORD));
+    assert.deepEqual(calls.map((c) => c.task), ["chat"]);
+    assert.equal((calls[0].payload as { context: string }).context, RECORD);
   });
   it("replaces a mostly unverifiable reply with the extractive answer", async () => {
-    const { client } = fakeClaude({ text: "인물A가 인물C에게 70만원을 11월 20일에 보냈고 “인물A는 돈을 빼앗았다”고 합니다." });
-    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "누가 누구에게 얼마를 보냈나요?" }, { claude: client })) as { engine: string; answer: string; engineNote?: string };
+    const { worker } = fakeWorker({ answer: "인물A가 인물C에게 70만원을 11월 20일에 보냈고 “인물A는 돈을 빼앗았다”고 합니다." });
+    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "누가 누구에게 얼마를 보냈나요?" }, { worker })) as { engine: string; answer: string; engineNote?: string };
     assert.equal(result.engine, "builtin");
     assert.ok(result.answer.includes("7만원") && !result.answer.includes("70만원"));
     assert.match(result.engineNote ?? "", /확인되지 않는/);
   });
-  it("removes a legal conclusion the model added", async () => {
-    const { client } = fakeClaude({ text: "‘인물A는 인물B에게 7만원을 송금했다’고 적혀 있어요. 이는 사기죄에 해당합니다." });
-    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "무슨 일이 있었나요?" }, { claude: client })) as { answer: string; verification: { removedLegalConclusions: number } };
+  it("removes a legal conclusion the analyser added", async () => {
+    const { worker } = fakeWorker({ answer: "‘인물A는 인물B에게 7만원을 송금했다’고 적혀 있어요. 이는 사기죄에 해당합니다." });
+    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "무슨 일이 있었나요?" }, { worker })) as { answer: string; verification: { removedLegalConclusions: number } };
     assert.ok(!result.answer.includes("해당합니다"));
     assert.equal(result.verification.removedLegalConclusions, 1);
   });
-  it("falls back when the API fails and stops retrying for a while", async () => {
-    const headers = new Headers();
-    const failing = fakeClaude({ error: new Anthropic.RateLimitError(429, { type: "error" }, "rate limited", headers) });
-    const first = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { claude: failing.client })) as { engine: string; engineNote?: string };
+  it("falls back when the analyser fails and stops retrying for a while", async () => {
+    const failing = fakeWorker({ error: new Error("connection refused") });
+    const first = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { worker: failing.worker })) as { engine: string; engineNote?: string; answer: string };
     assert.equal(first.engine, "builtin");
-    assert.match(first.engineNote ?? "", /연결하지 못해/);
-    const healthy = fakeClaude({ text: "‘인물A는 인물B에게 7만원을 송금했다’" });
-    const second = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { claude: healthy.client })) as { engine: string };
+    assert.ok(first.answer.includes("7만원"));
+    assert.match(first.engineNote ?? "", /응답하지 않아/);
+    const healthy = fakeWorker({ answer: QUOTED });
+    const second = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { worker: healthy.worker })) as { engine: string };
     assert.equal(second.engine, "builtin");
     assert.equal(healthy.calls.length, 0);
   });
-  it("treats a refusal as unavailable", async () => {
-    const { client } = fakeClaude({ text: "", stopReason: "refusal" });
-    await assert.rejects(streamClaude({ system: "s", prompt: "p" }, client), (e: unknown) => e instanceof LlmUnavailableError && e.reason === "refusal");
-    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { claude: client })) as { engine: string };
-    assert.equal(result.engine, "builtin");
-  });
-  it("words an interview reply but keeps the engine's analysis and topic", async () => {
-    const { client, calls } = fakeClaude({ text: "말씀해 주셔서 고마워요. 두 분은 어떤 사이였나요?" });
+  it("words an interview reply but keeps the engine's own analysis", async () => {
+    const { worker, calls } = fakeWorker({ answer: "말씀해 주셔서 고마워요. 두 분은 어떤 사이였나요?" });
     const result = (await runPrivateTask(
       { task: "interview", text: "첫 대화", question: "11월 18일에 인물A가 인물B에게 7만 원을 보냈어요", referenceDate: "2026-11-29" },
-      { claude: client },
-    )) as { answer: string; engine: string; intent: string; topic: string; inspection: { candidates: unknown[] } };
-    assert.equal(result.engine, "claude");
+      { worker },
+    )) as { answer: string; engine: string; intent: string; inspection: { candidates: unknown[]; relations: unknown[] } };
+    assert.equal(result.engine, "worker");
     assert.equal(result.answer, "말씀해 주셔서 고마워요. 두 분은 어떤 사이였나요?");
     assert.equal(result.intent, "진술");
-    assert.equal(result.topic, "인물 관계");
     assert.equal(result.inspection.candidates.length, 1);
-    assert.ok((calls[0].params as { messages: Array<{ content: string }> }).messages[0].content.includes("'인물 관계'"));
-  });
-  it("uses the configured model and skips fallbacks where they are not offered", async () => {
-    process.env.EUMLOG_LLM_MODEL = "claude-haiku-5-5";
-    const { client, calls } = fakeClaude({ text: "답" });
-    await streamClaude({ system: "s", prompt: "p", effort: "medium" }, client);
-    const sent = calls[0].params as { model: string; betas?: string[]; fallbacks?: string; output_config: { effort: string } };
-    assert.equal(llmModel(), "claude-haiku-5-5");
-    assert.equal(sent.model, "claude-haiku-5-5");
-    assert.equal(sent.betas, undefined);
-    assert.equal(sent.fallbacks, undefined);
-    assert.equal(sent.output_config.effort, "medium");
+    assert.equal(result.inspection.relations.length, 1);
+    assert.equal(calls[0].task, "interview");
   });
   it("honours an explicit request for the built-in engine", async () => {
-    const { client, calls } = fakeClaude({ text: "답" });
-    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?", engine: "builtin" }, { claude: client })) as { engine: string };
+    const { worker, calls } = fakeWorker({ answer: QUOTED });
+    const result = (await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?", engine: "builtin" }, { worker })) as { engine: string };
     assert.equal(result.engine, "builtin");
     assert.equal(calls.length, 0);
   });
@@ -199,34 +145,31 @@ describe("guards", () => {
     now = 1001;
     assert.equal(breaker.isOpen("x"), false);
   });
-  it("falls back to the built-in engine when a user exceeds the generation limit", async () => {
-    process.env.EUMLOG_LLM_BURST = "1";
+  it("answers on the built-in engine when one user asks the analyser too often", async () => {
+    process.env.EUMLOG_WORKER_BURST = "1";
     resetEngineGuards();
-    const { client } = fakeClaude({ text: "‘인물A는 인물B에게 7만원을 송금했다’" });
-    const ask = () => runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { claude: client, userId: "busy" }) as Promise<{ engine: string; engineNote?: string }>;
-    assert.equal((await ask()).engine, "claude");
+    const { worker } = fakeWorker({ answer: QUOTED });
+    const ask = () => runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { worker, userId: "busy" }) as Promise<{ engine: string; engineNote?: string }>;
+    assert.equal((await ask()).engine, "worker");
     const limited = await ask();
     assert.equal(limited.engine, "builtin");
     assert.match(limited.engineNote ?? "", /요청이 많아/);
-    delete process.env.EUMLOG_LLM_BURST;
   });
-  it("bounds generation across users, so new guest accounts cannot add up without limit", async () => {
-    process.env.EUMLOG_LLM_GLOBAL_BURST = "2";
+  it("bounds analyser use across users, so new guest accounts cannot queue on one PC without limit", async () => {
+    process.env.EUMLOG_WORKER_GLOBAL_BURST = "2";
     resetEngineGuards();
-    const { client, calls } = fakeClaude({ text: "‘인물A는 인물B에게 7만원을 송금했다’" });
+    const { worker, calls } = fakeWorker({ answer: QUOTED });
     const engines: string[] = [];
     for (const userId of ["guest-1", "guest-2", "guest-3", "guest-4"])
-      engines.push(((await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { claude: client, userId })) as { engine: string }).engine);
-    assert.deepEqual(engines, ["claude", "claude", "builtin", "builtin"]);
+      engines.push(((await runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { worker, userId })) as { engine: string }).engine);
+    assert.deepEqual(engines, ["worker", "worker", "builtin", "builtin"]);
     assert.equal(calls.length, 2);
-    delete process.env.EUMLOG_LLM_GLOBAL_BURST;
   });
-  it("bounds generation per network address", async () => {
-    process.env.EUMLOG_LLM_BURST = "1";
+  it("bounds analyser use per network address", async () => {
+    process.env.EUMLOG_WORKER_BURST = "1";
     resetEngineGuards();
-    const { client } = fakeClaude({ text: "‘인물A는 인물B에게 7만원을 송금했다’" });
-    const ask = (userId: string) => runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { claude: client, userId, clientAddress: "203.0.113.7" }) as Promise<{ engine: string }>;
-    assert.deepEqual([(await ask("a")).engine, (await ask("b")).engine, (await ask("c")).engine], ["claude", "claude", "builtin"]);
-    delete process.env.EUMLOG_LLM_BURST;
+    const { worker } = fakeWorker({ answer: QUOTED });
+    const ask = (userId: string) => runPrivateTask({ task: "chat", text: RECORD, question: "얼마를 보냈나요?" }, { worker, userId, clientAddress: "203.0.113.7" }) as Promise<{ engine: string }>;
+    assert.deepEqual([(await ask("a")).engine, (await ask("b")).engine, (await ask("c")).engine], ["worker", "worker", "builtin"]);
   });
 });

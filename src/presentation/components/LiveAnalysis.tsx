@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Cpu, Send } from "lucide-react";
+import { relationLabel } from "../../domain/ai/labels";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { Button, Textarea } from "./UI";
@@ -95,7 +96,7 @@ export function LiveAnalysis() {
                       : "시점 미확인"}
                     {c.location ? " · " + c.location : ""}
                     {relation
-                      ? ` · ${polarity[relation.polarity]} · ${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relation.typeLabel}${relation.amount ? " · " + relation.amount : ""}`
+                      ? ` · ${polarity[relation.polarity]} · ${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relationLabel(relation)}${relation.amount ? " · " + relation.amount : ""} · ${relation.typeLabel}`
                       : " · 인물 관계 미확인"}
                   </p>
                 </li>

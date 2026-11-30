@@ -26,11 +26,12 @@ export const RELATION_MODEL = "이음 엔진 v1 · 자체 관계 분류기 + 조
 const UNIT = "(?:억|천만|백만|십만|만|천|백)";
 /**
  * 5만원, 7만 원, 50,000원, 5만 5천원, 삼십만 원. A bare numeral before 원 (사원, 구원) is
- * not an amount. Each alternative can match a run of digits or units in exactly one
+ * not an amount. A number may follow a comma that separates fields ("이서연,300000원")
+ * but not one that groups digits ("1,300,000원" is not read from its middle). Each alternative can match a run of digits or units in exactly one
  * way, so a long run without 원 fails in linear time instead of backtracking.
  */
 export const AMOUNT_SOURCE =
-  `(?<![\\d,.])\\d[\\d,.]*(?!\\d)(?:\\s*${UNIT})?(?:\\s*\\d[\\d,.]*(?!\\d)\\s*${UNIT})*\\s*원` +
+  `(?<![\\d.])(?<!\\d,)\\d[\\d,.]*(?!\\d)(?:\\s*${UNIT})?(?:\\s*\\d[\\d,.]*(?!\\d)\\s*${UNIT})*\\s*원` +
   `|(?<![가-힣])(?:[일이삼사오육칠팔구]?[십백천만억]\\s*)+원`;
 const AMOUNT = new RegExp(AMOUNT_SOURCE);
 

@@ -45,13 +45,14 @@ import {
   confirmCandidate,
   knowledgeSources,
   caseScenes,
+  isChatRecord,
   type DeviceState,
   type DeviceCase,
   type DeviceEvidence,
 } from "../../domain/services/DeviceWorkspaceState";
 import { anonymize } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
-import { caseTimeLabel, consultationRecord, indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
+import { caseTimeLabel, consultationRecord, dayOnlyEvent, indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
 import {
   diagramSchema,
@@ -65,7 +66,8 @@ import { digest, engineStatus, privateStream, type EngineStatus, type Verificati
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
-import { caseKnownNames, pendingAnalysis } from "./case-ai";
+import { caseKnownNames, eventBacking, eventSupports, pendingAnalysis } from "./case-ai";
+import { TimelineSupports } from "./TimelineSupports";
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(
       new Blob([JSON.stringify(value)], { type: "application/json" }),
@@ -545,7 +547,7 @@ function PhoneCase({item}:{item:DeviceCase}) {
     <h1>{item.title}</h1><p className="device-help">자료 {item.evidence.length} · 확인한 기록 {item.events.length}</p>
     <Link href={base+"/evidence#capture"} className="phone-record"><Mic/><span>자료 기록하기<small>녹음 · 메모 · 파일</small></span><Plus size={20}/></Link>
     <h2>사건 살펴보기</h2><nav className="phone-case-menu" aria-label="사건 살펴보기">
-    {([["conversation","대화로 정리","AI와 한 문장씩"],["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
+    {([["conversation","대화로 정리","말하면 기록 · 자료 연결"],["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
       <Link href={base+"/"+slug} key={slug}><span>{title}<small>{hint}</small></span><ArrowRight size={16}/></Link>)}</nav>
   </section>;
 }
@@ -764,6 +766,8 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
               location: v.location,
               basis: v.basis,
               evidenceName: item.evidence.find((f) => f.id === v.evidenceId)?.name,
+              textOnly: item.evidence.some((f) => f.id === v.evidenceId && isChatRecord(item, f)),
+              supports: eventSupports(item, v).map((link) => ({ name: link.name, label: link.label })),
             })),
             documents: item.evidence
               .filter((f) => f.text)
@@ -887,16 +891,10 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     const restore = (text: string) => text.replace(/인물Q*[A-Z]\d*/g, (token) => aliases.get(token) ?? token);
     // The question shares the record's aliases only when it was masked with the same list.
     const sameAliases = asked.mappings.every((m) => redacted.mappings.some((r) => r.token === m.token && r.original === m.original));
-    setBusy("승인한 익명 자료를 확장 AI로 보내는 중…");
-    setResult({ kind: "answer", engine: engines?.generation ?? "claude", answer: "", model: "작성 중…", quotes: [], streaming: true });
+    setBusy("승인한 익명 자료를 연결 PC 분석기로 보내는 중…");
+    setResult({ kind: "answer", engine: "worker", answer: "", model: "작성 중…", quotes: [], streaming: true });
     try {
-      let drafted = "";
-      const data = (await privateStream("chat", review, sameAliases ? asked.text : question, e.date, {
-        onDelta: (text) => {
-          drafted += text;
-          setResult((current) => (current?.kind === "answer" ? { ...current, answer: restore(drafted) } : current));
-        },
-      })) as { answer: string; model: string; engine?: string; engineNote?: string; verification?: Verification; evidenceQuotes?: Array<{ text: string }> };
+      const data = (await privateStream("chat", review, sameAliases ? asked.text : question, e.date)) as { answer: string; model: string; engine?: string; engineNote?: string; verification?: Verification; evidenceQuotes?: Array<{ text: string }> };
       setResult({
         kind: "answer",
         engine: data.engine ?? "builtin",
@@ -952,21 +950,19 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           <p>
             {item.isDemo
               ? "합성 시연 자료 · 실제 사건이 아닙니다"
-              : "원본과 분석은 이 기기에서 · 확장 AI는 승인한 익명 자료만"}
+              : "원본과 분석은 모두 이 기기에서 · 외부 AI 서비스로 보내지 않아요"}
           </p>
           <p className="device-engines" aria-label="사용 중인 AI 엔진">
             <span>
               <Cpu size={13} aria-hidden="true" />
-              내장 엔진 · 기기 실행
+              자체 AI · 기기에서 실행
             </span>
-            <span data-off={!engines || engines.generation === "builtin"}>
-              <Sparkles size={13} aria-hidden="true" />
-              {engines?.generation === "claude"
-                ? "확장 AI · Claude 연결됨"
-                : engines?.generation === "worker"
-                  ? "확장 AI · PC 분석기 연결됨"
-                  : "확장 AI · 꺼짐"}
-            </span>
+            {engines?.generation === "worker" && (
+              <span>
+                <Sparkles size={13} aria-hidden="true" />
+                연결 PC 분석기 · 연결됨
+              </span>
+            )}
           </p>
         </div>
         <button
@@ -1073,9 +1069,9 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           <div className="my-6 space-y-4">
             {index.timeline.map((v) => (
               <p key={v.id}>
-                {caseTimeLabel(v.datetime,reviewedRows.get(v.id)?.dayOnly)}{v.approximate && v.datetime ? " · 대략" : ""}{" "}
+                {caseTimeLabel(v.datetime,reviewedRows.get(v.id)?.dayOnly || dayOnlyEvent(v))}{v.approximate && v.datetime ? " · 대략" : ""}{" "}
                 · {v.quote}
-                <small className="block text-slate-600">근거 · {item.evidence.find(f=>f.id===v.evidenceId)?.name ?? "원본 확인 필요"}{v.location ? " · "+v.location : ""} · {v.basis ?? "알게 된 경위 미확인"}</small>
+                <small className="block text-slate-600">{eventBacking(item, v)}{v.location ? " · "+v.location : ""} · {v.basis ?? "알게 된 경위 미확인"}</small>
                 {!!reviewedRows.get(v.id)?.missing.length && <small className="block text-slate-600">상담에서 확인 · {reviewedRows.get(v.id)!.missing.join(", ")}</small>}
               </p>
             ))}
@@ -1437,7 +1433,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                       <details className="privacy-review">
                         <summary>
                           <Sparkles size={15} aria-hidden="true" />
-                          확장 AI로 더 자연스럽게 답 받기 · {engines.generation === "claude" ? "Claude" : "연결 PC 분석기"}
+                          연결 PC 분석기로 답 받기 (선택)
                         </summary>
                         <h3>보내기 전, 가릴 정보 확인</h3>
                         <Field label="이름·주소·민감 내용 · 한 줄에 하나">
@@ -1473,15 +1469,14 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                             onChange={(ev) => setApproved(ev.target.checked)}
                           />
                           <span>
-                            위 익명 본문과 질문을{" "}
-                            {engines.generation === "claude" ? "Anthropic의 Claude API" : "연결된 PC 분석기"}로
-                            보내 답변을 받는 데 동의합니다.
+                            위 익명 본문과 질문을 운영자가 연결한 PC 분석기로 보내 답변을 받는 데
+                            동의합니다.
                           </span>
                         </label>
                         <div className="flex flex-wrap gap-2">
                           <Button disabled={!approved || !!busy || !question.trim() || review.length > 20000} onClick={() => void askExtended()}>
                             <Sparkles size={16} />
-                            확장 AI에 질문하기
+                            PC 분석기에 질문하기
                           </Button>
                         </div>
                       </details>
@@ -1530,7 +1525,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   <div className="device-answer" aria-live="polite">
                     <h3>
                       {result.engine === "builtin" ? <Cpu size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
-                      {result.kind === "legal" ? "법률 확인 목록" : result.engine === "builtin" ? "기기에서 찾은 답" : "확장 AI 초안"}
+                      {result.kind === "legal" ? "법률 확인 목록" : result.engine === "builtin" ? "기기에서 찾은 답" : "PC 분석기 초안"}
                     </h3>
                     {result.kind === "answer" ? (
                       <>
@@ -1602,26 +1597,17 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
     <div className="device-timeline">
       {!item.events.length && (
         <Card>
-          <p>자료에서 원문을 확인하고 타임라인에 연결해 주세요.</p>
+          <p>대화에서 있었던 일을 글 기록으로 남기거나, 자료에서 원문을 확인해 타임라인에 연결해 주세요.</p>
         </Card>
       )}
       {timeline.map((ev) => (
         <Card key={ev.id}>
           <p className="device-date">
-            {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly)}
+            {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly || dayOnlyEvent(ev))}
             {ev.approximate && ev.datetime ? " · 대략" : ""}
           </p>
           <h2>{ev.quote}</h2>
-          <p className="device-help">
-            근거 ·{" "}
-            {item.evidence.find((e) => e.id === ev.evidenceId)?.name ??
-              "원본 확인 필요"}
-            {!item.evidence
-              .find((e) => e.id === ev.evidenceId)
-              ?.text.includes(ev.quote)
-              ? " · 이전 전사/원문 기록입니다. 원본을 다시 확인하세요."
-              : ""}
-          </p>
+          <TimelineSupports item={item} event={ev} commit={commit} />
           <details>
             <summary>장면과 진술 정보 확인</summary>
             <form

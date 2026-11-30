@@ -7,13 +7,11 @@ import { parsePrivateRequest } from "../../private/_request";
 export const maxDuration = 300;
 
 /**
- * Streams a reply as server-sent events:
- *   meta   { engine, model }   which engine is answering
- *   delta  { text }            a piece of the draft as it is written
- *   result { ... }             the final, verified result (replaces the draft)
+ * Answers a question or a conversation turn as server-sent events, so the
+ * browser can show which engine is working while a slow analyser runs:
+ *   meta   { engine, model }   which engine is answering (may be sent again on fallback)
+ *   result { ... }             the final, verified result
  *   error  { message }
- * The draft shown while streaming is provisional; only `result` has passed the
- * grounding check.
  */
 export async function POST(request: NextRequest) {
   let parsed: Awaited<ReturnType<typeof parsePrivateRequest>>;
@@ -25,12 +23,9 @@ export async function POST(request: NextRequest) {
   }
   const { input, userId, clientAddress } = parsed;
   const encoder = new TextEncoder();
-  const abort = new AbortController();
-  request.signal.addEventListener("abort", () => abort.abort(), { once: true });
-
+  let open = true;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let open = true;
       const send = (event: string, data: unknown) => {
         if (!open) return;
         try {
@@ -40,17 +35,9 @@ export async function POST(request: NextRequest) {
         }
       };
       try {
-        const result = await runPrivateTask(input, {
-          userId,
-          clientAddress,
-          signal: abort.signal,
-          onMeta: (meta) => send("meta", meta),
-          onDelta: (text) => send("delta", { text }),
-        });
-        send("result", result);
+        send("result", await runPrivateTask(input, { userId, clientAddress, onMeta: (meta) => send("meta", meta) }));
       } catch (error) {
-        if (!abort.signal.aborted)
-          send("error", { message: error instanceof Error ? error.message : "답변을 만들지 못했습니다." });
+        send("error", { message: error instanceof Error ? error.message : "답변을 만들지 못했습니다." });
       } finally {
         open = false;
         try {
@@ -61,7 +48,7 @@ export async function POST(request: NextRequest) {
       }
     },
     cancel() {
-      abort.abort();
+      open = false;
     },
   });
   return new Response(stream, {

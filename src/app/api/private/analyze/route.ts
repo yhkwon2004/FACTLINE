@@ -8,7 +8,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   try {
     const { input, userId, clientAddress } = await parsePrivateRequest(request);
-    const result = await runPrivateTask(input, { userId, clientAddress, signal: request.signal });
+    const result = await runPrivateTask(input, { userId, clientAddress });
     return NextResponse.json({ result }, { headers: { "cache-control": "no-store, private" } });
   } catch (error) {
     return jsonError(error);

@@ -11,6 +11,7 @@ import type { Candidate, Inspection, LocalReference } from "../../infrastructure
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { buildIndex, searchIndex } from "./bm25";
 import { hasFinal } from "./hangul";
+import { actionLabel } from "./labels";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { rankSentences } from "./textrank";
 
@@ -28,7 +29,15 @@ export type GroundedAnswer = {
   references: LocalReference[];
   model: string;
   notice: string;
-  method: "extractive" | "timeline" | "checklist" | "no-evidence";
+  method: "extractive" | "timeline" | "checklist" | "evidence-status" | "no-evidence";
+};
+/** A timeline record and the material linked to it. */
+export type RecordStatus = {
+  quote: string;
+  datetime: string | null;
+  /** True when the record was written in the chat rather than taken from a file. */
+  textOnly: boolean;
+  supports: Array<{ name: string; label: string }>;
 };
 
 export const ANSWER_MODEL = ENGINE_NAME + " · 근거 문장 추출 답변";
@@ -109,9 +118,10 @@ const quoteOf = (row: Row): EvidenceQuote => ({
 const QUESTION_WORDS =
   /누가|누구(?:에게|한테|를|의)?|언제|어디(?:서|에서)?|얼마(?:를|나)?|무엇(?:을)?|뭐(?:를)?|뭘|어떻게|왜|몇\s*(?:번|차례|시|명)?|알려\s*주(?:세요|실래요)?|정리해\s*주(?:세요|실래요)?|요약해\s*주(?:세요|실래요)?|설명해\s*주(?:세요|실래요)?|해\s*주세요|인가요|일까요|했나요|있나요|한\s*문장으로|짧게|간단히|제가|내가|앞에서|앞서|말한|말씀드린/g;
 
-export type QuestionKind = "summary" | "gaps" | "who" | "when" | "where" | "amount" | "general";
+export type QuestionKind = "summary" | "gaps" | "evidence" | "who" | "when" | "where" | "amount" | "general";
 
 export function questionKind(question: string): QuestionKind {
+  if (/증거|근거\s*자료|근거가|입증|뒷받침|자료가\s*(?:있|없|부족|연결)|연결(?:한|된)\s*자료|자료\s*상태/.test(question)) return "evidence";
   if (/확인할|빠진|빠뜨린|부족|더\s*필요|보완|뭘\s*더|무엇을\s*더|준비해야|준비할|챙겨야|놓친/.test(question)) return "gaps";
   if (/얼마|금액|액수|몇\s*(?:만\s*)?원/.test(question)) return "amount";
   if (/언제|몇\s*시|날짜|시점|며칠|무슨\s*요일/.test(question)) return "when";
@@ -204,9 +214,33 @@ function relevant(question: string, rows: Row[], limit: number) {
   return hits.filter((h) => h.coverage >= floor).slice(0, limit).map((h) => h.document);
 }
 
-export function answerQuestion(question: string, documents: AnswerDocument[], options: { referenceDate?: string } = {}): GroundedAnswer {
-  const rows = rowsOf(documents, options.referenceDate);
+/** Which records have material behind them and which are still words only. */
+function evidenceAnswer(records: RecordStatus[]): GroundedAnswer {
+  const base = { evidenceQuotes: [], references: [], model: ANSWER_MODEL, notice: ANSWER_NOTICE };
+  if (!records.length)
+    return { ...base, method: "no-evidence", answer: "아직 타임라인에 남긴 기록이 없어요. 있었던 일을 말씀해 주시면 글 기록으로 먼저 남기고, 자료는 나중에 연결할 수 있어요." };
+  const backed = records.filter((r) => r.supports.length || !r.textOnly);
+  const bare = records.filter((r) => !r.supports.length && r.textOnly);
+  const line = (r: RecordStatus) => `· ‘${coreOf(r.quote).slice(0, 60)}’`;
+  const lines = [`타임라인 기록 ${records.length}개 중 자료가 뒷받침하는 기록은 ${backed.length}개예요.`];
+  for (const record of backed.slice(0, 6))
+    lines.push(line(record) + (record.supports.length ? ` — ${record.supports.map((s) => `${s.name}(${s.label})`).join(", ")}` : " — 자료 원문에서 확인한 문장"));
+  if (bare.length) {
+    lines.push(`\n글 기록만 있고 자료를 아직 연결하지 않은 기록이 ${bare.length}개 있어요.`);
+    for (const record of bare.slice(0, 6)) lines.push(line(record));
+    lines.push("녹음, 캡처, 이체 내역 같은 자료가 있으면 대화에서 ‘자료 첨부’로 연결할 수 있어요.");
+  }
+  return { ...base, method: "evidence-status", answer: lines.join("\n") };
+}
+
+export function answerQuestion(
+  question: string,
+  documents: AnswerDocument[],
+  options: { referenceDate?: string; records?: RecordStatus[] } = {},
+): GroundedAnswer {
   const kind = questionKind(question);
+  if (kind === "evidence" && options.records) return evidenceAnswer(options.records);
+  const rows = rowsOf(documents, options.referenceDate);
   if (!rows.length)
     return {
       answer: "제공된 자료가 없어 시점이나 내용을 확인할 수 없어요. 관련 원문을 먼저 추가해 주세요.",
@@ -217,20 +251,20 @@ export function answerQuestion(question: string, documents: AnswerDocument[], op
 
   let pool = relevant(question, rows, 4);
   // A typed question can be answered from the structured fields even when its wording shares nothing with the record.
-  const typed: Record<Exclude<QuestionKind, "summary" | "gaps" | "general">, (row: Row) => boolean> = {
+  const typed: Record<Exclude<QuestionKind, "summary" | "gaps" | "general" | "evidence">, (row: Row) => boolean> = {
     amount: (row) => !!row.relation?.amount,
     when: (row) => !!row.candidate.datetime || !!row.candidate.approximateTimeText,
     where: (row) => !!row.candidate.location,
     who: (row) => !!row.relation,
   };
-  if (kind !== "general") {
+  if (kind !== "general" && kind !== "evidence") {
     const matching = pool.filter(typed[kind]);
     pool = matching.length ? matching : rows.filter(typed[kind]).slice(0, 4);
   }
   if (!pool.length)
     return {
       answer:
-        kind === "general"
+        kind === "general" || kind === "evidence"
           ? "기록에서 이 질문에 답할 수 있는 문장을 찾지 못했어요. 관련 자료를 추가하거나, 인물·날짜를 넣어 조금 더 구체적으로 물어봐 주세요."
           : { amount: "기록에서 금액이 적힌 문장을 찾지 못했어요.", when: "기록에서 시점이 적힌 문장을 찾지 못했어요.", where: "기록에서 장소가 적힌 문장을 찾지 못했어요.", who: "기록에서 누가 한 일인지 드러나는 문장을 찾지 못했어요." }[kind],
       evidenceQuotes: [], references: [], model: ANSWER_MODEL, notice: ANSWER_NOTICE, method: "no-evidence",
@@ -242,6 +276,7 @@ export function answerQuestion(question: string, documents: AnswerDocument[], op
     where: "기록에서 확인되는 장소는 다음과 같아요.",
     who: "기록에는 이렇게 적혀 있어요.",
     general: "질문과 관련된 기록은 다음과 같아요.",
+    evidence: "질문과 관련된 기록은 다음과 같아요.",
     summary: "",
     gaps: "",
   };
@@ -250,7 +285,7 @@ export function answerQuestion(question: string, documents: AnswerDocument[], op
     const detail =
       kind === "amount" && relation?.amount ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relation.amount} · ` :
       kind === "where" && candidate.location ? `${candidate.location} · ` :
-      kind === "who" && relation ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ` : "";
+      kind === "who" && relation ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${actionLabel(relation.action, relation)} · ` : "";
     return `· ${detail}${describe(row, kind !== "where")}`;
   });
   return {

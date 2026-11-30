@@ -1,15 +1,14 @@
 import { readEventStream } from "../../domain/ai/sse";
 import { consentPayload, residualIdentifiers } from "../../domain/services/PrivateData";
 
-export type EngineChoice = "auto" | "builtin" | "claude" | "worker";
-export type EngineId = "builtin" | "claude" | "worker";
+export type EngineChoice = "auto" | "builtin" | "worker";
+export type EngineId = "builtin" | "worker";
 export type EngineStatus = {
   engines: {
     builtin: { available: true; name: string };
-    claude: { available: boolean; configured: boolean; model: string | null };
     worker: { available: boolean };
   };
-  /** The engine that would word a reply right now. */
+  /** Whether a connected analyser is available in addition to the built-in engine. */
   generation: EngineId;
 };
 export type Verification = {
@@ -46,13 +45,12 @@ export async function privateAnalysis(task: Task, text: string, question: string
 }
 
 /**
- * Like `privateAnalysis`, but the reply arrives as it is written. `onDelta`
- * receives the draft; the returned value is the final result, which has passed
- * the grounding check and may differ from the draft.
+ * Like `privateAnalysis`, but reports which engine is working while the
+ * connected analyser runs. The returned value has passed the grounding check.
  */
 export async function privateStream(
   task: "chat" | "interview", text: string, question: string | undefined, date: string,
-  handlers: { onMeta?: (meta: { engine: EngineId; model: string }) => void; onDelta?: (text: string) => void; signal?: AbortSignal } = {},
+  handlers: { onMeta?: (meta: { engine: EngineId; model: string }) => void; signal?: AbortSignal } = {},
   engine?: EngineChoice,
 ) {
   const response = await fetch("/api/ai/stream", {
@@ -69,7 +67,6 @@ export async function privateStream(
     let value: unknown;
     try { value = JSON.parse(data); } catch { return; }
     if (event === "meta") handlers.onMeta?.(value as { engine: EngineId; model: string });
-    else if (event === "delta") handlers.onDelta?.((value as { text: string }).text);
     else if (event === "result") result = value;
     else if (event === "error") failure = (value as { message: string }).message;
   });

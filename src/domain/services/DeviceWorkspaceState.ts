@@ -19,7 +19,19 @@ export type DeviceEvidence = {
   versions?: Array<{ text: string; analysis?: Inspection; createdAt: string }>;
   analysis?: Inspection;
   segments?: AudioSegment[];
+  /** "chat": a text record written in the conversation, before or without any file. */
+  origin?: "chat";
   createdAt: string;
+};
+export const supportStatuses = ["supports", "partial", "conflict", "attached"] as const;
+/** Material linked to a record as its backing, and how the two compared when linked. */
+export type SupportLink = {
+  evidenceId: string;
+  /** The sentence of the material that matched, when one was found. */
+  quote?: string;
+  status: typeof supportStatuses[number];
+  notes?: string[];
+  linkedAt: string;
 };
 export const knowledgeSources = ["직접 경험", "전해 들음", "자료에서 확인", "기억나지 않음"] as const;
 export type DeviceEvent = {
@@ -33,6 +45,8 @@ export type DeviceEvent = {
   approximate: boolean;
   actor: string | null;
   location: string | null;
+  /** Files that back this record up. A record can exist first and gain these later. */
+  supports?: SupportLink[];
   createdAt: string;
 };
 export type DeviceCase = {
@@ -50,10 +64,15 @@ export type DeviceCase = {
 export type InterviewTurn = {
   id: string; text: string; date: string; createdAt: string; sceneId?: string;
   sourceId?: string; reviewedIntent?: string; hiddenTerms?: string[];
+  /** Set when the turn is a file handed over in the chat instead of typed words. */
+  attachment?: { evidenceId: string; name: string; forTurnId?: string };
   reply?: {
     answer: string; intent: string; model: string; inspection: Inspection; topic?: string;
     /** Which engine worded the answer. Absent on records made before engines could differ. */
     engine?: string; note?: string; suggestions?: string[];
+    /** What the assistant is waiting for; handed back to the dialogue manager with the next message. */
+    ask?: { type: string; turnId: string; text: string; topic?: string; evidenceId?: string; evidenceName?: string; quote?: string; status?: string; notes?: string[] };
+    wording?: { model: number; total: number };
     evidenceQuotes?: Array<{ name: string; text: string }>;
     verification?: { grounded: boolean; score: number; checked: number; removedLegalConclusions: number; issues: Array<{ type: string; text: string }> };
   };
@@ -101,24 +120,39 @@ const analysis = z.object({
   })).optional(),
 });
 const uniqueIds = (rows: Array<{id:string}>) => new Set(rows.map(row => row.id)).size === rows.length;
+const support = z.object({
+  evidenceId: id, quote: text.optional(), status: z.enum(supportStatuses),
+  notes: z.array(text).max(12).optional(), linkedAt: date,
+});
 const workspaceSchema = z.object({
   version: z.literal(1), cases: z.array(z.object({
     id, title: text, description: text, locked: z.boolean(), createdAt: date,
     evidence: z.array(z.object({
       id, fileId: id.optional(), name: text, type: text, size: z.number().int().nonnegative(),
-      hash: text, text, date: text, createdAt: date, analysis: analysis.optional(),
+      hash: text, text, date: text, createdAt: date, analysis: analysis.optional(), origin: z.literal("chat").optional(),
       versions: z.array(z.object({text, analysis: analysis.optional(), createdAt: date})).optional(),
       segments: z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text})).optional(),
     })).refine(uniqueIds),
     conversation: z.array(z.object({
       id, text: text.min(1).max(1000), date: z.iso.date(), createdAt: date, sceneId:id.optional(),
-      sourceId: id.optional(), reviewedIntent: text.optional(), hiddenTerms: z.array(text).optional(), reply: z.object({answer:text, intent:text, model:text, topic:text.optional(), inspection:analysis.extend({
+      sourceId: id.optional(), reviewedIntent: text.optional(), hiddenTerms: z.array(text).optional(),
+      attachment: z.object({evidenceId:id, name:text.max(300), forTurnId:id.optional()}).optional(),
+      reply: z.object({answer:text, intent:text, model:text, topic:text.optional(), inspection:analysis.extend({
         classification:z.array(z.object({label:text,score:z.number()}))
-      })}).optional(),
+      }),
+        suggestions: z.array(text.max(80)).max(8).optional(),
+        wording: z.object({model:z.number().int().nonnegative(), total:z.number().int().nonnegative()}).optional(),
+        ask: z.object({
+          type: z.enum(["record","link","evidence","detail"]), turnId: id, text: text.max(1000), topic: text.max(40).optional(),
+          evidenceId: id.optional(), evidenceName: text.max(300).optional(), quote: text.max(2000).optional(),
+          status: z.enum(supportStatuses).optional(), notes: z.array(text.max(200)).max(12).optional(),
+        }).optional(),
+      }).optional(),
     })).refine(uniqueIds).optional(),
     events: z.array(z.object({
       id, sceneId:id.optional(), basis:z.enum(knowledgeSources).optional(), evidenceId: text, candidateId: id, quote:text, datetime: date.nullable(), approximate: z.boolean(),
       actor: text.nullable(), location: text.nullable(), createdAt: date,
+      supports: z.array(support).max(20).optional(),
     })).refine(uniqueIds),
     diagram: z.object({revision:z.number().int().nonnegative(),updatedAt:date.nullable(),document:diagramSchema}),
   })).max(200).refine(uniqueIds),
@@ -156,6 +190,92 @@ export function confirmCandidate(
       createdAt: new Date().toISOString(),
     });
 }
+/** Is this piece of evidence a text record written in the conversation? */
+export const isChatRecord = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin">) =>
+  evidence.origin === "chat" || !!c.conversation?.some((turn) => turn.id === evidence.id);
+
+/** Records filed from one conversation turn. */
+export const turnEvents = (c: Pick<DeviceCase, "events">, turnId: string) => c.events.filter((e) => e.evidenceId === turnId);
+
+/**
+ * File a conversation turn as a text record: the user's own words become a
+ * piece of evidence, and the chosen sentences go on the timeline. This is how
+ * a record exists before there is any recording or document to back it.
+ */
+export function recordTurn(
+  c: DeviceCase,
+  turnId: string,
+  file: { hash: string; size: number; type: string; name: string },
+  candidateIds: string[],
+) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  const turn = c.conversation?.find((t) => t.id === turnId);
+  if (!turn?.reply) throw Error("원문을 다시 확인해 주세요.");
+  let evidence = c.evidence.find((e) => e.id === turnId);
+  if (!evidence) {
+    evidence = {
+      id: turnId, name: file.name, text: turn.text, date: turn.date, createdAt: turn.createdAt,
+      size: file.size, type: file.type, hash: file.hash, analysis: turn.reply.inspection, origin: "chat",
+    };
+    c.evidence.push(evidence);
+  }
+  if (evidence.text !== turn.text) throw Error("자료 화면에서 원문이 수정되었어요. 수정된 자료를 검토해 주세요.");
+  for (const candidateId of candidateIds) {
+    const candidate = evidence.analysis?.candidates.find((v) => v.id === candidateId);
+    if (!candidate) throw Error("원문을 다시 확인해 주세요.");
+    confirmCandidate(c, evidence.id, candidate);
+  }
+  return turnEvents(c, turnId);
+}
+
+/** Attach material to every record filed from a turn. Linking the same file again updates it. */
+export function linkSupport(c: DeviceCase, turnId: string, link: Omit<SupportLink, "linkedAt">) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  if (link.evidenceId === turnId || !c.evidence.some((e) => e.id === link.evidenceId)) throw Error("연결할 자료를 찾지 못했어요.");
+  const events = turnEvents(c, turnId);
+  if (!events.length) throw Error("먼저 이 내용을 기록해 주세요.");
+  for (const event of events) linkEventSupport(event, link);
+  return events;
+}
+
+function linkEventSupport(event: DeviceEvent, link: Omit<SupportLink, "linkedAt">) {
+  event.supports = (event.supports ?? []).filter((s) => s.evidenceId !== link.evidenceId);
+  if (event.supports.length >= 20) throw Error("한 기록에 연결할 수 있는 자료는 20개까지예요.");
+  event.supports.push({ ...link, notes: link.notes?.slice(0, 12), linkedAt: new Date().toISOString() });
+}
+
+/** Attach or detach material on one record, from the timeline. */
+export function setEventSupport(c: DeviceCase, eventId: string, link: Omit<SupportLink, "linkedAt"> | { evidenceId: string; remove: true }) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  const event = c.events.find((e) => e.id === eventId);
+  if (!event) throw Error("기록을 찾지 못했어요.");
+  if ("remove" in link) {
+    event.supports = (event.supports ?? []).filter((s) => s.evidenceId !== link.evidenceId);
+    return;
+  }
+  if (link.evidenceId === event.evidenceId || !c.evidence.some((e) => e.id === link.evidenceId)) throw Error("연결할 자료를 찾지 못했어요.");
+  linkEventSupport(event, link);
+}
+
+/** Write what the user said about when, where or how they know onto a turn's records. */
+export function detailTurn(
+  c: DeviceCase,
+  turnId: string,
+  detail: { datetime?: string; approximate?: boolean; location?: string; basis?: typeof knowledgeSources[number] },
+) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  const events = turnEvents(c, turnId);
+  for (const event of events) {
+    if (detail.datetime) {
+      event.datetime = detail.datetime;
+      event.approximate = detail.approximate !== false;
+    }
+    if (detail.location) event.location = detail.location.slice(0, 80);
+    if (detail.basis) event.basis = detail.basis;
+  }
+  return events;
+}
+
 export function orderedEvents(c: Pick<DeviceCase,"id"|"events">) {
   const entries = c.events.map(
     (e) =>

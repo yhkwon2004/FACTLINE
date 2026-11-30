@@ -1,4 +1,5 @@
 import engineRun from "../../../ai/training/engine-run.json";
+import generatorRun from "../../../ai/training/generator-run.json";
 import { Card } from "./UI";
 
 const titles: Record<string, string> = { relation: "관계 유형", event: "사건 유형", intent: "발화 의도" };
@@ -20,8 +21,9 @@ export function EngineReport() {
         <span className="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800">사전학습 가중치 없음 · 기기 실행</span>
       </div>
       <p className="mt-4 text-sm leading-7">
-        문장 분리, 조사 분석, 인물·관계·시점 추출, 분류기 학습과 추론, BM25 검색, TextRank 요약, 근거 대조를
-        TypeScript로 직접 구현했습니다. 브라우저에서 실행되므로 자료를 기기 밖으로 보내지 않고 분석합니다.
+        문장 분리, 조사 분석, 인물·관계·시점 추출, 분류기 학습과 추론, BM25 검색, TextRank 요약, 근거 대조,
+        기록 대화 관리, 자료 대조, 답 문장을 쓰는 언어 모델을 TypeScript로 직접 구현했습니다. 외부 AI 서비스를 쓰지 않고
+        브라우저에서 실행되므로 자료를 기기 밖으로 보내지 않습니다.
       </p>
       <div className="mt-6 grid gap-3 md:grid-cols-3">
         {engineRun.runs.map((run) => (
@@ -39,6 +41,28 @@ export function EngineReport() {
             </p>
           </div>
         ))}
+      </div>
+      <div className="mt-6 rounded-2xl bg-stone-50 p-4" id="generator">
+        <p className="text-xs text-slate-500">대화 도우미의 언어 모델 · 직접 구현한 트랜스포머</p>
+        <p className="mt-2 text-2xl font-bold tracking-tight text-blue-950">
+          손실 {generatorRun.loss[0].loss.toFixed(2)} → {generatorRun.finalLoss.toFixed(2)}
+          <span className="ml-2 text-sm font-normal text-slate-600">nats/토큰 · {generatorRun.optimizer.epochs}회 반복 · {Math.round(generatorRun.seconds)}초</span>
+        </p>
+        <p className="mt-2 text-xs leading-6 text-slate-600">
+          {generatorRun.config.layers}층 · {generatorRun.config.heads}헤드 · 폭 {generatorRun.config.width} · 파라미터 {generatorRun.parameters.toLocaleString()}개 ·
+          가중치 {(generatorRun.weights.bytes / 1024).toFixed(0)}KB
+          <br />
+          안내 문장 {generatorRun.corpus.sentences}개 · 대화 행위 {generatorRun.corpus.acts}종으로 처음부터 학습 (사전학습 가중치 없음)
+          <br />
+          배포 가중치 표본 {generatorRun.evaluation.trials.toLocaleString()}개 중 {generatorRun.evaluation.valid.toLocaleString()}개 검증 통과 ·
+          서로 다른 문장 {generatorRun.evaluation.distinct}개 · 말뭉치에 없는 문장 {generatorRun.evaluation.novel}개
+        </p>
+        <p className="notice mt-3">{generatorRun.limitation}</p>
+        <p className="mt-3 flex flex-wrap gap-4 text-sm text-blue-700">
+          <a href="https://github.com/yhkwon2004/FACTLINE/blob/main/src/domain/ai/nn/transformer.ts">트랜스포머 구현</a>
+          <a href="https://github.com/yhkwon2004/FACTLINE/blob/main/scripts/train-generator.ts">학습 코드</a>
+          <a href="https://github.com/yhkwon2004/FACTLINE/blob/main/ai/training/generator-run.json">손실 곡선·표본</a>
+        </p>
       </div>
       <details className="mt-4">
         <summary>학습 방법과 한계</summary>
