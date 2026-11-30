@@ -2,6 +2,10 @@
 
 [시연](https://eumlog-evidence.vercel.app/demo) · [제품과 개인정보 흐름](README.md) · [재학습](ai/training/README.md)
 
+## Claude Code에서 이어서 개발하기
+
+Windows에서는 `Start-EUMLOG-Claude.cmd`를 두 번 클릭하세요. 터미널에서는 이 저장소 루트에서 `claude`를 실행해도 됩니다. 첫 실행에는 본인의 Claude 계정으로 로그인합니다. Windows에 CLI가 없다면 `winget install --id Anthropic.ClaudeCode --exact`로 설치한 뒤 새 터미널을 엽니다. Claude는 루트의 개발 안내와 Next.js 지침을 읽습니다. 첫 작업으로 “합성 시연 데이터를 기준으로 상담 대화에서 확인한 문장이 타임라인까지 가는 경로를 확인해 줘”라고 요청할 수 있습니다. [프로젝트 지침](CLAUDE.md) · [Claude Code 설치](https://code.claude.com/docs/en/setup) · [프로젝트 설정 범위](https://code.claude.com/docs/en/settings)
+
 ## 새 PC에서 시연 화면 열기
 
 Node 22 이상을 설치한 뒤 저장소 루트에서 실행합니다. 빌드는 브라우저 음성·OCR·PDF용 Worker와 WebAssembly 파일을 준비합니다. 공개 시연은 버전 관리된 합성 원문을 읽으므로 Python이나 Google 계정 없이 관계도와 타임라인을 열 수 있습니다.
