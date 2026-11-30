@@ -50,7 +50,13 @@ export type DeviceCase = {
 export type InterviewTurn = {
   id: string; text: string; date: string; createdAt: string; sceneId?: string;
   sourceId?: string; reviewedIntent?: string; hiddenTerms?: string[];
-  reply?: { answer: string; intent: string; model: string; inspection: Inspection; topic?: string };
+  reply?: {
+    answer: string; intent: string; model: string; inspection: Inspection; topic?: string;
+    /** Which engine worded the answer. Absent on records made before engines could differ. */
+    engine?: string; note?: string; suggestions?: string[];
+    evidenceQuotes?: Array<{ name: string; text: string }>;
+    verification?: { grounded: boolean; score: number; checked: number; removedLegalConclusions: number; issues: Array<{ type: string; text: string }> };
+  };
 };
 export type DeviceState = { version: 1; cases: DeviceCase[] };
 export function caseScenes(item: Pick<DeviceCase,"conversation"|"events">) {

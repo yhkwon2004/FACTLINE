@@ -13,9 +13,32 @@ npm run build
 npm run start
 ```
 
-브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
+브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 관계·시점 분석, 대화, 질문, 법률 근거 검색은 브라우저의 내장 엔진이 처리하므로 Python이나 API 키 없이 내 자료에도 바로 쓸 수 있습니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
 
-## 익명 본문을 분석할 PC 준비하기
+## 확장 AI 켜기 · Claude (선택)
+
+서버 환경에 `ANTHROPIC_API_KEY`를 설정하면 사건 화면에 **확장 AI · Claude 연결됨**이 표시되고, 사용자가 가릴 표현을 확인해 승인한 익명 본문에 한해 Claude가 답변 문장을 만듭니다. 키는 서버에서만 읽으며 브라우저로 전달되지 않습니다. 키가 없거나 호출이 실패하면 같은 요청을 내장 엔진이 처리합니다.
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | 없음 | 있으면 확장 AI 사용. Vercel에는 Production 환경 변수로 등록합니다. |
+| `EUMLOG_LLM_MODEL` | `claude-opus-5-5` | 답변에 쓸 모델 ID |
+| `EUMLOG_LLM_EFFORT` | `low` | `low`·`medium`·`high`. 높을수록 느리고 비용이 늘어납니다. |
+| `EUMLOG_LLM` | — | `off`이면 키가 있어도 확장 AI를 쓰지 않습니다. |
+| `EUMLOG_LLM_BURST` / `EUMLOG_LLM_PER_MINUTE` | 20 / 4 | 사용자 한 명의 요청 한도와 분당 회복량. 접속 주소 기준으로는 그 두 배입니다. |
+| `EUMLOG_LLM_GLOBAL_BURST` / `EUMLOG_LLM_GLOBAL_PER_MINUTE` | 120 / 60 | 서버 인스턴스 하나의 전체 한도 |
+
+한도는 서버 인스턴스의 메모리에서 계산하므로 여러 인스턴스가 뜨는 환경에서는 인스턴스마다 적용됩니다. 게스트도 확장 AI를 쓸 수 있으니 Anthropic Console에서 월 지출 한도를 함께 설정하세요. 한도를 넘은 요청은 오류 없이 내장 엔진이 처리합니다.
+
+## 내장 엔진 다시 학습하기
+
+```powershell
+npm run ai:engine
+```
+
+`ai/data`의 합성 감독 데이터로 사건·관계·발화 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 평가 기록을 씁니다. 몇 초 안에 끝나며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요.
+
+## 익명 본문을 분석할 PC 준비하기 (선택)
 
 구성된 Windows PC에서는 `Start-EUMLOG.cmd`로 로컬 앱을, `Start-EUMLOG-Cloud.cmd`로 공개 웹의 분석기를 시작합니다. 새 PC에서는 Python 3.12, 환경과 호환되는 PyTorch, 공개 기본 모델 파일이 필요합니다. 아래 CUDA 설치 예시는 기존 RTX 3080 10GB 환경 기준입니다.
 
@@ -40,6 +63,7 @@ node scripts/python.mjs download_dialogue.py
 | `ACCOUNT_HASH_KEY` | 선택적 계정 검색용 장기 키. 없으면 ENCRYPTION_KEY, 다음으로 JWT_SECRET을 사용합니다. 프로필 생성 후 이 값을 임의 교체하면 가명 계정과의 대응을 잃습니다. |
 | `FACTLINE_STORAGE_MODE`, `BLOB_READ_WRITE_TOKEN` | 계정·운영 상태 및 구버전 사본용 local 또는 private Blob. 토큰은 서버에서만 사용합니다. |
 | `AI_WORKER_TOKEN`, `LOCAL_PYTHON` | 웹·분석 PC의 브리지 자격 증명, 로컬 가상환경 경로 재지정. |
+| `ANTHROPIC_API_KEY`, `EUMLOG_LLM_*` | 선택. 확장 AI(Claude) 사용과 요청 한도. 위 ‘확장 AI 켜기’ 참고. |
 | `PRIVACY_MODE` | 기본값은 기기 보관. 이전 동작을 활성화하는 `legacy`는 원본을 기기에만 보관해야 하는 배포에 설정하지 않습니다. |
 
 ```powershell
@@ -48,7 +72,7 @@ vercel env ls
 vercel --prod
 ```
 
-Vercel 함수에는 Python 가중치를 넣지 않습니다. 새 익명 본문 분석에는 접근 제한된 연결 PC가 필요합니다. 기존 환경의 `.env.local`이나 운영 키는 덮어쓰지 마세요. 제공된 인증 설정 예시에는 실키가 없습니다. [Google ID 토큰 검증](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+Vercel 함수에는 Python 가중치를 넣지 않습니다. 분석은 브라우저의 내장 엔진이 맡으므로 연결 PC 없이도 서비스가 동작하며, 연결 PC는 답변 작성에 Qwen을 쓰고 싶을 때만 필요합니다. 기존 환경의 `.env.local`이나 운영 키는 덮어쓰지 마세요. 제공된 인증 설정 예시에는 실키가 없습니다. [Google ID 토큰 검증](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
 
 ## 검사
 
@@ -68,4 +92,4 @@ node --env-file=.env.local --import tsx scripts/check-private.mjs
 
 ## 저장·분석 한도
 
-파일당 20MB, 녹음 20분, PDF 80쪽·스캔 12쪽입니다. 추출 본문은 대략 6만 자까지이며 익명 분석 요청은 본문 2만 자, 질문 1천 자까지 받습니다. 관계 후보는 첫 90문장 범위에서 추출합니다. 자동 관계도는 최근 자료 12개·관계 36개를 대상으로 그립니다. 기기 전체 백업은 암호화 JSON 100MB까지입니다. 브라우저 공간·코덱·성능은 기기마다 다릅니다. 워커가 중단되면 모델 분석을 다시 요청해야 합니다. 서버 지속 큐, 상시 GPU, 여러 기기 간 자동 원본 복제는 제공하지 않습니다.
+파일당 20MB, 녹음 20분, PDF 80쪽·스캔 12쪽입니다. 추출 본문은 대략 6만 자까지이며 익명 분석 요청은 본문 2만 자, 질문 1천 자까지 받습니다. 관계 후보는 첫 90문장 범위에서 추출합니다. 자동 관계도는 최근 자료 12개·관계 36개를 대상으로 그립니다. 기기 전체 백업은 암호화 JSON 100MB까지입니다. 브라우저 공간·코덱·성능은 기기마다 다릅니다. 확장 AI나 연결 PC가 중단되면 내장 엔진이 대신 답합니다. 서버 지속 큐, 상시 GPU, 여러 기기 간 자동 원본 복제는 제공하지 않습니다.

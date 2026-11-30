@@ -27,6 +27,11 @@ import {
   Search,
   Share2,
   Check,
+  Cpu,
+  Sparkles,
+  Copy,
+  RefreshCw,
+  TriangleAlert,
 } from "lucide-react";
 import {
   DeviceVault,
@@ -44,11 +49,7 @@ import {
   type DeviceCase,
   type DeviceEvidence,
 } from "../../domain/services/DeviceWorkspaceState";
-import {
-  anonymize,
-  restoreInspection,
-  suspectedNames,
-} from "../../domain/services/PrivateData";
+import { anonymize } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
 import { caseTimeLabel, consultationRecord, indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
@@ -56,13 +57,15 @@ import {
   diagramSchema,
   nextDiagram,
 } from "../../domain/services/DiagramDocument";
-import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import { AudioTranscript } from "./AudioTranscript";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { Button, Card, Input, Textarea, Field } from "./UI";
-import { digest, privateAnalysis } from "../../infrastructure/ai/private-analysis";
+import { digest, engineStatus, privateStream, type EngineStatus, type Verification } from "../../infrastructure/ai/private-analysis";
+import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
+import { caseKnownNames, pendingAnalysis } from "./case-ai";
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(
       new Blob([JSON.stringify(value)], { type: "application/json" }),
@@ -647,11 +650,12 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     [terms, setTerms] = useState(""),
     [review, setReview] = useState(""),
     [approved, setApproved] = useState(false),
-    [result, setResult] = useState<unknown>(null),
+    [result, setResult] = useState<AnalysisResult | null>(null),
     [share, setShare] = useState(false),
-    [question, setQuestion] = useState(
-      "이 기록의 관계와 확인할 내용을 자연스러운 한국어로 설명해 주세요.",
-    ),
+    [question, setQuestion] = useState("이 기록에서 확인되는 내용을 정리해 주세요."),
+    [engines, setEngines] = useState<EngineStatus | null>(null),
+    [brief, setBrief] = useState<CaseBrief | null>(null),
+    [copied, setCopied] = useState(false),
     [draft, setDraft] = useState<{
       id: string;
       original: string;
@@ -688,12 +692,53 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       created.forEach(URL.revokeObjectURL);
     };
   }, [vault, mediaIds]);
+  const knownNames = useMemo(() => caseKnownNames(item), [item]);
   useEffect(() => {
-    setTerms(e ? suspectedNames(e.text).join("\n") : "");
     setReview("");
     setApproved(false);
     setResult(null);
   }, [e?.id]);
+  // Suggest names to mask whenever the text is new: on selection, and when a file finishes being read.
+  useEffect(() => {
+    let stopped = false;
+    setTerms("");
+    if (e?.text)
+      deviceEngine()
+        .then((engine) => { if (!stopped) setTerms(engine.suggestNames(e.text).join("\n")); })
+        .catch(() => { /* Masking suggestions are optional; the user can type them. */ });
+    return () => { stopped = true; };
+  }, [e?.id, e?.text]);
+  useEffect(() => {
+    let stopped = false;
+    engineStatus().then((value) => { if (!stopped) setEngines(value); }).catch(() => { /* The device engine needs no server. */ });
+    return () => { stopped = true; };
+  }, []);
+  // Records are analysed on this device as soon as they have text. Each version is tried once.
+  const attempted = useRef(new Set<string>());
+  useEffect(() => {
+    const pending = pendingAnalysis(item).filter((f) => !attempted.current.has(f.id + ":" + f.date + ":" + f.text.length));
+    if (!pending.length) return;
+    let stopped = false;
+    void (async () => {
+      try {
+        const engine = await deviceEngine();
+        for (const file of pending) {
+          if (stopped) return;
+          attempted.current.add(file.id + ":" + file.date + ":" + file.text.length);
+          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames });
+          await commit((s) => {
+            const owner = s.cases.find((c) => c.id === item.id);
+            const target = owner?.evidence.find((v) => v.id === file.id);
+            if (!owner || owner.locked || !target || target.analysis || target.text !== file.text || target.date !== file.date) return;
+            target.analysis = analysis;
+          });
+        }
+      } catch {
+        if (!stopped) setError("자료를 자동으로 분석하지 못했어요. 자료 화면에서 다시 분석해 주세요.");
+      }
+    })();
+    return () => { stopped = true; };
+  }, [item, knownNames, commit]);
   useEffect(() => {
     if (redacted) {
       setReview(redacted.text);
@@ -703,6 +748,32 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   const index = useMemo(() => indexCase(item), [item]);
   const reviewedRows = useMemo(()=>new Map(index.rows.filter(r=>r.reviewedId).map(r=>[r.reviewedId!,r])),[index]);
   const graph = index.graph;
+  useEffect(() => {
+    if (tab !== "report") return;
+    let stopped = false;
+    deviceEngine()
+      .then((engine) => {
+        if (stopped) return;
+        setBrief(
+          engine.caseBrief({
+            title: item.title,
+            events: index.timeline.map((v) => ({
+              quote: v.quote,
+              datetime: v.datetime,
+              approximate: v.approximate,
+              location: v.location,
+              basis: v.basis,
+              evidenceName: item.evidence.find((f) => f.id === v.evidenceId)?.name,
+            })),
+            documents: item.evidence
+              .filter((f) => f.text)
+              .map((f) => ({ id: f.id, name: f.name, text: f.text, date: f.date, analysis: f.analysis })),
+          }),
+        );
+      })
+      .catch(() => { /* The confirmed record below does not depend on the brief. */ });
+    return () => { stopped = true; };
+  }, [tab, item, index]);
   async function accept(evidenceId: string, candidateId: string) {
     try {
       const evidence = current.current.evidence.find(
@@ -774,37 +845,69 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       if (!archiveOnly) setBusy("");
     }
   }
-  async function analyze(
-    task: "inspect" | "chat" | "legal",
-    question?: string,
-  ) {
+  /** Run the built-in engine on this device. Nothing leaves it, so no review step is needed. */
+  async function onDevice(task: "inspect" | "legal" | "ask") {
     setError("");
-    if (!e || !redacted || !approved) return;
-    setBusy("승인한 익명 자료를 분석하는 중…");
+    if (!e?.text) return;
+    setBusy(task === "inspect" ? "기기에서 다시 분석하는 중…" : task === "legal" ? "기기에서 법률 근거를 찾는 중…" : "기기에서 답을 정리하는 중…");
     try {
-      if (task === "inspect" && review !== redacted.text)
-        throw Error(
-          "근거 위치를 보존하려면 가릴 정보 목록에 추가해 주세요. 직접 수정한 본문은 질문·법률 검토에 사용할 수 있어요.",
-        );
-      const result = await privateAnalysis(task, review, question, e.date);
+      const engine = await deviceEngine();
       if (task === "inspect") {
-        const analysis = restoreInspection(
-          result as Inspection,
-          e.text,
-          redacted,
-        );
+        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames });
         await commit((s) => {
           const target = s.cases.find((c) => c.id === item.id)!;
           if (target.locked) throw Error("잠긴 사건입니다.");
           const original = target.evidence.find((v) => v.id === e.id)!;
           if (original.text !== e.text || original.date !== e.date)
-            throw Error(
-              "분석 중 원문이나 기준일이 변경되었습니다. 다시 분석해 주세요.",
-            );
+            throw Error("분석 중 원문이나 기준일이 변경되었습니다. 다시 분석해 주세요.");
           original.analysis = analysis;
         });
-      } else setResult(result);
+      } else if (task === "legal") {
+        const corpus = await engine.loadLegalCorpus();
+        setResult({ kind: "legal", engine: "builtin", value: { ...engine.reviewLegal(e.text, corpus), relatedReferences: await engine.searchLegal(e.text.slice(0, 4000)) } });
+      } else if (engine.isLegalQuestion(question)) {
+        const checked = await engine.legalAnswer(question, e.text);
+        setResult({ kind: "answer", engine: "builtin", answer: checked.answer, model: checked.model, quotes: [] });
+      } else {
+        const reply = engine.answerQuestion(question, [{ id: e.id, name: e.name, text: e.text, date: e.date, analysis: e.analysis }], { referenceDate: e.date });
+        setResult({ kind: "answer", engine: "builtin", answer: reply.answer, model: reply.model, quotes: reply.evidenceQuotes.map((q) => q.text) });
+      }
     } catch (e) {
+      setError(e instanceof Error ? e.message : "분석 실패");
+    } finally {
+      setBusy("");
+    }
+  }
+  /** Ask the server-side engine about the anonymised text the user reviewed and approved. */
+  async function askExtended() {
+    setError("");
+    if (!e || !redacted || !approved) return;
+    const asked = anonymize(question, terms.split(/[\n,]/));
+    const aliases = new Map([...redacted.mappings, ...asked.mappings].map((m) => [m.token, m.original]));
+    const restore = (text: string) => text.replace(/인물Q*[A-Z]\d*/g, (token) => aliases.get(token) ?? token);
+    // The question shares the record's aliases only when it was masked with the same list.
+    const sameAliases = asked.mappings.every((m) => redacted.mappings.some((r) => r.token === m.token && r.original === m.original));
+    setBusy("승인한 익명 자료를 확장 AI로 보내는 중…");
+    setResult({ kind: "answer", engine: engines?.generation ?? "claude", answer: "", model: "작성 중…", quotes: [], streaming: true });
+    try {
+      let drafted = "";
+      const data = (await privateStream("chat", review, sameAliases ? asked.text : question, e.date, {
+        onDelta: (text) => {
+          drafted += text;
+          setResult((current) => (current?.kind === "answer" ? { ...current, answer: restore(drafted) } : current));
+        },
+      })) as { answer: string; model: string; engine?: string; engineNote?: string; verification?: Verification; evidenceQuotes?: Array<{ text: string }> };
+      setResult({
+        kind: "answer",
+        engine: data.engine ?? "builtin",
+        answer: restore(data.answer),
+        model: data.model,
+        note: data.engineNote,
+        quotes: (data.evidenceQuotes ?? []).map((q) => restore(q.text)),
+        verification: data.verification && { ...data.verification, issues: data.verification.issues.map((i) => ({ ...i, text: restore(i.text) })) },
+      });
+    } catch (e) {
+      setResult(null);
       setError(e instanceof Error ? e.message : "분석 실패");
     } finally {
       setBusy("");
@@ -849,7 +952,21 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           <p>
             {item.isDemo
               ? "합성 시연 자료 · 실제 사건이 아닙니다"
-              : "원본은 이 기기 · 승인한 익명 자료만 분석"}
+              : "원본과 분석은 이 기기에서 · 확장 AI는 승인한 익명 자료만"}
+          </p>
+          <p className="device-engines" aria-label="사용 중인 AI 엔진">
+            <span>
+              <Cpu size={13} aria-hidden="true" />
+              내장 엔진 · 기기 실행
+            </span>
+            <span data-off={!engines || engines.generation === "builtin"}>
+              <Sparkles size={13} aria-hidden="true" />
+              {engines?.generation === "claude"
+                ? "확장 AI · Claude 연결됨"
+                : engines?.generation === "worker"
+                  ? "확장 AI · PC 분석기 연결됨"
+                  : "확장 AI · 꺼짐"}
+            </span>
           </p>
         </div>
         <button
@@ -891,6 +1008,65 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       {tab === "conversation" ? <CaseConversation key={item.id} item={item} vault={vault} commit={commit} /> : tab === "review" ? <CaseIndexInspector index={index} urls={urls} onOpenSource={setSelected}/> : tab === "timeline" ? (
         <DeviceTimeline item={item} timeline={index.timeline} reviewedRows={reviewedRows} />
       ) : tab === "report" ? (
+        <>
+        {brief && (
+          <Card className="device-brief">
+            <div className="section-heading !mt-0">
+              <h2>
+                <Cpu size={18} aria-hidden="true" />
+                상담 준비 요약
+              </h2>
+              <button
+                type="button"
+                className="device-copy"
+                onClick={async () => {
+                  const { briefText } = await deviceEngine();
+                  await navigator.clipboard.writeText(briefText(brief));
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                }}
+              >
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                {copied ? "복사했어요" : "요약 복사"}
+              </button>
+            </div>
+            <p>{brief.overview}</p>
+            {brief.timeline.length > 0 && (
+              <ol className="device-brief-timeline">
+                {brief.timeline.map((row, i) => (
+                  <li key={i}>
+                    <strong>{row.when}</strong>
+                    <span>{row.quote}</span>
+                    {row.note && <small>{row.note}</small>}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {brief.gaps.length > 0 && (
+              <>
+                <h3>상담 전에 확인할 것</h3>
+                <ul>
+                  {brief.gaps.map((gap) => (
+                    <li key={gap}>{gap}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {brief.legalChecks.length > 0 && (
+              <>
+                <h3>법률 검토에서 물어볼 것</h3>
+                <ul>
+                  {brief.legalChecks.map((check) => (
+                    <li key={check.issue + check.question}>
+                      <small>{check.issue}</small> {check.question}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="device-help">{brief.notice} 기기에서만 만들었어요.</p>
+          </Card>
+        )}
         <Card>
           <h2>상담 준비 기록</h2>
           <p className="device-help">확인한 원문 {item.events.length}개 · 장면 {new Set(item.events.map(e=>e.sceneId ?? e.id)).size}개</p>
@@ -927,6 +1103,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
             </Button>
           </div>
         </Card>
+        </>
       ) : (
         <>
           {tab !== "legal-reference" && (
@@ -1032,9 +1209,9 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   <span>{v.name}</span>
                   <small>
                     {v.analysis
-                      ? "연결됨"
+                      ? `분석 완료 · 문장 ${v.analysis.candidates.length}`
                       : v.text
-                        ? "익명 검토 대기"
+                        ? "기기에서 분석 중"
                         : "원문 읽기 필요"}
                   </small>
                 </button>
@@ -1205,34 +1382,30 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   </p>
                 </details>
                 {e.text && (
-                  <div className="privacy-review">
-                    <h3>분석 전, 가릴 정보 확인</h3>
-                    <Field label="이름·주소·민감 내용 · 한 줄에 하나">
-                      <Textarea
-                        value={terms}
-                        onChange={(ev) => setTerms(ev.target.value)}
-                        rows={3}
-                        placeholder="실명, 학교·회사, 주소, 민감한 표현"
-                      />
-                    </Field>
-                    <Field label="전송할 익명 본문">
-                      <Textarea
-                        value={review}
-                        onChange={(ev) => {
-                          setReview(ev.target.value);
-                          setApproved(false);
-                        }}
-                        maxLength={20000}
-                      />
-                    </Field>
+                  <div className="device-tools">
+                    <div className="device-engine-line">
+                      <Cpu size={15} aria-hidden="true" />
+                      <span>
+                        {e.analysis
+                          ? `기기에서 분석 완료 · 문장 ${e.analysis.candidates.length}개 · 관계 ${e.analysis.relations?.length ?? 0}개`
+                          : "기기에서 분석하는 중…"}
+                      </span>
+                      <button type="button" disabled={!!busy || item.locked} onClick={() => void onDevice("inspect")}>
+                        <RefreshCw size={13} aria-hidden="true" />
+                        다시 분석
+                      </button>
+                    </div>
                     <p className="device-help">
-                      자동 가리기는 누락될 수 있어요. 신원을 추측할 수 있는
-                      내용까지 직접 확인하세요. 원본 파일·가린 정보 목록은
-                      전송하지 않습니다.
+                      이 자료는 기기 안에서만 분석해요. 어디에도 전송하지 않습니다.
                     </p>
-                    <details>
-                      <summary>직접 질문하기</summary>
-                      <Field label="질문 · 익명 처리 후 전송">
+                    <form
+                      className="device-ask"
+                      onSubmit={(ev) => {
+                        ev.preventDefault();
+                        void onDevice("ask");
+                      }}
+                    >
+                      <Field label="이 자료에 물어보기">
                         <Input
                           value={question}
                           onChange={(ev) => {
@@ -1240,55 +1413,79 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                             setApproved(false);
                           }}
                           maxLength={1000}
+                          placeholder="누가 누구에게 얼마를 보냈나요?"
                         />
                       </Field>
-                      <p className="device-help">
-                        전송할 질문:{" "}
-                        {anonymize(question, terms.split(/[\n,]/)).text}
-                      </p>
-                    </details>
-                    <p className="device-help">
-                      분석 기준일 {e.date}도 함께 전송합니다.
-                    </p>
-                    <label className="device-consent">
-                      <input
-                        type="checkbox"
-                        checked={approved}
-                        onChange={(ev) => setApproved(ev.target.checked)}
-                      />
-                      <span>
-                        위 익명 본문과 표시된 질문만 분석기로 보내는 데
-                        동의합니다.
-                      </span>
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        disabled={!approved || !!busy || item.locked}
-                        onClick={() => void analyze("inspect")}
-                      >
-                        <Send size={16} />
-                        관계·시점 분석
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={!approved || !!busy}
-                        onClick={() => void analyze("legal")}
-                      >
-                        법률 근거 찾기
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={!approved || !!busy}
-                        onClick={() =>
-                          void analyze(
-                            "chat",
-                            anonymize(question, terms.split(/[\n,]/)).text,
-                          )
-                        }
-                      >
-                        한국어로 정리
-                      </Button>
-                    </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button disabled={!!busy || !question.trim()}>
+                          <Send size={16} />
+                          기기에서 답 찾기
+                        </Button>
+                        <Button type="button" variant="outline" disabled={!!busy} onClick={() => void onDevice("legal")}>
+                          법률 근거 찾기
+                        </Button>
+                      </div>
+                      <div className="device-chips">
+                        {["지금까지의 일을 시간순으로 정리해 주세요", "누가 누구에게 얼마를 보냈나요?", "상담 전에 더 확인할 부분이 있을까요?"].map((text) => (
+                          <button key={text} type="button" disabled={!!busy} onClick={() => setQuestion(text)}>
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                    </form>
+                    {engines && engines.generation !== "builtin" && (
+                      <details className="privacy-review">
+                        <summary>
+                          <Sparkles size={15} aria-hidden="true" />
+                          확장 AI로 더 자연스럽게 답 받기 · {engines.generation === "claude" ? "Claude" : "연결 PC 분석기"}
+                        </summary>
+                        <h3>보내기 전, 가릴 정보 확인</h3>
+                        <Field label="이름·주소·민감 내용 · 한 줄에 하나">
+                          <Textarea
+                            value={terms}
+                            onChange={(ev) => setTerms(ev.target.value)}
+                            rows={3}
+                            placeholder="실명, 학교·회사, 주소, 민감한 표현"
+                          />
+                        </Field>
+                        <Field label="전송할 익명 본문">
+                          <Textarea
+                            value={review}
+                            onChange={(ev) => {
+                              setReview(ev.target.value);
+                              setApproved(false);
+                            }}
+                            maxLength={20000}
+                          />
+                        </Field>
+                        <p className="device-help">
+                          자동 가리기는 누락될 수 있어요. 신원을 추측할 수 있는
+                          내용까지 직접 확인하세요. 원본 파일·가린 정보 목록은
+                          전송하지 않습니다.
+                        </p>
+                        <p className="device-help">
+                          전송할 질문: {anonymize(question, terms.split(/[\n,]/)).text} · 기준일 {e.date}
+                        </p>
+                        <label className="device-consent">
+                          <input
+                            type="checkbox"
+                            checked={approved}
+                            onChange={(ev) => setApproved(ev.target.checked)}
+                          />
+                          <span>
+                            위 익명 본문과 질문을{" "}
+                            {engines.generation === "claude" ? "Anthropic의 Claude API" : "연결된 PC 분석기"}로
+                            보내 답변을 받는 데 동의합니다.
+                          </span>
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <Button disabled={!approved || !!busy || !question.trim() || review.length > 20000} onClick={() => void askExtended()}>
+                            <Sparkles size={16} />
+                            확장 AI에 질문하기
+                          </Button>
+                        </div>
+                      </details>
+                    )}
                   </div>
                 )}
                 {e.analysis && (
@@ -1330,13 +1527,49 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   </div>
                 )}
                 {result !== null && (
-                  <div className="device-answer">
-                    <h3>분석 결과 · 초안</h3>
-                    {typeof (result as { answer?: string }).answer ===
-                    "string" ? (
-                      <p>{(result as { answer: string }).answer}</p>
+                  <div className="device-answer" aria-live="polite">
+                    <h3>
+                      {result.engine === "builtin" ? <Cpu size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+                      {result.kind === "legal" ? "법률 확인 목록" : result.engine === "builtin" ? "기기에서 찾은 답" : "확장 AI 초안"}
+                    </h3>
+                    {result.kind === "answer" ? (
+                      <>
+                        <p>
+                          {result.answer || "…"}
+                          {result.streaming && <span className="device-caret" aria-hidden="true" />}
+                        </p>
+                        {result.verification &&
+                          (result.verification.grounded ? (
+                            <p className="device-verified">
+                              <ShieldCheck size={14} aria-hidden="true" />
+                              원문 대조 완료 · 확인한 표현 {result.verification.checked}개
+                            </p>
+                          ) : (
+                            <details className="device-unverified">
+                              <summary>
+                                <TriangleAlert size={14} aria-hidden="true" />
+                                원문에서 찾지 못한 표현 {result.verification.issues.length}개
+                              </summary>
+                              <ul>
+                                {result.verification.issues.map((issue, i) => (
+                                  <li key={i}>{issue.text}</li>
+                                ))}
+                              </ul>
+                            </details>
+                          ))}
+                        {result.note && <p className="device-help">{result.note}</p>}
+                        {result.quotes.length > 0 && (
+                          <details>
+                            <summary>근거 문장 {result.quotes.length}개</summary>
+                            {result.quotes.map((quote, i) => (
+                              <blockquote key={i}>{quote}</blockquote>
+                            ))}
+                          </details>
+                        )}
+                        {!result.streaming && <p className="device-help">{result.model}</p>}
+                      </>
                     ) : (
-                      <LegalResult value={result as LegalResponse} />
+                      <LegalResult value={result.value} />
                     )}
                     <p className="device-help">
                       원문과 공식 출처를 대조하세요. 법적 책임을 확정하지
@@ -1953,6 +2186,18 @@ function DemoLoader() {
   );
 }
 
+type AnalysisResult =
+  | { kind: "legal"; engine: string; value: LegalResponse }
+  | {
+      kind: "answer";
+      engine: string;
+      answer: string;
+      model: string;
+      quotes: string[];
+      note?: string;
+      streaming?: boolean;
+      verification?: Verification;
+    };
 type LegalResponse = {
   issues?: Array<{
     title: string;

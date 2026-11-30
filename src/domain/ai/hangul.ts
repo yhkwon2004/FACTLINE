@@ -1,0 +1,112 @@
+/**
+ * Hangul syllable arithmetic.
+ *
+ * A precomposed syllable is 0xAC00 + (initial * 21 + medial) * 28 + final.
+ * Working on that index lets the rest of the engine reason about Korean
+ * conjugation (vowel contraction, fused endings) without a morphological
+ * dictionary.
+ */
+const BASE = 0xac00;
+const LAST = 0xd7a3;
+const MEDIALS = 21;
+const FINALS = 28;
+
+export const INITIALS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+export const VOWELS = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+/** Index 0 means "no final consonant". */
+export const FINAL_CONSONANTS = [
+  "", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ",
+  "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ",
+];
+
+export type Jamo = { initial: string; vowel: string; final: string };
+
+export function isHangulSyllable(char: string) {
+  const code = char.charCodeAt(0);
+  return code >= BASE && code <= LAST;
+}
+
+export function decompose(char: string): Jamo | null {
+  if (!char || !isHangulSyllable(char)) return null;
+  const offset = char.charCodeAt(0) - BASE;
+  const final = offset % FINALS;
+  const medial = ((offset - final) / FINALS) % MEDIALS;
+  const initial = Math.floor(offset / (MEDIALS * FINALS));
+  return {
+    initial: INITIALS[initial],
+    vowel: VOWELS[medial],
+    final: FINAL_CONSONANTS[final],
+  };
+}
+
+export function compose(initial: string, vowel: string, final = "") {
+  const i = INITIALS.indexOf(initial);
+  const v = VOWELS.indexOf(vowel);
+  const f = FINAL_CONSONANTS.indexOf(final);
+  if (i < 0 || v < 0 || f < 0) return "";
+  return String.fromCharCode(BASE + (i * MEDIALS + v) * FINALS + f);
+}
+
+/** Final consonant of the last Hangul syllable, "" when the syllable is open. */
+export function finalOf(text: string) {
+  return decompose(text.slice(-1))?.final ?? "";
+}
+
+export const hasFinal = (text: string) => finalOf(text) !== "";
+
+export const isHangul = (text: string) =>
+  text.length > 0 && Array.from(text).every(isHangulSyllable);
+
+/**
+ * Vowels a stem-final vowel may surface as once 어/아 has been contracted into
+ * it (리+어 → 려, 보+아 → 봐, 주+어 → 줘, 쓰+어 → 써, 하+여 → 해, 되+어 → 돼).
+ */
+const CONTRACTED: Record<string, string> = {
+  ㅣ: "ㅣㅕ",
+  ㅗ: "ㅗㅘ",
+  ㅜ: "ㅜㅝ",
+  ㅡ: "ㅡㅓㅏ",
+  ㅏ: "ㅏㅐ",
+  ㅚ: "ㅚㅙ",
+};
+
+/** Final consonants that an ending can fuse onto an open stem syllable (간, 갈, 갑니다, 갔다, 감). */
+const FUSED_FINALS = ["", "ㅆ", "ㄴ", "ㄹ", "ㅂ", "ㅁ"];
+
+/**
+ * Number of characters of `surface` consumed by a conjugated form of `stem`,
+ * or 0 when `surface` is not such a form.
+ *
+ * All stem syllables but the last must match exactly. The last one must share
+ * its initial consonant, may carry a contracted vowel, and — when the stem is
+ * open — may have picked up a fused final consonant. A stem ending in ㄹ may
+ * drop it (밀다 → 미는, 민).
+ */
+export function matchStem(surface: string, stem: string) {
+  if (!stem || surface.length < stem.length) return 0;
+  const head = stem.length - 1;
+  if (surface.slice(0, head) !== stem.slice(0, head)) return 0;
+  const want = decompose(stem[head]);
+  const got = decompose(surface[head]);
+  if (!want || !got) return surface.startsWith(stem) ? stem.length : 0;
+  if (want.initial !== got.initial) return 0;
+  // 하 + 여 → 해 is the only ㅏ → ㅐ contraction (가다 never becomes 개-).
+  const vowels =
+    want.vowel === "ㅏ" && want.initial !== "ㅎ"
+      ? "ㅏ"
+      : (CONTRACTED[want.vowel] ?? want.vowel);
+  if (!vowels.includes(got.vowel)) return 0;
+  if (want.final) {
+    if (got.final === want.final) return got.vowel === want.vowel ? stem.length : 0;
+    // ㄹ-drop before ㄴ, ㅂ, ㅅ and the adnominal ending.
+    if (want.final === "ㄹ" && got.vowel === want.vowel && ["", "ㄴ", "ㅂ"].includes(got.final))
+      return stem.length;
+    return 0;
+  }
+  return FUSED_FINALS.includes(got.final) ? stem.length : 0;
+}
+
+/** True when a syllable carries the past/future marker final ㅆ (했, 었, 겠, 갔 …). */
+export function hasTenseFinal(char: string) {
+  return decompose(char)?.final === "ㅆ";
+}

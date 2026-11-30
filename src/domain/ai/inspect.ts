@@ -1,0 +1,148 @@
+/**
+ * Full analysis of one source text: timeline candidates, relations, category,
+ * keywords and co-occurrence. Runs anywhere JavaScript runs, including the
+ * user's browser, so a record can be analysed without leaving the device.
+ */
+import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
+import { classifyEvent } from "./classifiers";
+import { parseDate } from "./dates";
+import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
+import { findMentions, looksLikeName } from "./mentions";
+import { extractRelations } from "./relations";
+import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
+import { isVerbalWord } from "./vocabulary";
+
+export const ENGINE_NAME = "이음 엔진 v1";
+export const ENGINE_MODEL = "이음 엔진 v1 · 자체 개발 한국어 분석기(기기 실행)";
+export const ENGINE_NOTICE =
+  "분류 점수는 내부 상대 점수입니다. 사건의 진위·법적 책임을 판정하지 않습니다.";
+
+export type AudioSegment = { start: number; end: number; text: string };
+export type InspectOptions = {
+  referenceDate?: string | null;
+  segments?: AudioSegment[] | null;
+  references?: LocalReference[];
+  /** Names already confirmed in this case, e.g. from reviewed records. */
+  knownNames?: Iterable<string>;
+};
+
+const MAX_TEXT = 60000;
+const MAX_SENTENCES = 90;
+
+function audioRange(text: string, at: number, length: number, segments: AudioSegment[]) {
+  let range: { start: number; end: number; approximate: boolean } | undefined;
+  let cursor = 0;
+  for (const segment of segments) {
+    const begin = text.indexOf(segment.text, cursor);
+    if (begin < 0) continue;
+    const end = begin + segment.text.length;
+    cursor = end;
+    if ((begin <= at && at < end) || (at <= begin && begin < at + length))
+      range = { start: range?.start ?? segment.start, end: segment.end, approximate: true };
+  }
+  return range;
+}
+
+const TIME_WORD = /^(?:오전|오후|어제|오늘|내일|그제|모레|지난주|이번|다음|그날|당시|그때|아침|저녁|점심|새벽|밤)$/;
+const FUNCTION_WORD = /^(?:그래서|그런데|그리고|하지만|그러나|그러면|그래도|그러다|그러니까|아직|아직도|조금|많이|정말|진짜|너무|매우|아주|다시|계속|자주|가끔|항상|매번|거의|전혀|별로|그냥|일단|우선|결국|갑자기|같이|함께|따로|직접|먼저|이미|이제|지금|아까|나중|바로|모두|서로|혹시|아마|역시|특히|또한|또는|혹은|만약|그런|이런|저런|어떤|무슨|이렇게|그렇게|저렇게|어떻게)$/;
+const NOUN_PARTICLE = /^(?:은|는|이|가|을|를|에|의|와|과|도|만|에게|한테|께|께서|에서|으로|로|부터|까지)/;
+
+/** Noun-like words of a sentence, for keywords and co-occurrence. */
+function keywordStems(sentence: string) {
+  const out: string[] = [];
+  for (const token of tokenize(sentence)) {
+    const marked = token.josa && NOUN_PARTICLE.test(token.josa);
+    const word = marked ? token.stem : token.text;
+    if (word.length < 2 || !/^[가-힣A-Za-z][가-힣A-Za-z0-9]*$/.test(word)) continue;
+    if (PRONOUNS.has(word) || TIME_WORD.test(word) || FUNCTION_WORD.test(word) || isVerbalWord(word)) continue;
+    if (!marked && (token.josa || isVerbalWord(token.text) || /다$/.test(word))) continue;
+    // 서연이 → 서연: the linking vowel after a given name is not part of it.
+    out.push(word.length === 3 && word.endsWith("이") && looksLikeName(word.slice(0, 2)) ? word.slice(0, 2) : word);
+  }
+  return out;
+}
+
+export function inspectText(source: string, options: InspectOptions = {}): Inspection {
+  if (!source.trim()) throw new Error("분석할 본문이 없습니다.");
+  const text = source.slice(0, MAX_TEXT);
+  const sentences = splitSentences(text);
+  const analysed = sentences.slice(0, MAX_SENTENCES);
+  const context = { knownNames: new Set(options.knownNames ?? []) };
+  const relations = extractRelations(text, analysed, context);
+  const bySentence = new Map(relations.map((r) => [r.candidateId, r]));
+
+  let contextYear: number | null = null;
+  const candidates: Candidate[] = analysed.map((sentence, index) => {
+    const parsed = parseDate(sentence.text, options.referenceDate, contextYear);
+    if (parsed.dateSource === "explicit") contextYear = parsed.year ?? contextYear;
+    const relation = bySentence.get(String(index));
+    const subject = relation ? null : findMentions(sentence.text, undefined, context).find((m) => m.role === "subject");
+    return {
+      id: String(index),
+      quote: sentence.text,
+      sourceSpan: { start: sentence.start, end: sentence.end },
+      title: sentence.text.slice(0, 45),
+      datetime: parsed.datetime,
+      isApproximateTime: parsed.isApproximateTime,
+      dateSource: parsed.dateSource,
+      approximateTimeText: parsed.approximateTimeText,
+      location: LOCATION_SUFFIX.exec(sentence.text)?.[1].trim() ?? null,
+      actor: relation?.actor ?? subject?.text ?? null,
+      action: relation?.action ?? sentence.text,
+      damage: null,
+      audioRange: options.segments?.length
+        ? audioRange(text, sentence.start, sentence.text.length, options.segments)
+        : undefined,
+    };
+  });
+
+  // Keywords and pointwise mutual information between words that share a sentence.
+  const perSentence = sentences.map((s) => keywordStems(s.text));
+  const counts = new Map<string, number>();
+  for (const stems of perSentence) for (const stem of stems) counts.set(stem, (counts.get(stem) ?? 0) + 1);
+  const sentenceCounts = new Map<string, number>();
+  const pairs = new Map<string, number>();
+  for (const stems of perSentence) {
+    const terms = [...new Set(stems.filter((s) => (counts.get(s) ?? 0) >= 2))].sort().slice(0, 30);
+    for (const term of terms) sentenceCounts.set(term, (sentenceCounts.get(term) ?? 0) + 1);
+    for (let i = 0; i < terms.length; i++)
+      for (let j = i + 1; j < terms.length; j++) {
+        const key = terms[i] + "\u0000" + terms[j];
+        pairs.set(key, (pairs.get(key) ?? 0) + 1);
+      }
+  }
+  const total = Math.max(1, sentences.length);
+  const associations = [...pairs]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 18)
+    .map(([key, count]) => {
+      const [a, b] = key.split("\u0000");
+      const pmi = Math.log2((count * total) / (sentenceCounts.get(a)! * sentenceCounts.get(b)!));
+      return { source: a, target: b, count, pmi: Math.round(pmi * 1000) / 1000 };
+    });
+
+  const classification = classifyEvent(analysed.map((s) => s.text));
+  return {
+    schemaVersion: 2,
+    text,
+    detectedLanguages: sentences.slice(0, 45).map((s) => ({ text: s.text, ...sentenceLanguage(s.text) })),
+    tokens: sentences
+      .slice(0, 40)
+      .flatMap((s) => tokenize(s.text, s.start))
+      .slice(0, 600)
+      .map((t) => ({ text: t.text, tag: t.role ?? (t.josa ? "particle" : "word"), start: t.start, length: t.end - t.start })),
+    keywords: [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 16)
+      .map(([word, count]) => ({ text: word, count })),
+    languages: characterMix(text),
+    classification,
+    uncertain: (classification[0]?.score ?? 0) < 0.55,
+    candidates,
+    relations,
+    associations,
+    references: options.references ?? [],
+    model: ENGINE_MODEL,
+    notice: ENGINE_NOTICE,
+  };
+}

@@ -1,0 +1,18 @@
+/**
+ * 이음 엔진 — the in-house analysis engine.
+ *
+ * Pure TypeScript with no runtime dependencies: it runs unchanged in a
+ * browser, in a server function and in tests. The entry points below are the
+ * supported surface; everything else is an implementation detail.
+ */
+export { inspectText, ENGINE_NAME, ENGINE_MODEL, type InspectOptions } from "./inspect";
+export { interviewTurn, parseInterviewContext, detectIntent, followUpOptions, INTENTS, TOPIC_PROMPTS, type InterviewInput, type InterviewReply, type Intent } from "./interview";
+export { answerQuestion, questionKind, particle, timeLabel, type AnswerDocument, type GroundedAnswer, type EvidenceQuote } from "./answer";
+export { searchLegal, reviewLegal, legalAnswer, isLegalQuestion, loadLegalCorpus, type LegalReview } from "./legal";
+export { caseBrief, briefText, type CaseBrief, type BriefEvent } from "./brief";
+export { summarize, rankSentences } from "./textrank";
+export { guardAnswer, verifyGrounding, removeLegalConclusions, type GroundingReport } from "./grounding";
+export { suggestNames, findMentions } from "./mentions";
+export { parseDate } from "./dates";
+export { splitSentences } from "./text";
+export { classifyEvent, classifyIntent, classifyRelation } from "./classifiers";
