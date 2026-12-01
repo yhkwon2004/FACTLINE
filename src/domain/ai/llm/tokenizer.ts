@@ -39,6 +39,8 @@ export type TokenizerData = {
 
 export type Tokenizer = {
   size: number;
+  /** Ids below this are control and hint tokens, never text. */
+  reserved: number;
   special: Record<Special, number>;
   encode: (text: string) => number[];
   decode: (ids: ArrayLike<number>) => string;
@@ -127,6 +129,7 @@ export function createTokenizer(data: TokenizerData): Tokenizer {
 
   return {
     size: pieces.length,
+    reserved,
     special,
     data,
     spell: (characters) => characters.flatMap(base),

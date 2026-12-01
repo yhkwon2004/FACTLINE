@@ -13,12 +13,13 @@
  *             reworded or invented.
  *   free      Everything else: greetings, feelings, questions about the
  *             assistant, things it cannot help with. The model is told the
- *             kind of conversation as a hint and writes token by token. What
- *             it wrote is then checked: it may use the words people wrote into
- *             its training replies and words it copied from the conversation,
- *             and no number it was not given. Three replies are written; the
- *             most likely one that passes is used, and if none passes an
- *             authored line is used instead.
+ *             kind of conversation as a hint and writes token by token. While
+ *             it writes, a token is only taken if its word can still become
+ *             one that people wrote into the training replies or one copied
+ *             from the conversation; the finished reply is checked again, for
+ *             numbers it was not given and for repetition. Three replies are
+ *             written; the most likely one that passes is used, and if none
+ *             passes an authored line is used instead.
  *
  * Nothing here contacts a server. The same code runs in the browser and in a
  * server function.
@@ -33,6 +34,8 @@ import { createTokenizer, type Tokenizer, type TokenizerData } from "./tokenizer
 import { runTool, type ToolKind } from "./tools";
 
 export const CHAT_MODEL_NAME = "이음 대화 모델";
+/** How many proposed passages the model chooses between. Set from the held-out comparison in ai/training/llm-eval.json. */
+export const PASSAGES = 2;
 
 export type ChatInput = {
   message: string;
@@ -42,6 +45,10 @@ export type ChatInput = {
   referenceDate?: string;
   /** Changes the wording of free replies; the same seed gives the same reply. */
   seed?: number;
+  /** How many of the router's proposed passages the model may choose between (1 or 2). For measurement. */
+  passages?: number;
+  /** Called with each free reply the model wrote and what, if anything, was wrong with it. For measurement. */
+  onCandidate?: (text: string, problem: string | null) => void;
 };
 
 export type ChatReply = {
@@ -256,23 +263,36 @@ function writeGrounded(session: Session, logits: Float32Array, passages: Passage
 // Free replies: sampled, then checked
 // ---------------------------------------------------------------------------
 
-function sampleToken(logits: Float32Array, banned: Set<number>, random: () => number, temperature: number, nucleus: number) {
-  const ranked: Array<[number, number]> = [];
+/**
+ * Nucleus sampling among the tokens `allow` lets through: the most likely of
+ * them that together carry `nucleus` of the probability. Returns -1 when
+ * nothing is allowed.
+ */
+function sampleToken(logits: Float32Array, allow: (token: number) => boolean, random: () => number, temperature: number, nucleus: number) {
   let best = -Infinity;
-  for (let token = 0; token < logits.length; token++) if (!banned.has(token) && logits[token] > best) best = logits[token];
-  for (let token = 0; token < logits.length; token++) {
-    if (banned.has(token) || logits[token] < best - 9) continue;
-    ranked.push([token, Math.exp((logits[token] - best) / temperature)]);
-  }
+  for (let token = 0; token < logits.length; token++) if (logits[token] > best) best = logits[token];
+  const ranked: Array<[number, number]> = [];
+  for (let token = 0; token < logits.length; token++) if (logits[token] >= best - 12) ranked.push([token, logits[token]]);
   ranked.sort((a, b) => b[1] - a[1]);
-  const total = ranked.reduce((sum, [, weight]) => sum + weight, 0);
-  // Nucleus sampling: only the most likely tokens that together carry `nucleus` of the probability.
-  let kept = 0;
+  const kept: Array<[number, number]> = [];
+  let top = -Infinity;
   let mass = 0;
-  while (kept < ranked.length && mass < nucleus * total) mass += ranked[kept++][1];
+  let total = 0;
+  for (const [token, logit] of ranked) {
+    if (!allow(token)) continue;
+    if (top === -Infinity) top = logit;
+    const weight = Math.exp((logit - top) / temperature);
+    // The first allowed token is always kept; later ones while the nucleus is not yet full.
+    if (kept.length && mass >= nucleus * (total + weight)) break;
+    kept.push([token, weight]);
+    mass += weight;
+    total += weight;
+    if (kept.length >= 40) break;
+  }
+  if (!kept.length) return -1;
   let roll = random() * mass;
-  for (let i = 0; i < kept; i++) if ((roll -= ranked[i][1]) <= 0) return ranked[i][0];
-  return ranked[0][0];
+  for (const [token, weight] of kept) if ((roll -= weight) <= 0) return token;
+  return kept[0][0];
 }
 
 const bare = (word: string) => word.replace(/^[^가-힣A-Za-z0-9]+|[^가-힣A-Za-z0-9]+$/g, "");
@@ -290,29 +310,141 @@ export function freeReplyProblem(reply: string, conversation: string, lexicon: S
   // A number is only said when it was given: in the conversation, or one of the public helplines.
   for (const number of text.match(/\d[\d,-]*\d|\d/g) ?? []) if (!KNOWN_NUMBERS.has(number) && !conversation.includes(number)) return "number not given: " + number;
   // A word is one a person wrote into a reply, or one copied from the conversation.
+  const copied = copyGate(conversation);
+  let named = false;
   for (const raw of text.split(/\s+/)) {
     const word = bare(raw);
+    if (/[\u1100-\u11ff]/.test(word)) return "unfinished syllable";
+    // "… 님" and "… 때문에" need the name or the cause before them.
+    if (AFTER_A_COPY.test(word) && !named) return "nothing named before: " + word;
+    named = !!word && !lexicon.has(word) && copied.whole(word);
     if (!word || lexicon.has(word)) continue;
-    const least = word.length <= 2 ? word.length : Math.max(2, word.length - 3);
-    let copied = false;
-    for (let length = word.length; length >= least && !copied; length--) copied = conversation.includes(word.slice(0, length));
-    if (!copied) return "word not from the lexicon or the conversation: " + word;
+    if (!copied.whole(word)) return "word not from the lexicon or the conversation: " + word;
   }
   return null;
 }
 
-function writeFree(session: Session, logits: Float32Array, tokenizer: Tokenizer, random: () => number, limit: number, temperature: number) {
-  const s = tokenizer.special;
-  const banned = new Set<number>([s["<bos>"], s["<usr>"], s["<bot>"], s["<ctx>"], s["<sep>"], s["<unk>"]]);
+/** Particles and endings that may follow a copied word, or be dropped from the word it was copied from. */
+const PARTICLES = [
+  "이에요", "예요", "이야", "야", "입니다", "이라고", "라고", "이라서", "라서", "이랑", "랑", "은", "는", "이", "가", "을", "를", "의", "도", "만",
+  "에", "에서", "에게", "한테", "께", "께서", "와", "과", "으로", "로", "부터", "까지", "처럼", "보다", "님", "씨", "이요", "요", "이죠", "죠",
+];
+
+/**
+ * What a reply may copy from the conversation: its words, with or without the
+ * particle they carried, and with a particle of the reply's own. A piece of a
+ * word ("김" from "김하나") is not a copy.
+ */
+function copyGate(conversation: string) {
+  const stems = new Set<string>();
+  for (const token of conversation.normalize("NFC").split(/[^가-힣A-Za-z0-9]+/)) {
+    if (!token) continue;
+    stems.add(token);
+    for (const particle of PARTICLES) if (token.length > particle.length && token.endsWith(particle)) stems.add(token.slice(0, -particle.length));
+  }
+  const list = [...stems];
+  return {
+    /** Is this a word of the conversation, give or take a particle? */
+    whole: (word: string) => list.some((stem) => word === stem || (word.startsWith(stem) && PARTICLES.includes(word.slice(stem.length)))),
+    /** Could this still become one? */
+    begins: (word: string) =>
+      list.some((stem) => stem.startsWith(word) || (word.startsWith(stem) && PARTICLES.some((particle) => particle.startsWith(word.slice(stem.length))))),
+  };
+}
+
+const prefixSets = new WeakMap<Set<string>, Set<string>>();
+/** Every beginning of every lexicon word, so a word can be checked while it is still being written. */
+function prefixesOf(lexicon: Set<string>) {
+  let prefixes = prefixSets.get(lexicon);
+  if (!prefixes) {
+    prefixes = new Set();
+    for (const word of lexicon) for (let length = 1; length <= word.length; length++) prefixes.add(word.slice(0, length));
+    prefixSets.set(lexicon, prefixes);
+  }
+  return prefixes;
+}
+
+const AFTER_A_COPY = /^(?:님|때문)/;
+const LETTER = "가-힣A-Za-z0-9";
+const leading = new RegExp(`^[^${LETTER}\u1100-\u11ff]+`);
+const closes = new RegExp(`[^${LETTER}\u1100-\u11ff]$`);
+
+/**
+ * Write a reply token by token. A token is only taken if the word it belongs
+ * to can still become one a free reply may say: a word a person wrote into a
+ * training reply, or a word copied from the conversation. The model therefore
+ * cannot name a cause or a person the user did not mention.
+ */
+function writeFree(
+  session: Session, promptEnd: number, tokenizer: Tokenizer, random: () => number, limit: number, temperature: number, conversation: string, lexicon: Set<string>,
+) {
+  const eot = tokenizer.special["<eot>"];
+  const prefixes = prefixesOf(lexicon);
+  const copied = copyGate(conversation);
+  const whole = (raw: string) => {
+    const word = bare(raw.normalize("NFC"));
+    return !word || lexicon.has(word) || copied.whole(word);
+  };
+  const begins = (raw: string) => {
+    // A syllable being spelled out with jamo may be waiting for its vowel; any other loose jamo is noise.
+    const word = raw.normalize("NFC").replace(leading, "").replace(/[\u1100-\u1112]$/, "");
+    if (/[\u1100-\u11ff]/.test(word)) return false;
+    return !word || prefixes.has(word) || copied.begins(word);
+  };
+  /** "… 님" and "… 때문에" speak of someone or something the user named: the word before must be a copied one. */
+  const namesSomething = (raw: string) => {
+    const word = bare(raw.normalize("NFC"));
+    return !!word && !lexicon.has(word) && copied.whole(word);
+  };
+  // The session holds the prompt; `promptEnd` is its last token, re-fed to get the distribution after it.
+  const base = session.length - 1;
   const out: number[] = [];
-  let current = logits;
-  /** Sum of the model's own log-probabilities of the tokens it wrote, the end mark included. */
-  let logProbability = 0;
+  const scores: number[] = [];
+  /** Tokens that led nowhere, by the position they were tried at. */
+  const refused = new Map<number, Set<number>>();
+  let word = "";
+  const allow = (token: number) => {
+    if (refused.get(out.length)?.has(token)) return false;
+    if (token === eot) return out.length > 0 && whole(word);
+    if (token < tokenizer.reserved) return false;
+    const piece = tokenizer.piece(token);
+    if (piece.startsWith("▁")) return whole(word) && begins(piece.slice(1)) && (!AFTER_A_COPY.test(piece.slice(1)) || namesSomething(word));
+    const next = word + piece;
+    // Punctuation closes a word: what stands before it must be a whole word.
+    return closes.test(next) ? whole(next) : begins(next);
+  };
+  /** The distribution over the token at position `at` of the reply. */
+  const distributionAt = (at: number) => {
+    session.rewind(base + at);
+    return session.step(at ? out[at - 1] : promptEnd)!;
+  };
+  const likelihood = () => scores.reduce((sum, score) => sum + score, 0) / (scores.length || 1);
+  let current = distributionAt(0);
+  let retreats = 0;
   while (out.length < limit) {
-    const token = sampleToken(current, banned, random, temperature, 0.9);
-    logProbability += current[token];
-    if (token === s["<eot>"]) return { text: tokenizer.decode(out), tokens: out.length, finished: true, likelihood: logProbability / (out.length + 1) };
+    const token = sampleToken(current, allow, random, temperature, 0.9);
+    if (token < 0) {
+      // No token can continue this word. Go back to where the word began and begin it differently.
+      let start = out.length - 1;
+      while (start > 0 && !tokenizer.piece(out[start]).startsWith("▁")) start--;
+      if (start < 0 || ++retreats > 8) break;
+      (refused.get(start) ?? refused.set(start, new Set()).get(start)!).add(out[start]);
+      out.length = start;
+      scores.length = start;
+      word = "";
+      for (let i = start - 1; i >= 0; i--) {
+        const piece = tokenizer.piece(out[i]);
+        word = (piece.startsWith("▁") ? piece.slice(1) : piece) + word;
+        if (piece.startsWith("▁")) break;
+      }
+      current = distributionAt(start);
+      continue;
+    }
+    scores.push(current[token]);
+    if (token === eot) return { text: tokenizer.decode(out), tokens: out.length, finished: true, likelihood: likelihood() };
     out.push(token);
+    const piece = tokenizer.piece(token);
+    word = piece.startsWith("▁") ? piece.slice(1) : word + piece;
     if (out.length >= limit) break;
     current = session.step(token)!;
   }
@@ -363,7 +495,7 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
       const again = short ? sameSituation(reading.aspect, history) : null;
       if (again) passages = [again];
     } else if (reading.route === "know")
-      passages = reading.proposals.flatMap(({ id }) => {
+      passages = reading.proposals.slice(0, input.passages ?? PASSAGES).flatMap(({ id }) => {
         const entry = entryOf(id);
         return entry ? [asPassage(entry)] : [];
       });
@@ -404,11 +536,11 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
   const conversation = [message, ...history.flatMap((turn) => [turn.user, turn.reply])].join(" ");
   let best: ReturnType<typeof writeFree> | null = null;
   for (const temperature of [0.5, 0.8, 0.9]) {
-    // Decode from the end of the prompt: re-feeding its last token restores the distribution after it.
-    session.rewind(afterPrompt - 1);
-    const first = session.step(prompt.tokens[prompt.tokens.length - 1])!;
-    const written = writeFree(session, first, tokenizer, random, Math.min(96, context - afterPrompt - 1), temperature);
-    if (written.finished && !freeReplyProblem(written.text, conversation, lexicon) && (!best || written.likelihood > best.likelihood)) best = written;
+    session.rewind(afterPrompt);
+    const written = writeFree(session, prompt.tokens[prompt.tokens.length - 1], tokenizer, random, Math.min(96, context - afterPrompt - 1), temperature, conversation, lexicon);
+    const problem = written.finished ? freeReplyProblem(written.text, conversation, lexicon) : "did not end";
+    input.onCandidate?.(written.text, problem);
+    if (!problem && (!best || written.likelihood > best.likelihood)) best = written;
   }
   if (best)
     return {

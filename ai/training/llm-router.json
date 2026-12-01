@@ -1,59 +1,59 @@
 {
   "version": 2,
-  "trainedAt": "2026-12-01T05:32:56.322Z",
+  "trainedAt": "2026-12-01T05:50:47.572Z",
   "model": "소프트맥스 회귀 2개(주제·대화 종류, 측면) · 조사를 뗀 낱말과 2~3글자 조각의 해시 특징",
   "dimension": 32768,
   "labels": {
     "knowledge": 88,
     "conversation": 83
   },
-  "examples": 76120,
+  "examples": 76108,
   "epochs": 6,
   "pruning": "8비트 가중치 중 절댓값 6 미만은 저장하지 않음. 아래 수치는 잘라 낸 가중치로 잰 것",
   "heldOut": {
     "note": "학습에 쓰지 않은 질문 문형·주제·메시지에서, 빼 둔 것 없이 학습한 분류기를 채점",
     "questions": 2757,
-    "questionsRoutedToKnowledge": 0.9645,
-    "topicFirst": 0.9369,
-    "rightPassageProposed": 0.946,
-    "situationQuestions": 1945,
-    "aspectFirst": 0.9913,
-    "conversation": 4810,
-    "conversationRoutedToFree": 0.9538,
-    "kindRight": 0.7466,
+    "questionsRoutedToKnowledge": 0.971,
+    "topicFirst": 0.942,
+    "rightPassageProposed": 0.9467,
+    "situationQuestions": 1915,
+    "aspectFirst": 0.9916,
+    "conversation": 4829,
+    "conversationRoutedToFree": 0.9609,
+    "kindRight": 0.7608,
     "kindRightByFamily": {
       "outside": {
-        "messages": 1413,
-        "right": 1248,
-        "accuracy": 0.8832
+        "messages": 1405,
+        "right": 1235,
+        "accuracy": 0.879
       },
       "follow": {
-        "messages": 334,
-        "right": 200,
-        "accuracy": 0.5988
+        "messages": 308,
+        "right": 176,
+        "accuracy": 0.5714
       },
       "chat": {
-        "messages": 1641,
-        "right": 1351,
-        "accuracy": 0.8233
+        "messages": 1675,
+        "right": 1395,
+        "accuracy": 0.8328
       },
       "feel": {
-        "messages": 825,
-        "right": 361,
-        "accuracy": 0.4376
-      },
-      "statement": {
-        "messages": 176,
-        "right": 148,
-        "accuracy": 0.8409
+        "messages": 827,
+        "right": 460,
+        "accuracy": 0.5562
       },
       "name": {
-        "messages": 421,
-        "right": 283,
-        "accuracy": 0.6722
+        "messages": 432,
+        "right": 241,
+        "accuracy": 0.5579
+      },
+      "statement": {
+        "messages": 182,
+        "right": 167,
+        "accuracy": 0.9176
       }
     }
   },
   "shipped": "측정 뒤 모든 문형으로 다시 학습한 가중치를 배포. 이 가중치의 빼 둔 평가는 없음.",
-  "seconds": 65
+  "seconds": 75
 }

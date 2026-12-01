@@ -21,7 +21,7 @@
 import supervision from "../../ai/data/chat-supervision.json";
 import {
   CAUSES, FEELINGS, GIVEN_NAMES, GOOD_NEWS, INTENTS, MORE_ASKS, NAME_ASK, NAME_GREET, NAME_RECALL, NAME_TELL, NAME_UNKNOWN,
-  OUTSIDE, STATEMENT_REPLIES, SURNAMES, TOOL_ASKS,
+  OUTSIDE, STATEMENT_REPLIES, SURNAMES, TOLLS, TOOL_ASKS,
 } from "../../ai/llm/dialogue";
 import { ASPECTS, CONCEPTS, GUIDES, SITUATIONS, asksOf, clausesOf, nounsOf, type Aspect } from "../../src/domain/ai/llm/knowledge";
 import { expand, type Values } from "../../src/domain/ai/llm/pattern";
@@ -387,7 +387,12 @@ export function createCorpus(seed: number, router?: Router) {
     if (!says && !(split === "valid" && cause)) return null;
     const say = pick(says ?? feeling.says.train, random);
     const adverb = pick(["너무 ", "정말 ", "요즘 ", "진짜 ", "많이 ", "", ""], random);
-    const user = cause ? `${cause} 때문에 ${adverb}${say}` : `${adverb}${say}`;
+    let user = cause ? `${cause} 때문에 ${adverb}${say}` : `${adverb}${say}`;
+    // The feeling given as a reason: "억울해서 잠이 안 와요". Held out message by message, like free conversation.
+    if (feeling.because.length && random() < 0.25) {
+      const reasoned = `${pick(feeling.because, random)} ${pick(TOLLS, random)}`;
+      if (split === "all" || heldMessage(reasoned) === (split === "valid")) user = cause ? `${cause} 때문에 ${reasoned}` : reasoned;
+    }
     const rest = expand(pick(feeling.reply, random), random);
     const reply = `${cause ? cause + " 때문에 " : ""}${expand(feeling.reflect, random)}. ${rest}`;
     return { family: "feel", key: feeling.id, prompt: { history: [], passages: [], user: noise(user, random) }, reply };

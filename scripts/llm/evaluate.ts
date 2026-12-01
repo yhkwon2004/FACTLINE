@@ -33,6 +33,7 @@ const argument = (name: string) => {
 };
 const set = argument("set") ?? "dev";
 const limit = Number(argument("limit") ?? (set === "valid" ? 1200 : Infinity));
+const passages = argument("passages") ? Number(argument("passages")) : undefined;
 const weightsPath = argument("weights");
 const routerPath = argument("router");
 
@@ -112,9 +113,15 @@ const totals: Record<string, { items: number; right: number }> = {};
 const modes: Record<string, number> = {};
 const times: number[] = [];
 const details: Array<Record<string, unknown>> = [];
-let wronglyQuoted = 0, shouldNotQuote = 0, stock = 0;
+let wronglyQuoted = 0, shouldNotQuote = 0, stock = 0, candidates = 0, rejected = 0;
 for (const item of all) {
-  const reply = await chat({ message: item.user, history: (item.history ?? []).map(([user, text]) => ({ user, reply: text })), referenceDate: TODAY });
+  const reply = await chat({
+    message: item.user, history: (item.history ?? []).map(([user, text]) => ({ user, reply: text })), referenceDate: TODAY, passages,
+    onCandidate: (_text, problem) => {
+      candidates++;
+      if (problem) rejected++;
+    },
+  });
   const ok = right(item, reply);
   const total = (totals[item.kind] ??= { items: 0, right: 0 });
   total.items++;
@@ -151,6 +158,8 @@ const report = {
   byKind: Object.fromEntries(Object.entries(totals).map(([kind, total]) => [kind, { ...total, accuracy: share(total.right, total.items) }])),
   quotedWhenItShouldNot: { items: shouldNotQuote, quoted: wronglyQuoted, rate: share(wronglyQuoted, shouldNotQuote) },
   stockLineUsed: { count: stock, rate: share(stock, sum.items) },
+  freeCandidates: { written: candidates, rejected, rate: share(rejected, candidates) },
+  passagesShown: passages ?? "default",
   modes,
   milliseconds: { median: times[times.length >> 1], p90: times[Math.floor(times.length * 0.9)] },
 };
