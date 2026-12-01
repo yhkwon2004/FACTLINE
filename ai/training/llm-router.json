@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "trainedAt": "2026-12-01T05:03:27.361Z",
+  "model": "소프트맥스 회귀 2개(주제, 측면) · 조사를 뗀 낱말과 낱말 안 두 글자 묶음의 해시 특징",
+  "dimension": 32768,
+  "topics": 89,
+  "examples": 54581,
+  "epochs": 6,
+  "heldOut": {
+    "note": "학습에 쓰지 않은 질문 문형·주제로 만든 메시지에서, 빼 둔 문형 없이 학습한 분류기를 채점",
+    "questions": 2780,
+    "topicFirst": 0.9403,
+    "topicInFirstTwo": 0.9687,
+    "questionsReadAsOther": 0.1076,
+    "situationQuestions": 1935,
+    "aspectFirst": 0.97,
+    "aspectInFirstTwo": 0.9964,
+    "passageFirst": 0.9194,
+    "others": 4751,
+    "othersReadAsQuestion": 0.024,
+    "cutoff": {
+      "none": 0.92,
+      "questionsGivenNoPassage": 0.0259,
+      "othersGivenAPassage": 0.1566
+    }
+  },
+  "shipped": "측정 뒤 모든 문형으로 다시 학습한 가중치를 배포. 이 가중치의 빼 둔 평가는 없음.",
+  "seconds": 11
+}

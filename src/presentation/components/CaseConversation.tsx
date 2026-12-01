@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUp, CalendarDays, Check, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
+import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
   caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
@@ -144,6 +144,7 @@ export function CaseConversation({ item, vault, commit }: {
           answer: result.answer, model: result.model, intent: result.intent, topic: result.topic, inspection: result.inspection,
           engine: "builtin", suggestions: result.suggestions, ask: result.ask, wording: result.wording,
           evidenceQuotes: result.evidenceQuotes?.slice(0, 6).map((q) => ({ name: q.name, text: q.text })),
+          sources: result.sources?.slice(0, 4),
         },
       };
       // The reply and what it says was done are saved together, or not at all.
@@ -311,6 +312,8 @@ export function CaseConversation({ item, vault, commit }: {
         {reply && <div className={styles.assistant}>
           <small className={styles.byline} title={reply.model}><Cpu size={13} aria-hidden />이음 AI · 기기에서 작성</small>
           <p>{reply.answer}</p>
+          {!!reply.sources?.length && <p className={styles.sources}><BookOpen size={13} aria-hidden />
+            <span>안내 자료 · {reply.sources.map((source) => source.title).join(" / ")}</span><small>일반적인 안내이며 내 사건에 대한 판단이 아니에요.</small></p>}
           {reply.note && <small>{reply.note}</small>}
           {!!reply.evidenceQuotes?.length && <details><summary>근거 문장 {reply.evidenceQuotes.length}개</summary>
             {reply.evidenceQuotes.map((q, i) => <blockquote key={i}>{q.text}<small>{q.name}</small></blockquote>)}</details>}
@@ -371,7 +374,7 @@ export function CaseConversation({ item, vault, commit }: {
           {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
         {!turns.length && <button type="button" disabled={!!busy || item.locked} onClick={useExample}><PenLine size={14} aria-hidden />예시 문장으로 시작하기</button>}</div>}
       <Field label="내 메시지"><Textarea ref={input} value={draft} maxLength={1000} required rows={3} disabled={!!busy || item.locked}
-        placeholder="있었던 일을 적거나, 기록에 대해 물어보세요. Enter로 보내고 Shift+Enter로 줄을 바꿔요."
+        placeholder="있었던 일을 적거나, 궁금한 것을 물어보세요. Enter로 보내고 Shift+Enter로 줄을 바꿔요."
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} /></Field>
       <div className={styles.actions}>

@@ -14,6 +14,7 @@
  */
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { answerQuestion, coreOf, timeLabel, type AnswerDocument, type EvidenceQuote, type RecordStatus } from "./answer";
+import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate } from "./dates";
@@ -121,6 +122,8 @@ export type InterviewReply = {
   ask?: Pending;
   /** How many sentences of the reply the language model wrote, out of how many. */
   wording?: { model: number; total: number };
+  /** Knowledge passages a conversational reply quotes. */
+  sources?: Array<{ id: string; title: string }>;
 };
 
 export const INTERVIEW_CLASSIFIER = ENGINE_NAME + " · 발화 의도 분류기";
@@ -141,6 +144,28 @@ const DETAIL_CHIPS: Record<string, string[]> = {
   "이후 변화": ["그 뒤로 연락이 없어요", "아직 달라진 건 없어요"],
   "상담 목표": ["어떤 절차가 있는지 알고 싶어요", "기록을 정리하고 싶어요"],
 };
+
+/** A question about what the user has recorded, as opposed to a question about how things work. */
+const RECORD_CUE =
+  /(?:제가|내가|저는|나는).{0,12}(?:말한|말했|적은|적었|기록한|올린|보낸)|지금까지|(?:기록|타임라인|자료)(?:에|에는|에서|을|를)?\s*(?:정리|요약|보여|찾아)|(?:부족한|없는|빠진)\s*기록|기록이\s*(?:있|없|몇)/;
+/** Short questions that carry a situation answer on to its other sides. */
+const ASPECT_CHIPS: Record<string, string> = { do: "그럼 뭐부터 해야 해요?", evidence: "그럼 증거는 뭘 모아요?", help: "어디에 도움을 요청해요?" };
+
+/**
+ * Free conversation: the language model's reply to a message that is not part
+ * of filing a record. Null when the model has nothing better than a stock line,
+ * so the caller can fall back on the dialogue manager's own wording.
+ */
+async function converse(input: InterviewInput, message: string): Promise<ChatReply | null> {
+  try {
+    const { chat } = await import("./llm/chat");
+    const history = (input.history ?? []).flatMap((turn) => (turn.reply ? [{ user: turn.text, reply: turn.reply }] : []));
+    const reply = await chat({ message, history, referenceDate: input.referenceDate });
+    return reply.fixed === "fallback" || reply.fixed === "unavailable" ? null : reply;
+  } catch {
+    return null;
+  }
+}
 
 const CORRECTION_CUE = /아니요?[,\s]|아뇨|아니라|아니고|아니었|사실은|실제로는|정정|수정|잘못\s*(?:말|적)|착각|틀렸|바로잡|고칠게|고쳐|다시\s*말하|말실수|헷갈렸|알고\s*보니|정확히는/;
 const MATERIAL_CUE = /자료|파일|캡처|녹음|녹취|사진|문서|계약서|영수증|내역|스크린샷|영상|문자|카톡|메시지|메일|진단서|기록물/;
@@ -308,6 +333,20 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     model: reply.model ?? INTERVIEW_MODEL,
     wording: flow.wording,
   });
+  /** Hand the turn to a conversational reply. Nothing is filed; a question that was open stays open. */
+  const converseWith = (said: ChatReply, base: Omit<InterviewReply, "answer" | "classifier" | "model" | "wording" | "suggestions">, suggestions: string[]): InterviewReply => {
+    const sentences = said.text.split(/(?<=[.?!])\s+/).filter(Boolean).length;
+    const sides = said.sources.flatMap((source) => {
+      const side = /\.(do|evidence|help)$/.exec(source.id)?.[1];
+      return side ? Object.entries(ASPECT_CHIPS).filter(([key]) => key !== side).map(([, chip]) => chip) : [];
+    });
+    return {
+      ...base, answer: said.text, classifier: INTERVIEW_CLASSIFIER, model: said.model,
+      wording: { model: said.mode === "fixed" ? 0 : sentences, total: sentences },
+      sources: said.sources.length ? said.sources : undefined,
+      suggestions: base.ask ? suggestions : sides.length ? sides : suggestions,
+    };
+  };
 
   // --- "Take that back" comes before everything else it could be mistaken for --
   if (guided && message.length <= 40 && CANCEL_RECORD.test(message) && !inspect(message).relations?.length) {
@@ -439,10 +478,14 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   }
   if (!analysis.relations?.length && message.length <= 40) {
     if (THANKS.test(message)) {
+      const said = await converse(input, message);
+      if (said) return converseWith(said, { intent: "진술", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
       flow.say("WELCOME");
       return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: CHIPS.question, ...open });
     }
     if (GREETING.test(message) || HELP.test(message)) {
+      const said = await converse(input, message);
+      if (said) return converseWith(said, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
       flow.say("GREET");
       return finish({ intent: "질문", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
     }
@@ -464,6 +507,14 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       return finish({ intent: "질문", inspection: empty(analysis), model: checked.model, suggestions: CHIPS.question, ...open });
     }
     const reply = answerQuestion(message, documents, { referenceDate: input.referenceDate, records: input.records });
+    // How things work, where to get help, what a term means: the language model answers from its knowledge
+    // passages. What the user has recorded is answered from the record, and a question that asks about the
+    // record ("제가 말한 금액이 얼마였나요?") is never answered from general knowledge.
+    const found = reply.method !== "no-evidence";
+    const said = await converse(input, message);
+    if (said && (said.mode === "grounded" || said.fixed === "tool") && !(found && RECORD_CUE.test(message)))
+      return converseWith(said, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
+    if (!found && said) return converseWith(said, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
     flow.add(reply.answer);
     // A question carries no new facts to file.
     return finish({ intent: "질문", inspection: empty(analysis), evidenceQuotes: reply.evidenceQuotes, model: reply.model, suggestions: CHIPS.question, ...open });
@@ -494,6 +545,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
     // A feeling is acknowledged before anything is asked for.
     if (FEELING.test(message)) {
+      const said = await converse(input, message);
+      if (said) return converseWith(said, { intent, inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
       flow.say("EMPATHY");
       return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
     }
@@ -502,7 +555,9 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       flow.say("CLARIFY");
       return finish({ intent, inspection: empty(analysis), ...open });
     }
-    // Otherwise the record-keeping chat asks for a sentence it can file.
+    // Otherwise it is conversation: the language model replies, and failing that the chat asks for a sentence it can file.
+    const said = await converse(input, message);
+    if (said) return converseWith(said, { intent, inspection: empty(analysis) }, [CHIPS.start[1]]);
     flow.say("NO_CANDIDATE");
     return finish({ intent, inspection: empty(analysis), suggestions: [CHIPS.start[1]] });
   }

@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "builtAt": "2026-12-01T05:03:56.163Z",
+  "seed": 20261201,
+  "source": "이 저장소에서 작성한 지식 문장과 대화 문형만 사용. 외부 말뭉치·사전학습 가중치 없음.",
+  "knowledge": {
+    "passages": 128,
+    "sentences": 467
+  },
+  "tokenizer": {
+    "vocabulary": 3200,
+    "characters": 968,
+    "merges": 2157
+  },
+  "context": 384,
+  "train": {
+    "conversations": 110000,
+    "dropped": 0,
+    "tokens": 10110913,
+    "replyTokens": 3385227,
+    "families": {
+      "know": 36239,
+      "statement": 2275,
+      "outside": 18637,
+      "chat": 22047,
+      "feel": 10922,
+      "more": 4456,
+      "tool": 5531,
+      "name": 5462,
+      "follow": 4431
+    }
+  },
+  "valid": {
+    "conversations": 3000,
+    "dropped": 0,
+    "tokens": 295034,
+    "families": {
+      "know": 1042,
+      "feel": 314,
+      "follow": 126,
+      "chat": 621,
+      "statement": 59,
+      "name": 166,
+      "outside": 506,
+      "tool": 166
+    },
+    "note": "학습에 쓰지 않은 질문 문형과 주제로만 만든 대화"
+  },
+  "all": {
+    "conversations": 13750,
+    "tokens": 1288080,
+    "note": "측정이 끝난 뒤 마무리 학습에만 쓰는, 빼 둔 문형까지 포함한 대화"
+  },
+  "length": {
+    "median": 92,
+    "p95": 176,
+    "max": 292
+  },
+  "lexicon": 728,
+  "seconds": 23
+}

@@ -85,7 +85,7 @@ export function ModelStatus() {
           동작합니다. 어느 엔진도 사실의 진위나 법적 책임을 판정하지 않습니다.
         </p>
       </Card>
-      <TrainingReport />
+      <TrainingReport allowServer />
       <Card>
         <h2>수집한 공식 원문</h2>
         <p className="muted mt-2">법령의 시행일과 사건 당시 법령은 원문에서 확인해 주세요.</p>

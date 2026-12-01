@@ -74,6 +74,8 @@ export type InterviewTurn = {
     ask?: { type: string; turnId: string; text: string; topic?: string; evidenceId?: string; evidenceName?: string; quote?: string; status?: string; notes?: string[] };
     wording?: { model: number; total: number };
     evidenceQuotes?: Array<{ name: string; text: string }>;
+    /** Knowledge passages a conversational reply quotes. */
+    sources?: Array<{ id: string; title: string }>;
     verification?: { grounded: boolean; score: number; checked: number; removedLegalConclusions: number; issues: Array<{ type: string; text: string }> };
   };
 };
@@ -142,6 +144,7 @@ const workspaceSchema = z.object({
       }),
         suggestions: z.array(text.max(80)).max(8).optional(),
         wording: z.object({model:z.number().int().nonnegative(), total:z.number().int().nonnegative()}).optional(),
+        sources: z.array(z.object({id:text.max(60), title:text.max(80)})).max(4).optional(),
         ask: z.object({
           type: z.enum(["record","link","evidence","detail"]), turnId: id, text: text.max(1000), topic: text.max(40).optional(),
           evidenceId: id.optional(), evidenceName: text.max(300).optional(), quote: text.max(2000).optional(),

@@ -27,6 +27,8 @@ npm run start
 |---|---|---|
 | `EUMLOG_WORKER_BURST` / `EUMLOG_WORKER_PER_MINUTE` | 20 / 4 | 연결 PC 분석기에 대한 사용자 한 명의 요청 한도와 분당 회복량. 접속 주소 기준으로는 그 두 배입니다. |
 | `EUMLOG_WORKER_GLOBAL_BURST` / `EUMLOG_WORKER_GLOBAL_PER_MINUTE` | 60 / 30 | 서버 인스턴스 하나의 전체 한도 |
+| `EUMLOG_CHAT_BURST` / `EUMLOG_CHAT_PER_MINUTE` | 20 / 20 | 대화 모델을 서버에서 실행하는 경로(`POST /api/ai/llm`)에 대한 사용자 한 명의 한도. 접속 주소 기준으로는 40입니다. |
+| `EUMLOG_CHAT_GLOBAL_PER_MINUTE` | 240 | 같은 경로의 서버 인스턴스 전체 한도. 넘으면 429로 답합니다. |
 
 한도는 서버 인스턴스의 메모리에서 계산하므로 여러 인스턴스가 뜨는 환경에서는 인스턴스마다 적용됩니다. 한도를 넘거나 분석 PC가 응답하지 않는 요청은 오류 없이 내장 엔진이 처리합니다.
 
@@ -53,6 +55,44 @@ npm run ai:generator
 `src/domain/ai/nn/utterances.ts`의 안내 문장을 고치면 가중치의 말뭉치 해시가 맞지 않아 모델을 쓰지 않고 사람이 쓴 문장으로 답하므로, 문장을 고친 뒤에는 두 명령을 다시 실행하세요. 탐색 없이 둘째 명령만 실행하면 기본 설정으로 학습합니다. 생성 검증 규칙만 고쳤다면 `EVAL_ONLY=1`을 붙여 평가만 다시 합니다. `ONLY="wider,wider and deeper" SCHEDULE_EPOCHS=70`처럼 일부 설정만 다른 길이로 다시 비교할 수도 있습니다.
 
 자료 대조 규칙을 고친 뒤에는 `npm run ai:check-corroboration`으로 다시 채점합니다.
+
+## 대화 모델 다시 학습하기
+
+질문·인사·감정에 답하는 대화 모델은 C 컴파일러(gcc, OpenMP)가 있는 PC나 서버에서 학습합니다. GPU는 필요 없습니다. Windows에서는 WSL이나 MSYS2의 gcc를 쓰세요.
+
+```powershell
+npm run ai:llm-router
+```
+
+```powershell
+npm run ai:llm-corpus
+```
+
+```powershell
+npm run ai:llm-check
+```
+
+```powershell
+npm run ai:llm-train
+```
+
+```powershell
+npm run ai:llm-export
+```
+
+차례로 주제 분류기 학습, 토크나이저와 대화 말뭉치 생성, C 학습기와 기준 구현의 일치 검사, 본 학습과 마무리 학습, 8비트 양자화와 기록 저장입니다. CPU 4코어에서 학습에 {{totalMinutes}}분쯤 걸립니다. 토큰 파일과 체크포인트는 `ai/llm/build`에 생기며 저장소에 올리지 않습니다. 배포되는 것은 `src/domain/ai/llm`의 `weights.json`, `tokenizer.json`, `router.json`, `lexicon.json`입니다. 가중치와 토크나이저가 서로 맞지 않으면 앱은 모델을 쓰지 않고 대화 관리자의 정해 둔 문장으로 답하므로, 말뭉치를 다시 만들었으면 학습과 내보내기까지 마쳐야 합니다.
+
+평가는 두 가지입니다. 첫 줄은 학습에서 빼 둔 대화를, 빼 둔 것을 보지 않은 가중치와 분류기로 채점합니다. 둘째 줄은 손으로 쓴 고정 문항을 배포 가중치로 채점하며 종류별 합계만 출력합니다.
+
+```powershell
+npm run ai:llm-eval -- --set valid --weights ai/llm/build/main/best.bin --router ai/llm/build/router-train.json --write
+```
+
+```powershell
+npm run ai:llm-eval -- --set test --write
+```
+
+지식 문장(`src/domain/ai/llm/knowledge.ts`)과 대화 문형(`ai/llm/dialogue.ts`)을 고칠 때는 `--set dev`로 살펴보세요. `ai/data/llm-eval.json`의 test 문항은 학습 자료로 옮기거나 틀린 문항에 맞춰 고치지 마세요. 구조와 한계는 [대화 모델 문서](docs/llm.md)에 있습니다.
 
 ## 익명 본문을 분석할 PC 준비하기 (선택)
 

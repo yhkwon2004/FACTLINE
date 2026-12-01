@@ -78,6 +78,20 @@ npm run ai:generator-search
 npm run ai:generator
 ```
 
+## 자체 대화 모델
+
+질문·인사·감정에 답하는 모델입니다. 구조와 한계, 답이 만들어지는 과정은 [대화 모델 문서](../../docs/llm.md)에 있고, 여기에는 실행 기록의 위치를 적습니다.
+
+| 기록 | 내용 |
+|---|---|
+| [llm-corpus.json](llm-corpus.json) | 토크나이저(어휘 {{vocabulary}}), 학습 대화 {{trainConversations}}건·{{trainTokens}}토큰, 검증 대화 {{validConversations}}건, 종류별 수 |
+| [llm-trainer-check.json](llm-trainer-check.json) | C 학습기와 TypeScript 기준 구현의 손실·기울기 비교. 기울기 차이 최대 {{gradientDifference}} |
+| [llm-router.json](llm-router.json) | 주제 분류기. 빼 둔 문형에서 주제 {{routerTopic}}, 측면 {{routerAspect}} |
+| [llm-run.json](llm-run.json) | 본 학습 {{steps}}스텝의 손실 곡선, 빼 둔 대화의 답 토큰 손실 {{validLoss}}, 마무리 학습, 양자화 손실 증가 {{quantLoss}} |
+| [llm-eval.json](llm-eval.json) | 전체 경로 평가: 고정 문항 {{testAccuracy}}, 빼 둔 생성 대화 {{validEndToEnd}}, 개발용 문항 {{devAccuracy}} |
+
+학습은 세 번 했습니다. 첫 번째는 범위 밖 질문에 관계없는 문단을 인용했고, 두 번째는 분류기가 고르는 가까운 문단을 반례로 넣었으나 상황을 묘사하는 표현이 좁아 손으로 쓴 개발용 문항에서 분류기가 자주 틀렸습니다. 세 번째에서 상황 표현을 251개로 늘리고 분류기의 특징을 조사를 뗀 낱말로 바꿨습니다. 앞의 두 번은 중간에 멈췄고 배포한 것은 세 번째입니다.
+
 ## 한국어 기록 정리 · 연결 PC
 
 Qwen3-1.7B의 q/v projection에 LoRA r8, alpha 16, dropout 0.05를 적용했습니다. seed 91, AdamW 6e-5, 개별 샘플 640쌍 × 2회로 1,280번 최적화했습니다. 저장한 로그상 소요 시간은 398.35초, 마지막 20회 평균 손실은 0.00923입니다. 구성은 합성 사례 240, 한국어 역할·부인·전언·예정 문형 변형 160, 공식 법률 원문 맥락 120, KLUE 관계를 문답으로 바꾼 자료 120쌍입니다. [정확한 입력·정답](dialogue-samples.json) · [학습 코드](../train_dialogue.py) · [실행 로그·해시](dialogue-run.json)

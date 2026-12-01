@@ -76,6 +76,8 @@
 .thread>li {display:grid;}
 .assistant blockquote {border-left:2px solid #b5c8e3; padding-left:12px; margin:8px 0; font-size:14px;}
 .byline {display:flex !important; align-items:center; gap:5px; margin-bottom:4px;}
+.sources {display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:8px; padding:7px 10px; border-radius:10px; background:#eef4fb; color:#2c4a73; font-size:13px; line-height:1.5 !important;}
+.sources small {flex-basis:100%; color:#5b6b82; font-size:12px;}
 .chips button {display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:8px 14px; border:1px solid #c7d7ee; border-radius:20px; background:#fff; color:#0b57d0; font-size:14px; text-align:left;}
 .chips button:hover {background:#edf4ff;}
 .chips button:disabled {opacity:.5;}

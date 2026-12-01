@@ -1,0 +1,52 @@
+{
+  "checkedAt": "2026-12-01T04:19:59.548Z",
+  "shape": {
+    "vocab": 3200,
+    "context": 384,
+    "width": 48,
+    "heads": 4,
+    "layers": 2,
+    "hidden": 96
+  },
+  "parameters": 213248,
+  "loss": {
+    "sequences": 12,
+    "largestDifference": 1.1298718405328145e-8,
+    "tolerance": 0.0001
+  },
+  "gradient": {
+    "sequences": [
+      {
+        "index": 0,
+        "largestDifference": 3.122502256758253e-17,
+        "largestRelative": 1.196803012294628e-12,
+        "norm": 1.121117724495364
+      },
+      {
+        "index": 3,
+        "largestDifference": 4.163336342344337e-17,
+        "largestRelative": 9.662462164414153e-13,
+        "norm": 1.2764284807239406
+      },
+      {
+        "index": 7,
+        "largestDifference": 2.7755575615628914e-17,
+        "largestRelative": 1.1849296280103557e-12,
+        "norm": 1.3009547612891663
+      }
+    ],
+    "tolerance": {
+      "absolute": 1e-9,
+      "relative": 0.000001
+    }
+  },
+  "finiteDifference": {
+    "mode": "gradcheck",
+    "parameters": 213248,
+    "probes": 400,
+    "step": 0.00001,
+    "mismatches": 0,
+    "worstRelativeError": 0.001124
+  },
+  "passed": true
+}

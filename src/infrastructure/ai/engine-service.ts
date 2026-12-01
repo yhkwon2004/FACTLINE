@@ -180,7 +180,8 @@ async function runInterview(input: TaskInput, hooks: TaskHooks) {
   const parsed = parseInterviewContext(input.text);
   const base = await interviewTurn({ message, referenceDate, ...parsed });
   // Pauses and liability questions have fixed, reviewed wording.
-  const fixed = base.model === "상담 진행 안내" || (base.intent === "질문" && isLegalQuestion(message));
+  // Pauses, liability questions and the conversation model's own replies are final: nothing rewords them.
+  const fixed = base.model === "상담 진행 안내" || (base.intent === "질문" && isLegalQuestion(message)) || base.model.startsWith("이음 대화 모델");
   const { generated, note } = fixed
     ? { generated: null, note: undefined }
     : await generate(input.engine ?? "auto", hooks, [input.text, message], async (worker) => {
@@ -192,6 +193,41 @@ async function runInterview(input: TaskInput, hooks: TaskHooks) {
     return { ...base, engine: "builtin" as EngineId, engineNote: note };
   }
   return { ...base, answer: generated.answer, model: modelLabel(generated), engine: "worker" as EngineId, verification: generated.verification };
+}
+
+/** Raised when a caller has used up their share of the server's time. */
+export class BusyError extends Error {}
+
+const newConversationLimits = () => ({
+  user: createRateLimiter({ capacity: positive(process.env.EUMLOG_CHAT_BURST, 20), refillPerMinute: positive(process.env.EUMLOG_CHAT_PER_MINUTE, 20) }),
+  address: createRateLimiter({ capacity: 40, refillPerMinute: 40 }),
+  // The model runs on the server's own processor: one bucket bounds what the whole instance spends on it.
+  everyone: createRateLimiter({ capacity: positive(process.env.EUMLOG_CHAT_GLOBAL_PER_MINUTE, 240), refillPerMinute: positive(process.env.EUMLOG_CHAT_GLOBAL_PER_MINUTE, 240) }),
+});
+let conversationLimits = newConversationLimits();
+export function resetConversationLimits() {
+  conversationLimits = newConversationLimits();
+}
+
+export type ConversationInput = { message: string; history?: Array<{ user: string; reply: string }>; referenceDate?: string };
+
+/**
+ * Free conversation with the in-house language model, run on this server.
+ * The same model and code run in the browser; this path exists for clients
+ * that cannot run it themselves. Nothing is stored and nothing is logged.
+ */
+export async function runConversation(input: ConversationInput, hooks: Pick<TaskHooks, "userId" | "clientAddress"> = {}) {
+  const allowed =
+    conversationLimits.user.take(hooks.userId ?? "anonymous") &&
+    (!hooks.clientAddress || conversationLimits.address.take(hooks.clientAddress)) &&
+    conversationLimits.everyone.take("all");
+  if (!allowed) throw new BusyError("요청이 많아요. 잠시 후 다시 시도해 주세요.");
+  const { chat } = await import("../../domain/ai/llm/chat");
+  const reply = await chat({ message: input.message, history: input.history, referenceDate: input.referenceDate });
+  return {
+    text: reply.text, mode: reply.mode, fixed: reply.fixed, sources: reply.sources, tool: reply.tool, model: reply.model,
+    tokens: reply.tokens, milliseconds: reply.milliseconds, engine: "builtin" as EngineId, runsOn: "server" as const,
+  };
 }
 
 export async function runPrivateTask(input: TaskInput, hooks: TaskHooks = {}) {
