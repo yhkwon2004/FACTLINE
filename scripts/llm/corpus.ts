@@ -27,7 +27,7 @@ import { ASPECTS, CONCEPTS, GUIDES, SITUATIONS, asksOf, clausesOf, nounsOf, type
 import { expand, type Values } from "../../src/domain/ai/llm/pattern";
 import { CLOSERS, EXHAUSTED, MORE_OFFER, OPENERS, type PassageKind } from "../../src/domain/ai/llm/phrases";
 import type { Exchange, Prompt } from "../../src/domain/ai/llm/prompt";
-import type { Router } from "../../src/domain/ai/llm/router";
+import { FOLLOW, KNOW, MORE, type Router } from "../../src/domain/ai/llm/router";
 import { addDays, dateLabel, parseDay, runTool } from "../../src/domain/ai/llm/tools";
 
 /** "all" uses every pattern and topic; it is only for the short final pass after the model has been measured. */
@@ -41,7 +41,22 @@ export type Sample = {
   reply: string;
   /** The reply quotes a passage of the prompt. Such replies begin with a mark the model learns to write. */
   grounded?: boolean;
+  /** What the router made of the message; the model is told this before it replies. */
+  hint?: string;
 };
+
+/** What the router should say a message is: a knowledge topic, or a kind of conversation. Null for computed answers, which need no router. */
+export function labelOf(sample: Sample): string | null {
+  switch (sample.family) {
+    case "know": return sample.key.replace(/\.(do|evidence|help)$/, "");
+    case "more": return MORE;
+    case "follow": return FOLLOW;
+    case "statement": return "say:statement";
+    case "name": return sample.key === "tell" ? "name:tell" : "name:ask";
+    case "tool": return null;
+    default: return `${sample.family}:${sample.key}`;
+  }
+}
 
 type Random = () => number;
 const pick = <T,>(items: readonly T[], random: Random): T => items[Math.floor(random() * items.length)];
@@ -296,9 +311,10 @@ function randomAmount(random: Random) {
 // --- The generator ----------------------------------------------------------
 
 /**
- * `router` is the passage router trained without the held-out patterns. With
- * it, the passages shown next to a message are the ones the app would show:
- * the router's proposals, including its mistakes. Without it they are random.
+ * `router` is the router trained without the held-out patterns. With it, each
+ * conversation carries what the app would give the model: the router's reading
+ * of the message as a hint, and for knowledge questions the passages it
+ * proposes, its mistakes included.
  */
 export function createCorpus(seed: number, router?: Router) {
   const all = entries();
@@ -309,7 +325,6 @@ export function createCorpus(seed: number, router?: Router) {
   const outside = OUTSIDE.map((family) => ({ ...family, asks: partition(family.ask, 6), topicsBy: partition(family.topics, 7) }));
   const more = partition(MORE_ASKS.flatMap((pattern) => [pattern]));
   const followAsks = Object.fromEntries(ASPECTS.map((aspect) => [aspect, partition(FOLLOW_ASKS[aspect], 5)])) as Record<Aspect, Parts>;
-  const bodyOf = (id: string) => byId.get(id)?.body;
   const nameTell = partition(NAME_TELL);
   const nameAsk = partition(NAME_ASK);
   const toolAsks = Object.fromEntries(Object.entries(TOOL_ASKS).map(([kind, asks]) => [kind, partition(asks)])) as Record<keyof typeof TOOL_ASKS, Parts>;
@@ -326,7 +341,7 @@ export function createCorpus(seed: number, router?: Router) {
     const user = noise(expand(pick(asks, random), random, entry.values), random);
     const passages = [entry.body];
     // A second passage the reply must not use: what the router would also propose, another side of the same situation, or any passage.
-    const proposed = router?.propose(user, 2).map((proposal) => proposal.id).filter((id) => id !== entry.id) ?? [];
+    const proposed = router?.read(user).proposals.map((proposal) => proposal.id).filter((id) => id !== entry.id) ?? [];
     const roll = random();
     const other = proposed.length && roll < 0.8 ? byId.get(proposed[0]) : roll < 0.3 ? (entry.next.length && random() < 0.5 ? byId.get(pick(entry.next, random)) : pick(all, random)) : undefined;
     if (other && other.id !== entry.id) passages.splice(random() < 0.5 ? 0 : 1, 0, other.body);
@@ -465,36 +480,12 @@ export function createCorpus(seed: number, router?: Router) {
       for (let attempt = 0; attempt < 40 && !sample; attempt++) sample = maker(random, split);
       if (!sample) continue;
       // Earlier turns that have nothing to do with the question, as real conversations have.
-      let lastTopic: string | null = null;
       if (!sample.prompt.history.length && random() < 0.35) {
         const turns = random() < 0.7 ? 1 : 2;
-        const earlier = Array.from({ length: turns }, () => free(random));
-        sample.prompt.history = earlier.map(asExchange);
-        const last = earlier[earlier.length - 1];
-        if (last.family === "know" && byId.get(last.key)?.next.length) lastTopic = last.key.replace(/\.[a-z]+$/, "");
+        sample.prompt.history = Array.from({ length: turns }, () => asExchange(free(random)));
       }
-      // Passages that do not answer the message: the model must learn to leave them alone.
-      if (!sample.grounded && !sample.prompt.passages.length) {
-        const user = sample.prompt.user;
-        const roll = random();
-        let ids: string[] = [];
-        if (router) {
-          // What the app would show: the router's own proposals; often its nearest guess even when it would have stayed silent;
-          // and, after a situation was discussed, that situation again.
-          if (lastTopic && roll < 0.5) ids = [`${lastTopic}.${router.aspect(user).aspect}`];
-          else if (roll < (sample.family === "outside" ? 0.5 : 0.3)) {
-            // One or two of the six nearest passages, so the examples are confusable but not always the same.
-            const near = router.nearest(user, 6);
-            ids = [pick(near, random)];
-            if (random() < 0.4) ids.push(pick(near, random));
-            ids = [...new Set(ids)];
-          }
-          else ids = router.propose(user, 2).map((proposal) => proposal.id);
-        }
-        const bodies = ids.map((id) => bodyOf(id)).filter((body): body is string[] => !!body);
-        if (!bodies.length && random() < (router ? 0.05 : sample.family === "outside" ? 0.3 : 0.15)) bodies.push(pick(all, random).body);
-        sample.prompt.passages = bodies;
-      }
+      // The model is told what the router made of the message: usually right, sometimes not, as in the app.
+      if (router) sample.hint = sample.family === "tool" ? KNOW : router.read(sample.prompt.user).hint;
       samples.push(sample);
     }
     return samples;

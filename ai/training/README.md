@@ -86,11 +86,11 @@ npm run ai:generator
 |---|---|
 | [llm-corpus.json](llm-corpus.json) | 토크나이저(어휘 {{vocabulary}}), 학습 대화 {{trainConversations}}건·{{trainTokens}}토큰, 검증 대화 {{validConversations}}건, 종류별 수 |
 | [llm-trainer-check.json](llm-trainer-check.json) | C 학습기와 TypeScript 기준 구현의 손실·기울기 비교. 기울기 차이 최대 {{gradientDifference}} |
-| [llm-router.json](llm-router.json) | 주제 분류기. 빼 둔 문형에서 주제 {{routerTopic}}, 측면 {{routerAspect}} |
+| [llm-router.json](llm-router.json) | 메시지를 읽는 분류기. 빼 둔 문형·메시지에서 지식 질문 구분 {{routerKnow}}, 주제 {{routerTopic}}, 측면 {{routerAspect}}, 대화 종류 {{routerKind}} |
 | [llm-run.json](llm-run.json) | 본 학습 {{steps}}스텝의 손실 곡선, 빼 둔 대화의 답 토큰 손실 {{validLoss}}, 마무리 학습, 양자화 손실 증가 {{quantLoss}} |
 | [llm-eval.json](llm-eval.json) | 전체 경로 평가: 고정 문항 {{testAccuracy}}, 빼 둔 생성 대화 {{validEndToEnd}}, 개발용 문항 {{devAccuracy}} |
 
-학습은 세 번 했습니다. 첫 번째는 범위 밖 질문에 관계없는 문단을 인용했고, 두 번째는 분류기가 고르는 가까운 문단을 반례로 넣었으나 상황을 묘사하는 표현이 좁아 손으로 쓴 개발용 문항에서 분류기가 자주 틀렸습니다. 세 번째에서 상황 표현을 251개로 늘리고 분류기의 특징을 조사를 뗀 낱말로 바꿨습니다. 앞의 두 번은 중간에 멈췄고 배포한 것은 세 번째입니다.
+학습은 네 번 시작했고 앞의 세 번은 중간에 멈췄습니다. 첫 번째는 범위 밖 질문에 관계없는 문단을 인용했고, 두 번째는 분류기가 고르는 가까운 문단을 반례로 넣었으나 상황을 묘사하는 표현이 좁았습니다. 세 번째에서 상황 표현을 251개로 늘렸지만, 중간 점검에서 인사·감정 같은 자유 대화를 8개 중 2개만 맞혔습니다. 네 번째에서 메시지가 무엇인지 읽는 일을 분류기에 맡기고 모델은 그 결과를 힌트로 받아 답을 쓰게 했습니다. 배포한 것은 네 번째입니다.
 
 ## 한국어 기록 정리 · 연결 PC
 

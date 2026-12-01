@@ -8,8 +8,9 @@
  *
  * Anything can be encoded: a Hangul syllable the vocabulary never saw is
  * written as its conjoining jamo (which recompose on decoding), and any other
- * unknown character becomes <unk>. Control tokens are added by the caller as
- * ids and can never be produced from text, so a user cannot type one.
+ * unknown character becomes <unk>. Control tokens, and the hint tokens that
+ * tell the model what kind of message it is answering, are added by the caller
+ * as ids and can never be produced from text, so a user cannot type one.
  */
 export const SPECIALS = ["<bos>", "<usr>", "<bot>", "<ctx>", "<sep>", "<eot>", "<unk>"] as const;
 export type Special = (typeof SPECIALS)[number];
@@ -32,6 +33,8 @@ export type TokenizerData = {
   characters: string;
   /** Learned merges, in order, as pairs of token ids. */
   merges: Array<[number, number]>;
+  /** Names of the hint tokens, which follow the control tokens. */
+  hints?: string[];
 };
 
 export type Tokenizer = {
@@ -40,6 +43,8 @@ export type Tokenizer = {
   encode: (text: string) => number[];
   decode: (ids: ArrayLike<number>) => string;
   piece: (id: number) => string;
+  /** The token of a hint, if the vocabulary has it. */
+  hint: (name: string) => number | undefined;
   /** Characters as tokens before any merge. */
   spell: (characters: string[]) => number[];
   data: TokenizerData;
@@ -62,7 +67,10 @@ function chunks(word: string): string[][] {
 }
 
 export function createTokenizer(data: TokenizerData): Tokenizer {
-  const pieces: string[] = [...SPECIALS, WORD, ...JAMO, ...data.characters];
+  const hints = data.hints ?? [];
+  /** Ids below this are never text: the control tokens and the hints. */
+  const reserved = SPECIALS.length + hints.length;
+  const pieces: string[] = [...SPECIALS, ...hints.map((name) => `<${name}>`), WORD, ...JAMO, ...data.characters];
   const ids = new Map<string, number>();
   pieces.forEach((piece, id) => ids.set(piece, id));
   const rank = new Map<string, number>();
@@ -76,7 +84,7 @@ export function createTokenizer(data: TokenizerData): Tokenizer {
 
   const base = (char: string): number[] => {
     const id = ids.get(char);
-    if (id !== undefined && id >= SPECIALS.length) return [id];
+    if (id !== undefined && id >= reserved) return [id];
     // An unseen syllable is spelled with its jamo; anything else is unknown.
     if (isSyllable(char)) return [...char.normalize("NFD")].map((jamo) => ids.get(jamo) ?? unknown);
     return [unknown];
@@ -123,6 +131,10 @@ export function createTokenizer(data: TokenizerData): Tokenizer {
     data,
     spell: (characters) => characters.flatMap(base),
     piece: (id) => pieces[id] ?? "",
+    hint: (name) => {
+      const at = hints.indexOf(name);
+      return at < 0 ? undefined : SPECIALS.length + at;
+    },
     encode(text) {
       const clean = normalizeText(text);
       if (!clean) return [];
@@ -132,7 +144,7 @@ export function createTokenizer(data: TokenizerData): Tokenizer {
       let text = "";
       for (let i = 0; i < tokens.length; i++) {
         const id = tokens[i];
-        text += id < SPECIALS.length ? (id === unknown ? "□" : "") : pieces[id];
+        text += id < reserved ? (id === unknown ? "□" : "") : pieces[id];
       }
       return text.split(WORD).join(" ").normalize("NFC").trim();
     },
@@ -144,7 +156,7 @@ export function createTokenizer(data: TokenizerData): Tokenizer {
  * times are left out of the vocabulary (they are then spelled with jamo or
  * become <unk>), so the model meets those tokens during training too.
  */
-export function trainTokenizer(texts: Iterable<string>, vocabularySize: number, minCount = 3): TokenizerData {
+export function trainTokenizer(texts: Iterable<string>, vocabularySize: number, minCount = 3, hints: string[] = []): TokenizerData {
   const words = new Map<string, number>();
   const characterCounts = new Map<string, number>();
   for (const text of texts)
@@ -158,7 +170,7 @@ export function trainTokenizer(texts: Iterable<string>, vocabularySize: number, 
     .map(([char]) => char)
     .sort()
     .join("");
-  const tokenizer = createTokenizer({ characters, merges: [] });
+  const tokenizer = createTokenizer({ characters, merges: [], hints });
   const baseSize = tokenizer.size;
 
   // Each distinct chunk of letters, as token ids, with how often it occurs.
@@ -211,5 +223,5 @@ export function trainTokenizer(texts: Iterable<string>, vocabularySize: number, 
       if (changed) sequence.tokens = next;
     }
   }
-  return { characters, merges };
+  return { characters, merges, hints };
 }

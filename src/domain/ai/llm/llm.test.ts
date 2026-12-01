@@ -7,7 +7,7 @@ import { createSession } from "./model";
 import { expand, expandAll } from "./pattern";
 import { CLOSERS, EXHAUSTED, KNOWN_NUMBERS, MORE_OFFER, OPENERS } from "./phrases";
 import { encodePrompt, historyReply } from "./prompt";
-import { proposePassages } from "./router";
+import { router } from "./router";
 import { createTokenizer, trainTokenizer } from "./tokenizer";
 import { addMonths, formatWon, parseDay, runTool } from "./tools";
 import lexiconWords from "./lexicon.json";
@@ -139,15 +139,26 @@ describe("prompt layout", () => {
 });
 
 describe("router", () => {
-  it("proposes the passage a question is about", () => {
-    assert.equal(proposePassages("월급을 못 받았는데 어떻게 해야 해요?")[0]?.id, "wage.do");
-    assert.equal(proposePassages("임금 체불 증거는 뭘 모아야 해요?")[0]?.id, "wage.evidence");
-    assert.equal(proposePassages("내용증명이 뭐예요?")[0]?.id, "naeyong");
-    assert.equal(proposePassages("통화를 녹음해도 되나요?")[0]?.id, "recording");
+  const read = (message: string) => router().read(message);
+  it("routes a knowledge question to the passage it is about", () => {
+    assert.equal(read("월급을 못 받았는데 어떻게 해야 해요?").proposals[0]?.id, "wage.do");
+    assert.equal(read("임금 체불 증거는 뭘 모아야 해요?").proposals[0]?.id, "wage.evidence");
+    assert.equal(read("내용증명이 뭐예요?").proposals[0]?.id, "naeyong");
+    assert.equal(read("통화를 녹음해도 되나요?").proposals[0]?.id, "recording");
+    assert.equal(read("월급을 못 받았는데 어떻게 해야 해요?").hint, "know");
   });
-  it("proposes nothing for a greeting", () => {
-    assert.deepEqual(proposePassages("안녕하세요"), []);
-    assert.deepEqual(proposePassages("고마워요"), []);
+  it("reads the kind of conversation and proposes no passage for it", () => {
+    for (const [message, hint] of [["안녕하세요", "chat:hello"], ["고마워요", "chat:thanks"], ["너무 힘들어요", "feel:hard"], ["양자역학이 뭐야?", "outside:knowledge"], ["주식 추천해 줘", "outside:invest"]]) {
+      const reading = read(message);
+      assert.equal(reading.route, "free", message);
+      assert.equal(reading.hint, hint, message);
+      assert.deepEqual(reading.proposals, []);
+    }
+  });
+  it("has a hint token in the tokenizer for everything it can say", async () => {
+    const runtime = await loadRuntime();
+    assert.ok(runtime);
+    for (const hint of router().hints) assert.notEqual(runtime!.tokenizer.hint(hint), undefined, hint);
   });
 });
 

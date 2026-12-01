@@ -1,22 +1,24 @@
 /**
  * Free conversation with the in-house language model.
  *
- * A reply is written in one of two ways, and the model chooses which:
+ * Before the model writes, the router (./router.ts) reads what the message is.
+ * The reply is then written in one of two ways:
  *
- *   grounded  The message is about something a knowledge passage covers, or it
- *             is a date or amount question that was computed. The passage is
- *             put in front of the model; the model marks its reply as quoting
- *             it and then writes under a grammar that only lets it say the
- *             passage's sentences as written, with an authored opening or
- *             closing line. A fact, a deadline or a phone number therefore
- *             cannot be reworded or invented.
+ *   grounded  A knowledge question, or a date or amount question that was
+ *             computed. The passages the router proposed are put in front of
+ *             the model, which writes under a grammar that only lets it say
+ *             one passage's sentences as written, with an authored opening or
+ *             closing line: it chooses the passage and the lines around it.
+ *             A fact, a deadline or a phone number therefore cannot be
+ *             reworded or invented.
  *   free      Everything else: greetings, feelings, questions about the
- *             assistant, things it cannot help with. The model writes token by
- *             token. What it wrote is then checked: it may use the words people
- *             wrote into its training replies and words it copied from the
- *             conversation, and no number it was not given. Three replies
- *             are written; the most likely one that passes is used, and if
- *             none passes an authored line is used instead.
+ *             assistant, things it cannot help with. The model is told the
+ *             kind of conversation as a hint and writes token by token. What
+ *             it wrote is then checked: it may use the words people wrote into
+ *             its training replies and words it copied from the conversation,
+ *             and no number it was not given. Three replies are written; the
+ *             most likely one that passes is used, and if none passes an
+ *             authored line is used instead.
  *
  * Nothing here contacts a server. The same code runs in the browser and in a
  * server function.
@@ -26,7 +28,7 @@ import { CONCEPTS, GUIDES, SITUATIONS, ASPECTS, knowledge, type Knowledge } from
 import { createSession, loadModel, type Model, type SerializedModel, type Session } from "./model";
 import { CLOSERS, EXHAUSTED, FALLBACK, KNOWN_NUMBERS, MORE_OFFER, OPENERS, type PassageKind } from "./phrases";
 import { encodePrompt, type Exchange } from "./prompt";
-import { proposePassages, router } from "./router";
+import { FOLLOW, KNOW, MORE, UNCLEAR, router } from "./router";
 import { createTokenizer, type Tokenizer, type TokenizerData } from "./tokenizer";
 import { runTool, type ToolKind } from "./tools";
 
@@ -52,7 +54,9 @@ export type ChatReply = {
   sources: Array<{ id: string; title: string }>;
   tool?: ToolKind;
   model: string;
-  /** The model's own probability that a passage it was shown answers the message. */
+  /** What the router made of the message: "know", or a kind of conversation. */
+  hint?: string;
+  /** The model's own probability, before it was told to, of answering by quoting. Kept as a check on the router. */
   groundedProbability?: number;
   tokens: { prompt: number; reply: number };
   milliseconds: number;
@@ -84,14 +88,6 @@ const asPassage = (entry: Knowledge): Passage => {
 
 let byId: Map<string, Knowledge> | null = null;
 const entryOf = (id: string) => (byId ??= new Map(knowledge().map((entry) => [entry.id, entry]))).get(id);
-/** Passages the router proposes for the message, best first. Whether one really answers it is the model's call. */
-export function findPassages(message: string, limit = 2): Passage[] {
-  return proposePassages(message, limit).flatMap(({ id }) => {
-    const entry = entryOf(id);
-    return entry ? [asPassage(entry)] : [];
-  });
-}
-
 const sentencesOf = (text: string) => text.replace(/\s+/g, " ").trim().split(/(?<=[.?!])\s+/).filter(Boolean);
 
 /** The knowledge passages an earlier reply quoted, found by its sentences. */
@@ -103,29 +99,26 @@ function quotedIn(reply: string): string[] {
 const MORE_CUE =
   /^(?:(?:더|좀\s*더|조금\s*더)\s*(?:자세히|구체적으로)?\s*(?:알려|말해|설명|얘기|이야기)|(?:그리고|또)요?[.?!\s]*$|또\s*(?:있어|뭐가)|더\s*(?:없어|있어)|다른\s*건요|계속(?:해\s*줘)?[.?!\s]*$|그\s*다음은)/;
 
-/** "Tell me more" after a knowledge answer: the next side of the same situation, or nothing left. */
-function followUp(message: string, history: Exchange[]): { passage: Passage | null } | null {
-  if (message.length > 30 || !MORE_CUE.test(message.trim())) return null;
+/** The passage that continues what was just explained: the next side of the same situation. Null when nothing is left. */
+function nextPassage(history: Exchange[]): Passage | null | undefined {
   const recent = history.slice(-3);
   const covered = new Set(recent.flatMap((turn) => quotedIn(turn.reply)));
   const last = [...recent].reverse().map((turn) => quotedIn(turn.reply)).find((ids) => ids.length);
-  if (!last) return null;
+  // Nothing was explained, so there is nothing to continue.
+  if (!last) return undefined;
   const next = meta(last[0]).next.find((id) => !covered.has(id));
   const entry = next ? entryOf(next) : undefined;
-  return { passage: entry ? asPassage(entry) : null };
+  return entry ? asPassage(entry) : null;
 }
 
 /**
  * A short question right after a situation was discussed ("그럼 증거는요?") names no
  * topic of its own. The situation is taken from the conversation and the side
- * asked about from the message; the model still decides whether to use it.
+ * asked about from the message.
  */
-function sameSituation(message: string, history: Exchange[]): Passage | null {
-  if (message.length > 25) return null;
+function sameSituation(side: string, history: Exchange[]): Passage | null {
   const last = history.slice(-2).reverse().flatMap((turn) => quotedIn(turn.reply)).find((id) => meta(id).next.length);
-  if (!last) return null;
-  const { aspect } = router().aspect(message);
-  const entry = entryOf(`${last.replace(/\.[a-z]+$/, "")}.${aspect}`);
+  const entry = last ? entryOf(`${last.replace(/\.[a-z]+$/, "")}.${side}`) : undefined;
   return entry ? asPassage(entry) : null;
 }
 
@@ -135,7 +128,7 @@ function sameSituation(message: string, history: Exchange[]): Passage | null {
 
 export function tokenizerHash(data: TokenizerData) {
   let hash = 0x811c9dc5;
-  const text = data.characters + "|" + data.merges.map((pair) => pair.join(",")).join(";");
+  const text = data.characters + "|" + data.merges.map((pair) => pair.join(",")).join(";") + "|" + (data.hints ?? []).join(",");
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
@@ -351,47 +344,60 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
   });
   if (!message) return fixed(FALLBACK[0], "fallback");
 
-  // What the reply may quote: a computed answer, the next side of what was just explained, or what the search found.
+  // What the message is, and with it what the reply may quote: a computed answer, the next side of what was
+  // just explained, or the passages the router proposes for a knowledge question.
   const tool = input.referenceDate ? runTool(message, input.referenceDate) : null;
-  const more = tool ? null : followUp(message, history);
-  if (more && !more.passage) return fixed(EXHAUSTED[Math.floor(random() * EXHAUSTED.length)], "exhausted");
-  const passages: Passage[] = tool
-    ? [{ id: "tool:" + tool.kind, title: "계산", kind: "tool", sentences: [tool.sentence], hasMore: false }]
-    : more?.passage
-      ? [more.passage]
-      : findPassages(message);
-  if (!tool && !more && !passages.length) {
-    const again = sameSituation(message, history);
-    if (again) passages.push(again);
+  const reading = tool ? null : router().read(message);
+  let passages: Passage[] = [];
+  let hint = KNOW;
+  if (tool) passages = [{ id: "tool:" + tool.kind, title: "계산", kind: "tool", sentences: [tool.sentence], hasMore: false }];
+  else if (reading) {
+    hint = reading.hint;
+    const short = message.length <= 30;
+    const next = short && (hint === MORE || MORE_CUE.test(message.trim())) ? nextPassage(history) : undefined;
+    if (next === null) return fixed(EXHAUSTED[Math.floor(random() * EXHAUSTED.length)], "exhausted", { hint: MORE });
+    if (next) {
+      passages = [next];
+      hint = MORE;
+    } else if (hint === FOLLOW) {
+      const again = short ? sameSituation(reading.aspect, history) : null;
+      if (again) passages = [again];
+    } else if (reading.route === "know")
+      passages = reading.proposals.flatMap(({ id }) => {
+        const entry = entryOf(id);
+        return entry ? [asPassage(entry)] : [];
+      });
+    // A follow-up with nothing to follow is ordinary conversation after all.
+    if (!passages.length && (hint === KNOW || hint === MORE || hint === FOLLOW)) hint = reading.conversations.find((label) => label !== MORE && label !== FOLLOW) ?? UNCLEAR;
   }
   if (!loaded) {
     // Without weights the app still answers what it can be sure of.
-    if (tool) return fixed(tool.sentence, "tool", { tool: tool.kind });
-    return fixed(FALLBACK[0], "unavailable");
+    if (tool) return fixed(tool.sentence, "tool", { tool: tool.kind, hint });
+    return fixed(FALLBACK[0], "unavailable", { hint });
   }
   const { model, tokenizer, lexicon } = loaded;
   const context = model.config.context;
   const label = `${CHAT_MODEL_NAME} · ${loaded.name}`;
 
-  const prompt = encodePrompt(tokenizer, { history, passages: passages.map((passage) => passage.sentences), user: message }, context, 160);
+  const prompt = encodePrompt(tokenizer, { history, passages: passages.map((passage) => passage.sentences), user: message, hint }, context, 160);
   const session = createSession(model);
   let logits: Float32Array | null = null;
   for (let i = 0; i < prompt.tokens.length; i++) logits = session.step(prompt.tokens[i], i === prompt.tokens.length - 1);
   const afterPrompt = session.length;
   const mark = tokenizer.special["<ctx>"];
-  const groundedProbability = passages.length ? Math.exp(logits![mark]) : undefined;
+  const groundedProbability = Math.exp(logits![mark]);
 
-  if (passages.length && (tool || more || groundedProbability! >= 0.5)) {
+  if (passages.length) {
     const marked = session.step(mark)!;
     const written = writeGrounded(session, marked, passages, tokenizer, random, context);
-    if (written) {
+    if (written)
       return {
-        text: written.text, mode: "grounded", model: label + " · 지식 문단 인용",
+        text: written.text, mode: "grounded", model: label + " · 지식 문단 인용", hint,
         sources: written.used.filter((at) => passages[at].kind !== "tool").map((at) => ({ id: passages[at].id, title: passages[at].title })),
         tool: tool?.kind, groundedProbability, tokens: { prompt: prompt.tokens.length, reply: written.tokens }, milliseconds: Math.round(now() - started),
       };
-    }
-    if (tool) return fixed(tool.sentence, "tool", { tool: tool.kind });
+    // The passage did not fit in what is left of the context.
+    return tool ? fixed(tool.sentence, "tool", { tool: tool.kind, hint }) : fixed(FALLBACK[0], "fallback", { hint, groundedProbability });
   }
 
   // Three replies are written, the first of them cautiously; of those that pass the checks, the one the model itself finds most likely is used.
@@ -406,8 +412,8 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
   }
   if (best)
     return {
-      text: best.text, mode: "free", sources: [], model: label + " · 자유 생성", groundedProbability,
+      text: best.text, mode: "free", sources: [], model: label + " · 자유 생성", hint, groundedProbability,
       tokens: { prompt: prompt.tokens.length, reply: best.tokens }, milliseconds: Math.round(now() - started),
     };
-  return fixed(FALLBACK[Math.floor(random() * FALLBACK.length)], "fallback", { groundedProbability });
+  return fixed(FALLBACK[Math.floor(random() * FALLBACK.length)], "fallback", { hint, groundedProbability });
 }

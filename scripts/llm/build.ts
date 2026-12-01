@@ -33,7 +33,7 @@ export type EncodedSample = { tokens: number[]; weights: number[] };
 export function encodeSample(tokenizer: Tokenizer, sample: Sample, context = CONTEXT): EncodedSample | null {
   // A reply that quotes a passage starts with the passage mark; reading that mark back is how the app asks the model whether a passage applies.
   const reply = [...(sample.grounded ? [tokenizer.special["<ctx>"]] : []), ...tokenizer.encode(sample.reply)];
-  const prompt = encodePrompt(tokenizer, sample.prompt, context, reply.length + 1);
+  const prompt = encodePrompt(tokenizer, { ...sample.prompt, hint: sample.hint }, context, reply.length + 1);
   const tokens = [...prompt.tokens, ...reply, tokenizer.special["<eot>"]];
   if (tokens.length > context + 1 || tokens.includes(tokenizer.special["<unk>"]) && sample.family !== "name") return null;
   const weights = [...prompt.roles.map((role) => WEIGHT[role]), ...reply.map(() => 1), 1];
@@ -80,10 +80,11 @@ function replyLexicon() {
 
 if (process.argv[1]?.endsWith("build.ts")) {
   const started = Date.now();
-  // The router trained without the held-out patterns chooses the passages shown next to each message (see corpus.ts).
+  // The router trained without the held-out patterns reads each message, as the app's router will (see corpus.ts).
   const routerPath = "ai/llm/build/router-train.json";
   if (!existsSync(routerPath)) throw new Error("train the router first: node --import tsx scripts/llm/train-router.ts");
-  const corpus = createCorpus(SEED, createRouter(JSON.parse(readFileSync(routerPath, "utf8")) as RouterData));
+  const router = createRouter(JSON.parse(readFileSync(routerPath, "utf8")) as RouterData);
+  const corpus = createCorpus(SEED, router);
   const train = corpus.generate(SAMPLES, "train");
   const valid = corpus.generate(VALID, "valid");
 
@@ -97,7 +98,7 @@ if (process.argv[1]?.endsWith("build.ts")) {
     for (const entry of knowledge()) yield entry.body.join(" ");
     yield [...CLOSERS, ...EXHAUSTED, ...FALLBACK, MORE_OFFER, ...Object.values(OPENERS).flat()].join(" ");
   };
-  const data = trainTokenizer(texts(), VOCABULARY);
+  const data = trainTokenizer(texts(), VOCABULARY, 3, router.hints);
   const tokenizer = createTokenizer(data);
 
   const encode = (samples: Sample[]) => {
@@ -139,7 +140,7 @@ if (process.argv[1]?.endsWith("build.ts")) {
     seed: SEED,
     source: "이 저장소에서 작성한 지식 문장과 대화 문형만 사용. 외부 말뭉치·사전학습 가중치 없음.",
     knowledge: { passages: knowledge().length, sentences: knowledge().reduce((sum, entry) => sum + entry.body.length, 0) },
-    tokenizer: { vocabulary: tokenizer.size, characters: data.characters.length, merges: data.merges.length },
+    tokenizer: { vocabulary: tokenizer.size, characters: data.characters.length, merges: data.merges.length, hints: router.hints.length },
     context: CONTEXT,
     train: { conversations: trainSet.kept.length, dropped: train.length - trainSet.kept.length, tokens: trainTokens, replyTokens, families: families(trainSet.kept) },
     valid: { conversations: validSet.kept.length, dropped: valid.length - validSet.kept.length, tokens: validTokens, families: families(validSet.kept), note: "학습에 쓰지 않은 질문 문형과 주제로만 만든 대화" },

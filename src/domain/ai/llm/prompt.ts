@@ -3,7 +3,10 @@
  *
  *   <bos> ( <usr> earlier message <bot> earlier reply <eot> )*
  *         [ <ctx> passage ( <sep> passage )* ]
- *         <usr> message <bot> reply <eot>
+ *         <usr> message [ hint ] <bot> reply <eot>
+ *
+ * The hint is one token naming what the router made of the message: a
+ * knowledge question, or a kind of conversation.
  *
  * Training data and the running app both build prompts here, so the model
  * always reads the layout it was trained on. Earlier replies are shortened to
@@ -17,6 +20,8 @@ export type Prompt = {
   /** Passages the reply may quote, each a list of sentences. */
   passages: string[][];
   user: string;
+  /** What the router made of the message (see ./router.ts). */
+  hint?: string;
 };
 
 export const LIMITS = { user: 200, historyUser: 80, historyReply: 60, exchanges: 3 };
@@ -67,6 +72,8 @@ export function encodePrompt(tokenizer: Tokenizer, prompt: Prompt, context: numb
     });
     push([s["<usr>"]], "control");
     push(tokenizer.encode(clip(prompt.user, LIMITS.user)), "user");
+    const hint = prompt.hint ? tokenizer.hint(prompt.hint) : undefined;
+    if (hint !== undefined) push([hint], "control");
     push([s["<bot>"]], "control");
     return { tokens, roles };
   };
