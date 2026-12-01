@@ -29,13 +29,23 @@ def morph(text):
 def search(query, limit=5):
     q=vectorizer.transform([morph(query)])
     from semantic import embed
+    from legal_review import review, supplementary
     dense=embed([query[:3000]])@np.load(MODEL/'corpus_embeddings.npy').T
     scores=0.40*cosine_similarity(q,matrix)[0]+0.60*np.clip((dense[0]-0.65)/0.35,0,1)
-    result=[]; sources=Counter()
+    # A supplementary provision ("이 법은 ...부터 시행한다") shares dates and the amended wording with a record
+    # without stating the rule; the article itself should rank above it. Same rule as the built-in engine.
+    scores=scores*np.array([0.7 if supplementary(item) else 1.0 for item in corpus])
+    result=[]; sources=Counter(); seen=set()
+    # Articles tied to an issue the wording raises come first, as in the built-in engine: they were chosen by hand, not by overlap.
+    for issue in review(query,corpus)['issues']:
+        for item in issue['references']:
+            if item['id'] in seen or len(result)>=max(2,limit-2): continue
+            seen.add(item['id']); sources[item['sourceUrl']]+=1
+            result.append(dict(**item,score=1.0,description='‘'+issue['title']+'’ 확인 목록에 연결된 조문 · 적용 여부 판정 아님'))
     for index in np.argsort(scores)[::-1]:
         item=corpus[int(index)]
-        if scores[index]<0.025: break
-        if sources[item['sourceUrl']]>=2: continue
+        if scores[index]<0.025 or len(result)>=limit: break
+        if item['id'] in seen or sources[item['sourceUrl']]>=2: continue
         sources[item['sourceUrl']]+=1
         result.append(dict(**item,score=round(float(scores[index]),4),description='다국어 의미·형태소 유사도 · 법률 적용 가능성 점수 아님'))
         if len(result)>=limit: break

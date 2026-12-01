@@ -11,7 +11,7 @@ import { amountsIn, guardAnswer, parseWon, verifyGrounding } from "./grounding";
 import { compose, decompose, matchStem } from "./hangul";
 import { inspectText } from "./inspect";
 import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
-import { isLegalQuestion, legalAnswer, reviewLegal, searchLegal } from "./legal";
+import { isLegalQuestion, legalAnswer, loadLegalCorpus, reviewLegal, searchLegal } from "./legal";
 import { matchVerb } from "./lexicon";
 import { findMentions, looksLikeName, suggestNames } from "./mentions";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
@@ -230,6 +230,32 @@ describe("retrieval and summarisation", () => {
     const reply = await legalAnswer("이 송금만으로 사기죄가 확정되나요?", "인물A는 인물B에게 7만원을 송금했다.");
     assert.equal(reply.method, "legal-checklist");
     assert.ok(reply.answer.includes("단정할 수 없습니다"));
+  });
+  it("indexes the articles themselves, not only their supplementary provisions", async () => {
+    const corpus = await loadLegalCorpus();
+    // Statutes saved one article per line carry their opening article, and say which entries are supplementary.
+    for (const law of ["근로기준법", "근로자퇴직급여보장법", "스토킹범죄의처벌등에관한법률", "정보통신망이용촉진및정보보호등에관한법률", "통신비밀보호법", "성폭력범죄의처벌등에관한특례법"]) {
+      const entries = corpus.filter((entry) => entry.title === law);
+      assert.ok(entries.some((entry) => entry.part === "main" && entry.citation.startsWith(`${law} 제1조(목적)`)), law);
+      assert.ok(entries.filter((entry) => entry.part === "main").length >= 20, law);
+      assert.ok(entries.every((entry) => (entry.part === "supplementary") === entry.citation.startsWith(`${law} 부칙`)), law);
+    }
+    // Each article the checklist names is found as that article.
+    const cited = (text: string) => reviewLegal(text, corpus).issues.flatMap((issue) => issue.references.map((reference) => reference.citation));
+    const work = cited("회사에서 석 달째 임금을 받지 못했다.");
+    assert.ok(work.some((citation) => citation.startsWith("근로기준법 제43조(임금 지급)")), work.join(" / "));
+    assert.ok(work.some((citation) => citation.startsWith("근로기준법 제76조의2(직장 내 괴롭힘의 금지)")), work.join(" / "));
+    const stalking = cited("헤어진 뒤에도 원치 않는 방문과 반복되는 연락이 이어졌다. 스토킹 같다.");
+    assert.ok(stalking.some((citation) => citation.startsWith("스토킹범죄의처벌등에관한법률 제2조(정의)")), stalking.join(" / "));
+    assert.ok(stalking.some((citation) => citation.startsWith("스토킹범죄의처벌등에관한법률 제18조(")), stalking.join(" / "));
+    assert.ok(cited("통화를 녹음해 두었다.").some((citation) => citation.startsWith("통신비밀보호법 제3조(")));
+    assert.ok(cited("단체방에 허위 사실을 유포해 명예훼손을 당했다.").some((citation) => citation.startsWith("정보통신망이용촉진및정보보호등에관한법률 제70조(")));
+    assert.ok(cited("임금을 받지 못했고 스토킹과 녹음, 명예훼손 문제도 있다.").every((citation) => !citation.includes("부칙")));
+    // And search returns the article for an everyday description of the issue.
+    const harassment = await searchLegal("팀장이 회의 때마다 폭언을 하고 업무에서 배제한다. 직장 내 괴롭힘 같다.");
+    assert.ok(harassment.some((hit) => hit.citation.startsWith("근로기준법 제76조의2")), harassment.map((hit) => hit.citation).join(" / "));
+    const followed = await searchLegal("헤어진 사람이 계속 전화하고 집 앞에서 기다린다. 스토킹 같다.");
+    assert.ok(followed.some((hit) => hit.citation.startsWith("스토킹범죄의처벌등에관한법률 제2조(정의)")), followed.map((hit) => hit.citation).join(" / "));
   });
 });
 

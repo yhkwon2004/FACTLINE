@@ -35,6 +35,15 @@ ISSUES=[
   ('전달과 맥락','문자|메시지|전화|직접|대화','누가 누구에게 어떤 상황에서 전달했는지 확인하세요.')],
   ['형법 제283조'],'표현의 맥락·전달 경위와 사건 당시 법령을 확인해야 합니다.')]
 
+# Wording that marks a supplementary provision in the snapshots that do not say so themselves.
+SUPPLEMENTARY=re.compile(r'적용례|경과조치|시행일|부칙|다른 법률의 개정|유효기간|에 관한 특례\)|한한다\)|포함한다\)')
+def supplementary(entry):
+    return entry['part']=='supplementary' if entry.get('part') else bool(SUPPLEMENTARY.search(entry['citation']))
+def cited(corpus,cite):
+    """The indexed article a checklist entry names. A supplementary provision that shares its number is not that article."""
+    law,article=cite.split(' ')
+    return next((c for c in corpus if c['title']==law and re.search(r'(?<!\d)'+article+r'\s*\(',c['citation']) and not supplementary(c)),None)
+
 def review(text,corpus):
     found=[]
     for title,trigger,checks,citations,note in ISSUES:
@@ -43,11 +52,7 @@ def review(text,corpus):
         for label,pattern,question in checks:
             match=re.search(r'[^\n.!?]*(?:'+pattern+r')[^\n.!?]*',text)
             rows.append(dict(label=label,status='mentioned' if match else 'missing',quote=match.group().strip()[:300] if match else None,question=question))
-        refs=[]
-        for cite in citations:
-            law,article=cite.split(' ')
-            item=next((c for c in corpus if c['title']==law and re.search(r'(?<!\d)'+article+r'\s*\(',c['citation'])),None)
-            if item:refs.append(item)
+        refs=[item for item in (cited(corpus,cite) for cite in citations) if item]
         found.append(dict(title=title,checks=rows,references=refs,note=note))
     return dict(issues=found,notice='언급 여부를 찾는 확인 목록입니다. 사실 인정·법률 요건 충족·승소 확률을 계산하지 않습니다.')
 
@@ -56,4 +61,7 @@ if __name__=='__main__':
     assert r['issues'][0]['checks'][0]['status']=='mentioned'
     assert r['issues'][0]['checks'][1]['status']=='missing'
     assert not review('도서관에서 공부했다.',[])['issues']
-    print('PASS source coverage separates payment from deception and intent')
+    rows=[dict(title='근로기준법',citation='근로기준법 부칙 <법률 제8372호, 2007. 4. 11.> 제43조(임금에 관한 경과조치)',part='supplementary'),dict(title='근로기준법',citation='근로기준법 제43조(임금 지급)',part='main'),dict(title='근로기준법',citation='근로기준법 제76조의2(직장 내 괴롭힘의 금지)',part='main')]
+    assert [x['citation'] for x in review('임금을 받지 못했다.',rows)['issues'][0]['references']]==['근로기준법 제43조(임금 지급)','근로기준법 제76조의2(직장 내 괴롭힘의 금지)']
+    assert cited([dict(title='형법',citation='형법 제1조 (시행일)')],'형법 제1조') is None
+    print('PASS source coverage separates payment from deception and intent; cited articles are never supplementary provisions')

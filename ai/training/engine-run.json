@@ -9,9 +9,9 @@
     "ai/data/chat-supervision.json": "69849b94c43a44de32495cc1773fd9153fa0a1fd524c0078cd03e60a1b3de5b1",
     "ai/data/chat-eval.json": "2adccfba804d56a2b4f683a1782b01af2d932aab191c5e6b98be2fbeaf19f2cc",
     "ai/data/reply-acts.json": "0fc9460d6346cc0308acd7ab95605d3c7371943ec591f920dd11691bfcd35bba",
-    "ai/data/corpus.json": "0fb40636a35db8b47df772dc8bee514364c2c5dc46183f29183a0b42aabd37fe"
+    "ai/data/corpus.json": "d5fdcb9fea3757250bfab5c842fa5904842ab1fc4c75770fe2ee74b719bf1270"
   },
-  "commonStems": 3650,
+  "commonStems": 4317,
   "runs": [
     {
       "name": "event",
@@ -412,7 +412,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 7.68
+      "seconds": 7.85
     },
     {
       "name": "relation",
@@ -791,7 +791,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 12.06
+      "seconds": 11.33
     },
     {
       "name": "intent",
@@ -868,7 +868,7 @@
           0.893,
           0.9914
         ],
-        "calibrationError": 0.0523,
+        "calibrationError": 0.0525,
         "perClass": {
           "자료 설명": {
             "examples": 16,
@@ -919,7 +919,7 @@
         "grouping": "one phrasing with all its variants",
         "accuracy": 0.9228,
         "deviation": 0.0266,
-        "loss": 0.3021,
+        "loss": 0.3049,
         "tried": [
           {
             "epochs": 30,
@@ -928,7 +928,7 @@
             "augment": false,
             "accuracy": 0.9189,
             "deviation": 0.0504,
-            "loss": 0.2276
+            "loss": 0.2296
           },
           {
             "epochs": 60,
@@ -937,7 +937,7 @@
             "augment": false,
             "accuracy": 0.9189,
             "deviation": 0.0504,
-            "loss": 0.2291
+            "loss": 0.2316
           },
           {
             "epochs": 30,
@@ -946,16 +946,16 @@
             "augment": false,
             "accuracy": 0.9189,
             "deviation": 0.0504,
-            "loss": 0.2475
+            "loss": 0.2496
           },
           {
             "epochs": 60,
             "learningRate": 0.5,
             "l2": 0.0003,
             "augment": false,
-            "accuracy": 0.9189,
-            "deviation": 0.0504,
-            "loss": 0.2553
+            "accuracy": 0.9133,
+            "deviation": 0.042,
+            "loss": 0.2578
           },
           {
             "epochs": 30,
@@ -964,7 +964,7 @@
             "augment": false,
             "accuracy": 0.9183,
             "deviation": 0.0416,
-            "loss": 0.2899
+            "loss": 0.2918
           },
           {
             "epochs": 60,
@@ -973,19 +973,19 @@
             "augment": false,
             "accuracy": 0.9228,
             "deviation": 0.0266,
-            "loss": 0.3021
+            "loss": 0.3049
           }
         ]
       },
       "calibration": {
-        "temperature": 0.634,
-        "errorBefore": 0.0954,
-        "errorAfter": 0.0508,
+        "temperature": 0.638,
+        "errorBefore": 0.0961,
+        "errorAfter": 0.055,
         "measuredOn": "out-of-fold predictions"
       },
-      "activeFeatures": 2268,
-      "bytes": 24359,
-      "sha256": "8388a7e4120449f0b3ccf7c51fd63317438b511161ca3a117a850b1b9679c7ae",
+      "activeFeatures": 2273,
+      "bytes": 24416,
+      "sha256": "f641c3667ea66ca40274c360979ef87fe498efc5f0c85b53254ec238dd612ee5",
       "optimizer": {
         "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
         "epochs": 60,
@@ -998,8 +998,8 @@
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.46607,
-          "trainAccuracy": 0.849
+          "loss": 0.46555,
+          "trainAccuracy": 0.8438
         },
         {
           "epoch": 10,
@@ -1008,17 +1008,17 @@
         },
         {
           "epoch": 20,
-          "loss": 0.0155,
+          "loss": 0.01549,
           "trainAccuracy": 1
         },
         {
           "epoch": 30,
-          "loss": 0.01416,
+          "loss": 0.01415,
           "trainAccuracy": 1
         },
         {
           "epoch": 40,
-          "loss": 0.01335,
+          "loss": 0.01334,
           "trainAccuracy": 1
         },
         {
@@ -1032,7 +1032,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 1.06
+      "seconds": 1.05
     },
     {
       "name": "reply",
@@ -1388,7 +1388,7 @@
           "trainAccuracy": 0.9898
         }
       ],
-      "seconds": 1.61,
+      "seconds": 1.89,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",

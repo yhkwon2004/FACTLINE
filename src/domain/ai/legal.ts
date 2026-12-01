@@ -18,6 +18,8 @@ export type LegalEntry = {
   content: string;
   sourceUrl: string;
   citation: string;
+  /** Set for statutes indexed one article per line: the article itself, or a supplementary provision (부칙). */
+  part?: "main" | "supplementary";
 };
 
 export const LEGAL_SEARCH_DESCRIPTION = "BM25 어휘 유사도와 개념 확장으로 찾은 참고 원문 · 법률 적용 가능성 점수 아님";
@@ -49,7 +51,9 @@ const LEGAL_TERMS: Partial<Record<Concept, string>> = {
   counsel: "보호조치 상담 치료 신고 접수",
 };
 
+// Wording that marks a supplementary provision in the snapshots that do not say so themselves.
 const SUPPLEMENTARY = /적용례|경과조치|시행일|부칙|다른 법률의 개정|유효기간|에 관한 특례\)|한한다\)|포함한다\)/;
+const isSupplementary = (entry: LegalEntry) => (entry.part ? entry.part === "supplementary" : SUPPLEMENTARY.test(entry.citation));
 
 let corpusPromise: Promise<LegalEntry[]> | null = null;
 let indexPromise: Promise<Bm25Index<LegalEntry>> | null = null;
@@ -100,7 +104,7 @@ export async function searchLegal(query: string, limit = 5): Promise<LocalRefere
   // Supplementary provisions (적용례, 경과조치) repeat the vocabulary of the article they
   // amend without stating the rule, so the article itself should rank above them.
   const hits = searchIndex(index, expandLegalQuery(query), 80)
-    .map((hit) => (SUPPLEMENTARY.test(hit.document.citation) ? { ...hit, coverage: hit.coverage * 0.7 } : hit))
+    .map((hit) => (isSupplementary(hit.document) ? { ...hit, coverage: hit.coverage * 0.7 } : hit))
     .sort((a, b) => b.coverage - a.coverage);
   const perSource = new Map<string, number>();
   for (const entry of out) perSource.set(entry.sourceUrl, (perSource.get(entry.sourceUrl) ?? 0) + 1);
@@ -195,7 +199,7 @@ export function reviewLegal(text: string, corpus: LegalEntry[] = []): LegalRevie
       const [law, article] = citation.split(" ");
       const pattern = new RegExp("(?<!\\d)" + escape(article) + "\\s*\\(");
       // A supplementary provision that happens to share the article number is not the article.
-      const entry = corpus.find((c) => c.title === law && pattern.test(c.citation) && !SUPPLEMENTARY.test(c.citation));
+      const entry = corpus.find((c) => c.title === law && pattern.test(c.citation) && !isSupplementary(c));
       if (entry) references.push(entry);
     }
     issues.push({ title, checks: rows, references, note });
