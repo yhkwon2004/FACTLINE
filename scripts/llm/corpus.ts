@@ -43,6 +43,8 @@ export type Sample = {
   grounded?: boolean;
   /** What the router made of the message; the model is told this before it replies. */
   hint?: string;
+  /** The reply before the message quoted a knowledge passage; the router is told this. */
+  afterPassage?: boolean;
 };
 
 /** What the router should say a message is: a knowledge topic, or a kind of conversation. Null for computed answers, which need no router. */
@@ -353,7 +355,7 @@ export function createCorpus(seed: number, router?: Router) {
     const first = know(random, split === "all" ? "all" : "train");
     if (!asks || !first) return null;
     const entry = byId.get(first.key)!;
-    const history: Exchange[] = [{ user: first.prompt.user, reply: first.reply }];
+    const history: Exchange[] = [asExchange(first)];
     const user = noise(expand(pick(asks, random), random), random);
     if (!entry.next.length || random() < 0.15) return { family: "more", key: "exhausted", prompt: { history, passages: [], user }, reply: pick(EXHAUSTED, random) };
     const next = byId.get(entry.next[0])!;
@@ -370,7 +372,7 @@ export function createCorpus(seed: number, router?: Router) {
     const user = noise(expand(pick(asks, random), random), random);
     const passages = [target.body];
     if (random() < 0.25) passages.splice(random() < 0.5 ? 0 : 1, 0, byId.get(first.key)!.body);
-    return { family: "follow", key: target.id, grounded: true, prompt: { history: [{ user: first.prompt.user, reply: first.reply }], passages, user }, reply: knowledgeReply(target.kind, target.body, random, true) };
+    return { family: "follow", key: target.id, grounded: true, prompt: { history: [asExchange(first)], passages, user }, reply: knowledgeReply(target.kind, target.body, random, true) };
   }
 
   function chat(random: Random, split: Split): Sample | null {
@@ -422,7 +424,13 @@ export function createCorpus(seed: number, router?: Router) {
       if (sample) return sample;
     }
   }
-  const asExchange = (sample: Sample): Exchange => ({ user: sample.prompt.user, reply: sample.reply });
+  /** Earlier exchanges whose reply quoted a knowledge passage. */
+  const quoting = new WeakSet<Exchange>();
+  const asExchange = (sample: Sample): Exchange => {
+    const exchange = { user: sample.prompt.user, reply: sample.reply };
+    if (sample.family === "know") quoting.add(exchange);
+    return exchange;
+  };
 
   function name(random: Random, split: Split): Sample | null {
     const person = randomName(random);
@@ -489,8 +497,11 @@ export function createCorpus(seed: number, router?: Router) {
         const turns = random() < 0.7 ? 1 : 2;
         sample.prompt.history = Array.from({ length: turns }, () => asExchange(free(random)));
       }
+      // What the app would know when the message arrives: whether the reply before it quoted a knowledge passage.
+      const before = sample.prompt.history[sample.prompt.history.length - 1];
+      sample.afterPassage = !!before && quoting.has(before);
       // The model is told what the router made of the message: usually right, sometimes not, as in the app.
-      if (router) sample.hint = sample.family === "tool" ? KNOW : router.read(sample.prompt.user).hint;
+      if (router) sample.hint = sample.family === "tool" ? KNOW : router.read(sample.prompt.user, { afterPassage: sample.afterPassage }).hint;
       samples.push(sample);
     }
     return samples;

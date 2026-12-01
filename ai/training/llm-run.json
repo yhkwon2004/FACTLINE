@@ -1,0 +1,270 @@
+{
+  "version": 1,
+  "exportedAt": "2026-12-01T09:48:27.915Z",
+  "measuredWeights": "ai/llm/build/main/best.bin",
+  "shippedWeights": "ai/llm/build/final/last.bin",
+  "name": "트랜스포머 6층 · 폭 192 · 3.36M",
+  "config": {
+    "vocab": 3200,
+    "context": 384,
+    "width": 192,
+    "heads": 6,
+    "layers": 6,
+    "hidden": 768
+  },
+  "parameters": 3360896,
+  "tokenizerHash": "8ddb7b4d",
+  "trainer": "ai/llm/train.c (의존성 없는 C, OpenMP) · 기준 구현과의 일치 검사는 ai/training/llm-trainer-check.json",
+  "heldOut": {
+    "note": "학습에 쓰지 않은 질문 문형·주제·문장으로 만든 대화의 답 토큰만 채점",
+    "weights": "마무리 학습 전 가중치(빼 둔 대화를 아직 보지 않은 상태)",
+    "conversations": 3000,
+    "replyLoss": 0.19239,
+    "replyPerplexity": 1.2121,
+    "replyTokenAccuracy": 0.95264
+  },
+  "finishing": {
+    "note": "측정 뒤, 빼 둔 문형까지 포함한 대화로 낮은 학습률의 짧은 학습을 한 번 더 하고 그 가중치를 배포. 이 가중치는 빼 둔 대화를 보았으므로 아래 수치는 일반화 측정이 아님.",
+    "run": {
+      "event": "start",
+      "parameters": 3360896,
+      "threads": 4,
+      "sequences": 13750,
+      "tokens": 1040019,
+      "steps": 677,
+      "width": 192,
+      "heads": 6,
+      "layers": 6,
+      "hidden": 768,
+      "vocab": 3200,
+      "context": 384,
+      "batchTokens": 1536,
+      "lr": 0.0003,
+      "decay": 0.02,
+      "dropout": 0.1,
+      "ema": 0.999
+    },
+    "finished": {
+      "event": "done",
+      "bestValidReply": 0.09211,
+      "seconds": 346.9,
+      "tokens": 1077655
+    },
+    "replyLossOnSeenConversations": 0.08957
+  },
+  "quantisation": {
+    "scheme": "행별 스케일 8비트 정수",
+    "relativeError": 0.007131,
+    "replyLossBefore": 0.08957,
+    "replyLoss": 0.08957,
+    "replyTokenAccuracy": 0.9649,
+    "lossIncrease": 0
+  },
+  "shipped": {
+    "file": "src/domain/ai/llm/weights.json",
+    "bytes": 4560694
+  },
+  "run": {
+    "event": "start",
+    "parameters": 3360896,
+    "threads": 4,
+    "sequences": 110000,
+    "tokens": 8377381,
+    "steps": 5454,
+    "width": 192,
+    "heads": 6,
+    "layers": 6,
+    "hidden": 768,
+    "vocab": 3200,
+    "context": 384,
+    "batchTokens": 1536,
+    "lr": 0.0015,
+    "decay": 0.02,
+    "dropout": 0.1,
+    "ema": 0.999
+  },
+  "finished": {
+    "event": "done",
+    "bestValidReply": 0.19654,
+    "seconds": 2921.1,
+    "tokens": 8682587
+  },
+  "curve": [
+    {
+      "step": 250,
+      "train": 5.47002,
+      "validReply": 3.14604,
+      "validAccuracy": 0.46615,
+      "rate": 0.000938,
+      "seconds": 161.8
+    },
+    {
+      "step": 500,
+      "train": 2.26923,
+      "validReply": 0.97543,
+      "validAccuracy": 0.7581,
+      "rate": 0.001499,
+      "seconds": 311.6
+    },
+    {
+      "step": 750,
+      "train": 1.04054,
+      "validReply": 0.37634,
+      "validAccuracy": 0.90572,
+      "rate": 0.001483,
+      "seconds": 453.3
+    },
+    {
+      "step": 1000,
+      "train": 0.67019,
+      "validReply": 0.28081,
+      "validAccuracy": 0.93016,
+      "rate": 0.001452,
+      "seconds": 588.9
+    },
+    {
+      "step": 1250,
+      "train": 0.55313,
+      "validReply": 0.25392,
+      "validAccuracy": 0.93747,
+      "rate": 0.001405,
+      "seconds": 726.6
+    },
+    {
+      "step": 1500,
+      "train": 0.48869,
+      "validReply": 0.24648,
+      "validAccuracy": 0.93976,
+      "rate": 0.001343,
+      "seconds": 863.2
+    },
+    {
+      "step": 1750,
+      "train": 0.44637,
+      "validReply": 0.24478,
+      "validAccuracy": 0.94051,
+      "rate": 0.001268,
+      "seconds": 1011.5
+    },
+    {
+      "step": 2000,
+      "train": 0.4076,
+      "validReply": 0.23541,
+      "validAccuracy": 0.94227,
+      "rate": 0.001181,
+      "seconds": 1145.9
+    },
+    {
+      "step": 2250,
+      "train": 0.38219,
+      "validReply": 0.22906,
+      "validAccuracy": 0.94254,
+      "rate": 0.001086,
+      "seconds": 1275.9
+    },
+    {
+      "step": 2500,
+      "train": 0.35035,
+      "validReply": 0.22437,
+      "validAccuracy": 0.94355,
+      "rate": 0.000984,
+      "seconds": 1421.6
+    },
+    {
+      "step": 2750,
+      "train": 0.32674,
+      "validReply": 0.21935,
+      "validAccuracy": 0.94547,
+      "rate": 0.000877,
+      "seconds": 1548
+    },
+    {
+      "step": 3000,
+      "train": 0.30827,
+      "validReply": 0.21169,
+      "validAccuracy": 0.94771,
+      "rate": 0.000768,
+      "seconds": 1676.9
+    },
+    {
+      "step": 3250,
+      "train": 0.2884,
+      "validReply": 0.20628,
+      "validAccuracy": 0.94867,
+      "rate": 0.00066,
+      "seconds": 1813.3
+    },
+    {
+      "step": 3500,
+      "train": 0.27629,
+      "validReply": 0.20452,
+      "validAccuracy": 0.94974,
+      "rate": 0.000556,
+      "seconds": 1936.2
+    },
+    {
+      "step": 3750,
+      "train": 0.26162,
+      "validReply": 0.20137,
+      "validAccuracy": 0.95129,
+      "rate": 0.000457,
+      "seconds": 2063.1
+    },
+    {
+      "step": 4000,
+      "train": 0.25415,
+      "validReply": 0.19928,
+      "validAccuracy": 0.95092,
+      "rate": 0.000367,
+      "seconds": 2184.3
+    },
+    {
+      "step": 4250,
+      "train": 0.23858,
+      "validReply": 0.1976,
+      "validAccuracy": 0.95166,
+      "rate": 0.000287,
+      "seconds": 2301.9
+    },
+    {
+      "step": 4500,
+      "train": 0.23523,
+      "validReply": 0.19694,
+      "validAccuracy": 0.95177,
+      "rate": 0.00022,
+      "seconds": 2430.2
+    },
+    {
+      "step": 4750,
+      "train": 0.2311,
+      "validReply": 0.1966,
+      "validAccuracy": 0.9522,
+      "rate": 0.000166,
+      "seconds": 2556.9
+    },
+    {
+      "step": 5000,
+      "train": 0.22233,
+      "validReply": 0.19683,
+      "validAccuracy": 0.95198,
+      "rate": 0.000128,
+      "seconds": 2685.3
+    },
+    {
+      "step": 5250,
+      "train": 0.22633,
+      "validReply": 0.1966,
+      "validAccuracy": 0.95246,
+      "rate": 0.000106,
+      "seconds": 2812.8
+    },
+    {
+      "step": 5454,
+      "train": 0.21244,
+      "validReply": 0.19654,
+      "validAccuracy": 0.9522,
+      "rate": 0.0001,
+      "seconds": 2920.9
+    }
+  ]
+}

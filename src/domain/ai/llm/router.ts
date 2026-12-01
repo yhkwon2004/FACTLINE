@@ -61,14 +61,21 @@ export function unpack(model: PackedSoftmax): SerializedSoftmax {
   return { ...rest, weights: toBase64(dense) };
 }
 
+/** What the router is told about the conversation so far. */
+export type Context = {
+  /** The reply before this message quoted a knowledge passage, so "그럼 증거는요?" or "더 알려 줘" can refer to it. */
+  afterPassage?: boolean;
+};
+
 /**
  * What the router reads in a message: its words with particles removed and the
  * syllable pairs inside them, so "해고당했는데" still shares 해고 with "해고"; and
  * the two- and three-character pieces of the whole message, which carry the
  * endings and the short forms ("ㅋㅋ", "네", "뭐야?") that words alone miss.
  */
-export function routerVector(message: string, dimension: number): SparseVector {
+export function routerVector(message: string, dimension: number, context: Context = {}): SparseVector {
   const features: Array<[string, number]> = [["bias", 0.3]];
+  if (context.afterPassage) features.push(["ctx:passage", 2]);
   for (const token of retrievalTokens(message)) features.push(["t:" + token, token.startsWith("#") ? 0.7 : 1.5]);
   const squeezed = "^" + message.toLowerCase().replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-z0-9\s?]/g, " ").trim().replace(/\s+/g, "_") + "$";
   for (let n = 2; n <= 3; n++) for (let i = 0; i + n <= squeezed.length; i++) features.push([`g${n}:` + squeezed.slice(i, i + n), 0.6]);
@@ -79,6 +86,11 @@ export function routerVector(message: string, dimension: number): SparseVector {
 export const isKnowledge = (label: string) => !label.includes(":");
 /** A message is a knowledge question when the topics together are at least this likely. */
 export const KNOWLEDGE_CUTOFF = 0.4;
+/**
+ * Below this the aspect classifier is guessing. On held-out questions about one side its top score was almost
+ * never this low (5 of 2,222), so the cutoff costs them nothing.
+ */
+export const ASPECT_GUESS = 0.5;
 /** The hint for a knowledge question. */
 export const KNOW = "know";
 /** Short follow-ups that only make sense after a knowledge answer. */
@@ -104,7 +116,7 @@ export type Reading = {
 };
 
 export type Router = {
-  read: (message: string) => Reading;
+  read: (message: string, context?: Context) => Reading;
   /** Every hint the router can give, in a fixed order; the tokenizer has one token for each. */
   hints: string[];
 };
@@ -115,14 +127,18 @@ export function createRouter(data: RouterData): Router {
   const situations = new Set(SITUATIONS.map((situation) => situation.id));
   return {
     hints: [KNOW, ...topic.labels.filter((label) => !isKnowledge(label)).sort()],
-    read(message) {
-      const vector = routerVector(message, data.dimension);
+    read(message, context) {
+      const vector = routerVector(message, data.dimension, context);
       const ranked = rank(topic, vector);
       const aspects = rank(aspect, vector);
       const topics = ranked.filter((entry) => isKnowledge(entry.label));
       const knowledge = topics.reduce((sum, entry) => sum + entry.score, 0);
       const conversations = ranked.filter((entry) => !isKnowledge(entry.label)).slice(0, 4).map((entry) => entry.label);
-      const side = aspects[0].label as Aspect;
+      // A message that only describes a situation names no side of it; when the aspect classifier has nothing to
+      // go on, the answer starts with what to do first.
+      const named = aspects[0].score >= ASPECT_GUESS;
+      const side = (named ? aspects[0].label : "do") as Aspect;
+      const other = aspects.find((entry) => entry.label !== side)!;
       if (knowledge < KNOWLEDGE_CUTOFF || !topics.length) return { route: "free", hint: conversations[0] ?? UNCLEAR, proposals: [], knowledge, aspect: side, conversations };
       const proposals: Proposal[] = [];
       const add = (id: string, score: number) => {
@@ -131,8 +147,8 @@ export function createRouter(data: RouterData): Router {
       const [first, second] = topics;
       if (situations.has(first.label)) {
         add(`${first.label}.${side}`, first.score * aspects[0].score);
-        // An unsure aspect is settled by the language model: it is shown both sides.
-        if (aspects[0].score < 0.9) add(`${first.label}.${aspects[1].label}`, first.score * aspects[1].score);
+        // An unsure aspect can be settled by the language model: the next likely side is proposed as well.
+        if (aspects[0].score < 0.9) add(`${first.label}.${other.label}`, first.score * other.score);
       } else add(first.label, first.score);
       if (second && second.score >= 0.25 * first.score) add(situations.has(second.label) ? `${second.label}.${side}` : second.label, second.score);
       return { route: "know", hint: KNOW, proposals, knowledge, aspect: side, conversations };

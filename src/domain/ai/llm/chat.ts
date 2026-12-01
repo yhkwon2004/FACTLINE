@@ -97,6 +97,16 @@ let byId: Map<string, Knowledge> | null = null;
 const entryOf = (id: string) => (byId ??= new Map(knowledge().map((entry) => [entry.id, entry]))).get(id);
 const sentencesOf = (text: string) => text.replace(/\s+/g, " ").trim().split(/(?<=[.?!])\s+/).filter(Boolean);
 
+const NAME_ASK = "name:ask";
+const NAME_TELL = "name:tell";
+
+/** The turns that matter when the user asks for their name: the one where they told it, and the two latest after it. */
+function sinceName(history: Exchange[]): Exchange[] {
+  for (let at = history.length - 1; at >= 0; at--)
+    if (router().read(history[at].user).hint === NAME_TELL) return [history[at], ...history.slice(at + 1).slice(-2)];
+  return history.slice(-2);
+}
+
 /** The knowledge passages an earlier reply quoted, found by its sentences. */
 function quotedIn(reply: string): string[] {
   const said = new Set(sentencesOf(reply));
@@ -295,6 +305,13 @@ function sampleToken(logits: Float32Array, allow: (token: number) => boolean, ra
   return kept[0][0];
 }
 
+/** The most likely token the gate lets through, whatever its probability; -1 when there is none. */
+function likeliest(logits: Float32Array, allow: (token: number) => boolean) {
+  let best = -1;
+  for (let token = 0; token < logits.length; token++) if ((best < 0 || logits[token] > logits[best]) && allow(token)) best = token;
+  return best;
+}
+
 const bare = (word: string) => word.replace(/^[^가-힣A-Za-z0-9]+|[^가-힣A-Za-z0-9]+$/g, "");
 
 /** Why a free reply cannot be shown, or null when it can. */
@@ -364,6 +381,17 @@ function prefixesOf(lexicon: Set<string>) {
   return prefixes;
 }
 
+/** The last two words of what has been written, from its token pieces: [the one before, the one being written]. */
+function lastWords(pieces: string[]): [string, string] {
+  const words: string[] = [];
+  for (const piece of pieces) {
+    if (piece.startsWith("▁") || !words.length) words.push(piece.replace(/^▁/, ""));
+    else words[words.length - 1] += piece;
+  }
+  return [words[words.length - 2] ?? "", words[words.length - 1] ?? ""];
+}
+
+const MARKERS = ["님", "때문"];
 const AFTER_A_COPY = /^(?:님|때문)/;
 const LETTER = "가-힣A-Za-z0-9";
 const leading = new RegExp(`^[^${LETTER}\u1100-\u11ff]+`);
@@ -396,6 +424,10 @@ function writeFree(
     const word = bare(raw.normalize("NFC"));
     return !!word && !lexicon.has(word) && copied.whole(word);
   };
+  const copying = (raw: string) => {
+    const word = raw.normalize("NFC").replace(leading, "");
+    return !!word && !prefixes.has(word) && copied.begins(word);
+  };
   // The session holds the prompt; `promptEnd` is its last token, re-fed to get the distribution after it.
   const base = session.length - 1;
   const out: number[] = [];
@@ -403,15 +435,27 @@ function writeFree(
   /** Tokens that led nowhere, by the position they were tried at. */
   const refused = new Map<number, Set<number>>();
   let word = "";
+  /** The word before the one being written. */
+  let previous = "";
+  /**
+   * In the authored replies a word taken from the user is always followed by "님" or "때문에" ("○○ 님, 반가워요",
+   * "○○ 때문에 힘드셨겠어요"), and those two always follow such a word. The same holds here, in both directions.
+   */
+  const follows = (before: string, raw: string) => {
+    const text = raw.normalize("NFC").replace(leading, "");
+    if (!namesSomething(before)) return !AFTER_A_COPY.test(text);
+    return AFTER_A_COPY.test(text) || MARKERS.some((marker) => marker.startsWith(text));
+  };
   const allow = (token: number) => {
     if (refused.get(out.length)?.has(token)) return false;
-    if (token === eot) return out.length > 0 && whole(word);
+    if (token === eot) return out.length > 0 && whole(word) && !namesSomething(word);
     if (token < tokenizer.reserved) return false;
     const piece = tokenizer.piece(token);
-    if (piece.startsWith("▁")) return whole(word) && begins(piece.slice(1)) && (!AFTER_A_COPY.test(piece.slice(1)) || namesSomething(word));
+    if (piece.startsWith("▁")) return whole(word) && begins(piece.slice(1)) && follows(word, piece.slice(1));
     const next = word + piece;
-    // Punctuation closes a word: what stands before it must be a whole word.
-    return closes.test(next) ? whole(next) : begins(next);
+    if (!follows(previous, next)) return false;
+    // Punctuation closes a word: what stands before it must be a whole word, and not a bare copy.
+    return closes.test(next) ? whole(next) && !namesSomething(next) : begins(next);
   };
   /** The distribution over the token at position `at` of the reply. */
   const distributionAt = (at: number) => {
@@ -422,7 +466,10 @@ function writeFree(
   let current = distributionAt(0);
   let retreats = 0;
   while (out.length < limit) {
-    const token = sampleToken(current, allow, random, temperature, 0.9);
+    let token = sampleToken(current, allow, random, temperature, 0.9);
+    // A word that can only be a copy of the user's own (a name the model never saw) is finished as the user wrote it,
+    // however unlikely the model finds the next piece.
+    if (token < 0 && copying(word)) token = likeliest(current, allow);
     if (token < 0) {
       // No token can continue this word. Go back to where the word began and begin it differently.
       let start = out.length - 1;
@@ -431,12 +478,7 @@ function writeFree(
       (refused.get(start) ?? refused.set(start, new Set()).get(start)!).add(out[start]);
       out.length = start;
       scores.length = start;
-      word = "";
-      for (let i = start - 1; i >= 0; i--) {
-        const piece = tokenizer.piece(out[i]);
-        word = (piece.startsWith("▁") ? piece.slice(1) : piece) + word;
-        if (piece.startsWith("▁")) break;
-      }
+      [previous, word] = lastWords(out.map((id) => tokenizer.piece(id)));
       current = distributionAt(start);
       continue;
     }
@@ -444,7 +486,8 @@ function writeFree(
     if (token === eot) return { text: tokenizer.decode(out), tokens: out.length, finished: true, likelihood: likelihood() };
     out.push(token);
     const piece = tokenizer.piece(token);
-    word = piece.startsWith("▁") ? piece.slice(1) : word + piece;
+    if (piece.startsWith("▁")) [previous, word] = [word, piece.slice(1)];
+    else word += piece;
     if (out.length >= limit) break;
     current = session.step(token)!;
   }
@@ -479,7 +522,8 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
   // What the message is, and with it what the reply may quote: a computed answer, the next side of what was
   // just explained, or the passages the router proposes for a knowledge question.
   const tool = input.referenceDate ? runTool(message, input.referenceDate) : null;
-  const reading = tool ? null : router().read(message);
+  const before = history[history.length - 1];
+  const reading = tool ? null : router().read(message, { afterPassage: !!before && quotedIn(before.reply).length > 0 });
   let passages: Passage[] = [];
   let hint = KNOW;
   if (tool) passages = [{ id: "tool:" + tool.kind, title: "계산", kind: "tool", sentences: [tool.sentence], hasMore: false }];
@@ -499,8 +543,8 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
         const entry = entryOf(id);
         return entry ? [asPassage(entry)] : [];
       });
-    // A follow-up with nothing to follow is ordinary conversation after all.
-    if (!passages.length && (hint === KNOW || hint === MORE || hint === FOLLOW)) hint = reading.conversations.find((label) => label !== MORE && label !== FOLLOW) ?? UNCLEAR;
+    // A follow-up with nothing to follow: the reply says it did not understand rather than guess another meaning.
+    if (!passages.length && (hint === KNOW || hint === MORE || hint === FOLLOW)) hint = UNCLEAR;
   }
   if (!loaded) {
     // Without weights the app still answers what it can be sure of.
@@ -511,7 +555,9 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
   const context = model.config.context;
   const label = `${CHAT_MODEL_NAME} · ${loaded.name}`;
 
-  const prompt = encodePrompt(tokenizer, { history, passages: passages.map((passage) => passage.sentences), user: message, hint }, context, 160);
+  // The model reads earlier turns only where its reply depends on them: a name told before, or the answer a follow-up continues.
+  const read = hint === NAME_ASK ? sinceName(history) : passages.length && (hint === MORE || hint === FOLLOW) ? history.slice(-1) : [];
+  const prompt = encodePrompt(tokenizer, { history: read, passages: passages.map((passage) => passage.sentences), user: message, hint }, context, 160);
   const session = createSession(model);
   let logits: Float32Array | null = null;
   for (let i = 0; i < prompt.tokens.length; i++) logits = session.step(prompt.tokens[i], i === prompt.tokens.length - 1);
@@ -533,7 +579,7 @@ export async function chat(input: ChatInput): Promise<ChatReply> {
   }
 
   // Three replies are written, the first of them cautiously; of those that pass the checks, the one the model itself finds most likely is used.
-  const conversation = [message, ...history.flatMap((turn) => [turn.user, turn.reply])].join(" ");
+  const conversation = [message, ...read.flatMap((turn) => [turn.user, turn.reply])].join(" ");
   let best: ReturnType<typeof writeFree> | null = null;
   for (const temperature of [0.5, 0.8, 0.9]) {
     session.rewind(afterPrompt);

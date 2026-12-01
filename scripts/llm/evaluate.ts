@@ -11,6 +11,9 @@
  *              stores totals only; its individual answers are never listed.
  *   valid      generated conversations whose wording and topics were kept out of training. Scored
  *              with the weights and the router that never saw them (pass --weights and --router).
+ *              Typing noise (a dropped mark, a joined space) can turn a held-out message into one
+ *              that training also contains, so the messages are looked up in the training tokens
+ *              and those never seen are also counted on their own.
  *
  * A reply counts as right when
  *   know      it quotes one of the expected knowledge passages
@@ -21,11 +24,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { chat, tokenizerHash, useRuntime, type ChatReply } from "../../src/domain/ai/llm/chat";
 import { parameterShapes } from "../../src/domain/ai/nn/transformer";
 import { EXHAUSTED } from "../../src/domain/ai/llm/phrases";
+import { encodePrompt } from "../../src/domain/ai/llm/prompt";
 import { useRouter } from "../../src/domain/ai/llm/router";
 import { createTokenizer } from "../../src/domain/ai/llm/tokenizer";
 import { SEED } from "./build";
 import { createCorpus, type Sample } from "./corpus";
-import { readModel } from "./files";
+import { readModel, readTokens } from "./files";
 
 const argument = (name: string) => {
   const at = process.argv.indexOf("--" + name);
@@ -82,7 +86,24 @@ function resembles(reply: string) {
 
 // --- Items ----------------------------------------------------------------------
 
-type Item = { user: string; history?: Array<[string, string]>; know?: string[]; chat?: string[]; contains?: string; kind: string };
+type Item = { user: string; history?: Array<[string, string]>; know?: string[]; chat?: string[]; contains?: string; kind: string; seen?: boolean };
+
+/** Tells whether a message, as the model reads it, also ends a conversation of the training data. */
+function seenInTraining() {
+  const tokenizer = createTokenizer(JSON.parse(readFileSync("src/domain/ai/llm/tokenizer.json", "utf8")));
+  const usr = tokenizer.special["<usr>"];
+  const messages = new Set<string>();
+  for (const { tokens } of readTokens("ai/llm/build/train.bin").sequences) {
+    const from = tokens.lastIndexOf(usr) + 1;
+    let to = from;
+    while (to < tokens.length && tokens[to] >= tokenizer.reserved) to++;
+    messages.add(tokens.slice(from, to).join(" "));
+  }
+  return (user: string) => {
+    const { tokens } = encodePrompt(tokenizer, { history: [], passages: [], user }, 4096, 0);
+    return messages.has(tokens.slice(2, -1).join(" "));
+  };
+}
 const TODAY = "2026-12-01";
 
 function items(): Item[] {
@@ -91,8 +112,9 @@ function items(): Item[] {
     return file[set].map((item) => ({ ...item, kind: item.know ? "know" : item.contains ? "contains" : (item.chat![0].split(":")[0]) }));
   }
   const samples = JSON.parse(readFileSync("ai/llm/build/valid.json", "utf8")) as Sample[];
+  const seen = seenInTraining();
   return samples.slice(0, limit).flatMap((sample): Item[] => {
-    const base = { user: sample.prompt.user, history: sample.prompt.history.map((turn) => [turn.user, turn.reply] as [string, string]), kind: sample.family };
+    const base = { user: sample.prompt.user, history: sample.prompt.history.map((turn) => [turn.user, turn.reply] as [string, string]), kind: sample.family, seen: seen(sample.prompt.user) };
     // The generated date questions were computed for other days than the one this script uses.
     if (sample.family === "tool") return [];
     if (sample.family === "know" || sample.family === "follow" || (sample.family === "more" && sample.key !== "exhausted")) return [{ ...base, know: [sample.key] }];
@@ -110,6 +132,7 @@ function right(item: Item, reply: ChatReply) {
 
 const all = items();
 const totals: Record<string, { items: number; right: number }> = {};
+const unseen = { items: 0, right: 0 };
 const modes: Record<string, number> = {};
 const times: number[] = [];
 const details: Array<Record<string, unknown>> = [];
@@ -126,6 +149,10 @@ for (const item of all) {
   const total = (totals[item.kind] ??= { items: 0, right: 0 });
   total.items++;
   if (ok) total.right++;
+  if (item.seen === false) {
+    unseen.items++;
+    if (ok) unseen.right++;
+  }
   modes[reply.mode] = (modes[reply.mode] ?? 0) + 1;
   if (reply.fixed === "fallback" || reply.fixed === "unavailable") stock++;
   if (!item.know && item.contains === undefined) {
@@ -155,6 +182,14 @@ const report = {
   right: sum.right,
   accuracy: share(sum.right, sum.items),
   interval95: wilson(sum.right, sum.items),
+  ...(set === "valid"
+    ? {
+        messagesNeverInTraining: {
+          note: "빼 둔 문형에서 나왔지만 입력 흉내(문장부호 생략, 띄어쓰기 붙임)를 거쳐 학습 메시지와 같아진 것을 뺀 문항",
+          ...unseen, accuracy: share(unseen.right, unseen.items), interval95: wilson(unseen.right, unseen.items),
+        },
+      }
+    : {}),
   byKind: Object.fromEntries(Object.entries(totals).map(([kind, total]) => [kind, { ...total, accuracy: share(total.right, total.items) }])),
   quotedWhenItShouldNot: { items: shouldNotQuote, quoted: wronglyQuoted, rate: share(wronglyQuoted, shouldNotQuote) },
   stockLineUsed: { count: stock, rate: share(stock, sum.items) },

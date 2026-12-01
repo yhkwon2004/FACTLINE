@@ -155,6 +155,18 @@ describe("router", () => {
       assert.deepEqual(reading.proposals, []);
     }
   });
+  it("reads a short question as a follow-up when a passage was just quoted, and other messages as what they are", () => {
+    const after = (message: string) => router().read(message, { afterPassage: true });
+    assert.equal(after("그럼 증거는요?").hint, "ask:follow");
+    assert.equal(after("도움받을 곳은?").hint, "ask:follow");
+    assert.equal(after("더 자세히 알려 주세요").hint, "ask:more");
+    assert.equal(after("고마워요").hint, "chat:thanks");
+    assert.equal(after("내용증명이 뭐예요?").proposals[0]?.id, "naeyong");
+  });
+  it("answers a plain description of a situation with what to do first", () => {
+    assert.equal(read("전세금을 못 돌려받고 있어요").proposals[0]?.id, "deposit.do");
+    assert.equal(read("전세금을 못 돌려받는데 어디에 신고해요?").proposals[0]?.id, "deposit.help");
+  });
   it("has a hint token in the tokenizer for everything it can say", async () => {
     const runtime = await loadRuntime();
     assert.ok(runtime);
@@ -249,6 +261,24 @@ describe("conversation model", async () => {
     const history = [{ user: "저는 박서준이에요", reply: "박서준 님, 반가워요. 편하게 말씀해 주세요." }];
     const reply = await chat({ message: "제 이름 기억하세요?", history, referenceDate: TODAY });
     assert.ok(reply.text.includes("박서준"), reply.text);
+  });
+
+  it("copies a name it never saw in training whole, and only where a name belongs", async () => {
+    // 하늘 is not among the given names of the training conversations.
+    const told = await chat({ message: "저는 김하늘이에요", referenceDate: TODAY });
+    assert.match(told.text, /^김하늘 님, /);
+    const tired = await chat({ message: "요즘 가족 때문에 너무 지쳐요", history: [{ user: "저는 김하늘이에요", reply: told.text }], referenceDate: TODAY });
+    assert.equal(tired.mode, "free");
+    assert.ok(!tired.text.includes("김하늘"), tired.text);
+    const history = [{ user: "저는 김하늘이에요", reply: told.text }, { user: "요즘 가족 때문에 너무 지쳐요", reply: tired.text }];
+    const asked = await chat({ message: "제 이름 뭐라고 했죠?", history, referenceDate: TODAY });
+    assert.ok(asked.text.includes("김하늘 님"), asked.text);
+  });
+
+  it("says it did not understand a follow-up that has nothing to follow", async () => {
+    const reply = await chat({ message: "그럼 증거는요?", history: [{ user: "안녕하세요", reply: "안녕하세요! 무엇을 도와드릴까요?" }], referenceDate: TODAY });
+    assert.equal(reply.mode, "free");
+    assert.equal(reply.hint, "chat:unclear");
   });
 
   it("goes on to the next side of a situation when asked for more", async () => {

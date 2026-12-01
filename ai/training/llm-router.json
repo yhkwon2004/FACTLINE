@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "trainedAt": "2026-12-01T05:50:47.572Z",
+  "trainedAt": "2026-12-01T10:14:50.250Z",
   "model": "소프트맥스 회귀 2개(주제·대화 종류, 측면) · 조사를 뗀 낱말과 2~3글자 조각의 해시 특징",
   "dimension": 32768,
   "labels": {
@@ -11,31 +11,34 @@
   "epochs": 6,
   "pruning": "8비트 가중치 중 절댓값 6 미만은 저장하지 않음. 아래 수치는 잘라 낸 가중치로 잰 것",
   "heldOut": {
-    "note": "학습에 쓰지 않은 질문 문형·주제·메시지에서, 빼 둔 것 없이 학습한 분류기를 채점",
-    "questions": 2757,
-    "questionsRoutedToKnowledge": 0.971,
-    "topicFirst": 0.942,
-    "rightPassageProposed": 0.9467,
-    "situationQuestions": 1915,
-    "aspectFirst": 0.9916,
-    "conversation": 4829,
-    "conversationRoutedToFree": 0.9609,
-    "kindRight": 0.7608,
+    "note": "학습에 쓰지 않은 질문 문형·주제·메시지에서, 빼 둔 것을 보지 않고 학습한 분류기를 채점. 입력 흉내를 거쳐 학습 메시지와 같아진 메시지는 채점에서 뺌",
+    "generated": 8000,
+    "leftOutAsSeen": 643,
+    "questions": 2644,
+    "questionsRoutedToKnowledge": 0.9743,
+    "topicFirst": 0.9421,
+    "rightPassageFirst": 0.9353,
+    "rightPassageProposed": 0.9486,
+    "situationQuestions": 1914,
+    "aspectFirst": 0.9906,
+    "conversation": 4299,
+    "conversationRoutedToFree": 0.9723,
+    "kindRight": 0.766,
     "kindRightByFamily": {
       "outside": {
-        "messages": 1405,
-        "right": 1235,
-        "accuracy": 0.879
+        "messages": 1391,
+        "right": 1217,
+        "accuracy": 0.8749
       },
       "follow": {
         "messages": 308,
-        "right": 176,
-        "accuracy": 0.5714
+        "right": 253,
+        "accuracy": 0.8214
       },
       "chat": {
-        "messages": 1675,
-        "right": 1395,
-        "accuracy": 0.8328
+        "messages": 1159,
+        "right": 929,
+        "accuracy": 0.8016
       },
       "feel": {
         "messages": 827,
@@ -44,8 +47,8 @@
       },
       "name": {
         "messages": 432,
-        "right": 241,
-        "accuracy": 0.5579
+        "right": 267,
+        "accuracy": 0.6181
       },
       "statement": {
         "messages": 182,
@@ -55,5 +58,5 @@
     }
   },
   "shipped": "측정 뒤 모든 문형으로 다시 학습한 가중치를 배포. 이 가중치의 빼 둔 평가는 없음.",
-  "seconds": 75
+  "seconds": 102
 }

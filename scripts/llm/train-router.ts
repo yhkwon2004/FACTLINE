@@ -11,8 +11,13 @@
  *           request outside the app's scope, …)
  *   aspect  for a situation, whether the question is about what to do, what
  *           to collect, or where to get help
+ * Besides the message they are told one thing about the conversation: whether
+ * the reply before it quoted a knowledge passage, which is when "그럼 증거는요?"
+ * or "더 알려 줘" has something to refer to.
  * They are measured on messages kept out of training (other wording, other
- * topics). The shipped weights are then trained on every pattern.
+ * topics); a held-out message that typing noise made equal to a training
+ * message is left out of the measurement. The shipped weights are then
+ * trained on every pattern.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { CONCEPTS, GUIDES, SITUATIONS, clausesOf, nounsOf, plainWords } from "../../src/domain/ai/llm/knowledge";
@@ -29,7 +34,7 @@ const PRUNE = 6;
 
 const ASPECT = /\.(do|evidence|help)$/;
 const aspectOf = (sample: Sample) => (sample.family === "know" || sample.family === "follow" ? (ASPECT.exec(sample.key)?.[1] ?? null) : null);
-const vector = (text: string) => routerVector(text, ROUTER_DIMENSION);
+const vector = (text: string, sample?: Sample) => routerVector(text, ROUTER_DIMENSION, { afterPassage: sample?.afterPassage });
 
 /** The names and keywords of each topic on their own, so a message that only names the topic is still routed. */
 function anchors() {
@@ -43,32 +48,34 @@ function anchors() {
   return out;
 }
 
-function train(split: Split): { data: RouterData; samples: number } {
+function train(split: Split): { data: RouterData; samples: number; messages: Set<string> } {
   // A different stream from the language model's conversations, so the two never share a random draw.
   const samples = createCorpus(SEED).generate(TRAIN, split, 31).filter((sample) => labelOf(sample));
   const options = { dimension: ROUTER_DIMENSION, epochs: EPOCHS, learningRate: 0.5, l2: 1e-4, seed: SEED, average: true };
   const topic = trainSoftmax(
-    [...samples.map((sample) => ({ vector: vector(sample.prompt.user), label: labelOf(sample)! })), ...anchors().map(({ text, label }) => ({ vector: vector(text), label }))],
+    [...samples.map((sample) => ({ vector: vector(sample.prompt.user, sample), label: labelOf(sample)! })), ...anchors().map(({ text, label }) => ({ vector: vector(text), label }))],
     options,
   );
   // Short follow-up questions ("그럼 증거는요?") name no topic, but they do say which side is asked about.
-  const aspect = trainSoftmax(samples.filter(aspectOf).map((sample) => ({ vector: vector(sample.prompt.user), label: aspectOf(sample)! })), options);
-  return { data: { dimension: ROUTER_DIMENSION, topic: pack(serialize(topic.model), PRUNE), aspect: serialize(aspect.model) }, samples: samples.length };
+  const aspect = trainSoftmax(samples.filter(aspectOf).map((sample) => ({ vector: vector(sample.prompt.user, sample), label: aspectOf(sample)! })), options);
+  const messages = new Set(samples.map((sample) => sample.prompt.user.trim()));
+  return { data: { dimension: ROUTER_DIMENSION, topic: pack(serialize(topic.model), PRUNE), aspect: serialize(aspect.model) }, samples: samples.length, messages };
 }
 
 function measure(data: RouterData, samples: Sample[]) {
   const router = createRouter(data);
-  let questions = 0, routedKnow = 0, topicFirst = 0, passageProposed = 0, situations = 0, aspectFirst = 0;
+  let questions = 0, routedKnow = 0, topicFirst = 0, passageFirst = 0, passageProposed = 0, situations = 0, aspectFirst = 0;
   let others = 0, routedFree = 0, kindRight = 0;
   const byFamily: Record<string, { messages: number; right: number }> = {};
   for (const sample of samples) {
     const gold = labelOf(sample);
     if (!gold) continue;
-    const reading = router.read(sample.prompt.user);
+    const reading = router.read(sample.prompt.user, { afterPassage: sample.afterPassage });
     if (isKnowledge(gold)) {
       questions++;
       if (reading.route === "know") routedKnow++;
       if (reading.proposals[0]?.id.replace(ASPECT, "") === gold) topicFirst++;
+      if (reading.proposals[0]?.id === sample.key) passageFirst++;
       if (reading.proposals.some((proposal) => proposal.id === sample.key)) passageProposed++;
       if (ASPECT.test(sample.key)) {
         situations++;
@@ -88,7 +95,7 @@ function measure(data: RouterData, samples: Sample[]) {
   const share = (count: number, total: number) => +(count / Math.max(1, total)).toFixed(4);
   return {
     questions, questionsRoutedToKnowledge: share(routedKnow, questions), topicFirst: share(topicFirst, questions),
-    rightPassageProposed: share(passageProposed, questions), situationQuestions: situations, aspectFirst: share(aspectFirst, situations),
+    rightPassageFirst: share(passageFirst, questions), rightPassageProposed: share(passageProposed, questions), situationQuestions: situations, aspectFirst: share(aspectFirst, situations),
     conversation: others, conversationRoutedToFree: share(routedFree, others), kindRight: share(kindRight, others),
     kindRightByFamily: Object.fromEntries(Object.entries(byFamily).map(([family, total]) => [family, { ...total, accuracy: share(total.right, total.messages) }])),
   };
@@ -96,7 +103,9 @@ function measure(data: RouterData, samples: Sample[]) {
 
 const started = Date.now();
 const split = train("train");
-const valid = createCorpus(SEED).generate(8000, "valid", 31);
+const generated = createCorpus(SEED).generate(8000, "valid", 31);
+// Dropping a mark or a space can turn a held-out message into one that was trained on; those are not unseen.
+const valid = generated.filter((sample) => !split.messages.has(sample.prompt.user.trim()));
 // Measure the weights as they would ship: after 8-bit quantisation (the serialised form).
 const heldOut = measure(split.data, valid);
 const shipped = train("all");
@@ -110,7 +119,12 @@ const report = {
   examples: split.samples,
   epochs: EPOCHS,
   pruning: `8비트 가중치 중 절댓값 ${PRUNE} 미만은 저장하지 않음. 아래 수치는 잘라 낸 가중치로 잰 것`,
-  heldOut: { note: "학습에 쓰지 않은 질문 문형·주제·메시지에서, 빼 둔 것 없이 학습한 분류기를 채점", ...heldOut },
+  heldOut: {
+    note: "학습에 쓰지 않은 질문 문형·주제·메시지에서, 빼 둔 것을 보지 않고 학습한 분류기를 채점. 입력 흉내를 거쳐 학습 메시지와 같아진 메시지는 채점에서 뺌",
+    generated: generated.length,
+    leftOutAsSeen: generated.length - valid.length,
+    ...heldOut,
+  },
   shipped: "측정 뒤 모든 문형으로 다시 학습한 가중치를 배포. 이 가중치의 빼 둔 평가는 없음.",
   seconds: Math.round((Date.now() - started) / 1000),
 };
