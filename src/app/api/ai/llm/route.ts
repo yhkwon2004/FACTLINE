@@ -10,7 +10,7 @@ const turn = z.object({ user: z.string().trim().min(1).max(500), reply: z.string
 const schema = z
   .object({
     message: z.string().trim().min(1).max(500),
-    history: z.array(turn).max(6).optional(),
+    history: z.array(turn).max(12).optional(),
     referenceDate: z.iso.date().optional(),
   })
   .strict();

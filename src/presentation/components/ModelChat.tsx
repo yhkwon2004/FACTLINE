@@ -35,7 +35,8 @@ export function ModelChat({ allowServer = false }: { allowServer?: boolean }) {
     const message = text.trim().slice(0, 500);
     if (!message || busy) return;
     const id = ++counter.current;
-    const history = turns.flatMap((turn) => (turn.reply ? [{ user: turn.user, reply: turn.reply.text }] : [])).slice(-3);
+    // The model decides which of these turns it reads: the one where a name was told, or the answer a follow-up continues.
+    const history = turns.flatMap((turn) => (turn.reply ? [{ user: turn.user, reply: turn.reply.text }] : [])).slice(-12);
     const referenceDate = new Date().toLocaleDateString("sv-SE");
     setTurns((all) => [...all, { id, user: message, where }]);
     setDraft("");

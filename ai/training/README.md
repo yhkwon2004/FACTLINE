@@ -21,7 +21,7 @@
 | 발화 4종 | 192 | 92.28% ±2.7 | 16개 중 15개 | **96.88%** (64) | 16개 중 15개 · 85.9% |
 | 짧은 답 7종 | 196 | 76.00% ±2.8 | 92.86% (84) | — | 새로 추가 |
 
-읽는 방법: 대화 말투 평가 문장은 학습용 대화 문장을 쓰기 **전에** 작성해 고정했고 글자까지 같은 문장은 학습에 없습니다. 다만 같은 사람이 같은 분야의 어휘로 썼으므로 완전히 독립된 평가는 아닙니다. 관계 분류의 교차검증 편차가 큰 것은 생성 문장의 표현 묶음 수가 적어 겹마다 통째로 빠지는 표현이 다르기 때문입니다. 확률 보정 오차(ECE)는 교차검증 예측에서 사건 0.081 → 0.038, 관계 0.037 → 0.027, 발화 0.095 → 0.051로 줄었습니다. 실제 사건 문장에서의 정확도는 측정하지 않았습니다.
+읽는 방법: 대화 말투 평가 문장은 학습용 대화 문장을 쓰기 **전에** 작성해 고정했고 글자까지 같은 문장은 학습에 없습니다. 다만 같은 사람이 같은 분야의 어휘로 썼으므로 완전히 독립된 평가는 아닙니다. 관계 분류의 교차검증 편차가 큰 것은 생성 문장의 표현 묶음 수가 적어 겹마다 통째로 빠지는 표현이 다르기 때문입니다. 확률 보정 오차(ECE)는 교차검증 예측에서 사건 0.081 → 0.038, 관계 0.037 → 0.027, 발화 0.096 → 0.055로 줄었습니다. 실제 사건 문장에서의 정확도는 측정하지 않았습니다.
 
 짧은 답 분류기는 글자 2~4-gram과 단어를 특징으로 씁니다. “네”로 읽으면 기록이 남기 때문에 확신 기준을 둡니다. 교차검증 예측에서 ‘그 밖의 말’이 아닌 답의 97%가 맞는 가장 낮은 기준을 찾았으나 0.95에서도 96.3%여서 0.95를 썼습니다. 고정 평가 84문장에서 이 기준 이상으로 낸 답 43개는 모두 맞았고(읽어야 할 답의 59.7%), ‘네’가 아닌 답을 ‘네’로 읽은 경우는 없었습니다. 정해진 표현은 규칙이 먼저 읽으므로 실제 대화에서 읽는 비율은 이보다 높습니다.
 
@@ -84,11 +84,11 @@ npm run ai:generator
 
 | 기록 | 내용 |
 |---|---|
-| [llm-corpus.json](llm-corpus.json) | 토크나이저(어휘 {{vocabulary}}), 학습 대화 {{trainConversations}}건·{{trainTokens}}토큰, 검증 대화 {{validConversations}}건, 종류별 수 |
-| [llm-trainer-check.json](llm-trainer-check.json) | C 학습기와 TypeScript 기준 구현의 손실·기울기 비교. 기울기 차이 최대 {{gradientDifference}} |
-| [llm-router.json](llm-router.json) | 메시지를 읽는 분류기. 빼 둔 문형·메시지에서 지식 질문 구분 {{routerKnow}}, 주제 {{routerTopic}}, 측면 {{routerAspect}}, 대화 종류 {{routerKind}} |
-| [llm-run.json](llm-run.json) | 본 학습 {{steps}}스텝의 손실 곡선, 빼 둔 대화의 답 토큰 손실 {{validLoss}}, 마무리 학습, 양자화 손실 증가 {{quantLoss}} |
-| [llm-eval.json](llm-eval.json) | 전체 경로 평가: 고정 문항 {{testAccuracy}}, 빼 둔 생성 대화 {{validEndToEnd}}, 개발용 문항 {{devAccuracy}} |
+| [llm-corpus.json](llm-corpus.json) | 토크나이저(어휘 3,200), 학습 대화 110,000건·8,377,381토큰, 검증 대화 3,000건, 종류별 수 |
+| [llm-trainer-check.json](llm-trainer-check.json) | C 학습기와 TypeScript 기준 구현의 손실·기울기 비교. 기울기 차이 최대 4×10⁻¹⁷ |
+| [llm-router.json](llm-router.json) | 메시지를 읽는 분류기. 빼 둔 문형·메시지에서 지식 질문 구분 97.9%, 주제 94.4%, 측면 99.0%, 대화 종류 75.2% |
+| [llm-run.json](llm-run.json) | 본 학습 5,454스텝의 손실 곡선, 빼 둔 대화의 답 토큰 손실 0.192, 마무리 학습, 양자화 손실 증가 0.0000 |
+| [llm-eval.json](llm-eval.json) | 전체 경로 평가: 고정 문항 85.8%(115/134), 빼 둔 생성 대화 84.0%(958/1,141), 개발용 문항 100.0%(38/38) |
 
 학습은 네 번 시작했고 앞의 세 번은 중간에 멈췄습니다. 첫 번째는 범위 밖 질문에 관계없는 문단을 인용했고, 두 번째는 분류기가 고르는 가까운 문단을 반례로 넣었으나 상황을 묘사하는 표현이 좁았습니다. 세 번째에서 상황 표현을 251개로 늘렸지만, 중간 점검에서 인사·감정 같은 자유 대화를 8개 중 2개만 맞혔습니다. 네 번째에서 메시지가 무엇인지 읽는 일을 분류기에 맡기고 모델은 그 결과를 힌트로 받아 답을 쓰게 했습니다. 배포한 것은 네 번째입니다.
 
@@ -133,6 +133,6 @@ node scripts/python.mjs train_structure_order.py
 npm run ai:check-training
 ```
 
-기존 코퍼스 스냅샷을 그대로 사용할 때는 재수집할 필요가 없습니다. 선택한 법령·판례 스냅샷을 갱신할 때는 `node scripts/python.mjs expand_legal.py` 후 `npm run ai:index`를 실행합니다. 관계·배치 분류기 재학습 명령은 각각 `npm run ai:relations`, `npm run ai:layout`입니다. 시연 JSON은 `node scripts/python.mjs generate_demo.py`로 원문 4개를 실제 추론하여 다시 만들 수 있습니다. [실행 요약](demo-run.json)
+기존 코퍼스 스냅샷을 그대로 사용할 때는 재수집할 필요가 없습니다. 선택한 법령·판례 스냅샷을 갱신할 때는 `node scripts/python.mjs expand_legal.py`(일부만 받으려면 뒤에 `labor-law`처럼 출처 id를 적습니다) 후 `npm run ai:index`를 실행합니다. 색인이 바뀌면 거기서 나오는 것들도 다시 만듭니다. `npm run ai:engine`은 내장 엔진의 일상 어휘 목록과 자료 해시를, `node scripts/python.mjs generate_demo.py`는 공개 시연에 저장된 법률 참고 항목을 갱신합니다. 국가법령정보센터가 연결을 끊는 일이 잦으면 `EUMLOG_LEGAL_PAGES`에 폴더를 지정해 받은 페이지를 남겨 두고 이어서 받을 수 있습니다. 관계·배치 분류기 재학습 명령은 각각 `npm run ai:relations`, `npm run ai:layout`입니다. 시연 JSON은 `node scripts/python.mjs generate_demo.py`로 원문 4개를 실제 추론하여 다시 만들 수 있습니다. [실행 요약](demo-run.json)
 
 기존 파이썬 음성 변환 검사 결과는 [audio-check.json](audio-check.json), 기기 브라우저용 음성 모델 판본과 파일 크기는 [browser-speech-models.json](browser-speech-models.json)에 있습니다.

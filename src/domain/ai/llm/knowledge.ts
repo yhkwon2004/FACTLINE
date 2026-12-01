@@ -1617,6 +1617,8 @@ export const EXTRA_ASKS: Record<string, string[]> = {
     "{뭐부터|어떻게} 시작{해요|하면 돼요|하죠}?",
     "{이음로그|이 앱} 쓰는 {법|방법} 좀 {알려 주세요|알려줘}",
     "{사용법|쓰는 법}{이|을} 모르겠어요",
+    // The wording of the conversation screen's own first button.
+    "어떻게 {쓰는지|사용하는지} {알려 주세요|알려줘|좀 알려 주세요}",
   ],
   "app-record": [
     "기록은 어떻게 {남겨요|해요|하는 거예요}?",

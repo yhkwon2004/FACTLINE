@@ -34,8 +34,11 @@ import { createTokenizer, type Tokenizer, type TokenizerData } from "./tokenizer
 import { runTool, type ToolKind } from "./tools";
 
 export const CHAT_MODEL_NAME = "이음 대화 모델";
-/** How many proposed passages the model chooses between. Set from the held-out comparison in ai/training/llm-eval.json. */
-export const PASSAGES = 2;
+/**
+ * How many of the router's proposed passages the model is shown. With two it had to choose, and on held-out
+ * conversations it chose worse than the router's first proposal (ai/training/llm-eval.json, valid.withTwoPassages).
+ */
+export const PASSAGES = 1;
 
 export type ChatInput = {
   message: string;
