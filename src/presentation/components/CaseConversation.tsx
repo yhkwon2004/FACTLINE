@@ -1,169 +1,396 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ArrowUp, Check, MessageCircle } from "lucide-react";
-import { caseScenes, confirmCandidate, type DeviceCase, type DeviceState, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
-import { redactInterview, restoreInspection, suspectedNames } from "../../domain/services/PrivateData";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
+import {
+  caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
+  type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
+} from "../../domain/services/DeviceWorkspaceState";
+import type { Pending } from "../../domain/ai/interview";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
-import { digest, privateAnalysis } from "../../infrastructure/ai/private-analysis";
+import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { digest } from "../../infrastructure/ai/private-analysis";
+import {
+  caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, recordableCandidates, statementSummary, textRecordName,
+  type CaseMaterial as Material, type SupportView,
+} from "./case-ai";
 import { Button, Field, Input, Textarea } from "./UI";
 import styles from "./CaseConversation.module.css";
 
 const intents = ["진술", "정정", "질문", "자료 설명"];
-const relationLabels = {reported:"진술", denied:"부인", uncertain:"전언·미확인", planned:"예정·요청"};
-type Review = { turn: InterviewTurn; context: string; terms: string };
+const START_CHIPS = ["어떻게 쓰는지 알려 주세요", "자료부터 올릴게요"];
+/** A sentence to edit, for someone who does not know how to begin. */
+const EXAMPLE = "어제 ○○가 저에게 30만 원을 빌려 갔어요.";
+const STEPS = [
+  ["말하기", "있었던 일을 한 문장씩"],
+  ["글 기록", "타임라인에 먼저 남기고"],
+  ["자료 연결", "녹음·캡처를 근거로"],
+];
+/** Quick replies that open the file picker instead of sending words. */
+const ATTACH_CHIPS = new Set(["자료 첨부할게요", "자료부터 올릴게요"]);
+const RECORD_YES = "네, 기록해 주세요";
+const MEDIA = /\.(m4a|mp3|wav|webm|aac|ogg|opus|flac|mp4|3gp|mov|avi|mkv)$/i;
+const ACCEPT = ".txt,.csv,.json,.md,.log,.docx,.pdf,image/*,audio/*,video/*";
+type Reply = NonNullable<InterviewTurn["reply"]>;
+/** A file turn has no words of the user's to analyse. */
+const NO_ANALYSIS: Reply["inspection"] = {
+  text: "", tokens: [], keywords: [], languages: {}, classification: [], uncertain: false,
+  candidates: [], relations: [], associations: [], references: [], model: "", notice: "",
+};
 
-export function CaseConversation({item, vault, commit}: {
+/** The stored question, checked back into the shape the dialogue manager expects. */
+function toPending(ask: Reply["ask"]): Pending | null {
+  if (!ask) return null;
+  const base = { turnId: ask.turnId, text: ask.text };
+  if (ask.type === "record" || ask.type === "evidence") return { type: ask.type, ...base };
+  if (ask.type === "detail" && ask.topic) return { type: "detail", topic: ask.topic, ...base };
+  if (ask.type === "link" && ask.evidenceId && ask.evidenceName && ask.quote && (ask.status === "supports" || ask.status === "partial" || ask.status === "conflict"))
+    return { type: "link", ...base, evidenceId: ask.evidenceId, evidenceName: ask.evidenceName, quote: ask.quote, status: ask.status, notes: ask.notes ?? [] };
+  return null;
+}
+const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+const shortName = (name: string) => (name.length > 60 ? name.slice(0, 57) + "…" : name);
+
+export function CaseConversation({ item, vault, commit }: {
   item: DeviceCase; vault: DeviceVault; commit: (change: (state: DeviceState) => void) => Promise<void>;
 }) {
   const [draft, setDraft] = useState("");
   const [paused, setPaused] = useState(false);
-  const [sourceId, setSource] = useState("");
   const [date, setDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
-  const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [nudge, setNudge] = useState(false);
+  /** The record whose removal is waiting for a second tap. */
+  const [undoing, setUndoing] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
   const running = useRef(false);
-  const turns = item.conversation ?? [];
+  const end = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const attachButton = useRef<HTMLButtonElement>(null);
+  /** The statement the next picked file belongs to. */
+  const target = useRef<string | null>(null);
+  const turns = useMemo(() => item.conversation ?? [], [item.conversation]);
+  const last = turns.at(-1);
   const scenes = caseScenes(item);
-  const [scene, setScene] = useState(turns.at(-1)?.sceneId ?? turns.at(-1)?.id ?? "");
+  const [scene, setScene] = useState(last?.sceneId ?? last?.id ?? "");
+  const knownNames = useMemo(() => caseKnownNames(item), [item]);
+  const materials = useMemo(() => caseMaterials(item), [item]);
+  const records = useMemo(() => caseRecordStatuses(item), [item]);
+  /** What the assistant is waiting for. It only stays live while its statement is still in the conversation. */
+  const pending = useMemo(() => {
+    const ask = toPending(last?.reply?.ask);
+    if (!ask || !turns.some((t) => t.id === ask.turnId && t.text === ask.text && t.reply)) return null;
+    // Questions about linking and details presuppose a filed record; they lapse when it is taken back.
+    if (ask.type !== "record" && !item.events.some((e) => e.evidenceId === ask.turnId)) return null;
+    return ask;
+  }, [last, turns, item.events]);
+  /** The statement most recently filed, so "방금 기록 취소해 주세요" has something to refer to. */
+  const lastRecorded = useMemo(() => {
+    const turn = [...turns].reverse().find((t) => !t.attachment && item.events.some((e) => e.evidenceId === t.id));
+    return turn ? { turnId: turn.id, text: turn.text } : null;
+  }, [turns, item.events]);
+  /** A file attached now is linked to the record under discussion, if there is one. */
+  const attachTo = pending && turnEvents(item, pending.turnId).length ? pending.turnId : null;
+
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [turns.length, busy]);
 
   function change(edit: (c: DeviceCase) => void) {
-    return commit(state => {
-      const c = state.cases.find(c => c.id === item.id);
+    return commit((state) => {
+      const c = state.cases.find((c) => c.id === item.id);
       if (!c || c.locked) throw Error("사건이 잠겼거나 삭제되었어요.");
       edit(c);
     });
   }
-  function prepare(turn: InterviewTurn) {
-    setError("");
-    const at = turns.findIndex(t => t.id === turn.id);
-    const preceding = (at < 0 ? turns : turns.slice(0, at)).filter(t => (t.sceneId ?? t.id) === (turn.sceneId ?? turn.id));
-    const history = preceding.slice(-4);
-    const source = item.evidence.find(e => e.id === turn.sourceId);
-    const covered = new Set(preceding.flatMap(t=>t.reply?.topic ? [t.reply.topic] : []));
-    const confirmed = item.events.filter(e=>(e.sceneId ?? e.id)===(turn.sceneId ?? turn.id));
-    if (confirmed.some(e=>e.datetime)) covered.add("시점");
-    if (confirmed.some(e=>e.location)) covered.add("장소");
-    if (confirmed.some(e=>e.basis)) covered.add("알게 된 경위");
-    for (const t of preceding) {
-      if (!t.reply || (t.reviewedIntent ?? t.reply.intent) === "질문") continue;
-      if (t.reply.inspection.candidates.some(c=>c.datetime)) covered.add("시점");
-      if (t.reply.inspection.candidates.some(c=>c.location)) covered.add("장소");
-      if (t.reply.inspection.relations?.some(r=>r.kind==="family")) covered.add("인물 관계");
-    }
-    const context = ["다시 묻지 않을 항목: " + ([...covered].join(", ") || "없음"),
-      ...confirmed.slice(-3).map(e=>"이 장면에서 확인한 원문: "+e.quote.slice(0,300)),
-      source && "참고 자료 발췌\n" + source.text.slice(0, 1200),
-      ...history.map(t => "사용자: " + t.text.slice(0, 500) + (t.reply ? "\n도우미 초안: " + t.reply.answer.slice(0, 300) : "")),
-    ].filter(Boolean).join("\n\n") || "첫 대화";
-    const combined = context + "\n" + turn.text;
-    const known = turns.flatMap(t => t.hiddenTerms ?? []).filter(term => combined.includes(term));
-    setReview({turn, context, terms: [...new Set([...known, ...suspectedNames(combined)])].join("\n")});
-  }
-  const preview = review && redactInterview(review.context, review.turn.text, review.terms.split(/[,\n]/));
-  async function send() {
-    if (!review || !preview || running.current) return;
-    running.current = true;
-    setBusy("답변을 작성하고 있어요…"); setError("");
-    const {turn} = review;
-    try {
-      await change(c => {
-        c.conversation ??= [];
-        const existing = c.conversation.find(t => t.id === turn.id);
-        if (existing?.reply) throw Error("이미 답변이 도착했어요.");
-        const hiddenTerms = review.terms.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
-        if (existing) existing.hiddenTerms = hiddenTerms;
-        else c.conversation.push({...turn, hiddenTerms});
-      });
-      if (draft.trim() === turn.text) setDraft("");
-      setScene(turn.sceneId ?? turn.id);
-      const data = await privateAnalysis("interview", preview.context, preview.message.text, turn.date);
-      if (typeof data.answer !== "string" || !intents.includes(data.intent) || !data.inspection?.classification?.length)
-        throw Error("분석 결과를 읽지 못했어요. 다시 시도해 주세요.");
-      const aliases = new Map(preview.message.mappings.map(m => [m.token, m.original]));
-      const reply = {answer: data.answer.replace(/인물Q*[A-Z]\d*/g, (s:string) => aliases.get(s) ?? s),
-        model: data.model, intent: data.intent, topic: data.topic, inspection: restoreInspection(data.inspection, turn.text, preview.message)};
-      await change(c => {
-        const target = c.conversation?.find(t => t.id === turn.id);
-        if (!target) throw Error("대화 기록을 다시 열어 주세요.");
-        target.reply ??= reply;
-      });
-      setReview(null);
-    } catch (e) { setError(e instanceof Error ? e.message : "답변을 받지 못했어요."); }
+  async function run(label: string, work: () => Promise<void>, fallback: string) {
+    if (item.locked || running.current) return;
+    running.current = true; setError(""); setNotice(""); setNudge(false); setUndoing(""); setBusy(label);
+    try { await work(); }
+    catch (e) { setError(e instanceof Error ? e.message : fallback); }
     finally { running.current = false; setBusy(""); }
   }
-  async function record(turn: InterviewTurn, candidateId: string) {
-    if (!turn.reply || running.current) return;
-    running.current = true; setError(""); setBusy("기록에 연결하고 있어요…");
-    try {
-      const file = new Blob([turn.text], {type:"text/plain"});
-      const hash = await digest(turn.text);
-      await vault.putFile(turn.id, file);
-      await change(c => {
-        const saved = c.conversation?.find(t => t.id === turn.id);
-        if (!saved?.reply) throw Error("원문을 다시 확인해 주세요.");
-        let evidence = c.evidence.find(e => e.id === turn.id);
-        if (!evidence) {
-          evidence = {id:turn.id, name:"대화 원문 · " + turn.date, text:turn.text, date:turn.date,
-            createdAt:turn.createdAt, size:file.size, type:file.type, hash, analysis:saved.reply.inspection};
-          c.evidence.push(evidence);
-        }
-        if (evidence.text !== saved.text) throw Error("자료 화면에서 원문이 수정되었어요. 수정된 자료를 검토해 주세요.");
-        const candidate = evidence.analysis?.candidates.find(c => c.id === candidateId);
-        if (!candidate) throw Error("원문을 다시 확인해 주세요.");
-        confirmCandidate(c, evidence.id, candidate);
-      });
-    } catch (e) {setError(e instanceof Error ? e.message : "저장하지 못했어요.");}
-    finally {running.current=false;setBusy("");}
+  /** The user's own words, kept as a file so the record has an original like any other. */
+  async function textFile(turn: InterviewTurn) {
+    const file = new Blob([turn.text], { type: "text/plain" });
+    await vault.putFile(turn.id, file);
+    return { hash: await digest(turn.text), size: file.size, type: file.type, name: textRecordName(turn) };
   }
-  return <section className={styles.chat} aria-label="사건 정리 대화">
-    <header><MessageCircle size={21} aria-hidden/><h2>대화로 정리</h2></header>
-    {!turns.length && <p className={styles.welcome}>상담에서 어떤 이야기를 먼저 꺼내고 싶으세요? 기억나는 만큼만, 편한 말로 적어 주세요. 언제든 쉬어도 괜찮아요.</p>}
-    <ol className={styles.thread}>{turns.map(t => <li key={t.id}>
-      <div className={styles.user}><small>나</small><p>{t.text}</p></div>
-      {t.reply ? <div className={styles.assistant}><small>이음로그 AI · 초안</small><p>{t.reply.answer}</p>
-        <details><summary>{t.reviewedIntent ?? t.reply.intent} · 기록 검토</summary>
-          <Field label="대화 분류"><select value={t.reviewedIntent ?? t.reply.intent} disabled={!!busy || item.locked}
-            onChange={ev => {const label=ev.target.value; void change(c => {c.conversation!.find(v=>v.id===t.id)!.reviewedIntent=label;}).catch(e=>setError(String(e)));}}>
-            {intents.map(k=><option key={k}>{k}</option>)}</select></Field>
-          <small>{(t.reviewedIntent ?? t.reply.intent) !== "질문" && ("내용 분류 후보 · " +
-            (t.reply.inspection.uncertain ? "추가 검토 필요" : t.reply.inspection.classification[0]?.label) + " · ")}{t.reply.model}</small>
-          {(t.reviewedIntent ?? t.reply.intent) !== "질문" && t.reply.inspection.candidates.map(v => {
-            const saved=item.events.some(e=>e.evidenceId===t.id && e.candidateId===v.id);
-            return <div className={styles.candidate} key={v.id}><blockquote>{v.quote}</blockquote>
-              <small>{v.approximateTimeText || (v.datetime ? new Date(v.datetime).toLocaleString("ko-KR") : "시점 미확인")}</small>
-              <small>{v.location ?? "장소 미확인"} · {t.reply!.inspection.relations?.filter(r=>r.candidateId===v.id).map(r=>[relationLabels[r.polarity],r.actor,r.action,r.target].filter(Boolean).join(" · ")).join(" / ") || v.actor || "인물 미확인"}</small>
-              <Button variant="outline" disabled={saved || !!busy || item.locked} onClick={()=>void record(t,v.id)}>
-                <Check size={15}/>{saved?"타임라인에 연결됨":"원문 확인 · 타임라인에 추가"}</Button></div>;
-          })}
-        </details></div> : <button type="button" disabled={!!busy || item.locked} onClick={()=>prepare(t)}>저장한 말로 답변 요청</button>}
-    </li>)}</ol>
-    {review && preview ? <section className={styles.review} aria-label="전송 전 확인">
-      <h3>이 내용만 AI에 보낼까요?</h3>
-      <Field label="가릴 이름·표현"><Textarea rows={2} value={review.terms} disabled={!!busy}
-        placeholder="가릴 표현을 한 줄씩 입력" onChange={e=>setReview({...review,terms:e.target.value})}/></Field>
-      <small>함께 보낼 이전 대화와 참고 자료</small><pre>{preview.context}</pre>
-      <small>이번 메시지 · 기준일 {review.turn.date}</small><pre>{preview.message.text}</pre>
-      <div><Button disabled={!!busy || item.locked || preview.message.text.length>1000 || preview.context.length>8000} onClick={()=>void send()}>확인하고 보내기</Button>
-        <Button variant="ghost" disabled={!!busy} onClick={()=>setReview(null)}>돌아가기</Button></div>
-      {(preview.message.text.length>1000 || preview.context.length>8000) && <small>전송할 내용이 너무 길어요. 메시지를 나누거나 참고 자료를 줄여 주세요.</small>}
-    </section> : paused ? <div className={styles.composer}><p role="status">편할 때 이야기를 이어 가세요.</p>
-      <Button variant="outline" onClick={()=>setPaused(false)}>이어서 이야기하기</Button></div> : <form className={styles.composer} onSubmit={e=>{
-      e.preventDefault(); if(!draft.trim() || item.locked) return;
+
+  /** One turn of the conversation: the assistant answers, and what it decided is carried out with it. */
+  function submit(text: string) {
+    const value = text.trim().slice(0, 1000);
+    if (!value) return;
+    void run("기기에서 정리하고 있어요…", async () => {
       const id = crypto.randomUUID();
-      prepare({id,sceneId:scene || id,text:draft.trim(),date,createdAt:new Date().toISOString(),sourceId:sourceId || undefined});
-    }}>
-      {scenes.size>0 && <Field label="이야기할 장면"><select value={scene} onChange={e=>setScene(e.target.value)}>
-        <option value="">다른 장면 시작</option>{[...scenes].map(([id,label],i)=><option key={id} value={id}>{i+1}. {label.slice(0,45)}</option>)}</select></Field>}
-      <Field label="내 메시지"><Textarea value={draft} maxLength={1000} required rows={3} disabled={!!busy || item.locked}
-        placeholder="있었던 일을 적거나, 앞선 기록에 대해 물어보세요." onChange={e=>setDraft(e.target.value)}/></Field>
-      <details><summary>참고 자료와 기준일</summary><Field label="함께 읽을 자료"><select value={sourceId} onChange={e=>setSource(e.target.value)}>
-        <option value="">최근 대화만</option>{item.evidence.filter(e=>e.text).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></Field>
-        <Field label="오늘·어제 해석 기준일"><Input type="date" value={date} required onChange={e=>setDate(e.target.value)}/></Field></details>
-      <div className={styles.actions}><Button type="button" variant="ghost" onClick={()=>setPaused(true)}>잠시 쉬기</Button>
-        <Button type="submit" disabled={!!busy || item.locked || !draft.trim()}>전송 내용 확인 <ArrowUp size={16}/></Button></div>
+      const about = pending ? turns.find((t) => t.id === pending.turnId) : undefined;
+      const sceneId = about ? (about.sceneId ?? about.id) : (scene || id);
+      const preceding = turns.filter((t) => (t.sceneId ?? t.id) === sceneId).slice(-6);
+      const engine = await deviceEngine();
+      const result = await engine.interviewTurn({
+        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames,
+        covered: pending ? coveredTopics(item, pending.turnId) : [],
+        history: preceding.map((t) => ({ text: t.text, reply: t.reply?.answer })),
+        confirmed: item.events.filter((e) => (e.sceneId ?? e.id) === sceneId).slice(-5).map((e) => e.quote),
+        documents: item.evidence.filter((e) => e.text && !preceding.some((t) => t.id === e.id)).slice(0, 40)
+          .map((e) => ({ id: e.id, name: e.name, text: e.text, date: e.date, analysis: e.analysis })),
+        materials, records, lastRecorded,
+      });
+      const action = result.action;
+      const file = action?.type === "record" && about ? await textFile(about) : null;
+      const turn: InterviewTurn = {
+        id, sceneId, text: value, date, createdAt: new Date().toISOString(),
+        reply: {
+          answer: result.answer, model: result.model, intent: result.intent, topic: result.topic, inspection: result.inspection,
+          engine: "builtin", suggestions: result.suggestions, ask: result.ask, wording: result.wording,
+          evidenceQuotes: result.evidenceQuotes?.slice(0, 6).map((q) => ({ name: q.name, text: q.text })),
+          sources: result.sources?.slice(0, 4),
+        },
+      };
+      // The reply and what it says was done are saved together, or not at all.
+      await change((c) => {
+        (c.conversation ??= []).push(turn);
+        if (action?.type === "record") {
+          const statement = c.conversation.find((t) => t.id === action.turnId);
+          if (!statement?.reply || !file) throw Error("원문을 다시 확인해 주세요.");
+          recordTurn(c, action.turnId, file, recordableCandidates(statement.reply.inspection).map((v) => v.id));
+        } else if (action?.type === "link") {
+          linkSupport(c, action.turnId, { evidenceId: action.evidenceId, quote: action.quote, status: action.status, notes: action.notes });
+        } else if (action?.type === "detail") detailTurn(c, action.turnId, action);
+        else if (action?.type === "unrecord") unrecordTurn(c, action.turnId);
+      });
+      if (action?.type === "unrecord") await vault.removeFile(action.turnId).catch(() => { /* The record is already off the timeline. */ });
+      if (draft.trim().slice(0, 1000) === value) setDraft("");
+      setScene(sceneId);
+      if (action?.type === "attach") { setNudge(true); attachButton.current?.focus(); }
+    }, "답변을 만들지 못했어요.");
+  }
+
+  /** How a material compares with a recorded statement, and the assistant's turn about it. */
+  async function compare(material: Material, statement: InterviewTurn | null) {
+    const engine = await deviceEngine();
+    const recorded = !!statement?.reply && turnEvents(item, statement.id).length > 0;
+    let outcome: { status: "supports" | "partial" | "conflict"; quote: string; notes: string[] } | null = null;
+    if (statement?.reply && recorded && material.text.trim()) {
+      const about = statement.reply.inspection;
+      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames });
+      const best = recordableCandidates(about)
+        .flatMap((candidate) => engine.corroborate({ candidate, relation: about.relations?.find((r) => r.candidateId === candidate.id) }, [material], analyse))
+        .sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score)[0];
+      if (best) outcome = { status: best.status, quote: best.quote, notes: [...best.agrees, ...best.differs] };
+    }
+    const reply = engine.attachmentTurn({
+      fileName: shortName(material.name), referenceDate: statement?.date ?? date, knownNames,
+      statement: statement && recorded ? { turnId: statement.id, text: statement.text } : null,
+      outcome, unread: !material.text.trim(), covered: statement ? coveredTopics(item, statement.id) : [],
+    });
+    return { reply, outcome, recorded };
+  }
+  function fileTurn(label: string, material: Material, statement: InterviewTurn | null, recorded: boolean, reply: Awaited<ReturnType<typeof compare>>["reply"]): InterviewTurn {
+    const id = crypto.randomUUID();
+    // A file that is only stored leaves the assistant's open question open.
+    const carried = !recorded && pending ? { ask: pending, suggestions: last?.reply?.suggestions } : null;
+    return {
+      id, sceneId: statement ? (statement.sceneId ?? statement.id) : (scene || last?.sceneId || last?.id || id),
+      text: (label + " · " + material.name).slice(0, 1000), date, createdAt: new Date().toISOString(),
+      attachment: { evidenceId: material.id, name: material.name.slice(0, 300), ...(recorded && statement ? { forTurnId: statement.id } : {}) },
+      reply: {
+        answer: reply.answer, intent: "자료 설명", model: reply.model, topic: reply.topic, inspection: NO_ANALYSIS, engine: "builtin",
+        suggestions: carried?.suggestions ?? reply.suggestions, ask: carried?.ask ?? reply.ask, wording: reply.wording,
+      },
+    };
+  }
+
+  /** Store a file handed over in the chat, read what can be read, and link it to the record it is for. */
+  function addFile(file: File) {
+    const turnId = target.current;
+    target.current = null;
+    void run("원본을 기기에 암호화해 보관하는 중…", async () => {
+      if (file.size > 20 * 1024 * 1024) throw Error("파일은 20MB 이하여야 합니다.");
+      const id = crypto.randomUUID();
+      await vault.putFile(id, file);
+      const hash = await digest(await file.arrayBuffer());
+      let text = "", unread = "";
+      if (file.type.startsWith("audio/") || file.type.startsWith("video/") || MEDIA.test(file.name))
+        unread = "녹음·영상은 자료 화면에서 글로 옮기면 기록과 내용을 대조할 수 있어요.";
+      else try {
+        const { readDeviceFile } = await import("../../infrastructure/ai/browser-media");
+        text = (await readDeviceFile(file, setBusy)).text;
+        if (!text.trim()) unread = "자료에서 글을 읽지 못했어요. 원본은 보관했어요.";
+      } catch (e) { unread = "원본은 보관했어요. " + (e instanceof Error ? e.message : "글은 읽지 못했어요."); }
+      setBusy("기록과 대조하고 있어요…");
+      const engine = await deviceEngine();
+      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames }) : undefined;
+      const entry: DeviceEvidence = {
+        id, name: file.name.slice(0, 300), type: file.type, hash, size: file.size, text, date,
+        createdAt: new Date().toISOString(), ...(analysis ? { analysis } : {}),
+      };
+      const statement = (turnId && turns.find((t) => t.id === turnId)) || null;
+      const { reply, outcome, recorded } = await compare(entry, statement);
+      const turn = fileTurn("자료 첨부", entry, statement, recorded, reply);
+      await change((c) => {
+        c.evidence.push(entry);
+        (c.conversation ??= []).push(turn);
+        if (recorded && statement) linkSupport(c, statement.id, { evidenceId: id, quote: outcome?.quote, status: outcome?.status ?? "attached", notes: outcome?.notes });
+      });
+      setScene(turn.sceneId ?? turn.id);
+      if (unread) setNotice(unread);
+    }, "자료를 보관하지 못했어요.");
+  }
+  /** Link material that is already stored to a recorded statement. */
+  function linkStored(statement: InterviewTurn, evidenceId: string) {
+    const material = materials.find((m) => m.id === evidenceId);
+    if (!material) return;
+    void run("기록과 대조하고 있어요…", async () => {
+      const { reply, outcome, recorded } = await compare(material, statement);
+      if (!recorded) throw Error("먼저 이 내용을 기록해 주세요.");
+      const turn = fileTurn("보관한 자료 연결", material, statement, true, reply);
+      await change((c) => {
+        (c.conversation ??= []).push(turn);
+        linkSupport(c, statement.id, { evidenceId, quote: outcome?.quote, status: outcome?.status ?? "attached", notes: outcome?.notes });
+      });
+    }, "자료를 연결하지 못했어요.");
+  }
+  /** File a statement from its card. While the assistant is asking about it, the answer goes through the chat. */
+  function recordNow(turn: InterviewTurn, candidateIds?: string[]) {
+    if (!turn.reply) return;
+    if (!candidateIds && pending?.type === "record" && pending.turnId === turn.id) return submit(RECORD_YES);
+    void run("타임라인에 기록하고 있어요…", async () => {
+      const file = await textFile(turn);
+      await change((c) => {
+        const saved = c.conversation?.find((t) => t.id === turn.id);
+        if (!saved?.reply) throw Error("원문을 다시 확인해 주세요.");
+        recordTurn(c, turn.id, file, candidateIds ?? recordableCandidates(saved.reply.inspection).map((v) => v.id));
+      });
+      setNotice("타임라인에 글 기록으로 남겼어요. 이 카드에서 자료를 연결할 수 있어요.");
+    }, "기록하지 못했어요.");
+  }
+  /** Take a text record back off the timeline. The words stay in the conversation. */
+  function unrecord(turn: InterviewTurn) {
+    void run("기록을 취소하고 있어요…", async () => {
+      await change((c) => { unrecordTurn(c, turn.id); });
+      await vault.removeFile(turn.id).catch(() => { /* The record is already off the timeline. */ });
+      setNotice("타임라인에서 이 기록을 뺐어요. 말씀하신 내용은 대화에 그대로 남아 있어요.");
+    }, "기록을 취소하지 못했어요.");
+  }
+  function useExample() {
+    setDraft(EXAMPLE);
+    input.current?.focus();
+  }
+  function pick(turnId: string | null) {
+    if (item.locked || running.current) return;
+    target.current = turnId;
+    picker.current?.click();
+  }
+
+  // Quick replies to a question that has lapsed would answer nothing.
+  const lapsed = !!last?.reply?.ask && !pending;
+  const chips = busy || lapsed ? [] : last?.reply?.suggestions?.length ? last.reply.suggestions : !turns.length ? START_CHIPS : [];
+  const backed = records.filter((r) => r.supports.length).length;
+  const textOnly = records.filter((r) => r.textOnly && !r.supports.length).length;
+
+  return <section className={styles.chat} aria-label="대화로 기록">
+    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />자체 AI · 이 기기에서만 실행</small></header>
+    {records.length > 0 && <Link className={styles.summary} href={`/vault/cases/${item.id}/timeline`}>
+      <span>타임라인 기록 <b>{records.length}</b>개</span><span>근거 자료 연결 <b>{backed}</b>개</span>
+      <span data-warn={textOnly > 0 || undefined}>글 기록만 <b>{textOnly}</b>개</span><em>타임라인 보기</em></Link>}
+    {!turns.length && <div className={styles.welcome}>
+      <p>있었던 일을 편한 말로 적어 주세요. 글 기록으로 먼저 남기고, 녹음이나 캡처 같은 자료는 그 기록에 연결해요. 자료가 아직 없어도 괜찮아요.</p>
+      <ol className={styles.steps} aria-label="기록하는 순서">{STEPS.map(([title, hint], i) => <li key={title}><b>{i + 1}</b><span>{title}<small>{hint}</small></span></li>)}</ol>
+    </div>}
+    <ol className={styles.thread} aria-live="polite">{turns.map((t, at) => {
+      const reply = t.reply;
+      const kind = t.reviewedIntent ?? reply?.intent;
+      const candidates = reply && !t.attachment && kind !== "질문" ? recordableCandidates(reply.inspection) : [];
+      const filed = turnEvents(item, t.id);
+      const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
+      const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
+      return <li key={t.id}>
+        {t.date !== turns[at - 1]?.date && <p className={styles.day}><span>{dayLabel(t.date)}</span></p>}
+        <div className={styles.user}><small>나</small>
+          {t.attachment ? <p className={styles.file}><Paperclip size={15} aria-hidden />{t.attachment.name}</p> : <p>{t.text}</p>}</div>
+        {reply && <div className={styles.assistant}>
+          <small className={styles.byline} title={reply.model}><Cpu size={13} aria-hidden />이음 AI · 기기에서 작성</small>
+          <p>{reply.answer}</p>
+          {!!reply.sources?.length && <p className={styles.sources}><BookOpen size={13} aria-hidden />
+            <span>안내 자료 · {reply.sources.map((source) => source.title).join(" / ")}</span><small>일반적인 안내이며 내 사건에 대한 판단이 아니에요.</small></p>}
+          {reply.note && <small>{reply.note}</small>}
+          {!!reply.evidenceQuotes?.length && <details><summary>근거 문장 {reply.evidenceQuotes.length}개</summary>
+            {reply.evidenceQuotes.map((q, i) => <blockquote key={i}>{q.text}<small>{q.name}</small></blockquote>)}</details>}
+          {candidates.length > 0 && <section className={styles.record} data-state={filed.length ? "filed" : "draft"} aria-label="기록 카드">
+            <h3><FileText size={15} aria-hidden />{filed.length ? "글 기록" : "기록 후보"}
+              <span>{!filed.length ? "아직 기록 전" : supports.length ? `근거 자료 ${supports.length}개` : "근거 자료 미연결"}</span></h3>
+            <ul>{candidates.map((v) => {
+              const summary = statementSummary(reply.inspection, v);
+              const event = filed.find((e) => e.candidateId === v.id);
+              const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
+              const where = (event ? event.location : v.location) ?? "";
+              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}
+                <span className={styles.facts}>
+                  <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
+                  <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
+                  {!!filed.length && <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>}
+                </span></li>;
+            })}</ul>
+            {supports.map((s) => <p className={styles.support} data-status={s.status} key={s.evidenceId}>
+              <Link2 size={14} aria-hidden /><span>{s.name} · {s.label}{s.notes.length > 0 && <small>{s.notes.join(" · ")}</small>}</span></p>)}
+            <div className={styles.cardActions}>
+              {!filed.length ? <Button disabled={!!busy || item.locked} onClick={() => recordNow(t)}><Check size={15} />타임라인에 기록</Button> : <>
+                <Button variant="outline" disabled={!!busy || item.locked} onClick={() => pick(t.id)}><Paperclip size={15} />자료 첨부</Button>
+                {unlinked.length > 0 && <select aria-label="보관한 자료 연결" value="" disabled={!!busy || item.locked}
+                  onChange={(e) => { if (e.target.value) linkStored(t, e.target.value); }}>
+                  <option value="">보관한 자료 연결…</option>{unlinked.map((m) => <option key={m.id} value={m.id}>{shortName(m.name)}</option>)}</select>}
+                {undoing === t.id
+                  ? <span className={styles.confirm} role="group" aria-label="기록 취소 확인">타임라인에서 뺄까요?
+                    <button type="button" disabled={!!busy || item.locked} onClick={() => unrecord(t)}>네, 취소해요</button>
+                    <button type="button" onClick={() => setUndoing("")}>그대로 둘게요</button></span>
+                  : <button type="button" className={styles.undo} disabled={!!busy || item.locked} onClick={() => setUndoing(t.id)}><Undo2 size={14} aria-hidden />기록 취소</button>}
+              </>}
+            </div>
+            <details><summary>원문과 분류 확인</summary>
+              <Field label="대화 분류"><select value={kind} disabled={!!busy || item.locked}
+                onChange={(ev) => { const label = ev.target.value; void change((c) => { c.conversation!.find((v) => v.id === t.id)!.reviewedIntent = label; }).catch((e) => setError(String(e))); }}>
+                {intents.map((k) => <option key={k}>{k}</option>)}</select></Field>
+              <small>{"내용 분류 후보 · " + (reply.inspection.uncertain ? "추가 검토 필요" : (reply.inspection.classification[0]?.label ?? "미분류")) + " · " + reply.model}</small>
+              {reply.inspection.candidates.map((v) => {
+                const saved = filed.some((e) => e.candidateId === v.id);
+                return <div className={styles.candidate} key={v.id}><blockquote>{v.quote}</blockquote>
+                  <Button variant="outline" disabled={saved || !!busy || item.locked} onClick={() => recordNow(t, [v.id])}>
+                    <Check size={15} />{saved ? "타임라인에 기록됨" : "이 문장 기록"}</Button></div>;
+              })}
+            </details>
+          </section>}
+        </div>}
+      </li>;
+    })}
+      {busy && <li className={styles.typing} aria-hidden><span /><span /><span /></li>}
+    </ol>
+    <input ref={picker} type="file" hidden accept={ACCEPT} aria-label="대화에 첨부할 자료"
+      onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) addFile(file); }} />
+    {paused ? <div className={styles.composer}><p role="status">편할 때 이야기를 이어 가세요.</p>
+      <Button variant="outline" onClick={() => setPaused(false)}>이어서 이야기하기</Button></div> : <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
+      {chips.length > 0 && <div className={styles.chips} aria-label="바로 보낼 수 있는 답">{chips.map((text) =>
+        <button type="button" key={text} disabled={!!busy || item.locked} onClick={() => (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text))}>
+          {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
+        {!turns.length && <button type="button" disabled={!!busy || item.locked} onClick={useExample}><PenLine size={14} aria-hidden />예시 문장으로 시작하기</button>}</div>}
+      <Field label="내 메시지"><Textarea ref={input} value={draft} maxLength={1000} required rows={3} disabled={!!busy || item.locked}
+        placeholder="있었던 일을 적거나, 궁금한 것을 물어보세요. Enter로 보내고 Shift+Enter로 줄을 바꿔요."
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} /></Field>
+      <div className={styles.actions}>
+        <button type="button" ref={attachButton} className={styles.attach} data-nudge={nudge || undefined} disabled={!!busy || item.locked}
+          title={attachTo ? "첨부하면 방금 이야기한 기록에 연결돼요" : "첨부하면 보관함에 저장돼요"} onClick={() => pick(attachTo)}>
+          <Paperclip size={16} aria-hidden />자료 첨부</button>
+        <Button type="submit" disabled={!!busy || item.locked || !draft.trim()}>보내기 <ArrowUp size={16} /></Button>
+      </div>
+      <small>입력한 내용과 자료는 이 기기 안에서만 분석해요. 어디에도 전송하지 않습니다.</small>
+      <details><summary>장면과 기준일</summary>
+        {scenes.size > 0 && <Field label="이야기할 장면"><select value={scene} onChange={(e) => setScene(e.target.value)}>
+          <option value="">다른 장면 시작</option>{[...scenes].map(([id, label], i) => <option key={id} value={id}>{i + 1}. {label.slice(0, 45)}</option>)}</select></Field>}
+        <Field label="오늘·어제 해석 기준일"><Input type="date" value={date} required onChange={(e) => setDate(e.target.value)} /></Field>
+        <Button type="button" variant="ghost" onClick={() => setPaused(true)}>잠시 쉬기</Button></details>
     </form>}
-    <p role="status">{busy}</p>{error && <p role="alert">{error}</p>}
+    <p role="status">{busy || notice}</p>{error && <p role="alert">{error}</p>}
+    <div ref={end} />
   </section>;
 }

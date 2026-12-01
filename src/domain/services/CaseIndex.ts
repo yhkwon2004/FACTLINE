@@ -41,6 +41,10 @@ const koreanDay = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", dateS
 const koreanClock = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"});
 export const caseTimeLabel = (value:string|null, dayOnly=false) =>
   value ? (dayOnly ? koreanDay : koreanClock).format(new Date(value)) : "시점 미상";
+const seoulClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** A day given without a time of day is kept at midnight and marked approximate; show it as a day. */
+export const dayOnlyEvent = (event: { datetime: string | null; approximate: boolean }) =>
+  !!event.datetime && event.approximate && seoulClock.format(new Date(event.datetime)) === "00:00";
 const recordKey = (file: string, candidate: string, quote: string) =>
   JSON.stringify([file, candidate, quote]);
 const validSpan = (text: string, quote: string, span?: Span) =>

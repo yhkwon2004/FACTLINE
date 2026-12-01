@@ -3,11 +3,17 @@ import lora from "../../../ai/training/lora-run.json";
 import run from "../../../ai/training/latest-run.json";
 import original from "../../../ai/training/baseline-metrics.json";
 import {Card} from "./UI";
+import {EngineReport} from "./EngineReport";
+import {LlmReport} from "./LlmReport";
+import {ModelChat} from "./ModelChat";
 const names:Record<string,string>={communication:"대화",family:"가족",other:"기타",payment:"금전",threat:"협박",violence:"신체",work:"업무"};
 const stages:Record<string,string>={dataset_ready:"데이터 준비",training_started:"학습 시작",model_fitted:"분류기 학습 완료",evaluation_completed:"평가 완료"};
-export function TrainingReport(){const m=run.metrics;return <div className="space-y-5" id="training-report">
+export function TrainingReport({allowServer=false}:{allowServer?:boolean}={}){const m=run.metrics;return <div className="space-y-5" id="training-report">
+ <ModelChat allowServer={allowServer}/>
+ <LlmReport/>
+ <EngineReport/>
  <Card>
-  <h2>한국어로 기록 정리</h2>
+  <h2>한국어로 기록 정리 · 연결 PC 분석기</h2>
   <p className="muted mt-2">Qwen3-1.7B · LoRA · 학습 640쌍 · 1,280단계</p>
   <img className="mt-5 w-full" src="/demo/dialogue-loss.svg" width="900" height="300" alt="Qwen3-1.7B의 학습 손실. 1,280단계 중 마지막 20단계 평균은 0.00923입니다." />
   <details className="mt-4">

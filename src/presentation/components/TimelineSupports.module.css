@@ -1,0 +1,18 @@
+.supports {display:grid; gap:10px; margin-top:8px; font-size:13px; color:#435b7d; overflow-wrap:anywhere;}
+.source {display:flex; align-items:flex-start; gap:6px; line-height:1.7; color:#5f6368; font-size:12px;}
+.source svg {flex:none; margin-top:4px;}
+.supports ul {list-style:none; padding:0; margin:0; display:grid; gap:8px;}
+.supports li {display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border-radius:12px; background:#eef7f0; color:#1e6b3a;}
+.supports li[data-status="partial"],.supports li[data-status="attached"] {background:#eef2f8; color:#35527d;}
+.supports li[data-status="conflict"] {background:#fff3dc; color:#8a5300;}
+.supports li>svg {flex:none; margin-top:4px;}
+.supports li>div {flex:1; min-width:0; display:grid; gap:3px; line-height:1.6;}
+.supports li strong {font-weight:600;}
+.supports li span {font-size:12px;}
+.supports li q {font-size:12px; color:#3c4043; quotes:"‘" "’";}
+.supports li small {font-size:11px; opacity:.85;}
+.supports li button {display:inline-flex; align-items:center; gap:3px; flex:none; min-height:36px; padding:4px 10px; border-radius:18px; font-size:12px; color:inherit; background:#ffffffb3;}
+.supports li button:disabled {opacity:.5;}
+.gap {padding:10px 12px; border-radius:12px; background:#f6f8fa; color:#5f6368; font-size:12px; line-height:1.7;}
+.supports select {width:100%; max-width:360px; border:1px solid #ccd8e6; border-radius:8px; min-height:42px; padding:6px 10px; background:white; font-size:13px; color:#253549;}
+.supports [role="alert"] {color:#9c3228; font-size:12px;}

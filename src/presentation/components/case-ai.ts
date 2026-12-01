@@ -1,0 +1,126 @@
+import { relationLabel } from "../../domain/ai/labels";
+import { SUPPORT_LABEL } from "../../domain/ai/support";
+import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
+import type { Inspection } from "../../infrastructure/ai/local-worker";
+
+const POLARITY: Record<string, string> = { reported: "", denied: "부인", uncertain: "전언·미확인", planned: "예정·요청" };
+
+/**
+ * Names this case already established: people in analysed records and in
+ * terms the user chose to mask. The engine accepts them without further
+ * evidence, so a name it could not recognise once is recognised afterwards.
+ */
+export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation" | "events">) {
+  const names = new Set<string>();
+  const add = (value?: string | null) => {
+    const name = value?.trim();
+    if (name && /^(?:[가-힣]{2,4}|[A-Za-z][A-Za-z0-9]{1,24})$/.test(name)) names.add(name);
+  };
+  const fromRelations = (relations?: Array<{ mentions: Array<{ text: string; kind: string; ambiguous: boolean }> }>) => {
+    for (const relation of relations ?? [])
+      for (const mention of relation.mentions) if (mention.kind === "person" && !mention.ambiguous) add(mention.text);
+  };
+  for (const evidence of item.evidence) fromRelations(evidence.analysis?.relations);
+  for (const turn of item.conversation ?? []) {
+    fromRelations(turn.reply?.inspection.relations);
+    for (const term of turn.hiddenTerms ?? []) add(term);
+  }
+  return [...names].slice(0, 200);
+}
+
+/** Records that have text but no analysis yet, in the order they were added. */
+export function pendingAnalysis(item: Pick<DeviceCase, "evidence" | "locked">): DeviceEvidence[] {
+  return item.locked ? [] : item.evidence.filter((e) => e.text.trim() && !e.analysis);
+}
+
+/** Files that can back a statement up: everything except the chat's own text records. */
+export type CaseMaterial = { id: string; name: string; text: string; analysis?: Inspection };
+export function caseMaterials(item: Pick<DeviceCase, "evidence" | "conversation">): CaseMaterial[] {
+  return item.evidence
+    .filter((e) => !isChatRecord(item, e))
+    .map((e) => ({ id: e.id, name: e.name, text: e.text, analysis: e.analysis }));
+}
+
+/** The sentences of a statement worth filing: those that say who did what, else the first. */
+export function recordableCandidates(inspection: Pick<Inspection, "candidates" | "relations">) {
+  const withRelation = inspection.candidates.filter((c) => inspection.relations?.some((r) => r.candidateId === c.id));
+  return withRelation.length ? withRelation : inspection.candidates.slice(0, 1);
+}
+
+/** "김민수 → 이서연 · 송금 · 7만 원": a statement in the short form used on cards. */
+export function statementSummary(inspection: Pick<Inspection, "relations">, candidate: { id: string; quote: string }) {
+  const relation = inspection.relations?.find((r) => r.candidateId === candidate.id);
+  if (!relation) return { title: candidate.quote.replace(/[\s.!?…]+$/, ""), tag: "" };
+  const who = relation.target ? `${relation.actor} → ${relation.target}` : relation.actor;
+  const label = relationLabel(relation);
+  // A threat is worded as a plan ("죽이겠다고") but is itself something that happened.
+  const tag = relation.kind === "threat" && relation.polarity === "planned" ? "" : (POLARITY[relation.polarity] ?? "");
+  return { title: [who, label, relation.amount].filter(Boolean).join(" · "), tag };
+}
+
+/** Name of the text record a turn becomes, so it can be found among the files. */
+export function textRecordName(turn: Pick<InterviewTurn, "date" | "reply">) {
+  const inspection = turn.reply?.inspection;
+  const candidate = inspection && recordableCandidates(inspection)[0];
+  const title = inspection && candidate ? statementSummary(inspection, candidate).title.slice(0, 40) : "";
+  return `글 기록 · ${turn.date}${title ? " · " + title : ""}`;
+}
+
+export type SupportView = { evidenceId: string; name: string; label: string; status: string; quote?: string; notes: string[] };
+
+export function eventSupports(item: Pick<DeviceCase, "evidence">, event: Pick<DeviceEvent, "supports">): SupportView[] {
+  return (event.supports ?? []).map((s) => ({
+    evidenceId: s.evidenceId,
+    name: item.evidence.find((e) => e.id === s.evidenceId)?.name ?? "삭제된 자료",
+    label: SUPPORT_LABEL[s.status] ?? s.status,
+    status: s.status,
+    quote: s.quote,
+    notes: s.notes ?? [],
+  }));
+}
+
+/** "김민수 → 이서연 · 송금 · 30만 원" for a timeline record, when its sentence says who did what. */
+export function eventTitle(item: Pick<DeviceCase, "evidence">, event: Pick<DeviceEvent, "evidenceId" | "candidateId" | "quote">) {
+  const analysis = item.evidence.find((e) => e.id === event.evidenceId)?.analysis;
+  const candidate = analysis?.candidates.find((c) => c.id === event.candidateId && c.quote === event.quote);
+  if (!analysis || !candidate || !analysis.relations?.some((r) => r.candidateId === candidate.id)) return "";
+  const { title, tag } = statementSummary(analysis, candidate);
+  return tag ? `${title} · ${tag}` : title;
+}
+
+/** One line on what a record rests on: its own source and the files linked to it. */
+export function eventBacking(item: Pick<DeviceCase, "evidence" | "conversation">, event: Pick<DeviceEvent, "evidenceId" | "supports">) {
+  const source = item.evidence.find((e) => e.id === event.evidenceId);
+  const own = source ? (isChatRecord(item, source) ? "글 기록" : "근거 · " + source.name) : "원본 확인 필요";
+  const supports = eventSupports(item, event);
+  if (supports.length) return own + " · 연결 자료 " + supports.map((s) => `${s.name}(${s.label})`).join(", ");
+  return source && isChatRecord(item, source) ? own + " · 근거 자료 미연결" : own;
+}
+
+/** Every timeline record with what backs it, for the assistant and the brief. */
+export function caseRecordStatuses(item: Pick<DeviceCase, "evidence" | "events" | "conversation">) {
+  return item.events.map((event) => {
+    const source = item.evidence.find((e) => e.id === event.evidenceId);
+    return {
+      quote: event.quote,
+      datetime: event.datetime,
+      textOnly: !source || isChatRecord(item, source),
+      supports: eventSupports(item, event).map((s) => ({ name: s.name, label: s.label })),
+    };
+  });
+}
+
+/** Topics already settled for one statement, so the assistant does not ask again. */
+export function coveredTopics(item: Pick<DeviceCase, "conversation" | "events">, turnId: string) {
+  const covered = new Set<string>();
+  for (const turn of item.conversation ?? []) {
+    const ask = turn.reply?.ask;
+    if (ask?.type === "detail" && ask.turnId === turnId && ask.topic) covered.add(ask.topic);
+  }
+  for (const event of turnEvents(item, turnId)) {
+    if (event.datetime) covered.add("시점");
+    if (event.location) covered.add("장소");
+    if (event.basis) covered.add("알게 된 경위");
+  }
+  return covered;
+}

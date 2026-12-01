@@ -6,6 +6,7 @@ import { RelationshipCanvas } from "./RelationshipCanvas";
 import { Card, Button } from "./UI";
 import { indexCase, selectCaseRows } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
+import { LiveAnalysis } from "./LiveAnalysis";
 import {
   emptyDiagram,
   nextDiagram,
@@ -251,6 +252,7 @@ export function PublicDemo({mobile=false}:{mobile?:boolean}) {
           </details>
         </Card>
       </div>
+      <LiveAnalysis />
       <details className="demo-audio">
         <summary>합성 녹음도 기기에서 읽어보기</summary>
         <p className="device-help">

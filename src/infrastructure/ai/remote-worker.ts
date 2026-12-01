@@ -69,6 +69,14 @@ export async function connectWorker(endpoint: string) {
     ),
   );
 }
+export async function remoteWorkerRegistered() {
+  if (!process.env.AI_WORKER_TOKEN) return false;
+  try {
+    return Boolean(await readVault("system/worker.bin"));
+  } catch {
+    return false;
+  }
+}
 export async function remoteAI<T>(task: string, payload: unknown): Promise<T> {
   checkWorkerPayload(task, payload);
   const record = await readVault("system/worker.bin");

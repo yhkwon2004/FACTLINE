@@ -10,7 +10,9 @@ coverage
 .venv
 .data
 /ai/models
-/ai/data
+/ai/data/*
+!/ai/data/corpus.json
+!/ai/data/sources.json
 /ai/fixtures
 /ai/*.py
 /ai/__pycache__

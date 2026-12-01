@@ -17,9 +17,84 @@ npm run build
 npm run start
 ```
 
-브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
+브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 관계·시점 분석, 대화, 질문, 법률 근거 검색은 브라우저의 내장 엔진이 처리하므로 Python이나 API 키 없이 내 자료에도 바로 쓸 수 있습니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
 
-## 익명 본문을 분석할 PC 준비하기
+## 외부 AI 서비스 없이 동작합니다
+
+분석·대화·법률 검색·자료 대조는 모두 이 저장소의 코드와 가중치로 실행합니다. 외부 AI API 키는 필요하지 않고, 설정할 곳도 없습니다. 선택 사항인 분석 PC(아래 ‘분석 PC 연결’)도 운영자가 직접 설치한 Python 분석기이며, 연결했을 때에만 자료 질문의 답변 작성에 쓰입니다.
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `EUMLOG_WORKER_BURST` / `EUMLOG_WORKER_PER_MINUTE` | 20 / 4 | 연결 PC 분석기에 대한 사용자 한 명의 요청 한도와 분당 회복량. 접속 주소 기준으로는 그 두 배입니다. |
+| `EUMLOG_WORKER_GLOBAL_BURST` / `EUMLOG_WORKER_GLOBAL_PER_MINUTE` | 60 / 30 | 서버 인스턴스 하나의 전체 한도 |
+| `EUMLOG_CHAT_BURST` / `EUMLOG_CHAT_PER_MINUTE` | 20 / 20 | 대화 모델을 서버에서 실행하는 경로(`POST /api/ai/llm`)에 대한 사용자 한 명의 한도. 접속 주소 기준으로는 40입니다. |
+| `EUMLOG_CHAT_GLOBAL_PER_MINUTE` | 240 | 같은 경로의 서버 인스턴스 전체 한도. 넘으면 429로 답합니다. |
+
+한도는 서버 인스턴스의 메모리에서 계산하므로 여러 인스턴스가 뜨는 환경에서는 인스턴스마다 적용됩니다. 한도를 넘거나 분석 PC가 응답하지 않는 요청은 오류 없이 내장 엔진이 처리합니다.
+
+## 내장 엔진 다시 학습하기
+
+```powershell
+npm run ai:engine
+```
+
+`ai/data`의 합성 문장으로 사건·관계·발화·짧은 답 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 교차검증·평가 기록을 씁니다. 설정을 그룹 교차검증으로 고르기 때문에 20초쯤 걸리며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요. `chat-eval.json`과 `reply-acts.json`의 test, `corroboration-eval.json`의 test는 평가 전용이니 학습 문장으로 옮기거나 틀린 문장에 맞춰 규칙을 고치지 마세요.
+
+대화 도우미의 언어 모델은 따로 학습합니다.
+
+```powershell
+npm run ai:generator-search
+```
+
+```powershell
+npm run ai:generator
+```
+
+첫 명령은 설정 여덟 가지를 비교합니다. 행위마다 한 문장을 빼 두고 나머지로 학습해 빼 둔 문장의 손실을 재며, 두 가지 분할에 대해 16번 학습하므로 CPU 코어 3~4개로 40분 안팎이 걸립니다. 결과는 `ai/training/generator-search.json`에 남습니다. 둘째 명령은 거기서 고른 설정과 반복 횟수로 모든 문장을 학습해 `src/domain/ai/models/generator.json`(int8 가중치)과 `ai/training/generator-run.json`(손실 곡선·선택 근거·표본 평가)을 씁니다. 같은 문장과 시드에서 같은 가중치가 나옵니다.
+
+`src/domain/ai/nn/utterances.ts`의 안내 문장을 고치면 가중치의 말뭉치 해시가 맞지 않아 모델을 쓰지 않고 사람이 쓴 문장으로 답하므로, 문장을 고친 뒤에는 두 명령을 다시 실행하세요. 탐색 없이 둘째 명령만 실행하면 기본 설정으로 학습합니다. 생성 검증 규칙만 고쳤다면 `EVAL_ONLY=1`을 붙여 평가만 다시 합니다. `ONLY="wider,wider and deeper" SCHEDULE_EPOCHS=70`처럼 일부 설정만 다른 길이로 다시 비교할 수도 있습니다.
+
+자료 대조 규칙을 고친 뒤에는 `npm run ai:check-corroboration`으로 다시 채점합니다.
+
+## 대화 모델 다시 학습하기
+
+질문·인사·감정에 답하는 대화 모델은 C 컴파일러(gcc, OpenMP)가 있는 PC나 서버에서 학습합니다. GPU는 필요 없습니다. Windows에서는 WSL이나 MSYS2의 gcc를 쓰세요.
+
+```powershell
+npm run ai:llm-router
+```
+
+```powershell
+npm run ai:llm-corpus
+```
+
+```powershell
+npm run ai:llm-check
+```
+
+```powershell
+npm run ai:llm-train
+```
+
+```powershell
+npm run ai:llm-export
+```
+
+차례로 주제 분류기 학습, 토크나이저와 대화 말뭉치 생성, C 학습기와 기준 구현의 일치 검사, 본 학습과 마무리 학습, 8비트 양자화와 기록 저장입니다. CPU 4코어에서 학습에 60분쯤 걸립니다. 토큰 파일과 체크포인트는 `ai/llm/build`에 생기며 저장소에 올리지 않습니다. 배포되는 것은 `src/domain/ai/llm`의 `weights.json`, `tokenizer.json`, `router.json`, `lexicon.json`입니다. 가중치와 토크나이저가 서로 맞지 않으면 앱은 모델을 쓰지 않고 대화 관리자의 정해 둔 문장으로 답하므로, 말뭉치를 다시 만들었으면 학습과 내보내기까지 마쳐야 합니다.
+
+평가는 두 가지입니다. 첫 줄은 학습에서 빼 둔 대화를, 빼 둔 것을 보지 않은 가중치와 분류기로 채점합니다. 둘째 줄은 손으로 쓴 고정 문항을 배포 가중치로 채점하며 종류별 합계만 출력합니다.
+
+```powershell
+npm run ai:llm-eval -- --set valid --weights ai/llm/build/main/best.bin --router ai/llm/build/router-train.json --write
+```
+
+```powershell
+npm run ai:llm-eval -- --set test --write
+```
+
+지식 문장(`src/domain/ai/llm/knowledge.ts`)과 대화 문형(`ai/llm/dialogue.ts`)을 고칠 때는 `--set dev`로 살펴보세요. `ai/data/llm-eval.json`의 test 문항은 학습 자료로 옮기거나 틀린 문항에 맞춰 고치지 마세요. 구조와 한계는 [대화 모델 문서](docs/llm.md)에 있습니다.
+
+## 익명 본문을 분석할 PC 준비하기 (선택)
 
 구성된 Windows PC에서는 `Start-EUMLOG.cmd`로 로컬 앱을, `Start-EUMLOG-Cloud.cmd`로 공개 웹의 분석기를 시작합니다. 새 PC에서는 Python 3.12, 환경과 호환되는 PyTorch, 공개 기본 모델 파일이 필요합니다. 아래 CUDA 설치 예시는 기존 RTX 3080 10GB 환경 기준입니다.
 
@@ -44,6 +119,7 @@ node scripts/python.mjs download_dialogue.py
 | `ACCOUNT_HASH_KEY` | 선택적 계정 검색용 장기 키. 없으면 ENCRYPTION_KEY, 다음으로 JWT_SECRET을 사용합니다. 프로필 생성 후 이 값을 임의 교체하면 가명 계정과의 대응을 잃습니다. |
 | `FACTLINE_STORAGE_MODE`, `BLOB_READ_WRITE_TOKEN` | 계정·운영 상태 및 구버전 사본용 local 또는 private Blob. 토큰은 서버에서만 사용합니다. |
 | `AI_WORKER_TOKEN`, `LOCAL_PYTHON` | 웹·분석 PC의 브리지 자격 증명, 로컬 가상환경 경로 재지정. |
+| `EUMLOG_WORKER_*` | 선택. 연결 PC 분석기의 요청 한도. 위 표 참고. |
 | `PRIVACY_MODE` | 기본값은 기기 보관. 이전 동작을 활성화하는 `legacy`는 원본을 기기에만 보관해야 하는 배포에 설정하지 않습니다. |
 
 ```powershell
@@ -52,7 +128,7 @@ vercel env ls
 vercel --prod
 ```
 
-Vercel 함수에는 Python 가중치를 넣지 않습니다. 새 익명 본문 분석에는 접근 제한된 연결 PC가 필요합니다. 기존 환경의 `.env.local`이나 운영 키는 덮어쓰지 마세요. 제공된 인증 설정 예시에는 실키가 없습니다. [Google ID 토큰 검증](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+Vercel 함수에는 Python 가중치를 넣지 않습니다. 분석은 브라우저의 내장 엔진이 맡으므로 연결 PC 없이도 서비스가 동작하며, 연결 PC는 답변 작성에 Qwen을 쓰고 싶을 때만 필요합니다. 기존 환경의 `.env.local`이나 운영 키는 덮어쓰지 마세요. 제공된 인증 설정 예시에는 실키가 없습니다. [Google ID 토큰 검증](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
 
 ## 검사
 
@@ -72,4 +148,4 @@ node --env-file=.env.local --import tsx scripts/check-private.mjs
 
 ## 저장·분석 한도
 
-파일당 20MB, 녹음 20분, PDF 80쪽·스캔 12쪽입니다. 추출 본문은 대략 6만 자까지이며 익명 분석 요청은 본문 2만 자, 질문 1천 자까지 받습니다. 관계 후보는 첫 90문장 범위에서 추출합니다. 자동 관계도는 최근 자료 12개·관계 36개를 대상으로 그립니다. 기기 전체 백업은 암호화 JSON 100MB까지입니다. 브라우저 공간·코덱·성능은 기기마다 다릅니다. 워커가 중단되면 모델 분석을 다시 요청해야 합니다. 서버 지속 큐, 상시 GPU, 여러 기기 간 자동 원본 복제는 제공하지 않습니다.
+파일당 20MB, 녹음 20분, PDF 80쪽·스캔 12쪽입니다. 추출 본문은 대략 6만 자까지이며 익명 분석 요청은 본문 2만 자, 질문 1천 자까지 받습니다. 관계 후보는 첫 90문장 범위에서 추출합니다. 자동 관계도는 최근 자료 12개·관계 36개를 대상으로 그립니다. 기기 전체 백업은 암호화 JSON 100MB까지입니다. 브라우저 공간·코덱·성능은 기기마다 다릅니다. 연결 PC가 중단되면 내장 엔진이 대신 답합니다. 서버 지속 큐, 상시 GPU, 여러 기기 간 자동 원본 복제는 제공하지 않습니다.

@@ -1,0 +1,148 @@
+/**
+ * Conservative Korean date and time parsing.
+ *
+ * A date is only produced when the wording anchors it: an explicit calendar
+ * date, a month and day with a year taken from context, or an expression
+ * relative to the date the user supplied. A bare clock time never becomes a
+ * date. Inferred years stay marked as approximate.
+ */
+export type DateSource =
+  | "explicit"
+  | "year-from-context"
+  | "year-from-reference"
+  | "relative-to-user-date"
+  | "unspecified";
+
+export type ParsedDate = {
+  datetime: string | null;
+  isApproximateTime: boolean;
+  dateSource: DateSource;
+  approximateTimeText: string | null;
+  year?: number;
+};
+
+const HOURS: Record<string, number> = {
+  한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 열한: 11, 열두: 12,
+};
+const CLOCK =
+  /(?:(오전|오후)\s*|(?<![가-힣0-9])|(?<!\d)(?=\d))(\d{1,2}|열\s*한|열\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?::\s*(\d{2})|시(?!간|작)(?:\s*(?:(\d{1,2})\s*분|(반)))?)/;
+const FULL = /(20\d{2})[년./-]\s*(\d{1,2})[월./-]\s*(\d{1,2})일?/;
+const PARTIAL = /(?<!\d)(\d{1,2})월\s*(\d{1,2})일/;
+const YEAR_WORD = /(재작년|작년|지난해|올해|금년|내년)\s*(\d{1,2})월\s*(\d{1,2})일/;
+const MONTH_WORD = /(지난|저번|이번|다음)\s*달\s*(\d{1,2})일/;
+const RELATIVE_DAY = /그끄저께|그저께|엊그제|그제|어제|오늘|내일|모레|글피/;
+const DAYS_AGO = /(\d{1,3})\s*(일|주|주일)\s*(전|뒤|후)(?!\s*부터)/;
+const WEEKDAY = /(지지난|지난|저번|이번|다음)\s*주\s*([월화수목금토일])요일/;
+
+const DAY_OFFSETS: Record<string, number> = {
+  그끄저께: -3, 그저께: -2, 엊그제: -2, 그제: -2, 어제: -1, 오늘: 0, 내일: 1, 모레: 2, 글피: 3,
+};
+const YEAR_OFFSETS: Record<string, number> = { 재작년: -2, 작년: -1, 지난해: -1, 올해: 0, 금년: 0, 내년: 1 };
+const WEEK_OFFSETS: Record<string, number> = { 지지난: -14, 지난: -7, 저번: -7, 이번: 0, 다음: 7 };
+const MONTH_OFFSETS: Record<string, number> = { 지난: -1, 저번: -1, 이번: 0, 다음: 1 };
+
+type Day = { year: number; month: number; day: number };
+
+function validDay(year: number, month: number, day: number): Day | null {
+  const value = new Date(Date.UTC(year, month - 1, day));
+  return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day
+    ? { year, month, day }
+    : null;
+}
+
+function parseIsoDay(value?: string | null): Day | null | undefined {
+  if (!value) return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? validDay(+match[1], +match[2], +match[3]) : null;
+}
+
+function shift(day: Day, days: number): Day {
+  const value = new Date(Date.UTC(day.year, day.month - 1, day.day + days));
+  return { year: value.getUTCFullYear(), month: value.getUTCMonth() + 1, day: value.getUTCDate() };
+}
+
+/** Monday-based weekday index, matching the order of 월화수목금토일. */
+const weekday = (day: Day) => (new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() + 6) % 7;
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+export function parseDate(text: string, reference?: string | null, contextYear?: number | null): ParsedDate {
+  const clock = CLOCK.exec(text);
+  const result: ParsedDate = {
+    datetime: null,
+    isApproximateTime: true,
+    dateSource: "unspecified",
+    approximateTimeText: clock ? clock[0] : null,
+  };
+  const ref = parseIsoDay(reference);
+  if (ref === null) return result;
+
+  let day: Day | null = null;
+  let source: DateSource = "unspecified";
+  let raw = "";
+  const full = FULL.exec(text);
+  const yearWord = ref ? YEAR_WORD.exec(text) : null;
+  const partial = PARTIAL.exec(text);
+  if (full) {
+    day = validDay(+full[1], +full[2], +full[3]);
+    if (!day) return result;
+    source = "explicit";
+    raw = full[0];
+  } else if (yearWord && ref) {
+    day = validDay(ref.year + YEAR_OFFSETS[yearWord[1]], +yearWord[2], +yearWord[3]);
+    if (!day) return result;
+    source = "relative-to-user-date";
+    raw = yearWord[0];
+  } else if (partial && (contextYear || ref)) {
+    day = validDay(contextYear || ref!.year, +partial[1], +partial[2]);
+    if (!day) return result;
+    source = contextYear ? "year-from-context" : "year-from-reference";
+    raw = partial[0];
+  } else if (ref) {
+    const relative = RELATIVE_DAY.exec(text);
+    const week = WEEKDAY.exec(text);
+    const month = MONTH_WORD.exec(text);
+    const ago = DAYS_AGO.exec(text);
+    if (relative) {
+      day = shift(ref, DAY_OFFSETS[relative[0]]);
+      raw = relative[0];
+    } else if (week) {
+      day = shift(ref, -weekday(ref) + "월화수목금토일".indexOf(week[2]) + WEEK_OFFSETS[week[1]]);
+      raw = week[0];
+    } else if (month) {
+      const first = new Date(Date.UTC(ref.year, ref.month - 1 + MONTH_OFFSETS[month[1]], 1));
+      day = validDay(first.getUTCFullYear(), first.getUTCMonth() + 1, +month[2]);
+      if (!day) return result;
+      raw = month[0];
+    } else if (ago) {
+      const unit = ago[2] === "일" ? 1 : 7;
+      day = shift(ref, +ago[1] * unit * (ago[3] === "전" ? -1 : 1));
+      raw = ago[0];
+    }
+    if (day) source = "relative-to-user-date";
+  }
+  if (!day) return result;
+
+  let hour = 0;
+  let minute = 0;
+  let precise = false;
+  if (clock) {
+    const word = clock[2].replace(/\s+/g, "");
+    hour = /^\d+$/.test(word) ? +word : HOURS[word];
+    minute = clock[5] ? 30 : +(clock[3] || clock[4] || 0);
+    if (clock[1] && !(hour >= 1 && hour <= 12)) return result;
+    if (clock[1] === "오후" && hour < 12) hour += 12;
+    if (clock[1] === "오전" && hour === 12) hour = 0;
+    if (hour > 23 || minute > 59) return result;
+    precise = Boolean(clock[3] || clock[4] || clock[5]);
+  }
+  const inferredYear = source === "year-from-context" || source === "year-from-reference";
+  return {
+    datetime: `${day.year}-${pad(day.month)}-${pad(day.day)}T${pad(hour)}:${pad(minute)}:00+09:00`,
+    isApproximateTime: !precise || inferredYear,
+    dateSource: source,
+    approximateTimeText:
+      raw + (clock ? " " + clock[0] : "") + (inferredYear ? " · 기준일/문맥으로 연도 확인 필요" : ""),
+    year: day.year,
+  };
+}

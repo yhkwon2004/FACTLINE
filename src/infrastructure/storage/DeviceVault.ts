@@ -241,6 +241,12 @@ export class DeviceVault {
     tx.objectStore("sealed").put({ box, type: file.type }, "file:" + id);
     await finish(tx);
   }
+  /** Remove a stored original. Removing one that is not there is not an error. */
+  async removeFile(id: string) {
+    const tx = this.db.transaction("sealed", "readwrite");
+    tx.objectStore("sealed").delete("file:" + id);
+    await finish(tx);
+  }
   async file(id: string) {
     const row = await request(
       this.db

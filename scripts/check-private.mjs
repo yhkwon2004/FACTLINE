@@ -20,10 +20,10 @@ try{
    const question='누가 누구에게 얼마를 보냈는지 한 문장으로 정리해 주세요.';
    const digest=createHash('sha256').update(consentPayload('chat',text,question,referenceDate)).digest('hex');
    const response=(await ok('/api/private/analyze',owner.cookie,{...body,task:'chat',question,digest})).d.result;
-   assert.match(response.model,/Qwen3-1\.7B/);
+   assert.match(response.model,/Qwen3-1\.7B|이음 엔진/);
    assert.match(response.answer,/[가-힣]/);
    assert.match(response.answer,/7\s*만|70,?000|칠\s*만/);
-   checks.push('Korean LoRA generation on approved text preserves the transfer amount');
+   checks.push('answer on approved text preserves the transfer amount · '+response.engine);
  }
  assert.equal((await ok('/api/cases',owner.cookie)).d.cases.length,0);checks.push('anonymous analysis does not create persistent server cases');
  assert(!(await req('/api/private/migrate?file=not-owned',owner.cookie)).r.ok);

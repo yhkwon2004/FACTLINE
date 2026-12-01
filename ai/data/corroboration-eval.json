@@ -1,0 +1,259 @@
+{
+ "provenance": "자체 작성 합성 사례 · 실제 사건 아님",
+ "purpose": "진술과 자료를 대조하는 규칙의 평가용. expected는 match(같은 일을 뒷받침), conflict(같은 일인데 금액·날짜가 다르거나 부인), none(연결을 제안하면 안 됨). dev는 규칙을 고칠 때 보았고, test는 규칙을 고친 뒤 한 번만 채점했습니다.",
+ "referenceDate": "2026-11-30",
+ "dev": [
+  {
+   "statement": "11월 3일에 박준서가 저한테 50만 원을 빌려 갔어요.",
+   "material": "차용 메모\n2026년 11월 3일 박준서가 나에게 50만원을 빌렸다.\n갚기로 한 날은 12월 1일이다.",
+   "expected": "match"
+  },
+  {
+   "statement": "김도현이 이하은에게 30만 원을 송금했어요.",
+   "material": "거래내역\n11/20 김도현 → 이하은 300,000원\n11/21 김도현 → 최서윤 50,000원",
+   "expected": "match"
+  },
+  {
+   "statement": "최서윤이 정우진을 밀쳤어요.",
+   "material": "목격 진술\n최서윤이 정우진을 세게 밀쳤다.\n정우진은 넘어졌다.",
+   "expected": "match"
+  },
+  {
+   "statement": "11월 10일에 강민지가 김도현에게 욕설을 했어요.",
+   "material": "2026년 11월 10일 강민지는 김도현에게 욕설을 했다.",
+   "expected": "match"
+  },
+  {
+   "statement": "이하은이 박준서에게 전화했어요.",
+   "material": "통화 기록\n이하은이 박준서에게 전화했다.\n통화 시간은 3분이었다.",
+   "expected": "match"
+  },
+  {
+   "statement": "정우진이 최서윤에게 200만 원을 빌려줬어요.",
+   "material": "정우진은 최서윤에게 200만원을 빌려주었다.",
+   "expected": "match"
+  },
+  {
+   "statement": "김도현이 강민지를 때렸어요.",
+   "material": "강민지: 김도현이 나를 때렸어.\n이하은: 병원 가 봐.",
+   "expected": "match"
+  },
+  {
+   "statement": "12월 1일에 박준서가 저에게 죽이겠다고 협박했어요.",
+   "material": "2026년 12월 1일 박준서가 나에게 죽이겠다고 협박했다.",
+   "expected": "match"
+  },
+  {
+   "statement": "이하은이 정우진에게 계약금 100만 원을 보냈어요.",
+   "material": "입금 확인\n보내는 분 이하은\n받는 분 정우진\n금액 1,000,000원",
+   "expected": "match"
+  },
+  {
+   "statement": "최서윤이 강민지에게 사과 문자를 보냈어요.",
+   "material": "[오후 2:10] 최서윤: 강민지야 어제는 미안했어",
+   "expected": "match"
+  },
+  {
+   "statement": "김도현이 이하은에게 30만 원을 송금했어요.",
+   "material": "김도현은 이하은에게 50만원을 송금했다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "11월 5일에 정우진이 강민지에게 100만 원을 빌려줬어요.",
+   "material": "2026년 11월 8일 정우진은 강민지에게 100만원을 빌려주었다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "박준서가 최서윤을 때렸어요.",
+   "material": "박준서는 최서윤을 때리지 않았다고 말했다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "이하은이 김도현에게 20만 원을 갚았어요.",
+   "material": "이하은은 김도현에게 돈을 갚지 않았다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "강민지가 정우진을 밀치지 않았다고 말했어요.",
+   "material": "강민지가 정우진을 밀쳤다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "김도현이 이하은에게 30만 원을 송금했어요.",
+   "material": "회의록\n오늘 회의는 2시에 시작했다.\n다음 회의는 금요일이다.",
+   "expected": "none"
+  },
+  {
+   "statement": "김도현이 이하은에게 30만 원을 송금했어요.",
+   "material": "박준서는 최서윤에게 30만원을 송금했다.",
+   "expected": "none"
+  },
+  {
+   "statement": "최서윤이 정우진을 밀쳤어요.",
+   "material": "최서윤은 정우진에게 10만원을 빌려주었다.",
+   "expected": "none"
+  },
+  {
+   "statement": "강민지가 김도현에게 욕설을 했어요.",
+   "material": "강민지와 김도현은 같은 회사에서 일한다.",
+   "expected": "none"
+  },
+  {
+   "statement": "이하은이 박준서에게 전화했어요.",
+   "material": "이하은은 박준서의 누나다.",
+   "expected": "none"
+  },
+  {
+   "statement": "정우진이 저를 때렸어요.",
+   "material": "오늘 점심은 김치찌개였다. 저녁에는 운동을 했다.",
+   "expected": "none"
+  },
+  {
+   "statement": "박준서가 강민지에게 50만 원을 보냈어요.",
+   "material": "박준서가 강민지에게 메일을 보냈다.",
+   "expected": "none"
+  },
+  {
+   "statement": "김도현이 최서윤에게 죽이겠다고 협박했어요.",
+   "material": "김도현이 최서윤에게 사과했다.",
+   "expected": "none"
+  },
+  {
+   "statement": "이하은이 정우진에게 30만 원을 빌려줬어요.",
+   "material": "이하은이 강민지에게 30만원을 빌려주었다.",
+   "expected": "none"
+  }
+ ],
+ "test": [
+  {
+   "statement": "10월 2일에 조현우가 임소라에게 80만 원을 빌려줬어요.",
+   "material": "2026년 10월 2일 조현우는 임소라에게 80만원을 빌려주었다.",
+   "expected": "match"
+  },
+  {
+   "statement": "배성민이 문가영에게 15만 원을 보냈어요.",
+   "material": "이체 내역\n10/15 배성민 문가영 150,000원 출금\n10/16 배성민 송태호 20,000원 출금",
+   "expected": "match"
+  },
+  {
+   "statement": "송태호가 장미래를 발로 찼어요.",
+   "material": "송태호가 장미래를 발로 찼다. 장미래는 다리를 다쳤다.",
+   "expected": "match"
+  },
+  {
+   "statement": "임소라가 조현우에게 가만두지 않겠다고 했어요.",
+   "material": "임소라는 조현우에게 가만두지 않겠다고 위협했다.",
+   "expected": "match"
+  },
+  {
+   "statement": "문가영이 배성민에게 문자를 보냈어요.",
+   "material": "문가영이 배성민에게 문자를 보냈다.",
+   "expected": "match"
+  },
+  {
+   "statement": "11월 12일에 장미래가 송태호에게 45만 원을 갚았어요.",
+   "material": "2026년 11월 12일 장미래가 송태호에게 45만원을 갚았다.",
+   "expected": "match"
+  },
+  {
+   "statement": "조현우가 문가영의 뺨을 때렸어요.",
+   "material": "문가영: 조현우가 내 뺨을 때렸어\n임소라: 괜찮아?",
+   "expected": "match"
+  },
+  {
+   "statement": "배성민이 임소라와 계약을 맺었어요.",
+   "material": "배성민과 임소라는 용역 계약을 맺었다.",
+   "expected": "match"
+  },
+  {
+   "statement": "송태호가 저한테 500만 원을 송금했어요.",
+   "material": "입금 알림: 송태호 5,000,000원",
+   "expected": "match"
+  },
+  {
+   "statement": "임소라가 장미래에게 전화했어요.",
+   "material": "임소라는 장미래에게 여러 번 전화했다.",
+   "expected": "match"
+  },
+  {
+   "statement": "배성민이 문가영에게 15만 원을 보냈어요.",
+   "material": "배성민은 문가영에게 51만원을 송금했다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "9월 1일에 조현우가 임소라에게 80만 원을 빌려줬어요.",
+   "material": "2026년 9월 9일 조현우는 임소라에게 80만원을 빌려주었다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "송태호가 장미래를 밀쳤어요.",
+   "material": "송태호는 장미래를 밀치지 않았다고 말했다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "문가영이 조현우에게 돈을 갚지 않았어요.",
+   "material": "문가영은 조현우에게 빌린 돈을 갚았다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "임소라가 배성민을 때리지 않았다고 말했어요.",
+   "material": "임소라가 배성민을 때렸다.",
+   "expected": "conflict"
+  },
+  {
+   "statement": "배성민이 문가영에게 15만 원을 보냈어요.",
+   "material": "공지사항\n주차장 공사는 다음 주에 시작합니다.\n관리비는 월말까지 납부해 주세요.",
+   "expected": "none"
+  },
+  {
+   "statement": "조현우가 임소라에게 80만 원을 빌려줬어요.",
+   "material": "송태호는 장미래에게 80만원을 빌려주었다.",
+   "expected": "none"
+  },
+  {
+   "statement": "송태호가 장미래를 발로 찼어요.",
+   "material": "송태호는 장미래에게 20만원을 갚았다.",
+   "expected": "none"
+  },
+  {
+   "statement": "임소라가 조현우에게 가만두지 않겠다고 했어요.",
+   "material": "임소라와 조현우는 부부다.",
+   "expected": "none"
+  },
+  {
+   "statement": "문가영이 배성민에게 문자를 보냈어요.",
+   "material": "문가영은 배성민의 회사에 입사했다.",
+   "expected": "none"
+  },
+  {
+   "statement": "장미래가 저를 밀쳤어요.",
+   "material": "오늘은 날씨가 맑았다. 산책을 한 시간 했다.",
+   "expected": "none"
+  },
+  {
+   "statement": "조현우가 문가영에게 30만 원을 보냈어요.",
+   "material": "조현우가 문가영에게 사진을 보냈다.",
+   "expected": "none"
+  },
+  {
+   "statement": "배성민이 송태호에게 죽이겠다고 협박했어요.",
+   "material": "배성민이 송태호에게 일정을 설명했다.",
+   "expected": "none"
+  },
+  {
+   "statement": "임소라가 장미래에게 60만 원을 빌려줬어요.",
+   "material": "임소라가 문가영에게 60만원을 빌려주었다.",
+   "expected": "none"
+  },
+  {
+   "statement": "송태호가 조현우를 때렸어요.",
+   "material": "배성민이 문가영을 때렸다.",
+   "expected": "none"
+  },
+  {
+   "statement": "문가영이 임소라에게 전화했어요.",
+   "material": "조현우는 장미래에게 전화했다.",
+   "expected": "none"
+  }
+ ]
+}

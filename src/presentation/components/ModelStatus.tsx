@@ -1,49 +1,20 @@
 "use client";
-import { useState, useEffect } from "react";
-import { Cpu, ArrowUpRight, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight, Cpu, MonitorSmartphone, RefreshCw } from "lucide-react";
+import sources from "../../../ai/data/sources.json";
+import { engineStatus, type EngineStatus } from "../../infrastructure/ai/private-analysis";
 import { TrainingReport } from "./TrainingReport";
-import { Card, Button } from "./UI";
-type Status = {
-  ready: boolean;
-  device: string;
-  offline: boolean;
-  metrics: {
-    trainingExamples: number;
-    heldOutExamples: number;
-    accuracy: number;
-    lexicalAccuracy?: number;
-    corpusChunks: number;
-    limitation: string;
-    classifier?: string;
-    llm?: {
-      base: string;
-      steps: number;
-      finalMeanTrainingLoss: number;
-      seconds: number;
-      device: string;
-    };
-  };
-  sources: Array<{
-    id: string;
-    title: string;
-    category: string;
-    url: string;
-    characters: number;
-    retrievedAt: string;
-  }>;
-};
+import { Button, Card } from "./UI";
+
 export function ModelStatus() {
-  const [status, setStatus] = useState<Status | null>(null),
+  const [status, setStatus] = useState<EngineStatus | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  async function load() {
+  async function load(refresh = false) {
     setBusy(true);
     setError("");
     try {
-      const r = await fetch("/api/ai/status");
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
-      setStatus(d);
+      setStatus(await engineStatus(refresh));
     } catch (e) {
       setError(e instanceof Error ? e.message : "상태 확인 실패");
     } finally {
@@ -53,122 +24,89 @@ export function ModelStatus() {
   useEffect(() => {
     void load();
   }, []);
+  const worker = status?.engines.worker;
   return (
     <div className="space-y-5">
       <div className="page-heading">
         <div>
           <h1>내 AI</h1>
-          <p>무엇을 학습했고, 어떻게 동작하는지 확인하세요.</p>
+          <p>어떤 엔진이 무엇을 처리하고, 자료가 어디까지 가는지 확인하세요.</p>
         </div>
-        <Button variant="outline" disabled={busy} onClick={load}>
+        <Button variant="outline" disabled={busy} onClick={() => void load(true)}>
           <RefreshCw size={15} />
           새로고침
         </Button>
       </div>
-      <TrainingReport />
       {error ? (
         <p role="alert" className="notice error">
           {error}
         </p>
       ) : null}
-      {busy ? (
-        <p className="notice" role="status">
-          <progress aria-label="모델 확인 중" className="w-20 mr-3" />
-          전용 분석기를 확인하고 있어요.
-        </p>
-      ) : null}
-      {status ? (
-        <>
-          <Card>
-            <h2 className="flex items-center gap-2">
-              <Cpu size={20} />
-              {status.ready ? "전용 모델 준비 완료" : "학습이 필요합니다"}
-            </h2>
-            <p className="muted mt-3">{status.device} · 외부 추론 호출 없음</p>
-            <table className="model-table mt-5">
-              <tbody>
-                <tr>
-                  <th scope="row">문장 의미</th>
-                  <td>Multilingual E5 small · 다국어 사전학습 모델</td>
-                </tr>
-                <tr>
-                  <th scope="row">한국어 분리</th>
-                  <td>Kiwi · 형태소·품사·문장 분리</td>
-                </tr>
-                <tr>
-                  <th scope="row">분류 학습</th>
-                  <td>
-                    자체 합성 예시 {status.metrics.trainingExamples}개 · E5 +
-                    학습 분류기
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">내부 평가</th>
-                  <td>
-                    표현군을 분리한 {status.metrics.heldOutExamples}개 중{" "}
-                    {Math.round(status.metrics.accuracy * 100)}% 분류 일치
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">LLM</th>
-                  <td>
-                    {status.metrics.llm?.base} · 구조화 전용 LoRA{" "}
-                    {status.metrics.llm?.steps}회 최적화
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">원문 검색</th>
-                  <td>
-                    {status.metrics.corpusChunks}개 구간 · 의미 + 형태소 검색
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">녹음 인식</th>
-                  <td>기기 내 Whisper tiny 또는 small</td>
-                </tr>
-                <tr>
-                  <th scope="row">이미지 인식</th>
-                  <td>기기 내 Tesseract · 한국어·영어</td>
-                </tr>
-              </tbody>
-            </table>
-            <p className="notice">
-              {status.metrics.limitation} LLM의 학습 loss는 실제 답변 정확도를
-              의미하지 않습니다. 법적 판단 성능은 검증되지 않았습니다.
-            </p>
-          </Card>
-          <Card>
-            <h2>수집한 공식 원문</h2>
-            <p className="muted mt-2">
-              법령의 시행일과 사건 당시 법령은 원문에서 확인해 주세요.
-            </p>
-            {status.sources.map((s) => (
-              <a
-                href={s.url}
-                target="_blank"
-                rel="noreferrer"
-                key={s.id}
-                className="source-link"
-              >
-                {s.title}
-                <ArrowUpRight size={13} className="inline ml-2" />
-                <span>
-                  {s.category} · {s.characters.toLocaleString()}자 · 수집{" "}
-                  {new Date(s.retrievedAt).toLocaleDateString("ko-KR")}
+      <Card>
+        <h2>지금 사용할 수 있는 엔진</h2>
+        <table className="model-table mt-5">
+          <tbody>
+            <tr>
+              <th scope="row">
+                <Cpu size={16} className="mr-2 inline" aria-hidden="true" />
+                자체 AI · 이음 엔진
+              </th>
+              <td>
+                항상 사용 가능 · 이 기기에서 실행
+                <br />
+                <span className="muted">
+                  관계·시점 분석, 대화와 증거 기록, 답변 문장 생성, 법률 근거 검색, 상담 준비 요약. 직접 구현하고 학습한
+                  모델이며 자료를 전송하지 않습니다.
                 </span>
-              </a>
-            ))}
-          </Card>
-          <Card>
-            <h2>학습과 개인정보</h2>
-            <p className="muted mt-3 leading-7">
-              학습에 사용한 상담 예시는 직접 작성한 합성 데이터입니다. 실제
-              상담기록을 수집하거나 사용자의 자료를 자동으로 재학습하지
-              않습니다. 음성과 사진은 사용자 기기에서 읽고, 확인한 익명 본문만 연결된 분석기로 보냅니다.
-            </p>
-          </Card>
-        </>
-      ) : null}
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">
+                <MonitorSmartphone size={16} className="mr-2 inline" aria-hidden="true" />
+                연결 PC 분석기
+              </th>
+              <td>
+                {!status ? "확인 중…" : worker?.available ? "연결됨" : "연결되지 않음"}
+                <br />
+                <span className="muted">
+                  선택 사항입니다. 운영자가 자기 PC에서 Kiwi · 다국어 E5 · Qwen3 LoRA를 실행할 때, 사용자가 승인한 익명
+                  본문에 한해 답변 작성에 쓸 수 있습니다. 받은 답은 자체 AI가 원문과 대조합니다.
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">녹음·사진 읽기</th>
+              <td>기기 내 Whisper tiny 또는 small · Tesseract 한국어·영어</td>
+            </tr>
+          </tbody>
+        </table>
+        <p className="notice">
+          외부 AI 서비스(API)는 사용하지 않습니다. PC 분석기가 없거나 응답하지 않아도 모든 기능이 자체 AI로
+          동작합니다. 어느 엔진도 사실의 진위나 법적 책임을 판정하지 않습니다.
+        </p>
+      </Card>
+      <TrainingReport allowServer />
+      <Card>
+        <h2>수집한 공식 원문</h2>
+        <p className="muted mt-2">법령의 시행일과 사건 당시 법령은 원문에서 확인해 주세요.</p>
+        {sources.map((s) => (
+          <a href={s.url} target="_blank" rel="noreferrer" key={s.id} className="source-link">
+            {s.title}
+            <ArrowUpRight size={13} className="inline ml-2" />
+            <span>
+              {s.category} · {s.characters.toLocaleString()}자 · 수집 {new Date(s.retrievedAt).toLocaleDateString("ko-KR")}
+            </span>
+          </a>
+        ))}
+      </Card>
+      <Card>
+        <h2>학습과 개인정보</h2>
+        <p className="muted mt-3 leading-7">
+          학습에 사용한 상담 예시는 직접 작성한 합성 데이터입니다. 실제 상담기록을 수집하거나 사용자의 자료로
+          재학습하지 않습니다. 음성·사진 읽기와 분석, 대화는 사용자 기기에서 실행합니다. 연결 PC 분석기를 직접 선택한
+          경우에만 확인한 익명 본문을 그 PC로 전송합니다.
+        </p>
+      </Card>
     </div>
   );
 }

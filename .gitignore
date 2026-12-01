@@ -45,3 +45,6 @@ public/pdf.worker.min.mjs
 .claude/settings.local.json
 .claude/worktrees/
 CLAUDE.local.md
+
+# Token files, checkpoints and binaries of the conversation model; rebuilt by scripts/llm
+ai/llm/build/

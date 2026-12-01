@@ -1,0 +1,396 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { answerQuestion, particle, questionKind } from "./answer";
+import { buildIndex, searchIndex } from "./bm25";
+import { caseBrief } from "./brief";
+import { classifyIntent, classifyRelation } from "./classifiers";
+import { parseDate } from "./dates";
+import { featurize } from "./features";
+import { amountsIn, guardAnswer, parseWon, verifyGrounding } from "./grounding";
+import { compose, decompose, matchStem } from "./hangul";
+import { inspectText } from "./inspect";
+import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
+import { isLegalQuestion, legalAnswer, loadLegalCorpus, reviewLegal, searchLegal } from "./legal";
+import { matchVerb } from "./lexicon";
+import { findMentions, looksLikeName, suggestNames } from "./mentions";
+import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
+import { createEventParser, encodeEvent } from "./sse";
+import { splitJosa, splitSentences } from "./text";
+import { rankSentences, summarize } from "./textrank";
+
+const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+
+describe("hangul", () => {
+  it("decomposes and recomposes syllables", () => {
+    assert.deepEqual(decompose("했"), { initial: "ㅎ", vowel: "ㅐ", final: "ㅆ" });
+    assert.equal(compose("ㅎ", "ㅐ", "ㅆ"), "했");
+    assert.equal(decompose("a"), null);
+  });
+  it("matches conjugated forms of a stem", () => {
+    assert.equal(matchStem("때렸다", "때리"), 2);
+    assert.equal(matchStem("송금했습니다", "송금하"), 3);
+    assert.equal(matchStem("보냈어요", "보내"), 2);
+    assert.equal(matchStem("받았다", "받"), 1);
+    assert.equal(matchStem("미는", "밀"), 1);
+    assert.equal(matchStem("개나리", "가"), 0);
+  });
+  it("does not read nouns as one-syllable verbs", () => {
+    assert.equal(matchVerb("찼다", "차"), true);
+    assert.equal(matchVerb("차는", "차"), false);
+    assert.equal(matchVerb("친구", "치"), false);
+    assert.equal(matchVerb("치료를", "치"), false);
+    assert.equal(matchVerb("밀었다", "밀"), true);
+  });
+});
+
+describe("segmentation", () => {
+  it("keeps offsets and does not split dates written with dots", () => {
+    const text = "2026. 11. 18. 오후 3시에 만났다. 그 뒤 연락이 없었다!";
+    const sentences = splitSentences(text);
+    assert.equal(sentences.length, 2);
+    for (const s of sentences) assert.equal(text.slice(s.start, s.end), s.text);
+    assert.equal(sentences[0].text, "2026. 11. 18. 오후 3시에 만났다.");
+  });
+  it("splits an unpunctuated transcript at spoken endings", () => {
+    const text = "어제 민수가 저한테 돈을 빌려달라고 했어요 그래서 제가 계좌로 보냈습니다 그런데 아직도 갚지 않았어요 연락도 받지 않아요";
+    assert.ok(splitSentences(text).length >= 3);
+  });
+  it("separates particles with agreement", () => {
+    assert.deepEqual(splitJosa("이서연에게는"), { stem: "이서연", josa: "에게는", role: "dative", agrees: true });
+    assert.equal(splitJosa("김민수가").role, "subject");
+    // Without a dictionary 효+과 could be a split; the disagreeing final sound marks it as doubtful.
+    assert.equal(splitJosa("효과").agrees, false);
+    assert.equal(splitJosa("학교").josa, "");
+  });
+});
+
+describe("dates", () => {
+  const d = (text: string, reference?: string) => parseDate(text, reference);
+  it("matches the reference parser", () => {
+    assert.equal(d("11월 18일 오후 세 시에 7만원을 송금했어요.", "2026-11-29").datetime, "2026-11-18T15:00:00+09:00");
+    assert.equal(d("오늘 오후 열한 시 반에 연락", "2026-11-29").datetime, "2026-11-29T23:30:00+09:00");
+    assert.equal(d("오늘 3시 7만원을 보냈다", "2026-11-29").datetime, "2026-11-29T03:00:00+09:00");
+    assert.equal(d("오늘오후3시 연락", "2026-11-29").datetime, "2026-11-29T15:00:00+09:00");
+    assert.equal(d("2026년 11월 18일 오후 3시 20분 연락했다.").datetime, "2026-11-18T15:20:00+09:00");
+    assert.ok(d("지난주 화요일에 만났다.", "2026-11-19").datetime!.startsWith("2026-11-10"));
+    assert.equal(d("11월 2일 오전 9시 연락했다.", "2026-11-19").dateSource, "year-from-reference");
+    assert.equal(d("오늘 오전 12시 15분", "2026-11-19").datetime, "2026-11-19T00:15:00+09:00");
+  });
+  it("refuses impossible or unanchored values", () => {
+    assert.equal(d("2026년 2월 30일 연락했다.").datetime, null);
+    assert.equal(d("오후 3시 연락했다.").datetime, null);
+    assert.equal(d("어제 오후 15시 만났다.", "2026-11-19").datetime, null);
+    assert.equal(d("어제 만났다.", "not-a-date").datetime, null);
+  });
+  it("resolves further relative wording against the user's date", () => {
+    assert.ok(d("그저께 전화가 왔다", "2026-11-19").datetime!.startsWith("2026-11-17"));
+    assert.ok(d("3일 전에 만났어요", "2026-11-19").datetime!.startsWith("2026-11-16"));
+    assert.ok(d("지난달 28일에 보냈어요", "2026-11-19").datetime!.startsWith("2026-10-28"));
+    assert.ok(d("작년 12월 31일이었어요", "2026-01-05").datetime!.startsWith("2025-12-31"));
+    assert.equal(d("3일 전부터 연락이 없다", "2026-11-19").datetime, null);
+  });
+});
+
+describe("participants", () => {
+  const names = (text: string) => findMentions(text).map((m) => `${m.text}/${m.role}${m.ambiguous ? "*" : ""}`);
+  it("finds names, aliases, roles and organisations by their particles", () => {
+    assert.deepEqual(names("김민수는 이서연에게 5만원을 송금했다."), ["김민수/subject", "이서연/dative"]);
+    assert.deepEqual(names("인물A는 인물B를 때리지 않았다고 말했다."), ["인물A/subject", "인물B/object"]);
+    assert.deepEqual(names("한빛상사는 이서연을 해고했다."), ["한빛상사/subject", "이서연/object"]);
+    assert.deepEqual(names("팀장이 저에게 소리를 질렀습니다."), ["팀장/subject*", "저/dative*"]);
+  });
+  it("handles the linking vowel, titles and possessives", () => {
+    assert.deepEqual(names("지훈이가 서연이를 밀쳤다."), ["지훈/subject", "서연/object"]);
+    assert.deepEqual(names("김 팀장이 박서준 대리에게 말했다."), ["김 팀장/subject*", "박서준 대리/dative"]);
+    assert.deepEqual(names("지훈이 엄마가 학교에 전화했다."), ["지훈이 엄마/subject", "학교/locative*"]);
+    assert.deepEqual(names("그 사람이 사진을 올렸어요."), ["그 사람/subject*"]);
+  });
+  it("does not mistake everyday nouns for people", () => {
+    for (const text of ["문제가 생겼어요.", "날씨가 좋았다.", "연락이 없습니다.", "결과를 기다렸다.", "기분이 나아졌다.", "수정이 필요합니다."])
+      assert.deepEqual(names(text), [], text);
+    assert.equal(looksLikeName("사원"), false);
+    assert.equal(looksLikeName("이서연"), true);
+  });
+  it("accepts names the user confirmed", () => {
+    const context = { knownNames: new Set(["꽃님"]) };
+    assert.deepEqual(findMentions("꽃님이 말했다.", undefined, context).map((m) => m.text), ["꽃님"]);
+  });
+  it("suggests names to mask", () => {
+    assert.deepEqual(suggestNames("김민수는 이서연에게 송금했다.\n팀장이 박서준 대리를 불렀다."), ["김민수", "이서연", "박서준"]);
+  });
+});
+
+describe("analysis", () => {
+  it("reproduces the reviewed demo scenario", () => {
+    const demo = json("../../../public/demo/scenario.json");
+    const fields = ["candidateId", "actor", "target", "actorKind", "targetKind", "action", "polarity", "directed", "amount", "quote", "sourceSpan"];
+    for (const file of demo.files) {
+      const mine = inspectText(file.text, { referenceDate: file.date });
+      assert.equal(mine.candidates.length, file.analysis.candidates.length);
+      file.analysis.candidates.forEach((gold: Record<string, unknown>, i: number) => {
+        const got = mine.candidates[i] as unknown as Record<string, unknown>;
+        for (const key of ["quote", "sourceSpan", "datetime", "isApproximateTime", "dateSource", "approximateTimeText", "actor", "action"])
+          assert.deepEqual(got[key], gold[key], `${file.name} candidate ${i} ${key}`);
+      });
+      file.analysis.relations.forEach((gold: Record<string, unknown>, i: number) => {
+        const got = mine.relations![i] as unknown as Record<string, unknown>;
+        for (const key of fields) assert.deepEqual(got[key], gold[key], `${file.name} relation ${i} ${key}`);
+      });
+    }
+  });
+  it("keeps every span verbatim and reads direction from wording", () => {
+    const text = "인물A는 인물B에게 7만원을 송금했다. 인물A는 인물B를 때리지 않았다고 말했다. 인물B는 인물A에게서 5만 5천원을 받았다. 사원이 왔다.";
+    const result = inspectText(text, { referenceDate: "2026-11-19" });
+    for (const r of result.relations!) {
+      assert.equal(text.slice(r.sourceSpan.start, r.sourceSpan.end), r.quote);
+      assert.ok(r.quote.includes(r.actor) && r.quote.includes(r.action));
+    }
+    const [paid, denied, received] = result.relations!;
+    assert.deepEqual([paid.actor, paid.target, paid.amount, paid.kind], ["인물A", "인물B", "7만원", "payment"]);
+    assert.deepEqual([denied.polarity, denied.target], ["denied", "인물B"]);
+    assert.deepEqual([received.actor, received.target, received.amount], ["인물A", "인물B", "5만 5천원"]);
+    assert.equal(result.relations!.some((r) => r.amount === "사원"), false);
+  });
+  it("marks hearsay, plans and uncertainty", () => {
+    const result = inspectText("한수빈은 이서연이 돈을 돌려줬다는 이야기를 들었다. 이서연은 김민수에게 내일 자료를 보내겠다고 말했다.");
+    assert.equal(result.relations![0].polarity, "uncertain");
+    assert.equal(result.relations![0].target, null);
+    assert.equal(result.relations![1].polarity, "planned");
+  });
+  it("links transcript sentences to audio segments", () => {
+    const segments = [{ start: 0, end: 4.2, text: "김민수는 이서연에게 전화했다." }, { start: 4.2, end: 9, text: "이서연은 받지 않았다." }];
+    const text = segments.map((s) => s.text).join(" ");
+    const result = inspectText(text, { segments });
+    assert.deepEqual(result.candidates[1].audioRange, { start: 4.2, end: 9, approximate: true });
+  });
+});
+
+describe("softmax", () => {
+  it("learns a separable problem and survives serialisation", () => {
+    const rows = [
+      ["돈을 보냈다", "money"], ["계좌로 입금했다", "money"], ["현금을 줬다", "money"],
+      ["전화했다", "talk"], ["문자를 남겼다", "talk"], ["이야기를 나눴다", "talk"],
+    ];
+    const examples = rows.map(([text, label]) => ({ vector: vectorize([...text].map((c) => [c, 1] as [string, number]), 4096), label }));
+    const { model, trace } = trainSoftmax(examples, { dimension: 4096, epochs: 40 });
+    assert.ok(trace.at(-1)!.loss < trace[0].loss);
+    const restored = deserialize(JSON.parse(JSON.stringify(serialize(model))));
+    for (const example of examples) {
+      const p = predict(restored, example.vector);
+      assert.equal(restored.labels[p.indexOf(Math.max(...p))], example.label);
+    }
+  });
+  it("is deterministic", () => {
+    assert.deepEqual(featurize("김민수는 이서연에게 5만원을 송금했다."), featurize("김민수는 이서연에게 5만원을 송금했다."));
+  });
+  it("holds its measured accuracy on the held-out splits", () => {
+    const relation = json("../../../ai/data/relation-supervision.json").filter((r: { split: string }) => r.split === "test");
+    const right = relation.filter((r: { text: string; label: string }) => classifyRelation(r.text)[0].label === r.label).length;
+    assert.ok(right / relation.length >= 0.95, `relation ${right}/${relation.length}`);
+    const intents = json("../../../ai/data/interview-intents.json").test as Record<string, string[]>;
+    const pairs = Object.entries(intents).flatMap(([label, texts]) => texts.map((text) => [label, text]));
+    const correct = pairs.filter(([label, text]) => classifyIntent(text)[0].label === label).length;
+    assert.ok(correct / pairs.length >= 0.85, `intent ${correct}/${pairs.length}`);
+    const report = json("../../../ai/training/engine-run.json");
+    assert.deepEqual(report.runs.map((run: { name: string }) => run.name), ["event", "relation", "intent", "reply"]);
+    // The report is what the documentation quotes; it must describe the shipped weights.
+    for (const run of report.runs) {
+      assert.ok(run.crossValidation.folds === 5 && run.crossValidation.tried.length >= 6, run.name);
+      assert.ok(run.calibration.errorAfter <= run.calibration.errorBefore, run.name);
+    }
+  });
+});
+
+describe("retrieval and summarisation", () => {
+  it("ranks the matching document first", () => {
+    const index = buildIndex(["보증금을 돌려받지 못했다", "단체방에 사진을 올렸다", "회의실에서 소리를 질렀다"], (d) => d);
+    const hits = searchIndex(index, "보증금 반환");
+    assert.equal(hits[0].document, "보증금을 돌려받지 못했다");
+    assert.ok(hits[0].coverage > 0 && hits[0].coverage <= 1);
+    assert.deepEqual(searchIndex(index, "우주선"), []);
+  });
+  it("selects central sentences in their original order", () => {
+    const text = "김민수는 이서연에게 돈을 빌려줬다. 이서연은 김민수에게 돈을 갚겠다고 약속했다. 오늘 점심은 국수였다. 김민수는 이서연이 돈을 갚지 않았다고 말했다.";
+    const picked = summarize(text, 2).map((s) => s.text);
+    assert.equal(picked.length, 2);
+    assert.ok(!picked.includes("오늘 점심은 국수였다."));
+    const scores = rankSentences(["보증금 반환 약속", "보증금 반환 요청", "점심 국수 메뉴"]);
+    assert.ok(scores[0] > scores[2]);
+  });
+  it("finds curated statutes for an issue and never returns a conclusion", async () => {
+    const hits = await searchLegal("김민수는 이서연에게 5만원을 송금했다. 갚겠다고 했지만 돌려주지 않았다.");
+    assert.ok(hits.some((h) => h.citation.startsWith("형법 제347조")));
+    assert.ok(hits.every((h) => /아님/.test(h.description)));
+    const review = reviewLegal("김민수가 이서연에게 5만원을 송금했다.");
+    assert.equal(review.issues[0].checks[0].status, "mentioned");
+    assert.equal(review.issues[0].checks[1].status, "missing");
+    assert.equal(reviewLegal("도서관에서 공부했다.").issues.length, 0);
+    assert.equal(isLegalQuestion("방법을 알려 주세요"), false);
+    const reply = await legalAnswer("이 송금만으로 사기죄가 확정되나요?", "인물A는 인물B에게 7만원을 송금했다.");
+    assert.equal(reply.method, "legal-checklist");
+    assert.ok(reply.answer.includes("단정할 수 없습니다"));
+  });
+  it("indexes the articles themselves, not only their supplementary provisions", async () => {
+    const corpus = await loadLegalCorpus();
+    // Statutes saved one article per line carry their opening article, and say which entries are supplementary.
+    for (const law of ["근로기준법", "근로자퇴직급여보장법", "스토킹범죄의처벌등에관한법률", "정보통신망이용촉진및정보보호등에관한법률", "통신비밀보호법", "성폭력범죄의처벌등에관한특례법"]) {
+      const entries = corpus.filter((entry) => entry.title === law);
+      assert.ok(entries.some((entry) => entry.part === "main" && entry.citation.startsWith(`${law} 제1조(목적)`)), law);
+      assert.ok(entries.filter((entry) => entry.part === "main").length >= 20, law);
+      assert.ok(entries.every((entry) => (entry.part === "supplementary") === entry.citation.startsWith(`${law} 부칙`)), law);
+    }
+    // Each article the checklist names is found as that article.
+    const cited = (text: string) => reviewLegal(text, corpus).issues.flatMap((issue) => issue.references.map((reference) => reference.citation));
+    const work = cited("회사에서 석 달째 임금을 받지 못했다.");
+    assert.ok(work.some((citation) => citation.startsWith("근로기준법 제43조(임금 지급)")), work.join(" / "));
+    assert.ok(work.some((citation) => citation.startsWith("근로기준법 제76조의2(직장 내 괴롭힘의 금지)")), work.join(" / "));
+    const stalking = cited("헤어진 뒤에도 원치 않는 방문과 반복되는 연락이 이어졌다. 스토킹 같다.");
+    assert.ok(stalking.some((citation) => citation.startsWith("스토킹범죄의처벌등에관한법률 제2조(정의)")), stalking.join(" / "));
+    assert.ok(stalking.some((citation) => citation.startsWith("스토킹범죄의처벌등에관한법률 제18조(")), stalking.join(" / "));
+    assert.ok(cited("통화를 녹음해 두었다.").some((citation) => citation.startsWith("통신비밀보호법 제3조(")));
+    assert.ok(cited("단체방에 허위 사실을 유포해 명예훼손을 당했다.").some((citation) => citation.startsWith("정보통신망이용촉진및정보보호등에관한법률 제70조(")));
+    assert.ok(cited("임금을 받지 못했고 스토킹과 녹음, 명예훼손 문제도 있다.").every((citation) => !citation.includes("부칙")));
+    // And search returns the article for an everyday description of the issue.
+    const harassment = await searchLegal("팀장이 회의 때마다 폭언을 하고 업무에서 배제한다. 직장 내 괴롭힘 같다.");
+    assert.ok(harassment.some((hit) => hit.citation.startsWith("근로기준법 제76조의2")), harassment.map((hit) => hit.citation).join(" / "));
+    const followed = await searchLegal("헤어진 사람이 계속 전화하고 집 앞에서 기다린다. 스토킹 같다.");
+    assert.ok(followed.some((hit) => hit.citation.startsWith("스토킹범죄의처벌등에관한법률 제2조(정의)")), followed.map((hit) => hit.citation).join(" / "));
+  });
+});
+
+describe("grounded answers", () => {
+  const documents = [{
+    id: "a", name: "메모", date: "2026-11-19",
+    text: "2026년 11월 18일 오후 3시 20분 인물A는 인물B에게 7만원을 송금했다. 인물A는 인물B를 때리지 않았다고 말했다.",
+  }];
+  it("answers from the record and quotes it", () => {
+    const reply = answerQuestion("인물A가 보낸 금액이 얼마였나요?", documents);
+    assert.equal(reply.method, "extractive");
+    assert.ok(reply.answer.includes("7만원"));
+    assert.equal(reply.evidenceQuotes[0].text, "2026년 11월 18일 오후 3시 20분 인물A는 인물B에게 7만원을 송금했다.");
+    assert.ok(documents[0].text.includes(reply.evidenceQuotes[0].text));
+  });
+  it("orders a summary by time and labels denials", () => {
+    const reply = answerQuestion("지금까지의 일을 정리해 주세요", documents);
+    assert.equal(reply.method, "timeline");
+    assert.ok(reply.answer.includes("부인하는 진술"));
+  });
+  it("says so when the record has no answer", () => {
+    assert.equal(answerQuestion("점심 메뉴가 뭐였나요?", documents).method, "no-evidence");
+    assert.equal(answerQuestion("무엇이든", []).method, "no-evidence");
+  });
+  it("types questions and agrees particles", () => {
+    assert.equal(questionKind("얼마를 보냈죠?"), "amount");
+    assert.equal(questionKind("제가 더 확인할 부분이 있을까요?"), "gaps");
+    assert.equal(questionKind("무슨 일이 있었나요?"), "summary");
+    assert.equal(particle("이서연", "이/가"), "이");
+    assert.equal(particle("김민수", "이/가"), "가");
+    assert.equal(particle("인물A", "은/는"), "는");
+  });
+  it("builds a brief from confirmed records only", () => {
+    const analysed = documents.map((d) => ({ ...d, analysis: inspectText(d.text, { referenceDate: d.date }) }));
+    const brief = caseBrief({
+      title: "합성 사건",
+      events: [{ quote: analysed[0].analysis.candidates[0].quote, datetime: analysed[0].analysis.candidates[0].datetime, approximate: false }],
+      documents: analysed,
+    });
+    assert.equal(brief.timeline.length, 1);
+    assert.deepEqual(brief.people.map((p) => p.name), ["인물A", "인물B"]);
+    assert.ok(brief.gaps.some((g) => g.startsWith("서로 다른 진술")));
+  });
+});
+
+describe("dialogue", () => {
+  it("classifies turns", () => {
+    assert.equal(detectIntent("어제 그 사람에게 돈을 보냈어요"), "진술");
+    assert.equal(detectIntent("누가 송금했죠?"), "질문");
+    assert.equal(detectIntent("아니요, 사실은 5만 원이었어요"), "정정");
+  });
+  it("asks one new thing and never repeats a covered topic", async () => {
+    const first = await interviewTurn({ message: "11월 18일에 인물A가 인물B에게 7만 원을 보냈어요", referenceDate: "2026-11-29" });
+    assert.equal(first.intent, "진술");
+    assert.equal(first.inspection.candidates[0].datetime, "2026-11-18T00:00:00+09:00");
+    assert.ok(first.topic && first.topic !== "시점");
+    const second = await interviewTurn({
+      message: "그 뒤로 연락이 없었어요", referenceDate: "2026-11-29",
+      history: [{ text: "11월 18일에 인물A가 인물B에게 7만 원을 보냈어요", reply: first.answer }],
+      covered: ["시점", first.topic!],
+    });
+    assert.ok(second.topic !== first.topic && second.topic !== "시점");
+    const options = followUpOptions(first.inspection, ["시점", "인물 관계", "장소", "알게 된 경위", "자료", "이후 변화", "상담 목표"], "");
+    assert.deepEqual(options, []);
+  });
+  it("answers a question from earlier turns without filing it", async () => {
+    const reply = await interviewTurn({
+      message: "제가 말한 금액이 얼마였나요?", referenceDate: "2026-11-29",
+      history: [{ text: "11월 18일에 인물A가 인물B에게 7만 원을 보냈어요" }],
+    });
+    assert.equal(reply.intent, "질문");
+    assert.ok(reply.answer.includes("7만 원"));
+    assert.equal(reply.inspection.candidates.length, 0);
+  });
+  it("respects a wish to stop and never judges liability", async () => {
+    const pause = await interviewTurn({ message: "잘 모르겠어요", referenceDate: "2026-11-29" });
+    assert.equal(pause.inspection.candidates.length, 0);
+    assert.ok(pause.answer.startsWith("괜찮아요"));
+    const legal = await interviewTurn({ message: "이 송금만으로 사기죄가 되나요?", referenceDate: "2026-11-29", history: [{ text: "인물A가 인물B에게 7만 원을 보냈어요" }] });
+    assert.ok(legal.answer.includes("단정할 수 없습니다"));
+  });
+  it("restores structure from the reviewed context text", () => {
+    const parsed = parseInterviewContext("다시 묻지 않을 항목: 시점, 장소\n\n이 장면에서 확인한 원문: 인물A가 보냈다\n\n참고 자료 발췌\n계약서 내용\n\n사용자: 처음 말\n도우미 초안: 답변");
+    assert.deepEqual(parsed.covered, ["시점", "장소"]);
+    assert.deepEqual(parsed.confirmed, ["인물A가 보냈다"]);
+    assert.equal(parsed.source?.text, "계약서 내용");
+    assert.deepEqual(parsed.history, [{ text: "처음 말", reply: "답변" }]);
+  });
+});
+
+describe("grounding guard", () => {
+  const sources = ["2026년 11월 18일 오후 3시 20분 인물A는 인물B에게 7만원을 송금했다."];
+  it("reads Korean amounts", () => {
+    assert.equal(parseWon("7만원"), 70000);
+    assert.equal(parseWon("5만 5천원"), 55000);
+    assert.equal(parseWon("삼십만 원"), 300000);
+    assert.equal(parseWon("1억 2천만원"), 120000000);
+    assert.equal(parseWon("70,000원"), 70000);
+    assert.deepEqual([...amountsIn("사원이 7만 원을 냈다").keys()], [70000]);
+  });
+  it("accepts a faithful reply in different notation", () => {
+    const report = verifyGrounding("인물A가 인물B에게 70,000원을 보냈어요. ‘인물A는 인물B에게 7만원을 송금했다’고 적혀 있어요.", sources);
+    assert.equal(report.grounded, true);
+  });
+  it("reports invented quotes, amounts, dates and people", () => {
+    const report = verifyGrounding("인물A가 인물C에게 70만원을 11월 20일에 보냈어요. “인물A는 돈을 빼앗았다”고 해요.", sources);
+    assert.deepEqual(report.issues.map((i) => i.type).sort(), ["amount", "date", "name", "quote"]);
+    assert.ok(report.score < 0.5);
+  });
+  it("removes legal conclusions but keeps hedged statements", () => {
+    const guarded = guardAnswer("인물A가 7만원을 보냈어요. 이는 사기죄에 해당합니다.", sources);
+    assert.ok(!guarded.answer.includes("해당합니다"));
+    assert.equal(guarded.verification.removedLegalConclusions, 1);
+    const hedged = guardAnswer("사기죄에 해당하는지는 이 기록만으로 판단할 수 없습니다.", sources);
+    assert.equal(hedged.verification.removedLegalConclusions, 0);
+  });
+});
+
+describe("server-sent events", () => {
+  it("parses events split at arbitrary positions", () => {
+    const wire = encodeEvent("delta", { text: "안녕" }) + encodeEvent("result", "두 줄\n입니다") + ": comment\n\n";
+    for (const size of [1, 2, 3, 7, wire.length]) {
+      const events: Array<{ event: string; data: string }> = [];
+      const parser = createEventParser((e) => events.push(e));
+      for (let i = 0; i < wire.length; i += size) parser.push(wire.slice(i, i + size));
+      parser.end();
+      assert.deepEqual(events, [{ event: "delta", data: '{"text":"안녕"}' }, { event: "result", data: "두 줄\n입니다" }], "chunk " + size);
+    }
+  });
+  it("accepts CRLF line endings", () => {
+    const events: Array<{ event: string; data: string }> = [];
+    const parser = createEventParser((e) => events.push(e));
+    parser.push("event: a\r\ndata: 1\r");
+    parser.push("\n\r\n");
+    parser.end();
+    assert.deepEqual(events, [{ event: "a", data: "1" }]);
+  });
+});

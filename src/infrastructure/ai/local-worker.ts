@@ -72,6 +72,20 @@ function worker() {
   globals.eumlogWorker = state;
   return state;
 }
+function pythonPath() {
+  return (
+    process.env.LOCAL_PYTHON ??
+    path.join(process.cwd(), ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python")
+  );
+}
+/** Is the optional Python analyser reachable from this server at all? */
+export async function workerConfigured() {
+  if (process.env.FACTLINE_STORAGE_MODE === "blob") {
+    const { remoteWorkerRegistered } = await import("./remote-worker");
+    return remoteWorkerRegistered();
+  }
+  return existsSync(/* turbopackIgnore: true */ pythonPath());
+}
 export async function localAI<T>(
   task: string,
   payload: unknown = {},

@@ -6,6 +6,7 @@ import {
   caseTimeLabel,
   type CaseIndex,
 } from "../../domain/services/CaseIndex";
+import { relationLabel } from "../../domain/ai/labels";
 import { Button, Card, Field } from "./UI";
 
 const polarity = {
@@ -149,9 +150,11 @@ export function CaseIndexInspector({
           </blockquote>
           {row.relations.map((r) => (
             <p key={r.id} className="mt-2 text-sm leading-6 text-slate-700">
-              {polarity[r.polarity]} · {r.typeLabel} · {r.actor}
+              {polarity[r.polarity]} · {r.actor}
               {r.target ? (r.directed ? " → " : " ↔ ") + r.target : ""}
+              {" · " + relationLabel(r)}
               {r.amount ? " · " + r.amount : ""}
+              <span className="text-slate-500"> · {r.typeLabel}</span>
             </p>
           ))}
           {row.missing.length > 0 && (
