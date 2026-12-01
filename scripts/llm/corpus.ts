@@ -18,7 +18,7 @@
  * eight, and one topic in seven, is kept out of training and used only to
  * measure the model on wording it has not seen.
  */
-import supervision from "../../ai/data/chat-supervision.json";
+import { readFileSync } from "node:fs";
 import {
   CAUSES, FEELINGS, GIVEN_NAMES, GOOD_NEWS, INTENTS, MORE_ASKS, NAME_ASK, NAME_GREET, NAME_RECALL, NAME_TELL, NAME_UNKNOWN,
   OUTSIDE, STATEMENT_REPLIES, SURNAMES, TOLLS, TOOL_ASKS,
@@ -29,6 +29,13 @@ import { CLOSERS, EXHAUSTED, MORE_OFFER, OPENERS, type PassageKind } from "../..
 import type { Exchange, Prompt } from "../../src/domain/ai/llm/prompt";
 import { FOLLOW, KNOW, MORE, type Router } from "../../src/domain/ai/llm/router";
 import { addDays, dateLabel, parseDay, runTool } from "../../src/domain/ai/llm/tools";
+
+// Read when a script runs, not imported: ai/data is left out of the deployed app (.vercelignore), and the app's
+// type check covers every .ts file, this one included.
+const supervision = JSON.parse(readFileSync(new URL("../../ai/data/chat-supervision.json", import.meta.url), "utf8")) as {
+  relation: Record<string, string[]>;
+  event: Record<string, string[]>;
+};
 
 /** "all" uses every pattern and topic; it is only for the short final pass after the model has been measured. */
 export type Split = "train" | "valid" | "all";
@@ -285,7 +292,7 @@ function noise(text: string, random: Random) {
 }
 
 const STATEMENTS = partition(
-  [...Object.values(supervision.relation as Record<string, string[]>), ...Object.values(supervision.event as Record<string, string[]>)].flat(),
+  [...Object.values(supervision.relation), ...Object.values(supervision.event)].flat(),
 );
 
 function randomName(random: Random) {
