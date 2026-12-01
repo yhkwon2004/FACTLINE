@@ -41,3 +41,7 @@ public/device-speech.js
 public/onnx/
 public/ocr/
 public/pdf.worker.min.mjs
+
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md

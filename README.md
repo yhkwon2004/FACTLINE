@@ -6,6 +6,8 @@
 
 [출시 기획 · 첫 상담을 준비하는 당사자와 상담기관](docs/launch-plan.md)
 
+[Claude Code로 이어서 개발하기](README-LOCAL.md#claude-code에서-이어서-개발하기)
+
 ## 2분 시연 · 가상 행사 정산 기록
 
 행사를 함께 준비한 네 사람이 계약, 송금, 통화와 반환 여부에 관해 남긴 **가상의 기록 4개**입니다. 시연 페이지는 이 문장들을 실제 분석기로 처리해 저장한 결과를 엽니다. 편집을 연습할 수 있고 새로고침하면 처음 배치로 돌아갑니다. [시연 원문 및 분석 결과](public/demo/scenario.json) · [생성 코드](ai/generate_demo.py) · [개수와 해시](ai/training/demo-run.json)
