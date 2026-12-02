@@ -128,6 +128,14 @@ vercel env ls
 vercel --prod
 ```
 
+`main`에 병합하면 Git에 연결된 Vercel 프로젝트(`maze-factline`)가 자동으로 배포합니다. 문서에 적힌 공개 주소 `eumlog-evidence.vercel.app`은 다른 프로젝트라 위의 `vercel --prod`로 따로 배포해야 바뀝니다.
+
+### 배포 보안
+
+- **응답 헤더.** `next.config.ts`가 모든 응답에 붙입니다. 다른 사이트가 앱을 프레임에 넣지 못하게 하고(`frame-ancestors 'self'`, `X-Frame-Options`), 응답 형식을 추측하지 못하게 하며(`nosniff`), 쓰지 않는 기기 기능(카메라·위치 등)을 끕니다. 마이크는 음성 기록에 쓰므로 허용합니다. 어떤 스크립트를 실행할지 제한하는 정책은 아직 없습니다. 요청마다 nonce를 넣어야 하고 Google 로그인과 기기 모델에서 먼저 시험해야 합니다.
+- **로그인·가입 시도.** 한 계정에 여덟 번까지, 그 뒤에는 2분에 한 번만 받습니다. 한 주소에서는 서른 번까지, 그 뒤에는 1분에 세 번입니다(`src/infrastructure/security/AttemptLimits.ts`).
+- **요청 한도는 함수 인스턴스마다 따로 셉니다.** 로그인 시도와 `/api/ai`·`/api/private`의 한도는 프로세스 메모리에 있습니다. Vercel은 동시에 온 요청을 여러 인스턴스에 나누므로, 한 클라이언트가 한 인스턴스로 보내는 요청은 막지만 동시에 여러 개를 보내면 한도를 넘겨 처리됩니다(배포본에서 동시 요청 30건이 모두 처리되는 것을 확인했습니다). 이를 막으려면 Vercel 대시보드의 Firewall에서 `/api/` 경로에 요청 수 제한 규칙을 두세요. 이 저장소의 코드로는 설정할 수 없습니다.
+
 Vercel 함수에는 Python 가중치를 넣지 않습니다. 분석은 브라우저의 내장 엔진이 맡으므로 연결 PC 없이도 서비스가 동작하며, 연결 PC는 답변 작성에 Qwen을 쓰고 싶을 때만 필요합니다. 기존 환경의 `.env.local`이나 운영 키는 덮어쓰지 마세요. 제공된 인증 설정 예시에는 실키가 없습니다. [Google ID 토큰 검증](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
 
 ## 검사

@@ -3,11 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createContainer } from "../../../../infrastructure/di/container";
 import { jsonError, parseRequestBody, redirectToPath, setSessionCookie } from "../../_utils";
 import { AuthNavigationPolicy } from "../../../../application/services/AuthNavigationPolicy";
+import { TooManyAttempts, attemptLimits, clientAddressOf } from "../../../../infrastructure/security/AttemptLimits";
 
 export async function POST(request: NextRequest) {
   try {
     if(!passwordLoginEnabled()) throw new Error("Google 로그인으로 계속해 주세요.");
     const body = await parseRequestBody(request);
+    attemptLimits.count("register", String(body.email ?? ""), clientAddressOf(request.headers));
     const { user, token } = await createContainer().authService.register({
       email: String(body.email),
       name: String(body.name),
@@ -20,6 +22,6 @@ export async function POST(request: NextRequest) {
     setSessionCookie(response, token);
     return response;
   } catch (error) {
-    return jsonError(error);
+    return jsonError(error, error instanceof TooManyAttempts ? 429 : 400);
   }
 }
