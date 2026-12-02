@@ -12,7 +12,7 @@ import { compose, decompose, matchStem } from "./hangul";
 import { inspectText } from "./inspect";
 import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
 import { isLegalQuestion, legalAnswer, loadLegalCorpus, reviewLegal, searchLegal } from "./legal";
-import { matchVerb } from "./lexicon";
+import { conceptCounts, matchVerb } from "./lexicon";
 import { findMentions, looksLikeName, suggestNames } from "./mentions";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
 import { createEventParser, encodeEvent } from "./sse";
@@ -41,6 +41,14 @@ describe("hangul", () => {
     assert.equal(matchVerb("친구", "치"), false);
     assert.equal(matchVerb("치료를", "치"), false);
     assert.equal(matchVerb("밀었다", "밀"), true);
+  });
+  it("does not read a place as the job title it happens to contain", () => {
+    const concepts = (eojeol: string, stem = eojeol) => [...conceptCounts([eojeol], [stem]).keys()];
+    for (const place of ["주차장", "세차장", "공사장"]) assert.deepEqual(concepts(place + "에서", place), [], place);
+    assert.deepEqual(concepts("차장님이", "차장님"), ["work"]);
+    assert.deepEqual(concepts("사장님", "사장님"), ["work"]);
+    // A real title next to such a place still counts.
+    assert.deepEqual(concepts("주차장관리자가", "주차장관리자"), ["work"]);
   });
 });
 

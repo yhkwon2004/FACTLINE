@@ -24,6 +24,8 @@ type Entry = {
   n?: string;
   /** Verb and adjective stems, matched at the start of an eojeol in any conjugation. */
   v?: string;
+  /** Longer words that only happen to contain one of the nouns (주차장 is a place, not a 차장); they do not count. */
+  not?: string;
 };
 
 const words = (value?: string) => (value ? value.split(/\s+/).filter(Boolean) : []);
@@ -85,6 +87,7 @@ const SOURCE: Record<Concept, Entry> = {
   work: {
     n: "회사 직장 입사 퇴사 고용 채용 직원 동료 상사 부하 팀장 사장 대표 사업 업무 근무 거래처 가게 매장 운영 알바 아르바이트 근로 출근 퇴근 해고 동업 파트너 소속 부서 인턴 점장 매니저 사원 대리 과장 부장 차장 이사 고용주 근로자 사업주 원장 관리자 동기 선임 후임 수습 프리랜서 하청 원청",
     v: "일하 근무하 입사하 퇴사하 고용하 채용하 해고하 운영하 동업하 출근하 퇴근하 맡",
+    not: "주차장 세차장 폐차장 승차장 하차장 공사장 백사장 모래사장",
   },
   contract: { n: "계약 계약서 약정 합의 합의서 각서 서명 날인 도장 조건 위약 해지 파기 갱신", v: "맺 체결하 약속하 합의하 서명하 계약하 해지하 파기하" },
   emotion: {
@@ -138,9 +141,9 @@ export const CONCEPT_GROUP: Record<Concept, string | null> = {
   question: "inquiry", correction: "revision", summary: "inquiry",
 };
 
-type Compiled = { concept: Concept; nouns: string[]; verbs: string[] };
+type Compiled = { concept: Concept; nouns: string[]; verbs: string[]; not: string[] };
 const COMPILED: Compiled[] = (Object.entries(SOURCE) as [Concept, Entry][]).map(
-  ([concept, entry]) => ({ concept, nouns: words(entry.n), verbs: words(entry.v) }),
+  ([concept, entry]) => ({ concept, nouns: words(entry.n), verbs: words(entry.v), not: words(entry.not) }),
 );
 
 /** Syllables that can open a verbal ending after a stem. */
@@ -184,8 +187,10 @@ export function conceptCounts(eojeols: string[], stems: string[]) {
     const eojeol = eojeols[i];
     const stem = stems[i] ?? eojeol;
     for (const entry of COMPILED) {
+      // Nouns are looked for in what is left of the word once a longer, unrelated word is taken out.
+      const rest = entry.not.reduce((word, other) => word.replaceAll(other, " "), eojeol);
       const hit =
-        entry.nouns.some((noun) => matchNoun(stem, eojeol, noun)) ||
+        entry.nouns.some((noun) => matchNoun(stem, rest, noun)) ||
         entry.verbs.some((verb) => matchVerb(eojeol, verb));
       if (hit) counts.set(entry.concept, (counts.get(entry.concept) ?? 0) + 1);
     }
