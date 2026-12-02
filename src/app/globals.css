@@ -956,7 +956,8 @@ button {
 .diagram-toolset button:disabled,.diagram-editor button:disabled{opacity:.4;cursor:not-allowed}
 .diagram-toolset .diagram-ai{color:#356b55;margin-left:6px;background:#eef4ed;font-weight:650}
 .diagram-body{display:grid;grid-template-columns:minmax(0,1fr) 232px;min-height:0}
-.is-fullscreen .diagram-body{flex:1}
+/* The row is as tall as the screen allows, not as tall as the side panel: the canvas keeps the whole map in view and the panel scrolls. */
+.is-fullscreen .diagram-body{flex:1;grid-template-rows:minmax(0,1fr)}
 .diagram-stage-wrap{min-width:0;display:flex;flex-direction:column}
 .diagram-stage{position:relative;height:620px;min-height:400px;background:#fcfcf9;overflow:hidden;isolation:isolate}
 .is-fullscreen .diagram-stage{height:100%;flex:1}
