@@ -128,7 +128,7 @@ vercel env ls
 vercel --prod
 ```
 
-`main`에 병합하면 Git에 연결된 Vercel 프로젝트(`maze-factline`)가 자동으로 배포합니다. 문서에 적힌 공개 주소 `eumlog-evidence.vercel.app`은 다른 프로젝트라 위의 `vercel --prod`로 따로 배포해야 바뀝니다.
+`main`에 병합하면 Git에 연결된 Vercel 프로젝트(`maze-factline`)가 자동으로 배포합니다. 문서에 적힌 공개 주소 `eumlog-evidence.vercel.app`은 다른 프로젝트라 따로 배포해야 바뀝니다. 위의 `vercel --prod`로 올리거나, Vercel API에서 이 저장소의 커밋을 지정해 그 프로젝트의 운영으로 배포합니다.
 
 ### 배포 보안
 
