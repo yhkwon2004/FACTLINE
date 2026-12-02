@@ -1,11 +1,14 @@
 import { relationLabel } from "../ai/labels";
 import { participantName } from "../ai/mentions";
 export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;action:string;kind:string;typeLabel:string;score:number;polarity:"reported"|"denied"|"uncertain"|"planned";directed:boolean;amount:string|null;quote:string;sourceSpan:{start:number;end:number};mentions:Array<{text:string;kind:string;ambiguous:boolean}>;model:string};
-export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string};
+export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string;/** The user: the first person of records the user wrote. */self?:boolean};
 export type RelationshipEdge={id:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
 export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number};
 type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;audioRange?:{start:number;end:number}};
-type Input={id:string;name:string;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
+type Input={id:string;name:string;/** The user's own account (a text record from the conversation), so its "저" and "나" are the user. */own?:boolean;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
+/** The one card every first-person word of the user's own records points to. */
+export const SELF_ID="person:나";
+const FIRST_PERSON=/^(?:나|저|제|내|본인)$/;
 type Fact={id:string;title:string;rawStatement:string;actor?:string|null;evidenceIds:string[];candidateId?:string};
 const koreanTime = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Seoul", dateStyle:"short", timeStyle:"short"});
 function statementTime(candidate?: GraphCandidate) {
@@ -36,15 +39,18 @@ export const participantId=(label:string,kind:"person"|"organization",fileId:str
  kind+":"+label.normalize("NFC").trim()+(ambiguous?":"+fileId:"");
 export function relationshipGraph(files:Input[],facts:Fact[]):RelationshipMap {
  const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[];let total=0;
- function entity(label:string,kind:"person"|"organization",fileId:string,ambiguous=false){const id=participantId(label,kind,fileId,ambiguous);const existing=nodes.get(id);if(existing){if(!existing.evidenceIds.includes(fileId))existing.evidenceIds.push(fileId);}else nodes.set(id,{id,label,kind,evidenceIds:[fileId],ambiguous});return id;}
+ function entity(label:string,kind:"person"|"organization",fileId:string,ambiguous=false,own=false){
+  // "저를 밀쳤어요", "제가 말했어요", "나는 들었다": in the user's own record these are one person, the user.
+  if(own&&kind==="person"&&FIRST_PERSON.test(label.trim())){const existing=nodes.get(SELF_ID);if(existing){if(!existing.evidenceIds.includes(fileId))existing.evidenceIds.push(fileId);}else nodes.set(SELF_ID,{id:SELF_ID,label:"나",kind:"person",evidenceIds:[fileId],self:true});return SELF_ID;}
+  const id=participantId(label,kind,fileId,ambiguous);const existing=nodes.get(id);if(existing){if(!existing.evidenceIds.includes(fileId))existing.evidenceIds.push(fileId);}else nodes.set(id,{id,label,kind,evidenceIds:[fileId],ambiguous});return id;}
  for(const file of files.slice(0,12)) {
   for(const stored of file.analysis?.relations??[]) {
    const relation=repairRelation(stored);
    if(!relation)continue;
    if(!relation.actor || !relation.quote.includes(relation.actor) || (relation.target && !relation.quote.includes(relation.target)) || !relation.quote.includes(relation.action))continue;
    total++;if(edges.length>=36)continue;
-   const source=entity(relation.actor,relation.actorKind,file.id,relation.actorAmbiguous);
-   const target=relation.target?entity(relation.target,relation.targetKind??"person",file.id,relation.targetAmbiguous):"action:"+file.id+":"+relation.id;
+   const source=entity(relation.actor,relation.actorKind,file.id,relation.actorAmbiguous,file.own);
+   const target=relation.target?entity(relation.target,relation.targetKind??"person",file.id,relation.targetAmbiguous,file.own):"action:"+file.id+":"+relation.id;
    const label=relationLabel(relation);
    if(!relation.target)nodes.set(target,{id:target,label,kind:"action",evidenceIds:[file.id],quote:relation.quote});
    if(source===target)continue;

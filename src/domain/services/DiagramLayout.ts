@@ -1,12 +1,13 @@
 import model from "./layout-ranker.json";
 import coordinates from "./layout-generator.json";
 import {structureDocument} from "./StructureLayout";
-import type {DiagramDocument} from "./DiagramDocument";
+import type {DiagramDocument,DiagramRelation,DiagramRole,DiagramSilhouette} from "./DiagramDocument";
+import {relationInfo,relationOf,roleInfo} from "./DiagramRoles";
 import type {RelationshipMap,RelationshipEdge} from "./RelationshipGraph";
 export type Point={x:number;y:number};
-export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;groupId?:string|null};
-export type BoardEdge=RelationshipEdge&{label:string;detail:string;color:string;manual:boolean;dashed:boolean;route:"elbow"|"straight"};
-export const boardPalette={mint:{fill:"#eaf3ef",stroke:"#3d7d69"},slate:{fill:"#f0f1f3",stroke:"#718095"},blue:{fill:"#edf2fb",stroke:"#5379a7"},rose:{fill:"#fbefed",stroke:"#b95c58"},amber:{fill:"#fff7df",stroke:"#bb8b45"},violet:{fill:"#f2eef8",stroke:"#8974ac"}};
+export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;/** A photo the user put on the card. */portrait?:string|null;role?:DiagramRole;silhouette:DiagramSilhouette;groupId?:string|null};
+export type BoardEdge=RelationshipEdge&{label:string;detail:string;color:string;manual:boolean;dashed:boolean;route:"elbow"|"straight";/** What kind of tie the line shows; its colour follows from it. */relation:DiagramRelation};
+export const boardPalette={mint:{fill:"#eaf3ef",stroke:"#3d7d69"},slate:{fill:"#f0f1f3",stroke:"#718095"},blue:{fill:"#edf2fb",stroke:"#5379a7"},rose:{fill:"#fbefed",stroke:"#b95c58"},amber:{fill:"#fff7df",stroke:"#bb8b45"},violet:{fill:"#f2eef8",stroke:"#8974ac"},teal:{fill:"#e6f4f5",stroke:"#3c8791"},orange:{fill:"#fdeee2",stroke:"#c2703a"}};
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 function orientation(a:Point,b:Point,c:Point){return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
 export function layoutFeatures(points:Point[],edges:Array<[number,number]>):number[]{
@@ -71,14 +72,22 @@ export function proposeLayouts(nodes:Array<{id:string}>,edges:Array<{source:stri
  return layouts.sort((a,b)=>Number(a.features[0]>0)-Number(b.features[0]>0)||b.score-a.score);
 }
 export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
- const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,manual:true}))];
+ const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,self:n.self,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,self:false,manual:true}))];
  const rawEdges=[...graph.edges,...document.manualEdges.map(e=>({id:e.id,source:e.source,target:e.target,action:e.label,kind:"manual",amount:null,polarity:"reported" as const,directed:e.directed,confirmed:false,quote:"",evidenceId:null,candidateId:null,score:0}))];
  const visible=rawNodes.filter(n=>!document.nodes[n.id]?.hidden),visibleIds=new Set(visible.map(n=>n.id)),rawLinks=rawEdges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target)&&!document.edges[e.id]?.hidden);
  const suggested=visible.some(n=>!document.nodes[n.id])?proposeLayouts(visible,rawLinks)[0]?.positions??{}:{};
- const nodes:BoardNode[]=visible.map(n=>{const patch=document.nodes[n.id];return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":""),kind:patch?.shape??n.kind,color:patch?.color??(n.kind==="organization"?"blue":n.kind==="note"?"amber":"mint"),manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
+ const nodes:BoardNode[]=visible.map(n=>{const patch=document.nodes[n.id],kind=patch?.shape??n.kind;
+  // The first person of the user's own records is "나"; every other role is the user's to choose.
+  const role=patch?.role??(n.self?"me" as const:undefined),info=role?roleInfo[role]:undefined;
+  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":""),kind,color:patch?.color??info?.color??(n.kind==="organization"?"blue":n.kind==="note"?"amber":"mint"),manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
  // Keep saved positions fixed while new evidence nodes find an unoccupied nearby slot.
  const placed=nodes.filter(n=>document.nodes[n.id]);for(const n of nodes.filter(n=>!document.nodes[n.id])){let tries=0;while(placed.some(p=>Math.abs(p.x-n.x)<210&&Math.abs(p.y-n.y)<230)&&tries++<180){n.x+=260;if(tries%4===0){n.x-=1040;n.y+=260;}}placed.push(n);}
- const edges:BoardEdge[]=rawLinks.map(e=>{const p=document.edges[e.id];return {...e,label:p?.label??("label" in e&&e.label?e.label:e.action),detail:p?.detail??[e.amount,"when" in e?e.when:undefined].filter(Boolean).join(" · "),color:p?.color??(e.polarity==="denied"?"rose":e.kind==="payment"?"amber":e.kind==="family"?"violet":"slate"),manual:e.kind==="manual",dashed:p?.dashed??(!e.confirmed||e.polarity!=="reported"),route:p?.route??"elbow"};});
+ const roles=new Map(nodes.map(n=>[n.id,n.role]));
+ const edges:BoardEdge[]=rawLinks.map(e=>{const p=document.edges[e.id],manual=e.kind==="manual";
+  // A line drawn by hand from "나" to a card with a role takes that role's colour until a kind is chosen for it.
+  const from=roles.get(e.source),to=roles.get(e.target),tied=manual&&!p?.relation?(from==="me"?to:to==="me"?from:undefined):undefined;
+  const relation=p?.relation??(manual?"other":relationOf(e.kind));
+  return {...e,label:p?.label??("label" in e&&e.label?e.label:e.action),detail:p?.detail??[e.amount,"when" in e?e.when:undefined].filter(Boolean).join(" · "),relation,color:p?.color??(tied&&tied!=="me"?roleInfo[tied].color:relationInfo[relation].color),manual,dashed:p?.dashed??(!e.confirmed||e.polarity!=="reported"),route:p?.route??"elbow"};});
  return {nodes,edges};
 }
 export function arrangeDiagram(graph:RelationshipMap, document:DiagramDocument):DiagramDocument {

@@ -7,7 +7,7 @@
 ## 기능을 찾을 곳
 
 - **대화** — `src/presentation/components/CaseConversation.tsx`가 기기에서 대화 관리자 `src/domain/ai/interview.ts`를 호출한다. 기록 흐름(글 기록 → 자료 연결 → 빈칸 채우기)은 대화 관리자와 `src/domain/ai/nn`의 문장 모델이, 질문·인사·감정 같은 그 밖의 말은 `src/domain/ai/llm`의 자체 대화 모델이 답한다. 대화 모델의 구조·학습·평가는 [docs/llm.md](docs/llm.md)에 있다. `ai/interview.py`(E5·Qwen)는 선택 사항인 연결 PC 분석기의 경로다.
-- **사건 기록** — `src/domain/services/DeviceWorkspaceState.ts`가 기기 보관함의 확인 상태와 장면을 관리한다. `CaseIndex.ts`가 인물 × 시점 × 장면, 인용 위치, 녹음 구간을 타임라인·관계도·보고서에 연결한다. AI 초안과 사용자가 확인한 원문을 구분한다.
+- **사건 기록** — `src/domain/services/DeviceWorkspaceState.ts`가 기기 보관함의 확인 상태와 장면을 관리한다. `CaseIndex.ts`가 인물 × 시점 × 장면, 인용 위치, 녹음 구간을 타임라인·관계도·보고서에 연결한다. AI 초안과 사용자가 확인한 원문을 구분한다. 기록의 문장은 바꿔 쓰지 않는다: `src/domain/ai/sixw.ts`가 문장 속 표현 그대로 육하원칙으로 나누고, `src/domain/ai/labels.ts`가 관계도 선에 문장의 표현을 그대로 싣는다. 관계도의 역할·관계 색·‘나’ 중심 배치는 `src/domain/services/DiagramRoles.ts`에 있고, 역할은 사용자가 고른 표시일 뿐 책임을 판단하지 않는다.
 - **녹음과 원본** — `VoiceRecorder.tsx`에서 직접 시작한 세션을 기기에 저장한다. `src/infrastructure/ai/browser-media.ts`는 기기 내 전사를 담당한다. 개발 테스트에는 `public/demo/`의 합성 사건과 `ai/fixtures/`의 합성 음성을 사용한다. 실제 상담 자료·계정 키를 프롬프트, 로그, 커밋에 담지 않는다.
 - **배포** — Vercel은 웹 앱을 제공한다. 내장 엔진과 대화 모델은 브라우저에서 실행되고, 같은 대화 모델을 서버에서 실행하는 경로(`src/app/api/ai/llm`)가 있다. 연결된 분석 PC는 선택 사항이다. Claude Code는 이 저장소를 다루는 개발 도구다. 앱 안의 상담은 자체 모델 경로를 사용하며 외부 AI API를 쓰지 않는다.
 

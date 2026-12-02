@@ -1191,6 +1191,9 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                 imageEvidence={item.evidence
                   .filter((e) => e.type.startsWith("image/"))
                   .map((e) => ({ id: e.id, name: e.name }))}
+                materials={item.evidence
+                  .filter((e) => !isChatRecord(item, e))
+                  .map((e) => ({ id: e.id, name: e.name }))}
               /></div>
             </>
           )}

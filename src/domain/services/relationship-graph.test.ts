@@ -32,3 +32,22 @@ assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
   assert.equal(repairRelation(relation),relation);
   console.log("PASS names an earlier analysis got wrong are repaired where the map reads them");
 }
+
+// The first person of the user's own record is one card, "나"; in someone else's text it stays an unidentified name.
+{
+  const said=(id:string,actor:string,target:string|null,quote:string,action:string):SourceRelation=>({...relation,id,candidateId:id,actor,target,actorAmbiguous:/^(?:저|제|나)$/.test(actor),targetAmbiguous:!!target&&/^(?:저|제|나)$/.test(target),action,kind:"other",amount:null,quote});
+  const relations=[
+    said("0","박지훈","저","박지훈이 집 앞에서 저를 밀쳤어요.","밀쳤어요"),
+    said("1","제","이서연","제가 이서연한테 그 일을 말했어요.","말했어요"),
+    said("2","나","김민수","나는 김민수에게 30만 원을 빌려줬다.","빌려줬다"),
+  ];
+  const own=relationshipGraph([{id:"own",name:"글 기록",own:true,analysis:{relations}}],[]);
+  const me=own.nodes.filter(node=>node.self);
+  assert.deepEqual(me.map(node=>[node.id,node.label]),[["person:나","나"]]);
+  assert.equal(own.nodes.length,4);
+  assert.equal(own.edges.filter(edge=>edge.source==="person:나"||edge.target==="person:나").length,3);
+  const other=relationshipGraph([{id:"chat",name:"대화 내보내기",analysis:{relations}}],[]);
+  assert.equal(other.nodes.some(node=>node.self),false);
+  assert.equal(other.nodes.filter(node=>["저","제","나"].includes(node.label)).length,3);
+  console.log("PASS the user's own first person is one card; another writer's is not taken for the user");
+}
