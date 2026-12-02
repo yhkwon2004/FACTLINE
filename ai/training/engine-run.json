@@ -8,6 +8,7 @@
     "ai/data/interview-intents.json": "48d833494e639bb6cd2c1f2b239b627748e179c08a52e146825641d0af0f6264",
     "ai/data/chat-supervision.json": "69849b94c43a44de32495cc1773fd9153fa0a1fd524c0078cd03e60a1b3de5b1",
     "ai/data/chat-eval.json": "2adccfba804d56a2b4f683a1782b01af2d932aab191c5e6b98be2fbeaf19f2cc",
+    "ai/data/backdrop-eval.json": "e79485508865100c19fa61adce04acc443bc31d06ad3a7615139c3ebb7626e72",
     "ai/data/reply-acts.json": "0fc9460d6346cc0308acd7ab95605d3c7371943ec591f920dd11691bfcd35bba",
     "ai/data/corpus.json": "d5fdcb9fea3757250bfab5c842fa5904842ab1fc4c75770fe2ee74b719bf1270"
   },
@@ -412,7 +413,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 5.2
+      "seconds": 5.17
     },
     {
       "name": "relation",
@@ -634,6 +635,111 @@
           ]
         ]
       },
+      "backdrop": {
+        "note": "Sentences in which a workplace or school is only where it happened or how the people know each other. Written before the training sentences on the same theme and used for no choice.",
+        "examples": 58,
+        "accuracy": 0.896551724137931,
+        "interval95": [
+          0.7921,
+          0.9517
+        ],
+        "calibrationError": 0.0481,
+        "perClass": {
+          "communication": {
+            "examples": 8,
+            "correct": 8
+          },
+          "family": {
+            "examples": 0,
+            "correct": 0
+          },
+          "other": {
+            "examples": 0,
+            "correct": 0
+          },
+          "payment": {
+            "examples": 8,
+            "correct": 8
+          },
+          "threat": {
+            "examples": 14,
+            "correct": 10
+          },
+          "violence": {
+            "examples": 14,
+            "correct": 12
+          },
+          "work": {
+            "examples": 14,
+            "correct": 14
+          }
+        },
+        "confusionMatrix": [
+          [
+            8,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            10,
+            0,
+            3
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            12,
+            2
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            14
+          ]
+        ]
+      },
       "crossValidation": {
         "folds": 5,
         "grouping": "one phrasing with all its variants",
@@ -791,7 +897,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 8
+      "seconds": 8.31
     },
     {
       "name": "intent",
@@ -1032,7 +1138,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.61
+      "seconds": 0.64
     },
     {
       "name": "reply",
@@ -1388,7 +1494,7 @@
           "trainAccuracy": 0.9898
         }
       ],
-      "seconds": 1.07,
+      "seconds": 1.14,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",

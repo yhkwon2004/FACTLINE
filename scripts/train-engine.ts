@@ -52,6 +52,9 @@ writeFileSync(
 //    - Two evaluation sets are scored once, after everything is fixed: the
 //      original held-out phrasings, and conversational sentences written
 //      before the training sentences and never used for any choice.
+//    - The relation classifier is also scored on sentences in which a
+//      workplace or school is only the backdrop of what happened
+//      (backdrop-eval.json), fixed the same way.
 const { featurize, featurizeReply, FEATURE_DIMENSION } = await import("../src/domain/ai/features");
 const { trainSoftmax, predict, logits, serialize, withTemperature, mulberry32 } = await import("../src/domain/ai/softmax");
 const { styleVariants } = await import("../src/domain/ai/style");
@@ -152,7 +155,9 @@ function score(model: SoftmaxModel, rows: Array<{ text: string; label: string }>
   };
 }
 
-function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Setting[]) {
+const labelled = (set: Record<string, string[]>) => Object.entries(set).flatMap(([label, texts]) => texts.map((text) => ({ text, label })));
+
+function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Setting[], backdrop?: Record<string, string[]>) {
   const started = performance.now();
   const originals = all.filter((r) => r.split === "train" && !r.variant);
   const withVariants = all.filter((r) => r.split === "train");
@@ -208,7 +213,8 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
   const { model: raw, trace } = fitModel(pool(chosen.setting), chosen.setting);
   const model = withTemperature(raw, temperature);
   const heldOut = score(model, test);
-  const conversational = score(model, Object.entries(chat).flatMap(([label, texts]) => texts.map((text) => ({ text, label }))));
+  const conversational = score(model, labelled(chat));
+  const behind = backdrop ? score(model, labelled(backdrop)) : null;
   const serialized = serialize(model);
   const body = JSON.stringify(serialized);
   writeFileSync(path.join(models, name + ".json"), body);
@@ -232,6 +238,13 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
       examples: conversational.examples, accuracy: conversational.accuracy, interval95: conversational.interval95,
       calibrationError: conversational.calibrationError, perClass: conversational.perClass, confusionMatrix: conversational.confusionMatrix,
     },
+    ...(behind && {
+      backdrop: {
+        note: "Sentences in which a workplace or school is only where it happened or how the people know each other. Written before the training sentences on the same theme and used for no choice.",
+        examples: behind.examples, accuracy: behind.accuracy, interval95: behind.interval95,
+        calibrationError: behind.calibrationError, perClass: behind.perClass, confusionMatrix: behind.confusionMatrix,
+      },
+    }),
     crossValidation: {
       folds: K, grouping: "one phrasing with all its variants",
       accuracy: +chosen.mean.toFixed(4), deviation: +chosen.deviation.toFixed(4), loss: +chosen.loss.toFixed(4),
@@ -252,6 +265,7 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
 
 const chatTraining = read("ai/data/chat-supervision.json");
 const chatEvaluation = read("ai/data/chat-eval.json");
+const backdropEvaluation = read("ai/data/backdrop-eval.json");
 const chatRows = (task: "event" | "relation" | "intent"): Row[] =>
   Object.entries(chatTraining[task] as Record<string, string[]>).flatMap(([label, texts]) =>
     texts.map((text, i) => ({ text, label, split: "train" as const, group: `chat:${label}:${i}` })),
@@ -303,7 +317,7 @@ const gridOf = (augment: boolean[]) =>
   augment.flatMap((a) => [1e-4, 3e-4, 1e-3].flatMap((l2) => [30, 60].map((epochs) => ({ epochs, learningRate: 0.5, l2, augment: a }))));
 const fitted = [
   fit("event", eventRows, chatEvaluation.event, gridOf([false, true])),
-  fit("relation", relationRows, chatEvaluation.relation, gridOf([false, true])),
+  fit("relation", relationRows, chatEvaluation.relation, gridOf([false, true]), backdropEvaluation.relation),
   fit("intent", intentRows, chatEvaluation.intent, gridOf([false])),
   using(featurizeReply, () => fit("reply", replyRows, {}, gridOf([false]))),
 ];
@@ -350,7 +364,7 @@ const report = {
   description:
     "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   data: Object.fromEntries(
-    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
+    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/backdrop-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
       .map((file) => [file, sha(readFileSync(path.join(root, file)))]),
   ),
   commonStems: stems.length,
@@ -366,9 +380,10 @@ writeFileSync(
     version: report.version,
     commonStems: report.commonStems,
     limitation: report.limitation,
-    runs: runs.map(({ name, trainingExamples, heldOutExamples, accuracy, labels, perClass, activeFeatures, bytes, sha256, conversational, crossValidation, calibration }) => ({
+    runs: runs.map(({ name, trainingExamples, heldOutExamples, accuracy, labels, perClass, activeFeatures, bytes, sha256, conversational, backdrop, crossValidation, calibration }) => ({
       name, trainingExamples, heldOutExamples, accuracy, labels, perClass, activeFeatures, bytes, sha256,
       conversationalExamples: conversational.examples, conversationalAccuracy: conversational.accuracy,
+      ...(backdrop && { backdropExamples: backdrop.examples, backdropAccuracy: backdrop.accuracy }),
       crossValidatedAccuracy: crossValidation.accuracy, temperature: calibration.temperature,
     })),
   }),
@@ -379,5 +394,8 @@ for (const run of runs)
   console.log(
     `${run.name}: ${run.trainingExamples} train (+variants ${run.trainingExamplesWithVariants}) · CV ${percent(run.crossValidation.accuracy)} ±${(run.crossValidation.deviation * 100).toFixed(1)} · held-out ${percent(run.accuracy)} (${run.heldOutExamples}) · conversational ${percent(run.conversational.accuracy)} (${run.conversational.examples}) · l2 ${run.optimizer.l2} epochs ${run.optimizer.epochs} augment ${run.optimizer.augment} · T ${run.calibration.temperature} ECE ${run.calibration.errorBefore}→${run.calibration.errorAfter} · ${(run.bytes / 1024).toFixed(1)} KB · ${run.seconds}s`,
   );
+for (const run of runs)
+  if (run.backdrop)
+    console.log(`${run.name} with a workplace or school as backdrop: ${percent(run.backdrop.accuracy)} (${run.backdrop.examples}) · ${Object.entries(run.backdrop.perClass).filter(([, c]) => c.examples).map(([label, c]) => `${label} ${c.correct}/${c.examples}`).join(" · ")}`);
 console.log(`reply decision: threshold ${replyDecision.threshold} · out-of-fold precision ${replyDecision.outOfFold.precision} coverage ${replyDecision.outOfFold.coverage} · held-out precision ${replyDecision.heldOut.precision} coverage ${replyDecision.heldOut.coverage} wrong “yes” ${replyDecision.heldOut.wrongAffirm}`);
 if (process.env.SHOW_MISTAKES) for (const run of runs) for (const miss of run.mistakes) console.log(`  [${run.name}] ${miss.expected} → ${miss.predicted} | ${miss.text}`);
