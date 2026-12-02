@@ -1,4 +1,5 @@
 import { relationLabel } from "../ai/labels";
+import { participantName } from "../ai/mentions";
 export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;action:string;kind:string;typeLabel:string;score:number;polarity:"reported"|"denied"|"uncertain"|"planned";directed:boolean;amount:string|null;quote:string;sourceSpan:{start:number;end:number};mentions:Array<{text:string;kind:string;ambiguous:boolean}>;model:string};
 export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string};
 export type RelationshipEdge={id:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
@@ -18,13 +19,28 @@ function statementTime(candidate?: GraphCandidate) {
  // For a partial date or an estimated time keep the source wording, including relative days.
  if (wording && candidate.quote.includes(wording)) return wording;
 }
+/**
+ * A stored relation as it should be read now. An earlier analysis may have kept the start of "라고" on a name
+ * (성윤서라) or taken a thing for a person (성적표); the name is repaired, a thing is no participant, and a
+ * relation left without an actor is dropped.
+ */
+export function repairRelation<T extends Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">>(relation:T):T|null {
+ const actor=participantName(relation.actor,relation.actorKind);
+ if(!actor || !relation.quote.includes(actor))return null;
+ const target=relation.target?participantName(relation.target,relation.targetKind??"person"):null;
+ // A target that is not in the quote is left as it is: the reader rejects the whole relation for it.
+ const kept=target && target!==actor?target:null;
+ return actor===relation.actor && kept===relation.target?relation:{...relation,actor,target:kept,...(kept?{}:{targetKind:null,targetAmbiguous:false,directed:false})};
+}
 export const participantId=(label:string,kind:"person"|"organization",fileId:string,ambiguous=false)=>
  kind+":"+label.normalize("NFC").trim()+(ambiguous?":"+fileId:"");
 export function relationshipGraph(files:Input[],facts:Fact[]):RelationshipMap {
  const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[];let total=0;
  function entity(label:string,kind:"person"|"organization",fileId:string,ambiguous=false){const id=participantId(label,kind,fileId,ambiguous);const existing=nodes.get(id);if(existing){if(!existing.evidenceIds.includes(fileId))existing.evidenceIds.push(fileId);}else nodes.set(id,{id,label,kind,evidenceIds:[fileId],ambiguous});return id;}
  for(const file of files.slice(0,12)) {
-  for(const relation of file.analysis?.relations??[]) {
+  for(const stored of file.analysis?.relations??[]) {
+   const relation=repairRelation(stored);
+   if(!relation)continue;
    if(!relation.actor || !relation.quote.includes(relation.actor) || (relation.target && !relation.quote.includes(relation.target)) || !relation.quote.includes(relation.action))continue;
    total++;if(edges.length>=36)continue;
    const source=entity(relation.actor,relation.actorKind,file.id,relation.actorAmbiguous);

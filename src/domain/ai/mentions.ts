@@ -9,7 +9,7 @@
  */
 import { hasFinal, isHangul } from "./hangul";
 import {
-  FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
+  COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
 import { looksVerbal, tokenize, type Eojeol, type Role } from "./text";
 import { GIVEN_NAMES, isCommonWord } from "./vocabulary";
@@ -45,17 +45,54 @@ const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean };
 
-/** Does a bare Hangul word read as a personal name? */
+/**
+ * Does a bare Hangul word read as a personal name?
+ *
+ * A full name is a surname and one or two more syllables. Four syllables are a
+ * name only with a two-syllable surname (남궁민수): "성윤서라" is 성윤서 with the
+ * start of "라고" or "라는" still attached, not a person called 윤서라.
+ */
 export function looksLikeName(word: string) {
   if (!isHangul(word) || word.length < 2 || word.length > 4) return false;
   if (GIVEN_NAMES.has(word)) return true;
   if (isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
   const chars = Array.from(word);
   if (word.length === 2) return chars.every((c) => NAME_SYLLABLES.has(c));
-  if (!SURNAMES.has(chars[0])) return false;
-  const given = word.slice(1);
+  const surname = word.length === 4 ? 2 : 1;
+  if (surname === 2 ? !COMPOUND_SURNAMES.has(word.slice(0, 2)) : !SURNAMES.has(chars[0])) return false;
+  const given = word.slice(surname);
   if (GIVEN_NAMES.has(given)) return true;
   return Array.from(given).every((c) => NAME_SYLLABLES.has(c)) && (given.length === 1 || !isCommonWord(given));
+}
+
+/** What is left on a name when it is introduced or quoted: 성윤서라고, 성윤서라는, 성윤서란, 성윤서라며, 성윤서래. */
+const QUOTED_TAIL = /(?:이?라(?:고|는|며|면서|서|도|던|니|길래)?|이?란|이?래)$/;
+
+/** The name inside a word that still carries a quoting tail, or null. "성윤서라" → 성윤서. */
+function quotedName(stem: string, context: MentionContext) {
+  const tail = QUOTED_TAIL.exec(stem)?.[0];
+  if (!tail || stem.length - tail.length < 2) return null;
+  const base = stem.slice(0, -tail.length);
+  // 이라 follows a closed syllable (박서준이라고) and 라 an open one (성윤서라고).
+  if (tail.startsWith("이") !== hasFinal(base)) return null;
+  return isKnownName(base, context) || (base.length === 3 && looksLikeName(base)) ? base : null;
+}
+
+/** A name the case already confirmed. A word for a thing is never one, whatever an earlier analysis said. */
+const isKnownName = (word: string, context: MentionContext) => !!context.knownNames?.has(word) && !isCommonWord(word);
+
+/**
+ * A participant's name as it should be shown, or null when the word names no
+ * one. Records analysed earlier may carry "성윤서라" or a thing such as 성적표
+ * as a participant; they are repaired or dropped where they are read.
+ */
+export function participantName(text: string, kind: "person" | "organization" = "person"): string | null {
+  const name = text.normalize("NFC").trim();
+  if (!name) return null;
+  if (kind !== "person" || !isHangul(name)) return name;
+  if (isCommonWord(name) && !ROLE_NOUNS.has(name) && !PRONOUNS.has(name) && !GIVEN_NAMES.has(name)) return null;
+  if (name.length >= 4 && !looksLikeName(name)) return quotedName(name, {}) ?? name;
+  return name;
 }
 
 function stripHonorific(stem: string) {
@@ -70,7 +107,7 @@ function stripHonorific(stem: string) {
 function classify(stem: string, context: MentionContext): Found | null {
   if (!stem) return null;
   if (MASKED.test(stem)) return { surface: stem, kind: "person", ambiguous: false };
-  if (context.knownNames?.has(stem)) return { surface: stem, kind: "person", ambiguous: false };
+  if (isKnownName(stem, context)) return { surface: stem, kind: "person", ambiguous: false };
   if (LATIN.test(stem)) return { surface: stem, kind: "person", ambiguous: stem.length === 1 };
   if (!/^[가-힣A-Za-z0-9·]+$/.test(stem)) return null;
   if (PRONOUNS.has(stem))
@@ -84,11 +121,13 @@ function classify(stem: string, context: MentionContext): Found | null {
     // 서연이가, 지훈이는: the linking 이 after a closed given name.
     if (stem.length === 3 && stem.endsWith("이")) {
       const base = stem.slice(0, 2);
-      if (context.knownNames?.has(base)) return { surface: base, kind: "person", ambiguous: false };
+      if (isKnownName(base, context)) return { surface: base, kind: "person", ambiguous: false };
       if (hasFinal(base) && (GIVEN_NAMES.has(base) || (Array.from(base).every((c) => NAME_SYLLABLES.has(c)) && !isCommonWord(base))))
         return { surface: base, kind: "person", ambiguous: false };
     }
     if (looksLikeName(stem)) return { surface: stem, kind: "person", ambiguous: false };
+    const quoted = quotedName(stem, context);
+    if (quoted) return { surface: quoted, kind: "person", ambiguous: false };
   }
 
   const titled = stripHonorific(stem);
@@ -97,7 +136,7 @@ function classify(stem: string, context: MentionContext): Found | null {
     // "A씨", "김씨", "김모씨": a label rather than an identity.
     if (/^[A-Z]$/.test(base) || (base.length === 1 && SURNAMES.has(base)) || /^[가-힣]{1,2}모$/.test(base))
       return { surface: stem, kind: "person", ambiguous: true };
-    if (MASKED.test(base) || LATIN.test(base) || context.knownNames?.has(base))
+    if (MASKED.test(base) || LATIN.test(base) || isKnownName(base, context))
       return { surface: base, kind: "person", ambiguous: false };
     if (ROLE_NOUNS.has(base)) return { surface: stem, kind: "person", ambiguous: true };
     if (isHangul(base) && base.length >= 2 && base.length <= 4 && !isCommonWord(base) && !looksVerbal(base)) {
@@ -125,10 +164,30 @@ function isNameToken(token: Eojeol, context: MentionContext) {
   if (!word) return false;
   return (
     MASKED.test(word) ||
-    !!context.knownNames?.has(word) ||
+    isKnownName(word, context) ||
     looksLikeName(word) ||
     (word.length === 3 && word.endsWith("이") && looksLikeName(word.slice(0, 2)))
   );
+}
+
+const INTRODUCES = /^(?:이?라는|이?란)$/;
+const CALLED = /^(?:하는|한|불리는|부르는)$/;
+
+/**
+ * "성윤서라는 학생이", "성윤서란 애가", "성윤서라고 하는 분이": a person introduced by name. The name is the
+ * participant; the noun after it only says what they are.
+ */
+function introducedName(tokens: Eojeol[], at: number, context: MentionContext) {
+  const previous = tokens[at - 1];
+  if (!previous) return null;
+  const named = (token: Eojeol, stem: string) =>
+    MASKED.test(stem) || isKnownName(stem, context) || looksLikeName(stem) ? { token, name: stem } : null;
+  if (INTRODUCES.test(previous.josa)) return named(previous, previous.stem);
+  const tail = /(?:이?라는|이?란)$/.exec(previous.text)?.[0];
+  if (!previous.josa && tail) return named(previous, previous.text.slice(0, -tail.length));
+  const before = tokens[at - 2];
+  if (before && CALLED.test(previous.text) && /^이?라고$/.test(before.josa)) return named(before, before.stem);
+  return null;
 }
 
 export function findMentions(
@@ -144,7 +203,11 @@ export function findMentions(
     let entity = classify(token.stem, context);
     let start = token.start;
 
-    if (previous && ROLE_NOUNS.has(token.stem)) {
+    const introduced = ROLE_NOUNS.has(token.stem) || GENERIC_PERSON.has(token.stem) ? introducedName(tokens, i, context) : null;
+    if (introduced) {
+      start = introduced.token.start;
+      entity = { surface: introduced.name, kind: "person", ambiguous: false };
+    } else if (previous && ROLE_NOUNS.has(token.stem)) {
       const lead = previous.text;
       if (!previous.josa && DEMONSTRATIVE.has(lead) && GENERIC_PERSON.has(token.stem)) {
         // "그 친구가": a demonstrative plus a generic person noun.

@@ -13,7 +13,7 @@ import { inspectText } from "./inspect";
 import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
 import { isLegalQuestion, legalAnswer, loadLegalCorpus, reviewLegal, searchLegal } from "./legal";
 import { matchVerb } from "./lexicon";
-import { findMentions, looksLikeName, suggestNames } from "./mentions";
+import { findMentions, looksLikeName, participantName, suggestNames } from "./mentions";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
 import { createEventParser, encodeEvent } from "./sse";
 import { splitJosa, splitSentences } from "./text";
@@ -392,5 +392,37 @@ describe("server-sent events", () => {
     parser.push("\n\r\n");
     parser.end();
     assert.deepEqual(events, [{ event: "a", data: "1" }]);
+  });
+});
+
+describe("names at their boundaries", () => {
+  const relationsOf = (text: string, knownNames?: string[]) => inspectText(text, { referenceDate: "2026-12-02", knownNames }).relations;
+  it("reads a quoted or introduced name without the tail of 라고", () => {
+    assert.equal(looksLikeName("성윤서"), true);
+    assert.equal(looksLikeName("성윤서라"), false);
+    assert.equal(looksLikeName("남궁민수"), true);
+    const introduced = relationsOf("2025년 7월 20일 성윤서라는 학생이 성적표를 전달했고 성윤서로부터 해당 사실을 전달받아 인지했습니다.");
+    assert.equal(introduced.length, 1);
+    assert.equal(introduced[0].actor, "성윤서");
+    assert.equal(introduced[0].target, null);
+    for (const text of ["성윤서란 애가 박지훈한테 성적표를 보여 줬어요.", "성윤서라고 하는 학생이 박지훈한테 성적표를 줬어요.", "성윤서라가 박지훈한테 성적표를 줬다."]) {
+      const [relation] = relationsOf(text);
+      assert.equal(relation?.actor, "성윤서", text);
+      assert.equal(relation?.target, "박지훈", text);
+    }
+    assert.equal(relationsOf("박서준이라는 선배가 이서연을 밀쳤어요.")[0]?.actor, "박서준");
+  });
+  it("never takes a document or a belonging for a person, even when an earlier analysis did", () => {
+    for (const word of ["성적표", "이력서", "진단서", "계약서", "신분증"]) assert.equal(looksLikeName(word), false, word);
+    const relations = relationsOf("성윤서가 성적표를 박지훈에게 전달했다.", ["성적표", "성윤서"]);
+    assert.equal(relations[0].actor, "성윤서");
+    assert.equal(relations[0].target, "박지훈");
+    assert.ok(relations[0].mentions.every((mention) => mention.text !== "성적표"));
+    assert.equal(participantName("성윤서라"), "성윤서");
+    assert.equal(participantName("성적표"), null);
+    assert.equal(participantName("성윤서"), "성윤서");
+    assert.equal(participantName("남궁민수"), "남궁민수");
+    assert.equal(participantName("엄마"), "엄마");
+    assert.equal(participantName("인물A"), "인물A");
   });
 });

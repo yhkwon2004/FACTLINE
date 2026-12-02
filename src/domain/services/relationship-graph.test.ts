@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {relationshipGraph,type SourceRelation} from "./RelationshipGraph";
+import {relationshipGraph,repairRelation,type SourceRelation} from "./RelationshipGraph";
 const relation:SourceRelation={id:"0",candidateId:"0",actor:"김민수",target:"이서연",actorKind:"person",targetKind:"person",action:"송금했다",kind:"payment",typeLabel:"금전",score:.8,polarity:"reported",directed:true,amount:"5만원",quote:"김민수가 이서연에게 5만원을 송금했다.",sourceSpan:{start:0,end:26},mentions:[],model:"E5 + Ridge"};
 const file={id:"f1",name:"record",analysis:{relations:[relation],candidates:[{id:"0",quote:relation.quote,audioRange:{start:2,end:7}}]}};
 const result=relationshipGraph([file],[]);
@@ -20,3 +20,15 @@ dated.analysis.candidates[0].approximateTimeText="11월 17일";
 assert.equal(relationshipGraph([dated],[]).edges[0].when,"11월 17일");
 dated.analysis.candidates[0].quote="별개의 진술";
 assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
+
+// Relations stored by an earlier analysis: a name with the start of "라고" still on it, and a thing taken for a person.
+{
+  const quote="2025년 7월 20일 성윤서라가 성적표를 전달했고 성윤서로부터 해당 사실 전달받아 인지";
+  const stored:SourceRelation={...relation,id:"9",actor:"성윤서라",target:"성적표",action:"전달했고 성윤서로부터 해당 사실 전달받아 인지",quote,sourceSpan:{start:0,end:quote.length},mentions:[]};
+  assert.deepEqual(repairRelation(stored)&&{actor:repairRelation(stored)!.actor,target:repairRelation(stored)!.target},{actor:"성윤서",target:null});
+  const repaired=relationshipGraph([{...file,analysis:{relations:[stored]}}],[]);
+  assert.deepEqual(repaired.nodes.filter(node=>node.kind!=="action").map(node=>node.label),["성윤서"]);
+  assert.ok(!repaired.nodes.some(node=>node.label==="성적표" || node.label==="성윤서라"));
+  assert.equal(repairRelation(relation),relation);
+  console.log("PASS names an earlier analysis got wrong are repaired where the map reads them");
+}

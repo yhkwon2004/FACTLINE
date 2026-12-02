@@ -1,4 +1,5 @@
 import { relationLabel } from "../../domain/ai/labels";
+import { participantName } from "../../domain/ai/mentions";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
@@ -14,7 +15,9 @@ export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation
   const names = new Set<string>();
   const add = (value?: string | null) => {
     const name = value?.trim();
-    if (name && /^(?:[가-힣]{2,4}|[A-Za-z][A-Za-z0-9]{1,24})$/.test(name)) names.add(name);
+    // Read through the engine's current rules, so a name an earlier analysis got wrong does not teach the next one.
+    const repaired = name ? participantName(name) : null;
+    if (repaired && /^(?:[가-힣]{2,4}|[A-Za-z][A-Za-z0-9]{1,24})$/.test(repaired)) names.add(repaired);
   };
   const fromRelations = (relations?: Array<{ mentions: Array<{ text: string; kind: string; ambiguous: boolean }> }>) => {
     for (const relation of relations ?? [])

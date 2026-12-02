@@ -4,6 +4,7 @@ import { orderedEvents } from "./DeviceWorkspaceState";
 import {
   participantId,
   relationshipGraph,
+  repairRelation,
   type SourceRelation,
 } from "./RelationshipGraph";
 
@@ -236,8 +237,11 @@ export function indexCase(item: {
     const analysis = file.analysis;
     if (!analysis) continue;
     const relationsByCandidate = new Map<string, SourceRelation[]>();
-    for (const r of analysis.relations ?? []) {
+    for (const stored of analysis.relations ?? []) {
+      // Names an earlier analysis got wrong are repaired here, where every view reads them.
+      const r = repairRelation(stored);
       if (
+        !r ||
         !r.actor ||
         !r.action ||
         !r.quote.includes(r.actor) ||
@@ -304,7 +308,9 @@ export function indexCase(item: {
     const oldCandidate = version?.analysis?.candidates.find(
       (c) => c.id === reviewed.candidateId && c.quote === reviewed.quote,
     );
-    const oldRelations = (version?.analysis?.relations ?? []).filter(
+    const oldRelations = (version?.analysis?.relations ?? [])
+      .flatMap((stored) => repairRelation(stored) ?? [])
+      .filter(
       (r) =>
         r.candidateId === reviewed.candidateId &&
         r.quote === reviewed.quote &&

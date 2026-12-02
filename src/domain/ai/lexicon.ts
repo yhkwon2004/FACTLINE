@@ -219,6 +219,9 @@ export const SURNAMES = new Set(
   ),
 );
 
+/** Two-syllable surnames. Only with one of these is a four-syllable word read as a full name. */
+export const COMPOUND_SURNAMES = new Set("남궁 황보 제갈 선우 독고 사공 서문 동방 어금 망절 소봉 장곡".split(" "));
+
 /** Syllables common in Korean given names; used only for two-syllable bare names. */
 export const NAME_SYLLABLES = new Set(
   Array.from(
