@@ -66,7 +66,8 @@ import { digest, engineStatus, privateStream, type EngineStatus, type Verificati
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
-import { caseKnownNames, eventBacking, eventSupports, eventTitle, pendingAnalysis } from "./case-ai";
+import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis } from "./case-ai";
+import { SixWList } from "./SixWList";
 import { TimelineSupports } from "./TimelineSupports";
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(
@@ -1589,6 +1590,17 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     </div>
   );
 }
+/** A timeline record's sentence laid out by 육하원칙, with how it was stated when the analysis says so. */
+function TimelineSixW({ item, event }: { item: DeviceCase; event: DeviceCase["events"][number] }) {
+  const { six, tag } = eventSixW(item, event);
+  return (
+    <>
+      {tag && <p className="device-timeline-title">진술 형태 · {tag}</p>}
+      <SixWList six={six} confirmed={{ when: six.when || !event.datetime ? "" : caseTimeLabel(event.datetime, dayOnlyEvent(event)), where: event.location }} />
+    </>
+  );
+}
+
 function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; timeline: CaseIndex["timeline"]; reviewedRows: Map<string,CaseIndex["rows"][number]> }) {
   const { commit } = useVault(),
     [error, setError] = useState(""),
@@ -1625,8 +1637,8 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
             {ev.location ? " · " + ev.location : ""}
             {ev.basis ? " · " + ev.basis : ""}
           </p>
-          {eventTitle(item, ev) && <p className="device-timeline-title">{eventTitle(item, ev)}</p>}
           <h2>{ev.quote}</h2>
+          <TimelineSixW item={item} event={ev} />
           <TimelineSupports item={item} event={ev} commit={commit} />
           <details>
             <summary>장면과 진술 정보 확인</summary>

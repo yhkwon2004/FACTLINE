@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
+import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
   caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
+import { pickedDateText } from "../../domain/ai/dates";
 import type { Pending } from "../../domain/ai/interview";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
@@ -15,6 +16,7 @@ import {
   caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, recordableCandidates, statementSummary, textRecordName,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
+import { SixWList } from "./SixWList";
 import { Button, Field, Input, Textarea } from "./UI";
 import styles from "./CaseConversation.module.css";
 
@@ -62,6 +64,10 @@ export function CaseConversation({ item, vault, commit }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [nudge, setNudge] = useState(false);
+  /** The calendar: open on request, and whenever the assistant has asked when something happened. */
+  const [whenOpen, setWhenOpen] = useState(false);
+  const [whenDate, setWhenDate] = useState("");
+  const [whenTime, setWhenTime] = useState("");
   /** The record whose removal is waiting for a second tap. */
   const [undoing, setUndoing] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -91,10 +97,23 @@ export function CaseConversation({ item, vault, commit }: {
     const turn = [...turns].reverse().find((t) => !t.attachment && item.events.some((e) => e.evidenceId === t.id));
     return turn ? { turnId: turn.id, text: turn.text } : null;
   }, [turns, item.events]);
+  const askedWhen = pending?.type === "detail" && pending.topic === "시점";
   /** A file attached now is linked to the record under discussion, if there is one. */
   const attachTo = pending && turnEvents(item, pending.turnId).length ? pending.turnId : null;
 
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [turns.length, busy]);
+
+  /** Answers "when was it?" with the picked date, or puts the date into the message being written. */
+  function usePickedDate() {
+    const text = pickedDateText(whenDate, whenTime, askedWhen);
+    if (!text) return;
+    setWhenOpen(false);
+    setWhenDate("");
+    setWhenTime("");
+    if (askedWhen) return void submit(text);
+    setDraft((draft) => (draft.trim() ? draft.replace(/\s*$/, " ") : "") + text + " ");
+    input.current?.focus();
+  }
 
   function change(edit: (c: DeviceCase) => void) {
     return commit((state) => {
@@ -323,14 +342,12 @@ export function CaseConversation({ item, vault, commit }: {
             <ul>{candidates.map((v) => {
               const summary = statementSummary(reply.inspection, v);
               const event = filed.find((e) => e.candidateId === v.id);
-              const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
-              const where = (event ? event.location : v.location) ?? "";
-              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}
-                <span className={styles.facts}>
-                  <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
-                  <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
-                  {!!filed.length && <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>}
-                </span></li>;
+              const filedDay = event?.datetime ?? (event ? null : v.datetime);
+              return <li key={v.id}><b>{summary.quote}</b>{summary.tag && <em>{summary.tag}</em>}
+                <SixWList six={summary.six} confirmed={{ when: filedDay ? dayLabel(filedDay) : "", where: (event ? event.location : v.location) ?? "" }} />
+                {!!filed.length && <span className={styles.facts}>
+                  <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>
+                </span>}</li>;
             })}</ul>
             {supports.map((s) => <p className={styles.support} data-status={s.status} key={s.evidenceId}>
               <Link2 size={14} aria-hidden /><span>{s.name} · {s.label}{s.notes.length > 0 && <small>{s.notes.join(" · ")}</small>}</span></p>)}
@@ -369,6 +386,11 @@ export function CaseConversation({ item, vault, commit }: {
       onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) addFile(file); }} />
     {paused ? <div className={styles.composer}><p role="status">편할 때 이야기를 이어 가세요.</p>
       <Button variant="outline" onClick={() => setPaused(false)}>이어서 이야기하기</Button></div> : <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
+      {(askedWhen || whenOpen) && <div className={styles.when} role="group" aria-label="달력에서 날짜 고르기">
+        <label>날짜<input type="date" value={whenDate} disabled={!!busy || item.locked} onChange={(e) => setWhenDate(e.target.value)} /></label>
+        <label>시각 <small>모르면 비워 두세요</small><input type="time" value={whenTime} disabled={!!busy || item.locked} onChange={(e) => setWhenTime(e.target.value)} /></label>
+        <button type="button" disabled={!whenDate || !!busy || item.locked} onClick={usePickedDate}><CalendarDays size={15} aria-hidden />{askedWhen ? "이 날짜로 답하기" : "입력란에 넣기"}</button>
+      </div>}
       {chips.length > 0 && <div className={styles.chips} aria-label="바로 보낼 수 있는 답">{chips.map((text) =>
         <button type="button" key={text} disabled={!!busy || item.locked} onClick={() => (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text))}>
           {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
@@ -378,9 +400,13 @@ export function CaseConversation({ item, vault, commit }: {
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} /></Field>
       <div className={styles.actions}>
+        <span className={styles.tools}>
         <button type="button" ref={attachButton} className={styles.attach} data-nudge={nudge || undefined} disabled={!!busy || item.locked}
           title={attachTo ? "첨부하면 방금 이야기한 기록에 연결돼요" : "첨부하면 보관함에 저장돼요"} onClick={() => pick(attachTo)}>
           <Paperclip size={16} aria-hidden />자료 첨부</button>
+        {!askedWhen && <button type="button" className={styles.attach} aria-expanded={whenOpen} disabled={!!busy || item.locked}
+          title="달력에서 날짜를 골라 문장에 넣어요" onClick={() => setWhenOpen((open) => !open)}><CalendarDays size={16} aria-hidden />날짜 넣기</button>}
+        </span>
         <Button type="submit" disabled={!!busy || item.locked || !draft.trim()}>보내기 <ArrowUp size={16} /></Button>
       </div>
       <small>입력한 내용과 자료는 이 기기 안에서만 분석해요. 어디에도 전송하지 않습니다.</small>

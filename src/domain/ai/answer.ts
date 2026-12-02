@@ -11,7 +11,7 @@ import type { Candidate, Inspection, LocalReference } from "../../infrastructure
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { buildIndex, searchIndex } from "./bm25";
 import { hasFinal } from "./hangul";
-import { actionLabel } from "./labels";
+import { relationLabel } from "./labels";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { rankSentences } from "./textrank";
 
@@ -285,7 +285,7 @@ export function answerQuestion(
     const detail =
       kind === "amount" && relation?.amount ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relation.amount} · ` :
       kind === "where" && candidate.location ? `${candidate.location} · ` :
-      kind === "who" && relation ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${actionLabel(relation.action, relation)} · ` : "";
+      kind === "who" && relation ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relationLabel(relation)} · ` : "";
     return `· ${detail}${describe(row, kind !== "where")}`;
   });
   return {

@@ -146,3 +146,21 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     year: day.year,
   };
 }
+
+/**
+ * A date picked on a calendar, as the user would have typed it: "2025년 7월 20일", with the time when one was
+ * picked ("2025년 7월 20일 오후 3시 30분"). `answer` ends it as a reply to "when was it?". parseDate reads the
+ * result back as an explicit date, so a picked date is recorded exactly.
+ */
+export function pickedDateText(date: string, time = "", answer = false) {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!day) return "";
+  let text = `${+day[1]}년 ${+day[2]}월 ${+day[3]}일`;
+  const clock = /^(\d{2}):(\d{2})$/.exec(time);
+  if (clock) {
+    const hour = +clock[1], minute = +clock[2];
+    text += ` ${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시` + (minute ? ` ${minute}분` : "");
+  }
+  // 시 ends in a vowel and takes 였어요; 일 and 분 end in a consonant and take 이었어요.
+  return answer ? text + (text.endsWith("시") ? "였어요" : "이었어요") : text;
+}

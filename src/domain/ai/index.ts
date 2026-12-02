@@ -12,7 +12,8 @@ export {
 } from "./interview";
 export { answerQuestion, questionKind, particle, timeLabel, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";
 export { corroborate, SUPPORT_LABEL, type Corroboration, type Material, type SupportStatus } from "./corroborate";
-export { actionLabel, relationLabel } from "./labels";
+export { relationLabel } from "./labels";
+export { sixW, SIX_W_LABELS, type SixW } from "./sixw";
 export { searchLegal, reviewLegal, legalAnswer, isLegalQuestion, loadLegalCorpus, type LegalReview } from "./legal";
 export { caseBrief, briefText, type CaseBrief, type BriefEvent } from "./brief";
 export { summarize, rankSentences } from "./textrank";
