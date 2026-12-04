@@ -6,7 +6,7 @@ import { buildIndex, searchIndex } from "./bm25";
 import { caseBrief } from "./brief";
 import { classifyIntent, classifyRelation } from "./classifiers";
 import { parseDate } from "./dates";
-import { featurize } from "./features";
+import { featureList, featurize } from "./features";
 import { amountsIn, guardAnswer, parseWon, verifyGrounding } from "./grounding";
 import { compose, decompose, matchStem } from "./hangul";
 import { inspectText } from "./inspect";
@@ -248,6 +248,23 @@ describe("relation kind when a workplace or school is only the backdrop", () => 
       assert.equal(relationOf(text).kind, "threat", text);
     assert.equal(relationOf("회사 앞에서 김민수가 저한테 50만원을 빌려갔어요.").kind, "payment");
     assert.equal(relationOf("회사에서 김민수가 저한테 문자를 보냈어요.").kind, "communication");
+  });
+  it("marks a workplace named as the place, for the relation classifier only", () => {
+    const names = (text: string, placeWork?: boolean) => featureList(text, { placeWork }).map(([name]) => name);
+    const parking = names("회사 주차장에서 김민수가 저를 밀쳤어요.", true);
+    assert.ok(parking.includes("cP:work") && !parking.includes("c:work") && !parking.includes("C:occupation"), parking.join(" "));
+    assert.ok(names("가게 앞에서 박지훈이 저를 때렸어요.", true).includes("cP:work"));
+    assert.ok(names("김민수가 매장에 찾아와서 저를 밀쳤어요.", true).includes("cP:work"));
+    // The event and intent classifiers keep reading the word as work.
+    assert.ok(names("회사 주차장에서 김민수가 저를 밀쳤어요.").includes("c:work"));
+    // A title is not a place, and a verb form ends the place phrase: 일하던 stays work, 가게에서 is the place.
+    const boss = names("직장 상사인 김민수가 저를 때렸습니다.", true);
+    assert.ok(boss.includes("c:work") && !boss.includes("cP:work"), boss.join(" "));
+    const job = names("일하던 가게에서 김민수가 저를 밀쳤어요.", true);
+    assert.ok(job.includes("c:work") && job.includes("cP:work"), job.join(" "));
+    // With no work word in a place phrase the relation features are the shared ones.
+    for (const text of ["집 앞에서 김민수가 저를 밀쳤어요.", "김민수는 제 직장 상사예요.", "김민수가 저한테 50만원을 송금했어요."])
+      assert.deepEqual(featureList(text, { placeWork: true }), featureList(text), text);
   });
   it("still reads a contract or a job at the same places as work", () => {
     const contract = relationOf("김민수와 저는 회사에서 근로계약을 맺었어요.");
