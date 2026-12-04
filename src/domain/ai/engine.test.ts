@@ -210,6 +210,58 @@ describe("softmax", () => {
   });
 });
 
+describe("relation kind when a workplace or school is only the backdrop", () => {
+  // The relationship map colours a line by the kind of the relation inspectText returns.
+  const relationOf = (text: string) => {
+    const relations = inspectText(text, { referenceDate: "2026-12-02" }).relations!;
+    assert.equal(relations.length, 1, text);
+    return relations[0];
+  };
+  it("reads violence and threats at work by what was done, not where", () => {
+    const pushed = relationOf("회사 주차장에서 김민수가 저를 밀쳤어요.");
+    assert.deepEqual([pushed.actor, pushed.target, pushed.action, pushed.kind], ["김민수", "저", "밀쳤어요", "violence"]);
+    for (const text of [
+      "회사에서 김민수가 저를 밀쳤어요.",
+      "직장 상사인 김민수가 저를 때렸습니다.",
+      "사무실에서 팀장이 제 멱살을 잡았어요.",
+      "학교 복도에서 박지훈이 저를 때렸어요.",
+    ])
+      assert.equal(relationOf(text).kind, "violence", text);
+    for (const text of [
+      "사무실에서 김민수가 저한테 가만두지 않겠다고 했어요.",
+      "회사에서 박지훈이 저를 죽여버리겠다고 협박했어요.",
+      "학교에서 박지훈이 신고하면 가만 안 두겠다고 했어요.",
+    ])
+      assert.equal(relationOf(text).kind, "threat", text);
+    assert.equal(relationOf("회사 앞에서 김민수가 저한테 50만원을 빌려갔어요.").kind, "payment");
+    assert.equal(relationOf("회사에서 김민수가 저한테 문자를 보냈어요.").kind, "communication");
+  });
+  it("still reads a contract or a job at the same places as work", () => {
+    const contract = relationOf("김민수와 저는 회사에서 근로계약을 맺었어요.");
+    assert.deepEqual([contract.actor, contract.target, contract.kind], ["저", "김민수", "work"]);
+    for (const text of [
+      "김민수가 저를 가게 직원으로 채용했어요.",
+      "김민수는 저와 같은 회사에 다녀요.",
+      "김민수는 제 직장 상사예요.",
+      "저는 김민수 사장님 가게에서 일해요.",
+    ])
+      assert.equal(relationOf(text).kind, "work", text);
+  });
+  it("holds its accuracy on the fixed backdrop sentences it was not trained on", () => {
+    const evaluation = json("../../../ai/data/backdrop-eval.json").relation as Record<string, string[]>;
+    const held = Object.entries(evaluation).flatMap(([label, texts]) => texts.map((text) => [label, text]));
+    // Only the total is reported: the sentences that miss are not looked at one by one.
+    const right = held.filter(([label, text]) => classifyRelation(text)[0].label === label).length;
+    assert.ok(right / held.length >= 0.93, `backdrop ${right}/${held.length}`);
+    const trained = new Set([
+      ...Object.values(json("../../../ai/data/backdrop-supervision.json").relation as Record<string, string[]>).flat(),
+      ...Object.values(json("../../../ai/data/chat-supervision.json").relation as Record<string, string[]>).flat(),
+      ...json("../../../ai/data/relation-supervision.json").map((r: { text: string }) => r.text),
+    ]);
+    for (const [, text] of held) assert.ok(!trained.has(text), text);
+  });
+});
+
 describe("retrieval and summarisation", () => {
   it("ranks the matching document first", () => {
     const index = buildIndex(["보증금을 돌려받지 못했다", "단체방에 사진을 올렸다", "회의실에서 소리를 질렀다"], (d) => d);

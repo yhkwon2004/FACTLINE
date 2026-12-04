@@ -35,6 +35,7 @@ export function EngineReport() {
         {engineRun.runs.map((run) => {
           const chat = run.conversational.examples ? run.conversational : null;
           const decision = "decision" in run ? run.decision : null;
+          const backdrop = "backdrop" in run ? run.backdrop : null;
           return (
             <div key={run.name} className="rounded-2xl bg-stone-50 p-4">
               <p className="text-xs text-slate-500">{titles[run.name] ?? run.name} · {run.labels.length}종</p>
@@ -46,6 +47,7 @@ export function EngineReport() {
               </p>
               <p className="mt-2 text-xs leading-6 text-slate-600">
                 {chat && <>분리 평가(기존 표현군) {percent(run.accuracy)} · {run.heldOutExamples}문장<br /></>}
+                {backdrop && <>직장·학교가 배경으로만 나오는 문장 {percent(backdrop.accuracy)} · {backdrop.examples}문장<br /></>}
                 학습 {run.trainingExamples.toLocaleString()}문장{run.trainingExamplesWithVariants > run.trainingExamples ? ` (말투 변형 포함 ${run.trainingExamplesWithVariants.toLocaleString()})` : ""} ·
                 그룹 교차검증 {percent(run.crossValidation.accuracy)} ±{(run.crossValidation.deviation * 100).toFixed(1)}
                 <br />

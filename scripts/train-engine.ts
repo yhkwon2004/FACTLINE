@@ -41,8 +41,10 @@ writeFileSync(
 //
 //    Protocol
 //    - Training data: the generated supervision sets plus conversational
-//      sentences (chat-supervision.json). Event and relation sentences are
-//      also added in the other speech levels, so the ending carries no signal.
+//      sentences (chat-supervision.json). The relation classifier also learns
+//      from sentences in which a workplace or school is only the backdrop
+//      (backdrop-supervision.json). Event and relation sentences are also
+//      added in the other speech levels, so the ending carries no signal.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
 //      a fold is always tested on wording it was not trained on.
@@ -265,6 +267,7 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
 
 const chatTraining = read("ai/data/chat-supervision.json");
 const chatEvaluation = read("ai/data/chat-eval.json");
+const backdropTraining = read("ai/data/backdrop-supervision.json");
 const backdropEvaluation = read("ai/data/backdrop-eval.json");
 const chatRows = (task: "event" | "relation" | "intent"): Row[] =>
   Object.entries(chatTraining[task] as Record<string, string[]>).flatMap(([label, texts]) =>
@@ -292,6 +295,10 @@ const relationRows = withStyles(
       text: r.text, label: r.label, split: r.split, group: r.label + ":" + phrasing(r.text),
     })),
     ...chatRows("relation"),
+    // Each backdrop sentence is its own phrasing, like a conversational one.
+    ...Object.entries(backdropTraining.relation as Record<string, string[]>).flatMap(([label, texts]) =>
+      texts.map((text, i) => ({ text, label, split: "train" as const, group: `backdrop:${label}:${i}` })),
+    ),
   ],
   ["family", "work"],
 );
@@ -364,7 +371,7 @@ const report = {
   description:
     "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   data: Object.fromEntries(
-    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/backdrop-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
+    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/backdrop-supervision.json", "ai/data/backdrop-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
       .map((file) => [file, sha(readFileSync(path.join(root, file)))]),
   ),
   commonStems: stems.length,
