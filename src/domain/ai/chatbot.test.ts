@@ -158,10 +158,11 @@ describe("precise training", () => {
     assert.ok(accuracy(evaluation.relation, (t) => classifyRelation(t)[0].label) >= 0.9);
     assert.ok(accuracy(evaluation.intent, (t) => classifyIntent(t)[0].label) >= 0.9);
     assert.ok(accuracy(evaluation.event, (t) => classifyEvent([t])[0].label) >= 0.8);
-    // No evaluation sentence may also be a training sentence.
+    // No evaluation sentence may also be a training sentence. The relation classifier also learns from backdrop-supervision.json.
     for (const task of ["relation", "intent", "event"] as const) {
       const held = new Set(Object.values(evaluation[task] as Record<string, string[]>).flat());
-      for (const text of Object.values(training[task] as Record<string, string[]>).flat()) assert.ok(!held.has(text), text);
+      const trained = [training[task], ...(task === "relation" ? [data("backdrop-supervision.json").relation] : [])];
+      for (const text of trained.flatMap((set) => Object.values(set as Record<string, string[]>).flat())) assert.ok(!held.has(text), text);
     }
   });
   it("only takes a short answer as “yes” when it is sure", () => {

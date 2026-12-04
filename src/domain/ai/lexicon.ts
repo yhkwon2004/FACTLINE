@@ -83,11 +83,41 @@ const SOURCE: Record<Concept, Entry> = {
   },
   family: {
     n: "배우자 부부 형제 자매 남매 아버지 어머니 아빠 엄마 부모 자녀 자식 아들 딸 언니 누나 오빠 형 동생 남편 아내 할머니 할아버지 삼촌 이모 고모 숙모 사촌 조카 손자 손녀 친척 가족 시어머니 시아버지 장인 장모 며느리 사위 결혼 이혼 혼인 입양 식구 친정 시댁 처가 외삼촌 친오빠 친언니 친형 친동생 친누나 큰아버지 작은아버지 쌍둥이 의붓",
+    not: [
+      // 상처가 연락처가: a noun ending in 처 with the subject particle, not 처가.
+      "상처가 근처가 연락처가 출처가 대처가 조처가 거처가 사용처가 거래처가 은신처가 부처가 피난처가 도피처가 근무처가 구입처가 판매처가 제스처가 안식처가 공급처가 은닉처가 접수처가",
+      // 알아내서 받아들이지: a verb with 내다 or 들다 after it, not 아내 or 아들.
+      "알아내 찾아내 받아내 쫓아내 쫒아내 몰아내 뽑아내 깎아내 깍아내 잡아내 막아내 참아내 녹아내 닦아내 쏟아내",
+      "받아들 알아들 빨아들 잡아들 녹아들 뽑아들 찾아들 잦아들 날아들 고아들 유아들 영아들",
+      // 사장인데 직장인: a title or a place with 인, not 장인.
+      "직장인 등장인 장인데 장인지 장인가 사장인 팀장인 부장인 과장인 차장인 원장인 회장인 점장인 반장인 입장인 주장인 통장인 현장인 공장인 시장인 문장인 고장인 대장인 심장인",
+      "이모티 이모지 이모든 이모저모 이모양 이모습 개자식 후레자식 망할자식 손자국 손자병법 주사위 춤사위 사위원",
+      "이웃사촌 공동생 미친척 영혼인 이혼나 이혼났 이혼내고 이혼내지 이혼내는 이혼내면 이혼냈 아이혼자 복부부분 정부부처 낡아빠 닳아빠 약아빠 사형제도 주식구매 주식구입 음식구 전자매 광고모",
+    ].join(" "),
   },
   work: {
     n: "회사 직장 입사 퇴사 고용 채용 직원 동료 상사 부하 팀장 사장 대표 사업 업무 근무 거래처 가게 매장 운영 알바 아르바이트 근로 출근 퇴근 해고 동업 파트너 소속 부서 인턴 점장 매니저 사원 대리 과장 부장 차장 이사 고용주 근로자 사업주 원장 관리자 동기 선임 후임 수습 프리랜서 하청 원청",
     v: "일하 근무하 입사하 퇴사하 고용하 채용하 해고하 운영하 동업하 출근하 퇴근하 맡",
-    not: "주차장 세차장 폐차장 승차장 하차장 공사장 백사장 모래사장",
+    not: [
+      // Places that contain a title: 주차장 is not a 차장, 행사장 not a 사장.
+      "주차장 세차장 폐차장 승차장 하차장 공사장 백사장 모래사장 행사장 검사장 지원청 법원청",
+      // 거부하고 첨부하여 형부하고: a verb in 부하다, or a noun in 부 with 하고, not a 부하.
+      "공부하 거부하 기부하 납부하 첨부하 당부하 교부하 송부하 배부하 아부하 해부하 풍부하 진부하 분부하 승부하 자부하 결부하 환부하 치부하 발부하 회부하 과부하 주부하 부부하 형부하 어부하 농부하",
+      // 나가게 가게돼: 가다 with -게, not a shop.
+      "나가게 아가게 어가게 려가게 라가게 러가게 져가게 망가게 못가게 안가게 잘가게 가게끔 가게되 가게돼 가게됐 가게된 가게될 가게됩",
+      // 이사람 이사했: this person, or moving house, not a director.
+      "이사람 이사하는 이사하기 이사하면 이사하려 이사하느라 이사해 이사했 이사갔 이사간 이사갈 이사왔 이사온 이사올 이사짐 이사날 이사업체 특이사항 사이사이 먹이사슬",
+      // Breaking, appointing a lawyer, being buried, exaggerating, an agent: not a 부서, 선임, 매장, 과장, 대리.
+      "부서지고 부서지는 부서지지 부서지기 부서지면 부서지게 부서지겠 부서지다 부서져 부서졌 부서진 부서질 부서뜨",
+      "선임비 선임료 선임계 선임했 선임해 선임하여 선임할 선임된 선임되",
+      "생매장 매장시키 매장시켜 매장시켰 매장당하 매장당했 매장당할 매장당해 매장해버 매장하겠 매장될",
+      "과장된 과장해서 과장광고 과장되게 과장스럽 과장하지 과장하는 과장하여 과장하기",
+      "법정대리 소송대리 대리인을 대리인이 대리인은 대리인의 대리인에 대리인과 대리인으로 대리권 대리운전 대리기사 대리모 대리석 대리만족",
+      "고용량 경고용 광고용 참고용 신고용 부장관 가부장",
+      "동기화 동기부여 제세동기 심장박동기 운동기 활동기 출동기 행동기 아동기 살해동기 살인동기",
+      "비상사 불상사 세상사 일상사 상사병 상사화 낙상사 대표적 대표번호 대표전화 입주자대표 동대표 반대표",
+      "조직원 감사원 기사원문 거래처럼 침입사건 산출근거 야채용 알바니아",
+    ].join(" "),
   },
   contract: { n: "계약 계약서 약정 합의 합의서 각서 서명 날인 도장 조건 위약 해지 파기 갱신", v: "맺 체결하 약속하 합의하 서명하 계약하 해지하 파기하" },
   emotion: {
@@ -141,9 +171,17 @@ export const CONCEPT_GROUP: Record<Concept, string | null> = {
   question: "inquiry", correction: "revision", summary: "inquiry",
 };
 
-type Compiled = { concept: Concept; nouns: string[]; verbs: string[]; not: string[] };
+type Compiled = { concept: Concept; nouns: string[]; verbs: string[]; not: RegExp | null };
+/**
+ * One pattern per entry for its `not` words, longest first. A not word right before 님 is a person
+ * (백사장님 is Mr Baek the boss, 주차장님 Mr Ju the manager), so it is left in place.
+ */
+const notPattern = (value?: string) => {
+  const list = [...new Set(words(value))].sort((a, b) => b.length - a.length);
+  return list.length ? new RegExp(`(?:${list.join("|")})(?!님)`, "g") : null;
+};
 const COMPILED: Compiled[] = (Object.entries(SOURCE) as [Concept, Entry][]).map(
-  ([concept, entry]) => ({ concept, nouns: words(entry.n), verbs: words(entry.v), not: words(entry.not) }),
+  ([concept, entry]) => ({ concept, nouns: words(entry.n), verbs: words(entry.v), not: notPattern(entry.not) }),
 );
 
 /** Syllables that can open a verbal ending after a stem. */
@@ -188,7 +226,7 @@ export function conceptCounts(eojeols: string[], stems: string[]) {
     const stem = stems[i] ?? eojeol;
     for (const entry of COMPILED) {
       // Nouns are looked for in what is left of the word once a longer, unrelated word is taken out.
-      const rest = entry.not.reduce((word, other) => word.replaceAll(other, " "), eojeol);
+      const rest = entry.not ? eojeol.replace(entry.not, " ") : eojeol;
       const hit =
         entry.nouns.some((noun) => matchNoun(stem, rest, noun)) ||
         entry.verbs.some((verb) => matchVerb(eojeol, verb));

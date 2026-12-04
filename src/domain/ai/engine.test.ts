@@ -47,8 +47,21 @@ describe("hangul", () => {
     for (const place of ["주차장", "세차장", "공사장"]) assert.deepEqual(concepts(place + "에서", place), [], place);
     assert.deepEqual(concepts("차장님이", "차장님"), ["work"]);
     assert.deepEqual(concepts("사장님", "사장님"), ["work"]);
-    // A real title next to such a place still counts.
+    // A real title next to such a place still counts, and so does a surname before a title (백 사장님, 주 차장님).
     assert.deepEqual(concepts("주차장관리자가", "주차장관리자"), ["work"]);
+    for (const title of ["백사장님이", "주차장님", "공사장님께"]) assert.ok(concepts(title, splitJosa(title).stem).includes("work"), title);
+  });
+  it("does not read a verb or another word as the job or kin it happens to contain", () => {
+    const has = (eojeol: string, concept: string) => conceptCounts([eojeol], [splitJosa(eojeol).stem]).has(concept as never);
+    // 나가게 is 가다 with -게, 부서졌어요 breaking, 거부하고 refusing, 이사람 this person, 매장시켜 burying.
+    for (const word of ["나가게", "부서졌어요", "거부하고", "이사람이", "매장시켜", "선임했어요", "행사장에서", "동기화돼서"])
+      assert.ok(!has(word, "work"), word);
+    for (const word of ["가게에서", "부서장이", "부하직원", "이사님이", "과장님한테", "매장에서", "선임이", "동기가"])
+      assert.ok(has(word, "work"), word);
+    // 상처가 is a wound, 알아내서 finding out, 받아들이지 accepting, 사장인데 being the boss.
+    for (const word of ["상처가", "알아내서", "받아들이지", "사장인데", "이모티콘만", "개자식이라고", "주사위를"])
+      assert.ok(!has(word, "family"), word);
+    for (const word of ["아내가", "아들이", "처가에", "전처가", "장인어른", "이모가", "자식이"]) assert.ok(has(word, "family"), word);
   });
 });
 
@@ -253,12 +266,17 @@ describe("relation kind when a workplace or school is only the backdrop", () => 
     // Only the total is reported: the sentences that miss are not looked at one by one.
     const right = held.filter(([label, text]) => classifyRelation(text)[0].label === label).length;
     assert.ok(right / held.length >= 0.93, `backdrop ${right}/${held.length}`);
+    const backdrop = Object.values(json("../../../ai/data/backdrop-supervision.json").relation as Record<string, string[]>).flat();
+    const supervision = json("../../../ai/data/relation-supervision.json") as Array<{ text: string; split: string }>;
     const trained = new Set([
-      ...Object.values(json("../../../ai/data/backdrop-supervision.json").relation as Record<string, string[]>).flat(),
+      ...backdrop,
       ...Object.values(json("../../../ai/data/chat-supervision.json").relation as Record<string, string[]>).flat(),
-      ...json("../../../ai/data/relation-supervision.json").map((r: { text: string }) => r.text),
+      ...supervision.map((r) => r.text),
     ]);
     for (const [, text] of held) assert.ok(!trained.has(text), text);
+    // Nor may a backdrop training sentence be one of the held-out test sentences of relation-supervision.json.
+    const test = new Set(supervision.filter((r) => r.split === "test").map((r) => r.text));
+    for (const text of backdrop) assert.ok(!test.has(text), text);
   });
 });
 

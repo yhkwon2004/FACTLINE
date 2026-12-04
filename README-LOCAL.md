@@ -38,7 +38,7 @@ npm run start
 npm run ai:engine
 ```
 
-`ai/data`의 합성 문장으로 사건·관계·발화·짧은 답 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 교차검증·평가 기록을 씁니다. 설정을 그룹 교차검증으로 고르기 때문에 20초쯤 걸리며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요. `chat-eval.json`과 `reply-acts.json`의 test, `corroboration-eval.json`의 test는 평가 전용이니 학습 문장으로 옮기거나 틀린 문장에 맞춰 규칙을 고치지 마세요.
+`ai/data`의 합성 문장으로 사건·관계·발화·짧은 답 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 교차검증·평가 기록을 씁니다. 설정을 그룹 교차검증으로 고르기 때문에 20초쯤 걸리며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요. `chat-eval.json`과 `backdrop-eval.json`, `reply-acts.json`의 test, `corroboration-eval.json`의 test는 평가 전용이니 학습 문장으로 옮기거나 틀린 문장에 맞춰 규칙을 고치지 마세요.
 
 대화 도우미의 언어 모델은 따로 학습합니다.
 

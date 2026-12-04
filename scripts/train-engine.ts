@@ -43,8 +43,10 @@ writeFileSync(
 //    - Training data: the generated supervision sets plus conversational
 //      sentences (chat-supervision.json). The relation classifier also learns
 //      from sentences in which a workplace or school is only the backdrop
-//      (backdrop-supervision.json). Event and relation sentences are also
-//      added in the other speech levels, so the ending carries no signal.
+//      (backdrop-supervision.json). Event and relation sentences can also be
+//      added in the other speech levels, in the same group as the original;
+//      cross-validation decides whether they are. Without them the ending
+//      (했다, 했어요, 했습니다) can still move the probabilities.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
 //      a fold is always tested on wording it was not trained on.
