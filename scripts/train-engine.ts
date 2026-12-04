@@ -47,10 +47,6 @@ writeFileSync(
 //      added in the other speech levels, in the same group as the original;
 //      cross-validation decides whether they are. Without them the ending
 //      (했다, 했어요, 했습니다) can still move the probabilities.
-//    - Features: the event and intent classifiers use featurize. The relation
-//      classifier uses featurizeRelation, the same features except that a
-//      workplace word in a place phrase (회사 주차장에서) is marked as the
-//      place instead of as work. The reply classifier uses featurizeReply.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
 //      a fold is always tested on wording it was not trained on.
@@ -63,7 +59,7 @@ writeFileSync(
 //    - The relation classifier is also scored on sentences in which a
 //      workplace or school is only the backdrop of what happened
 //      (backdrop-eval.json), fixed the same way.
-const { featurize, featurizeRelation, featurizeReply, FEATURE_DIMENSION } = await import("../src/domain/ai/features");
+const { featurize, featurizeReply, FEATURE_DIMENSION } = await import("../src/domain/ai/features");
 const { trainSoftmax, predict, logits, serialize, withTemperature, mulberry32 } = await import("../src/domain/ai/softmax");
 const { styleVariants } = await import("../src/domain/ai/style");
 type SparseVector = ReturnType<typeof featurize>;
@@ -81,14 +77,9 @@ const vectorOf = (text: string) => {
   return vector;
 };
 const using = <T>(extractor: (text: string) => SparseVector, run: () => T) => {
-  const before = { extract, vectors };
   extract = extractor;
   vectors = new Map();
-  try {
-    return run();
-  } finally {
-    ({ extract, vectors } = before);
-  }
+  return run();
 };
 const fitModel = (rows: Row[], setting: Setting) =>
   trainSoftmax(rows.map((r) => ({ vector: vectorOf(r.text), label: r.label })), {
@@ -335,7 +326,7 @@ const gridOf = (augment: boolean[]) =>
   augment.flatMap((a) => [1e-4, 3e-4, 1e-3].flatMap((l2) => [30, 60].map((epochs) => ({ epochs, learningRate: 0.5, l2, augment: a }))));
 const fitted = [
   fit("event", eventRows, chatEvaluation.event, gridOf([false, true])),
-  using(featurizeRelation, () => fit("relation", relationRows, chatEvaluation.relation, gridOf([false, true]), backdropEvaluation.relation)),
+  fit("relation", relationRows, chatEvaluation.relation, gridOf([false, true]), backdropEvaluation.relation),
   fit("intent", intentRows, chatEvaluation.intent, gridOf([false])),
   using(featurizeReply, () => fit("reply", replyRows, {}, gridOf([false]))),
 ];
@@ -380,7 +371,7 @@ const report = {
   engine: "eum-engine",
   version: 2,
   description:
-    "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. The relation classifier reads a workplace word inside a place phrase as the place, not as work. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
+    "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   data: Object.fromEntries(
     ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/backdrop-supervision.json", "ai/data/backdrop-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
       .map((file) => [file, sha(readFileSync(path.join(root, file)))]),

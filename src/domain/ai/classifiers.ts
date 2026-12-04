@@ -1,5 +1,5 @@
 /** Trained classifiers of the engine, loaded once from the bundled weights. */
-import { featurize, featurizeRelation, featurizeReply } from "./features";
+import { featurize, featurizeReply } from "./features";
 import { deserialize, predict, rank, type SerializedSoftmax, type SoftmaxModel } from "./softmax";
 import eventWeights from "./models/event.json";
 import intentWeights from "./models/intent.json";
@@ -17,7 +17,7 @@ export type Score = { label: string; score: number };
 
 /** Relation kind of one sentence: payment, violence, threat, communication, family, work or other. */
 export function classifyRelation(sentence: string): Score[] {
-  return rank(model("relation", relationWeights), featurizeRelation(sentence));
+  return rank(model("relation", relationWeights), featurize(sentence));
 }
 
 /** Conversation move of one message: 진술, 정정, 질문 or 자료 설명. */

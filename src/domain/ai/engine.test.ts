@@ -6,7 +6,7 @@ import { buildIndex, searchIndex } from "./bm25";
 import { caseBrief } from "./brief";
 import { classifyIntent, classifyRelation } from "./classifiers";
 import { parseDate } from "./dates";
-import { featureList, featurize } from "./features";
+import { featurize } from "./features";
 import { amountsIn, guardAnswer, parseWon, verifyGrounding } from "./grounding";
 import { compose, decompose, matchStem } from "./hangul";
 import { inspectText } from "./inspect";
@@ -230,52 +230,43 @@ describe("relation kind when a workplace or school is only the backdrop", () => 
     assert.equal(relations.length, 1, text);
     return relations[0];
   };
-  it("reads violence and threats at work by what was done, not where", () => {
+  // The sentences below are synthetic. Each was compared with the evaluation-only sets after names
+  // were masked, and none repeats the scene of an evaluation sentence (place, act, body part,
+  // threat or kind of money), so these checks do not look at any evaluation sentence.
+  it("reads violence and threats set at a workplace or school as violence and threats", () => {
     const pushed = relationOf("회사 주차장에서 김민수가 저를 밀쳤어요.");
     assert.deepEqual([pushed.actor, pushed.target, pushed.action, pushed.kind], ["김민수", "저", "밀쳤어요", "violence"]);
     for (const text of [
       "회사에서 김민수가 저를 밀쳤어요.",
       "직장 상사인 김민수가 저를 때렸습니다.",
-      "사무실에서 팀장이 제 멱살을 잡았어요.",
+      "사무실 탕비실에서 김민수가 제 어깨를 주먹으로 쳤어요.",
       "학교 복도에서 박지훈이 저를 때렸어요.",
     ])
       assert.equal(relationOf(text).kind, "violence", text);
     for (const text of [
-      "사무실에서 김민수가 저한테 가만두지 않겠다고 했어요.",
-      "회사에서 박지훈이 저를 죽여버리겠다고 협박했어요.",
-      "학교에서 박지훈이 신고하면 가만 안 두겠다고 했어요.",
+      "회사에서 박지훈이 제 차를 부숴 버리겠다고 했어요.",
+      "사무실에서 김민수가 제 가족까지 해치겠다고 했어요.",
+      "학교 앞에서 박지훈이 저를 다시 보면 손봐 주겠다고 했어요.",
     ])
       assert.equal(relationOf(text).kind, "threat", text);
-    assert.equal(relationOf("회사 앞에서 김민수가 저한테 50만원을 빌려갔어요.").kind, "payment");
-    assert.equal(relationOf("회사에서 김민수가 저한테 문자를 보냈어요.").kind, "communication");
-  });
-  it("marks a workplace named as the place, for the relation classifier only", () => {
-    const names = (text: string, placeWork?: boolean) => featureList(text, { placeWork }).map(([name]) => name);
-    const parking = names("회사 주차장에서 김민수가 저를 밀쳤어요.", true);
-    assert.ok(parking.includes("cP:work") && !parking.includes("c:work") && !parking.includes("C:occupation"), parking.join(" "));
-    assert.ok(names("가게 앞에서 박지훈이 저를 때렸어요.", true).includes("cP:work"));
-    assert.ok(names("김민수가 매장에 찾아와서 저를 밀쳤어요.", true).includes("cP:work"));
-    // The event and intent classifiers keep reading the word as work.
-    assert.ok(names("회사 주차장에서 김민수가 저를 밀쳤어요.").includes("c:work"));
-    // A title is not a place, and a verb form ends the place phrase: 일하던 stays work, 가게에서 is the place.
-    const boss = names("직장 상사인 김민수가 저를 때렸습니다.", true);
-    assert.ok(boss.includes("c:work") && !boss.includes("cP:work"), boss.join(" "));
-    const job = names("일하던 가게에서 김민수가 저를 밀쳤어요.", true);
-    assert.ok(job.includes("c:work") && job.includes("cP:work"), job.join(" "));
-    // With no work word in a place phrase the relation features are the shared ones.
-    for (const text of ["집 앞에서 김민수가 저를 밀쳤어요.", "김민수는 제 직장 상사예요.", "김민수가 저한테 50만원을 송금했어요."])
-      assert.deepEqual(featureList(text, { placeWork: true }), featureList(text), text);
+    assert.equal(relationOf("회사 탕비실에서 김민수가 저한테 밀린 월세 30만원을 갚았어요.").kind, "payment");
+    assert.equal(relationOf("회사 회의실에서 김민수가 저한테 사적인 메일을 보냈어요.").kind, "communication");
   });
   it("still reads a contract or a job at the same places as work", () => {
     const contract = relationOf("김민수와 저는 회사에서 근로계약을 맺었어요.");
     assert.deepEqual([contract.actor, contract.target, contract.kind], ["저", "김민수", "work"]);
     for (const text of [
       "김민수가 저를 가게 직원으로 채용했어요.",
-      "김민수는 저와 같은 회사에 다녀요.",
-      "김민수는 제 직장 상사예요.",
       "저는 김민수 사장님 가게에서 일해요.",
+      "김민수와 저는 같은 학교에서 교사로 근무해요.",
+      "저는 김민수 세무사 사무실에서 경리로 일해요.",
+      "제가 회사 회의실에서 김민수 팀장과 연봉 계약서에 서명했어요.",
     ])
       assert.equal(relationOf(text).kind, "work", text);
+  });
+  it("does not read an ordinary meeting at work as violence or a threat", () => {
+    for (const text of ["회사 휴게실에서 김민수랑 제가 같이 점심을 먹었어요.", "김민수가 회사 앞에서 저를 집까지 차로 데려다줬어요."])
+      assert.ok(!["violence", "threat"].includes(relationOf(text).kind), text);
   });
   it("holds its accuracy on the fixed backdrop sentences it was not trained on", () => {
     const evaluation = json("../../../ai/data/backdrop-eval.json").relation as Record<string, string[]>;

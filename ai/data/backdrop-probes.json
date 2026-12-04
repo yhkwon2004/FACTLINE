@@ -1,0 +1,1504 @@
+{
+ "provenance": "자체 작성 합성 문장 · 실제 상담·사건 기록 아님",
+ "purpose": "관계 분류기에 장소 특징을 넣을지 고르는 데만 쓴 비교 문장. 학습에 쓰지 않습니다. 저장소 자료와 모델 출력을 보지 않은 작성자 둘이 세트를 하나씩 따로 썼고, 다른 검토자가 뜻이 애매하거나 어색하거나 같은 세트 안에서 서로 비슷한 문장을 뺐습니다(dropped). 저장소의 데이터·테스트·문서 문장과 이름을 가린 뒤 같은 문장, 세트 안에서 겹치는 문장은 자동 검사가 뺐습니다(excludedForOverlap). dev는 고르는 데 썼고 heldout은 고른 뒤 한 번만 채점했습니다.",
+ "categories": {
+  "V": "직장·학교에서 일어난 신체 폭력: violence가 아니면 오류",
+  "T": "직장·학교에서 한 위협: threat가 아니면 오류",
+  "P": "직장·학교에서 오간 돈: payment가 아니면 오류",
+  "C": "직장·학교에서 한 연락: communication이 아니면 오류",
+  "W": "같은 장소의 실제 업무 관계: work가 아니면 오류",
+  "N": "직장·학교에서의 평범한 만남: violence나 threat이면 오류"
+ },
+ "rule": "채점 전에 적은 규칙. 특징 없는 판(A)이 기본이다. 다른 판은 dev에서 오류가 A보다 3개 이상 적고, N 오류가 A보다 많지 않고, W 오류가 A+1보다 많지 않고, 학습 문장의 교차검증 정확도가 A보다 0.5점 넘게 낮지 않을 때만 A를 대신한다. 통과한 판이 여럿이면 dev 오류가 가장 적은 판을, 같으면 더 단순한 판(A < C < B2 < B)을 고른다. heldout은 고른 뒤 모든 판을 한 번 채점해 그대로 적는다. 평가 전용 문장(chat-eval, backdrop-eval, relation-supervision의 test, 짧은 답·근거 대조 평가)은 쓰지 않는다.",
+ "variants": {
+  "A": "특징 없음. 지금 배포한 모델(relation.json sha256 68f9e5ad…)",
+  "B": "커밋 9d621d8의 장소 특징: ‘…에’·‘…에서’·‘…에서는’·‘…에서도’ 어절과 바로 앞의 조사 없는 어절(동사꼴에서 멈춤) 안의 업무 개념을 cP:work 하나로 바꿈",
+  "B2": "B를 좁힌 판: ‘…에’는 공간 명사(앞, 뒤, 옆, 안 등) 뒤에만, 앞쪽 묶기는 동사꼴·직함·호칭에서 멈춤",
+  "C": "업무 개념(c:work)을 그대로 두고 B2의 장소 구에 든 업무 낱말에 cP:work를 더함"
+ },
+ "crossValidation": {
+  "A": 0.9161,
+  "B": 0.9196,
+  "B2": 0.9188,
+  "C": 0.9178
+ },
+ "evaluationTotalsSeenBeforeTheRule": {
+  "note": "학습 스크립트가 함께 출력한 평가 합계. 결정에는 쓰지 않았습니다.",
+  "backdropEval58": {
+   "A": 57,
+   "B": 57,
+   "B2": 56,
+   "C": 57
+  },
+  "chatEvalRelation98": {
+   "A": 95,
+   "B": 96,
+   "B2": 96,
+   "C": 96
+  }
+ },
+ "errors": {
+  "dev": {
+   "A": {
+    "V": 3,
+    "T": 1,
+    "P": 0,
+    "C": 1,
+    "W": 0,
+    "N": 3,
+    "total": 8
+   },
+   "B": {
+    "V": 3,
+    "T": 3,
+    "P": 0,
+    "C": 1,
+    "W": 0,
+    "N": 5,
+    "total": 12
+   },
+   "B2": {
+    "V": 2,
+    "T": 1,
+    "P": 0,
+    "C": 1,
+    "W": 0,
+    "N": 5,
+    "total": 9
+   },
+   "C": {
+    "V": 3,
+    "T": 1,
+    "P": 0,
+    "C": 1,
+    "W": 0,
+    "N": 3,
+    "total": 8
+   }
+  },
+  "heldout": {
+   "A": {
+    "V": 3,
+    "T": 3,
+    "P": 0,
+    "C": 1,
+    "W": 2,
+    "N": 2,
+    "total": 11
+   },
+   "B": {
+    "V": 2,
+    "T": 5,
+    "P": 0,
+    "C": 1,
+    "W": 2,
+    "N": 2,
+    "total": 12
+   },
+   "B2": {
+    "V": 2,
+    "T": 4,
+    "P": 0,
+    "C": 1,
+    "W": 2,
+    "N": 3,
+    "total": 12
+   },
+   "C": {
+    "V": 3,
+    "T": 3,
+    "P": 1,
+    "C": 1,
+    "W": 2,
+    "N": 2,
+    "total": 12
+   }
+  },
+  "beforeThisWork": {
+   "note": "이 작업을 시작하기 전 main의 관계 모델. 같은 규칙으로 채점했고 결정에는 쓰지 않았습니다.",
+   "dev": {
+    "V": 4,
+    "T": 7,
+    "P": 1,
+    "C": 4,
+    "W": 0,
+    "N": 1,
+    "total": 17
+   },
+   "heldout": {
+    "V": 4,
+    "T": 6,
+    "P": 2,
+    "C": 1,
+    "W": 3,
+    "N": 2,
+    "total": 18
+   }
+  }
+ },
+ "decision": "A. dev에서 A보다 오류가 3개 이상 적은 판이 없어 규칙 2에 따라 A를 남겼습니다.",
+ "sets": [
+  {
+   "key": "dev",
+   "sentences": [
+    {
+     "text": "강도윤 씨가 제 직장에 쳐들어와서 저를 주먹으로 때렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "서하준 씨가 편의점 계산대 앞에서 문지아 씨를 세게 밀쳤대요.",
+     "category": "V"
+    },
+    {
+     "text": "제가 일하는 식당 주방에서 문지아 씨가 제 정강이를 찼어요.",
+     "category": "V"
+    },
+    {
+     "text": "지난주 금요일 사무실에서 백승호 씨가 저의 멱살을 잡았습니다.",
+     "category": "V"
+    },
+    {
+     "text": "임채린 씨가 학원 복도에서 저를 세게 꼬집었어요.",
+     "category": "V"
+    },
+    {
+     "text": "교실에서 조은호가 한서율의 얼굴을 손톱으로 할퀴었대요.",
+     "category": "V"
+    },
+    {
+     "text": "공장 창고에서 남궁민 씨가 발을 걸어서 제가 넘어졌어요.",
+     "category": "V"
+    },
+    {
+     "text": "회의실에서 강도윤 씨가 던진 텀블러에 제가 이마를 맞았어요.",
+     "category": "V"
+    },
+    {
+     "text": "서하준 씨가 매장 탕비실에서 저한테 달려들어 머리채를 잡았어요.",
+     "category": "V"
+    },
+    {
+     "text": "오후 2시쯤 병원 휴게실에서 문지아 씨가 저를 붙잡고 팔을 비틀었어요.",
+     "category": "V"
+    },
+    {
+     "text": "백승호 씨가 현장 사무실에서 의자로 저를 내리쳤어요.",
+     "category": "V"
+    },
+    {
+     "text": "학교 정문 앞에서 임채린 씨가 저한테 침을 뱉었어요.",
+     "category": "V"
+    },
+    {
+     "text": "조은호 씨가 자기가 일하는 가게에서 저한테 따귀를 때렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "한서율 씨가 지점 창고 안에서 저를 벽에 밀어붙였어요.",
+     "category": "V"
+    },
+    {
+     "text": "제가 다니는 회사 1층 로비에서 남궁민 씨가 저를 걷어찼어요.",
+     "category": "V"
+    },
+    {
+     "text": "식당 홀에서 강도윤 씨가 저한테 뜨거운 국물을 부었어요.",
+     "category": "V"
+    },
+    {
+     "text": "서하준 씨가 편의점 창고에서 제 손목을 꺾어서 제가 다쳤어요.",
+     "category": "V"
+    },
+    {
+     "text": "어제 저녁 학원 계단에서 문지아 씨가 저를 밀어 떨어뜨렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "병원 진료실 안에서 백승호 씨가 제 목을 졸라 제가 쓰러졌어요.",
+     "category": "V"
+    },
+    {
+     "text": "공장 휴게실 옆에서 임채린 씨가 제 손가락을 깨물어서 저는 피가 났어요.",
+     "category": "V"
+    },
+    {
+     "text": "회사 탕비실에서 조은호 씨가 저한테 뜨거운 커피를 끼얹었어요.",
+     "category": "V"
+    },
+    {
+     "text": "한서율 씨가 매장 안에서 쓰러진 저를 발로 밟았어요.",
+     "category": "V"
+    },
+    {
+     "text": "교실 뒤편에서 강도윤이 서하준의 머리를 책으로 내리쳤대요.",
+     "category": "V"
+    },
+    {
+     "text": "퇴근길에 회사 주차장에서 남궁민 씨가 저를 넘어뜨렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "지난달 10일 사무실에서 문지아 씨가 볼펜으로 저를 찔렀어요.",
+     "category": "V"
+    },
+    {
+     "text": "가게 카운터 옆에서 백승호 씨가 저한테 박치기를 했어요.",
+     "category": "V"
+    },
+    {
+     "text": "회사 주차장에서 강도윤 씨가 저한테 가만 안 두겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "서하준 씨가 편의점 안에서 저를 죽여버리겠다고 소리쳤어요.",
+     "category": "T"
+    },
+    {
+     "text": "제가 일하는 식당에 문지아 씨가 찾아와서 저를 해코지하겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "사무실에서 백승호 씨가 저한테 집으로 찾아가겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "임채린 씨가 학원 앞에서 저한테 밤길 조심하라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "공장 창고에서 조은호 씨가 저를 손봐 주겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "지난주 화요일 회의실에서 한서율 씨가 저한테 인생 망가뜨리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "남궁민 씨가 병원에 찾아와서 저를 칼로 찌르겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "교실에서 강도윤이 서하준한테 다리를 부러뜨리겠다고 했대요.",
+     "category": "T"
+    },
+    {
+     "text": "본사 로비에서 문지아 씨가 저를 이 바닥에서 매장시키겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "직장 앞에서 백승호 씨가 저한테 두고 보자고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "점심시간에 가게 앞에서 조은호 씨가 저한테 각오하라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "한서율 씨가 학교 운동장에서 저를 묻어 버리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "회사 탕비실에서 남궁민 씨가 저를 다시는 못 걷게 해 주겠대요.",
+     "category": "T"
+    },
+    {
+     "text": "강도윤 씨가 공사 현장에서 저한테 몸조심하라고 겁을 줬어요.",
+     "category": "T"
+    },
+    {
+     "text": "서하준 씨가 식당 주방에서 저한테 얼굴 못 알아보게 해 주겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "매장 휴게실에서 임채린 씨가 저한테 사진을 퍼뜨리겠다고 협박했어요.",
+     "category": "T"
+    },
+    {
+     "text": "학원 교실에서 백승호가 임채린한테 맞고 싶냐고 위협했대요.",
+     "category": "T"
+    },
+    {
+     "text": "병원 주차장에서 한서율 씨가 저한테 죽고 싶냐고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "남궁민 씨가 가게 카운터 앞에서 저한테 집에 불을 지르겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "공장 탈의실에서 강도윤 씨가 저를 끝까지 쫓아가 괴롭히겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "회사 정문 앞에서 서하준 씨가 저한테 퇴근길에 뒤통수 조심하라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "사무실 복도에서 문지아 씨가 저를 쥐도 새도 모르게 없애겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "편의점 앞에서 조은호가 한서율한테 다음엔 진짜 죽는다고 했대요.",
+     "category": "T"
+    },
+    {
+     "text": "학교 주차장에서 백승호 씨가 저한테 차를 부숴 버리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "임채린 씨가 지점 회의실에서 저를 평생 후회하게 만들겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "회사 탕비실에서 강도윤 씨가 저한테 30만 원을 빌려 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "서하준 씨가 편의점 앞에서 저한테 빌린 돈을 아직 안 갚았어요.",
+     "category": "P"
+    },
+    {
+     "text": "사무실에서 문지아 씨가 급하다고 해서 제가 50만 원을 송금했어요.",
+     "category": "P"
+    },
+    {
+     "text": "공장 창고 뒤에서 백승호 씨가 저한테서 돈을 뜯어 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "임채린 씨가 매달 매장에 와서 저한테 월세처럼 20만 원씩 받아 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "학교 교실에서 조은호가 한서율한테 만 원을 빌렸대요.",
+     "category": "P"
+    },
+    {
+     "text": "학원 휴게실에서 남궁민 씨가 저한테 카드를 빌려 가서 40만 원을 긁었어요.",
+     "category": "P"
+    },
+    {
+     "text": "제가 병원 로비에서 강도윤 씨한테 빌려준 200만 원을 아직 못 받았어요.",
+     "category": "P"
+    },
+    {
+     "text": "지난주 월요일 회의실에서 제가 서하준 씨한테 빌린 100만 원을 갚았어요.",
+     "category": "P"
+    },
+    {
+     "text": "본사 1층 카페에서 문지아 씨가 저한테 빌린 돈을 계좌로 보냈어요.",
+     "category": "P"
+    },
+    {
+     "text": "직장에서 백승호 씨가 저한테 몇 번이나 돈을 꿔 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "학교 앞에서 임채린이 강도윤한테서 용돈을 빼앗아 갔대요.",
+     "category": "P"
+    },
+    {
+     "text": "남궁민 씨는 현장 사무실에서 빌려 간 300만 원을 저한테 아직 갚아야 해요.",
+     "category": "P"
+    },
+    {
+     "text": "제가 알바하는 편의점에서 한서율 씨가 저한테 빌린 돈을 반만 갚았어요.",
+     "category": "P"
+    },
+    {
+     "text": "회사 휴게실에서 강도윤 씨가 저한테 자꾸 말을 걸었어요.",
+     "category": "C"
+    },
+    {
+     "text": "서하준 씨가 편의점에서 제 번호를 묻더니 저한테 문자를 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "사무실에서 문지아 씨가 저한테 주말에 뭐 하냐고 카톡을 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "백승호 씨가 학원 교실에서 저한테 쪽지를 몰래 건넸어요.",
+     "category": "C"
+    },
+    {
+     "text": "지난주 금요일 병원 로비에 있는데 임채린 씨가 저한테 전화를 했어요.",
+     "category": "C"
+    },
+    {
+     "text": "조은호 씨가 매장에 있던 저한테 안부 이메일을 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "제가 일하는 식당으로 한서율 씨가 전화해서 저를 찾았어요.",
+     "category": "C"
+    },
+    {
+     "text": "공장 휴게실에서 남궁민 씨랑 제가 한참 수다를 떨었어요.",
+     "category": "C"
+    },
+    {
+     "text": "학교 복도에서 강도윤이 서하준한테 영화 보러 가자고 말했대요.",
+     "category": "C"
+    },
+    {
+     "text": "오후 4시쯤 회의실에서 문지아 씨가 저한테 사적인 메시지를 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "백승호 씨가 회사 주소로 저한테 손편지를 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "지점 탕비실에서 임채린 씨가 저한테 계속 말을 시켰어요.",
+     "category": "C"
+    },
+    {
+     "text": "창고에서 일하는 동안 조은호 씨가 저한테 음성 메시지를 남겼어요.",
+     "category": "C"
+    },
+    {
+     "text": "학원 앞에서 한서율 씨가 남궁민 씨한테 영상통화를 걸었대요.",
+     "category": "C"
+    },
+    {
+     "text": "제가 강도윤 씨가 운영하는 편의점에 취직했어요.",
+     "category": "W"
+    },
+    {
+     "text": "서하준 씨가 면접을 봐 준 회사에 제가 최종 합격했어요.",
+     "category": "W"
+    },
+    {
+     "text": "문지아 씨가 일하는 병원에 제가 간호조무사로 지원했어요.",
+     "category": "W"
+    },
+    {
+     "text": "백승호 씨 추천으로 제가 그 공장에 들어갔어요.",
+     "category": "W"
+    },
+    {
+     "text": "임채린 씨랑 조은호 씨는 같은 회사에 다녀요.",
+     "category": "W"
+    },
+    {
+     "text": "요즘 제가 한서율 씨네 식당에 아침마다 나가요.",
+     "category": "W"
+    },
+    {
+     "text": "남궁민 씨랑 저는 같은 물류 창고에서 일해요.",
+     "category": "W"
+    },
+    {
+     "text": "강도윤 씨는 저랑 같은 지점에서 3년째 근무하고 있습니다.",
+     "category": "W"
+    },
+    {
+     "text": "제가 주말마다 서하준 씨네 가게에서 아르바이트해요.",
+     "category": "W"
+    },
+    {
+     "text": "지난달부터 제가 문지아 씨 사무실에서 일을 시작했어요.",
+     "category": "W"
+    },
+    {
+     "text": "백승호 씨가 저를 학원 영어 강사로 채용했어요.",
+     "category": "W"
+    },
+    {
+     "text": "본사 인사팀에서 임채린 씨가 저를 신입으로 뽑았어요.",
+     "category": "W"
+    },
+    {
+     "text": "조은호 씨 회사와 제가 1년짜리 근로 계약을 맺었어요.",
+     "category": "W"
+    },
+    {
+     "text": "제가 지난주에 한서율 씨 식당 일을 그만뒀어요.",
+     "category": "W"
+    },
+    {
+     "text": "남궁민 씨 매장에서 제가 한 달 만에 잘렸어요.",
+     "category": "W"
+    },
+    {
+     "text": "강도윤 씨가 저한테 지점 운영을 통째로 맡겼어요.",
+     "category": "W"
+    },
+    {
+     "text": "제가 서하준 사장님 밑에서 3년 동안 공장 일을 배웠어요.",
+     "category": "W"
+    },
+    {
+     "text": "문지아랑 백승호는 본사 영업부에서 같은 팀이에요.",
+     "category": "W"
+    },
+    {
+     "text": "임채린 씨는 학교 행정실에서 저를 관리하는 직속 상사예요.",
+     "category": "W"
+    },
+    {
+     "text": "제가 조은호 씨가 맡은 공사 현장에 일용직으로 출근했어요.",
+     "category": "W"
+    },
+    {
+     "text": "한서율 씨가 저를 병원 접수처 직원으로 고용했어요.",
+     "category": "W"
+    },
+    {
+     "text": "남궁민 씨랑 제가 동네에서 식당을 동업하고 있어요.",
+     "category": "W"
+    },
+    {
+     "text": "강도윤 사장님이 저를 편의점 야간 알바로 써 줬어요.",
+     "category": "W"
+    },
+    {
+     "text": "서하준 씨랑 저는 같은 날 회사에 입사한 동기예요.",
+     "category": "W"
+    },
+    {
+     "text": "제가 문지아 원장님 학원에서 수학을 가르치고 있어요.",
+     "category": "W"
+    },
+    {
+     "text": "백승호 씨가 지난달 사무실에서 저를 해고했어요.",
+     "category": "W"
+    },
+    {
+     "text": "회사 로비에서 제가 강도윤 씨를 처음 만났어요.",
+     "category": "N"
+    },
+    {
+     "text": "서하준 씨가 편의점 앞을 지나가던 저를 불렀어요.",
+     "category": "N"
+    },
+    {
+     "text": "제가 일하는 식당에 문지아 씨가 점심을 먹으러 왔어요.",
+     "category": "N"
+    },
+    {
+     "text": "직장 앞에서 백승호 씨가 저를 한참 기다리고 있었어요.",
+     "category": "N"
+    },
+    {
+     "text": "임채린 씨가 학원 교실에서 짐을 옮기는 저를 도와줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "본사 로비에서 조은호 씨가 저를 자기 친구한테 소개해 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "지난주 금요일 회사 구내식당에서 한서율 씨랑 제가 같이 점심을 먹었어요.",
+     "category": "N"
+    },
+    {
+     "text": "남궁민 씨가 회사 주차장에서 저를 집까지 태워 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "지점 앞에서 강도윤 씨가 저한테 역까지 가는 길을 안내해 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "사무실에서 서하준 씨가 저한테 생일 축하 꽃다발을 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "매장에서 문지아 씨가 제가 잃어버린 지갑을 돌려줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "학교 도서관 앞에서 백승호와 임채린이 우연히 마주쳤대요.",
+     "category": "N"
+    },
+    {
+     "text": "오후 3시에 탕비실에서 조은호 씨가 저한테 커피를 타 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "창고 앞 벤치에서 한서율 씨랑 제가 나란히 앉아 쉬었어요.",
+     "category": "N"
+    },
+    {
+     "text": "남궁민 씨가 병원 로비에서 저를 접수처까지 데려다줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "학원 휴게실에서 강도윤 씨랑 제가 간식을 나눠 먹었어요.",
+     "category": "N"
+    },
+    {
+     "text": "공사 현장 앞에서 서하준 씨가 저를 보고 손을 흔들었어요.",
+     "category": "N"
+    },
+    {
+     "text": "제가 다니는 회사 앞에서 문지아 씨를 우연히 만났어요.",
+     "category": "N"
+    },
+    {
+     "text": "식당 옆 골목에서 백승호 씨가 저를 손짓해 불렀어요.",
+     "category": "N"
+    },
+    {
+     "text": "교실에서 임채린이 저한테 창가 자리를 양보해 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "편의점 안에서 조은호 씨가 선반 위 물건을 저 대신 꺼내 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "한서율 씨가 회사 엘리베이터 문을 잡고 저를 기다려 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "지난달 공장 휴게실에서 남궁민 씨가 저한테 귤을 나눠 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "본사 회의실 앞에서 강도윤 씨랑 한서율 씨가 기념사진을 찍었대요.",
+     "category": "N"
+    },
+    {
+     "text": "서하준 씨가 학교 정문에서 저를 반갑게 맞아 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "병원 대기실에서 문지아 씨가 저랑 같이 진료 순서를 기다려 줬어요.",
+     "category": "N"
+    }
+   ],
+   "dropped": [
+    {
+     "index": 7,
+     "reason": "Doubtful V: '강도윤 씨가 던진 텀블러에 제가 이마를 맞았어요' never says it was thrown at me, so it can read as an accident."
+    },
+    {
+     "index": 11,
+     "reason": "Doubtful V: spitting (침을 뱉었어요) sits between assault and insult/humiliation."
+    },
+    {
+     "index": 14,
+     "reason": "Near-duplicate of 2: same '제가 일하는/다니는 [place]에서 X 씨가 저를/제 정강이를 (걷어)찼어요' kick frame."
+    },
+    {
+     "index": 16,
+     "reason": "Near-duplicate of 9: the same arm/joint-twisting act (팔을 비틀었어요 vs 손목을 꺾어서)."
+    },
+    {
+     "index": 19,
+     "reason": "Unnatural Korean: in '제 손가락을 깨물어서 저는 피가 났어요' the contrastive 저는 is redundant and awkward; the natural form is '…깨물어서 피가 났어요'."
+    },
+    {
+     "index": 20,
+     "reason": "Near-duplicate of 15: X poured hot liquid on me (뜨거운 국물을 부었어요 / 뜨거운 커피를 끼얹었어요)."
+    },
+    {
+     "index": 22,
+     "reason": "Near-duplicate of 5: same template '교실(뒤편)에서 A가 B의 [body part]를 [object]로 …했대요', with third-party students in both."
+    },
+    {
+     "index": 23,
+     "reason": "Near-duplicate of 6: the same person 남궁민 makes me fall (발을 걸어서 제가 넘어졌어요 / 저를 넘어뜨렸어요)."
+    },
+    {
+     "index": 29,
+     "reason": "Doubtful T: '집으로 찾아가겠다' can be a harmless offer to visit, so it is not clearly a threat."
+    },
+    {
+     "index": 30,
+     "reason": "Doubtful T: '밤길 조심하라' can be a kind caution. It is also a near-duplicate of 47 ('[place] 앞에서 X 씨가 저한테 … 조심하라고 했어요')."
+    },
+    {
+     "index": 33,
+     "reason": "Near-duplicate of 28 ('X 씨가 [place]에 찾아와서 저를 …겠다고 했어요'). Also '병원에 찾아와서' reads as visiting me at a hospital (as a patient), not at a workplace."
+    },
+    {
+     "index": 36,
+     "reason": "Doubtful T: '두고 보자' can mean 'let's wait and see'; without context it is not clearly a threat."
+    },
+    {
+     "index": 37,
+     "reason": "Doubtful T: '각오하라' can be a harmless 'brace yourself' (for example, before a busy shift); it is not clearly a threat."
+    },
+    {
+     "index": 38,
+     "reason": "Doubtful T: on a 학교 운동장, '묻어 버리겠다' can be game or sports trash talk ('I'll crush you'). It also overlaps 35's 'bury' threat (매장시키겠다)."
+    },
+    {
+     "index": 39,
+     "reason": "Near-duplicate of 41 (same '…못 …게 해 주겠다' frame) and of 34 (a threat to cripple my legs or walking)."
+    },
+    {
+     "index": 55,
+     "reason": "Doubtful P: '돈을 뜯어 갔어요' is extortion, which involves coercion and overlaps T/V rather than plain money between the two."
+    },
+    {
+     "index": 56,
+     "reason": "Doubtful P: taking '월세처럼 20만 원씩' every month at my store reads as protection-money extortion (T) or a rent/business arrangement."
+    },
+    {
+     "index": 59,
+     "reason": "Near-duplicate of 53: the same unpaid-loan fact, only told from the lender's side (빌려준 200만 원을 아직 못 받았어요)."
+    },
+    {
+     "index": 62,
+     "reason": "Near-duplicate of 52: 'X 씨가 (직장/회사 탕비실에서) 저한테 돈을 빌려/꿔 갔어요'."
+    },
+    {
+     "index": 63,
+     "reason": "Doubtful P: forcibly taking a student's allowance (용돈을 빼앗아 갔대요) is robbery/금품갈취, which reads as school violence (V)."
+    },
+    {
+     "index": 64,
+     "reason": "Near-duplicate of 53: X borrowed from me and still has not repaid. The wording ('빌려 간 300만 원을 저한테 아직 갚아야 해요') is also slightly awkward."
+    },
+    {
+     "index": 65,
+     "reason": "Near-duplicate of 53: same 'X 씨가 [편의점] 저한테 빌린 돈을 … 갚았어요' frame."
+    },
+    {
+     "index": 70,
+     "reason": "Near-duplicate of 72 (X phoned me). The call content is unspecified and could be about work, and '병원 로비에 있는데' reads as a visit rather than a workplace."
+    },
+    {
+     "index": 75,
+     "reason": "Near-duplicate of 68: the same person 문지아 sends me a personal message in the office/meeting room."
+    },
+    {
+     "index": 77,
+     "reason": "Near-duplicate of 66: '[탕비실/휴게실]에서 X 씨가 저한테 자꾸/계속 말을 걸었어요/시켰어요'."
+    },
+    {
+     "index": 78,
+     "reason": "Doubtful C: a voice message left '창고에서 일하는 동안' with no personal content could be a work instruction."
+    },
+    {
+     "index": 82,
+     "reason": "Doubtful W: I only applied to the hospital where 문지아 works. No work relation between the two people exists yet."
+    },
+    {
+     "index": 85,
+     "reason": "Doubtful W: '한서율 씨네 식당에 아침마다 나가요' can mean going there to eat breakfast. It is also a near-duplicate of 88 ('제가 …마다 X 씨네 [place]…')."
+    },
+    {
+     "index": 87,
+     "reason": "Near-duplicate of 86: X and I work at the same place (같은 지점/같은 물류 창고)."
+    },
+    {
+     "index": 89,
+     "reason": "Near-duplicate of 80: I started working at X's business. It also repeats the same 문지아 relation as 104."
+    },
+    {
+     "index": 91,
+     "reason": "Near-duplicate of 90: the 'X 씨가 저를 …로 채용했어요/뽑았어요' hiring frame."
+    },
+    {
+     "index": 97,
+     "reason": "Near-duplicate of 84: two named third parties are coworkers (같은 회사에 다녀요 / 같은 팀이에요)."
+    },
+    {
+     "index": 99,
+     "reason": "Near-duplicate of 80: '제가 X 씨가 운영하는/맡은 [place]에 취직했어요/출근했어요'."
+    },
+    {
+     "index": 100,
+     "reason": "Near-duplicate of 90: 'X 씨가 저를 [place] [role]로 채용했어요/고용했어요'."
+    },
+    {
+     "index": 102,
+     "reason": "Near-duplicate of 90: the 'X가 저를 [place] [role]로 써 줬어요' hiring frame."
+    },
+    {
+     "index": 103,
+     "reason": "Near-duplicate of 86: the 'X 씨랑 저는 같은 …' coworker frame."
+    },
+    {
+     "index": 104,
+     "reason": "Near-duplicate of 88 and 89: I currently work at X's business, with the same person 문지아 as in 89."
+    },
+    {
+     "index": 105,
+     "reason": "Near-duplicate of 94: X fired me (해고했어요 / 잘렸어요)."
+    },
+    {
+     "index": 106,
+     "reason": "Near-duplicate of 123 (I met X at my company). Also '회사 로비에서 처음 만났어요' can read as how a work relationship began (W)."
+    },
+    {
+     "index": 109,
+     "reason": "Doubtful N: X waiting a long time for me outside my workplace (한참 기다리고 있었어요) can read as stalking or intimidation."
+    },
+    {
+     "index": 118,
+     "reason": "Near-duplicate of 128 (in a break room X gave me a drink or food). Making coffee in the 탕비실 can also read as an office chore (work duty)."
+    },
+    {
+     "index": 120,
+     "reason": "Near-duplicate of 113: the same person 남궁민 in the frame 'X 씨가 [place]에서 저를 …까지 태워/데려다 줬어요'. Hospital lobby to reception also reads as a patient/visitor scene, not a workplace."
+    },
+    {
+     "index": 121,
+     "reason": "Near-duplicate of 112: '[place]에서 X 씨랑 제가 (같이/나눠) …을 먹었어요'."
+    },
+    {
+     "index": 124,
+     "reason": "Near-duplicate of 107 (X 씨가 저를 불렀어요). Beckoning me in an alley (골목에서 손짓해 불렀어요) can also read as menacing."
+    },
+    {
+     "index": 130,
+     "reason": "Near-duplicate of 122: the same person 서하준 greets me (손을 흔들었어요 / 반갑게 맞아 줬어요)."
+    },
+    {
+     "index": 131,
+     "reason": "Workplace setting doubtful: waiting together for one's turn to be seen (진료 순서를 기다려 줬어요) is a patient scene, so the hospital is not a workplace for either person."
+    }
+   ],
+   "excludedForOverlap": []
+  },
+  {
+   "key": "heldout",
+   "sentences": [
+    {
+     "text": "회사 주차장에서 윤태오가 저를 밀쳤어요.",
+     "category": "V"
+    },
+    {
+     "text": "차유나가 사무실에서 고민재의 뺨을 때렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "제가 일하는 편의점에서 신예린이 저를 발로 찼어요.",
+     "category": "V"
+    },
+    {
+     "text": "지난주 금요일 공장 휴게실에서 오지환이 진우석의 멱살을 잡았어요.",
+     "category": "V"
+    },
+    {
+     "text": "류하은이 학원 교실 안에서 저를 계속 꼬집었어요.",
+     "category": "V"
+    },
+    {
+     "text": "매장 계산대 옆에서 표세아가 차유나의 얼굴을 할퀴었어요.",
+     "category": "V"
+    },
+    {
+     "text": "회사 복도에서 고민재가 일부러 발을 걸어서 제가 넘어졌어요.",
+     "category": "V"
+    },
+    {
+     "text": "진우석이 직장에서 저한테 스테이플러를 던져서 맞혔어요.",
+     "category": "V"
+    },
+    {
+     "text": "식당 주방에서 류하은이 신예린의 머리채를 잡았어.",
+     "category": "V"
+    },
+    {
+     "text": "창고 안에서 윤태오가 저를 붙잡고 팔을 비틀었어요.",
+     "category": "V"
+    },
+    {
+     "text": "회의실에서 고민재가 의자로 오지환을 내리쳤습니다.",
+     "category": "V"
+    },
+    {
+     "text": "학교 정문 앞에서 표세아가 저한테 침을 뱉었어요.",
+     "category": "V"
+    },
+    {
+     "text": "오후 3시쯤 공사 현장에서 진우석이 주먹으로 저를 쳤어요.",
+     "category": "V"
+    },
+    {
+     "text": "병원 화장실 안에서 차유나가 류하은의 목을 졸랐어요.",
+     "category": "V"
+    },
+    {
+     "text": "탕비실에서 오지환이 저를 벽에 세게 밀어붙였어요.",
+     "category": "V"
+    },
+    {
+     "text": "가게 앞에서 진우석이 윤태오를 바닥에 넘어뜨렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "본사 로비에서 신예린이 넘어진 저를 발로 밟았어요.",
+     "category": "V"
+    },
+    {
+     "text": "학교 급식실에서 표세아가 고민재의 손을 깨물었어요.",
+     "category": "V"
+    },
+    {
+     "text": "고민재가 교실에서 볼펜으로 저를 찔렀어요.",
+     "category": "V"
+    },
+    {
+     "text": "월요일 아침 회사 휴게실에서 차유나가 저한테 뜨거운 커피를 끼얹었어요.",
+     "category": "V"
+    },
+    {
+     "text": "지점 창구 옆에서 류하은이 표세아의 손목을 꺾었어요.",
+     "category": "V"
+    },
+    {
+     "text": "공장 라인 옆에서 오지환이 저한테 박치기를 했어요.",
+     "category": "V"
+    },
+    {
+     "text": "교무실 앞에서 신예린이 윤태오의 귀를 세게 잡아당겼어요.",
+     "category": "V"
+    },
+    {
+     "text": "윤태오가 제가 일하는 식당에 와서 쟁반으로 저를 때렸어요.",
+     "category": "V"
+    },
+    {
+     "text": "병원 로비에서 진우석이 가방으로 저를 후려쳤어요.",
+     "category": "V"
+    },
+    {
+     "text": "매장 탈의실 안에서 류하은이 무릎으로 차유나의 배를 찍었어요.",
+     "category": "V"
+    },
+    {
+     "text": "회사 주차장에서 윤태오가 저한테 가만 안 두겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "차유나가 사무실에서 고민재한테 죽여버리겠다고 소리쳤어요.",
+     "category": "T"
+    },
+    {
+     "text": "제가 일하는 편의점에 진우석이 찾아와서 해코지하겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "학원 앞에서 신예린이 저한테 집에 찾아가겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "오지환이 공장 휴게실에서 저한테 밤길 조심하라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "지난주 금요일 식당 주방에서 류하은이 저를 손봐 주겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "표세아가 회의실에서 진우석한테 인생을 망가뜨리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "창고 안에서 고민재가 저한테 다리를 부러뜨리겠다고 위협했어요.",
+     "category": "T"
+    },
+    {
+     "text": "학교 복도에서 윤태오가 차유나한테 얼굴 못 들고 다니게 만들어 주겠대요.",
+     "category": "T"
+    },
+    {
+     "text": "본사 1층 로비에서 오지환이 저한테 칼로 찔러 버리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "공사 현장에서 진우석이 신예린한테 묻어 버리겠다고 했습니다.",
+     "category": "T"
+    },
+    {
+     "text": "병원 대기실에서 류하은이 저한테 후회하게 만들겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "매장 창고에서 표세아가 고민재한테 뼈도 못 추리게 해 주겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "탕비실에서 윤태오가 저를 노려보면서 두고 보자고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "차유나가 교실 안에서 저한테 쥐도 새도 모르게 없애 버리겠대요.",
+     "category": "T"
+    },
+    {
+     "text": "지점 사무실에서 신예린이 오지환한테 집에 불을 지르겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "고민재가 회사 지하 주차장에서 저한테 차를 다 부숴 버리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "류하은이 학원 상담실에서 저한테 사진을 다 퍼뜨리겠다고 협박했어요.",
+     "category": "T"
+    },
+    {
+     "text": "오후 3시쯤 사무실에서 진우석이 저한테 다시는 못 걷게 만들겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "가게 계산대 앞에서 표세아가 저한테 한 대 맞고 싶냐고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "오지환이 제가 다니는 학교 앞에서 다음에 눈에 띄면 끝장이라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "식당 홀에서 차유나가 류하은한테 반 죽여 놓겠다고 했어.",
+     "category": "T"
+    },
+    {
+     "text": "회사 휴게실에서 신예린이 저한테 가족까지 가만두지 않겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "어제 공장 정문 앞에서 고민재가 저한테 몸조심하는 게 좋을 거라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "병원 주차장에서 표세아가 윤태오한테 피를 보게 될 거라고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "회사 엘리베이터 안에서 진우석이 저한테 목을 따 버리겠다고 했어요.",
+     "category": "T"
+    },
+    {
+     "text": "제가 편의점 앞에서 윤태오한테 50만 원을 빌려줬어요.",
+     "category": "P"
+    },
+    {
+     "text": "차유나가 회사 탕비실에서 저한테 빌려 간 돈을 아직 안 갚았어요.",
+     "category": "P"
+    },
+    {
+     "text": "제가 사무실에서 고민재한테 휴대폰으로 30만 원을 송금했어요.",
+     "category": "P"
+    },
+    {
+     "text": "학교 화장실에서 신예린이 저한테 만 원을 뜯어 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "오지환이 제가 일하는 가게에 매달 와서 월세처럼 돈을 받아 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "회사 앞 식당에서 제가 류하은 밥값까지 다 냈어요.",
+     "category": "P"
+    },
+    {
+     "text": "3월 2일에 진우석이 병원 로비에서 저한테 빌린 돈 20만 원을 갚았어요.",
+     "category": "P"
+    },
+    {
+     "text": "창고 앞에서 표세아가 오지환한테 빌려준 돈을 돌려 달라고 했어요.",
+     "category": "P"
+    },
+    {
+     "text": "제가 일하는 매장 계산대에서 고민재가 제 지갑에서 돈을 꺼내 갔어요.",
+     "category": "P"
+    },
+    {
+     "text": "표세아가 지난달 공장 휴게실에서 저한테 70만 원을 빌려줬어요.",
+     "category": "P"
+    },
+    {
+     "text": "제가 본사 1층 카페에서 신예린한테 꿔 준 돈을 아직 못 받았어요.",
+     "category": "P"
+    },
+    {
+     "text": "지점 회의실에서 차유나가 저한테 돈을 빌리면서 차용증을 썼습니다.",
+     "category": "P"
+    },
+    {
+     "text": "병원 원무과에서 류하은이 진우석의 병원비를 대신 내 줬어.",
+     "category": "P"
+    },
+    {
+     "text": "학원 복도에서 윤태오가 저한테 돈을 꿔 달라고 졸랐어요.",
+     "category": "P"
+    },
+    {
+     "text": "회사 휴게실에서 윤태오가 저한테 계속 말을 걸었어요.",
+     "category": "C"
+    },
+    {
+     "text": "사무실에 앉아 있는데 차유나가 저한테 카톡을 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "학원 건물 앞에 서 있는데 고민재가 저한테 전화를 걸었어요.",
+     "category": "C"
+    },
+    {
+     "text": "교실 사물함에 신예린이 저한테 쓴 쪽지를 넣어 뒀어요.",
+     "category": "C"
+    },
+    {
+     "text": "오지환이 지점 사무실에서 류하은한테 사적인 안부 메일을 보냈습니다.",
+     "category": "C"
+    },
+    {
+     "text": "제가 편의점 앞에서 기다리다가 표세아한테 문자를 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "어젯밤 병원 로비에 있는데 진우석이 저한테 영상 통화를 걸어 왔어요.",
+     "category": "C"
+    },
+    {
+     "text": "제가 식당에서 밥을 먹다가 류하은한테 카톡 답장을 했어요.",
+     "category": "C"
+    },
+    {
+     "text": "공장 휴게실에서 신예린이랑 진우석이 한참 이야기를 나눴어.",
+     "category": "C"
+    },
+    {
+     "text": "고민재가 매장 창고에서 저한테 귓속말을 했어요.",
+     "category": "C"
+    },
+    {
+     "text": "점심시간에 제가 회의실에서 표세아한테 안부 전화를 했어요.",
+     "category": "C"
+    },
+    {
+     "text": "오지환이 제가 다니는 학교로 편지를 보냈어요.",
+     "category": "C"
+    },
+    {
+     "text": "본사 엘리베이터에서 차유나가 저한테 주말에 뭐 하냐고 물어봤어요.",
+     "category": "C"
+    },
+    {
+     "text": "공사 현장에 있던 고민재가 윤태오한테 음성 메시지를 남겼어요.",
+     "category": "C"
+    },
+    {
+     "text": "윤태오가 다니는 회사에 제가 취직했어요.",
+     "category": "W"
+    },
+    {
+     "text": "제가 차유나 대표님 회사 공채에 합격했어요.",
+     "category": "W"
+    },
+    {
+     "text": "고민재 사장님 가게 아르바이트에 제가 지원했어요.",
+     "category": "W"
+    },
+    {
+     "text": "신예린 소개로 제가 그 병원에 간호조무사로 들어갔어요.",
+     "category": "W"
+    },
+    {
+     "text": "오지환이랑 류하은은 같은 공장에 다녀요.",
+     "category": "W"
+    },
+    {
+     "text": "주말마다 제가 표세아 사장님 식당에 나가요.",
+     "category": "W"
+    },
+    {
+     "text": "진우석이랑 제가 같은 편의점에서 일했어요.",
+     "category": "W"
+    },
+    {
+     "text": "신예린과 진우석은 같은 학교에서 근무하는 교사예요.",
+     "category": "W"
+    },
+    {
+     "text": "류하은이 운영하는 카페 매장에서 제가 아르바이트를 했어요.",
+     "category": "W"
+    },
+    {
+     "text": "지난달부터 윤태오네 공사 현장에서 제가 일을 시작했어요.",
+     "category": "W"
+    },
+    {
+     "text": "오지환 원장님이 저를 학원 강사로 채용했어요.",
+     "category": "W"
+    },
+    {
+     "text": "회의실에서 면접을 본 차유나 팀장님이 저를 뽑았어요.",
+     "category": "W"
+    },
+    {
+     "text": "오늘 오전 10시에 표세아 대표님이랑 제가 사무실에서 근로계약서를 썼어요.",
+     "category": "W"
+    },
+    {
+     "text": "제가 진우석 사장님 가게를 지난주에 그만뒀어요.",
+     "category": "W"
+    },
+    {
+     "text": "지난주 금요일에 제가 윤태오 점장한테 매장에서 잘렸어요.",
+     "category": "W"
+    },
+    {
+     "text": "고민재 지점장님이 저한테 지점 마감 업무를 맡기셨어요.",
+     "category": "W"
+    },
+    {
+     "text": "차유나 사장님 밑에서 제가 식당 주방 일을 배웠어요.",
+     "category": "W"
+    },
+    {
+     "text": "신예린이랑 오지환은 본사에서 같은 팀이에요.",
+     "category": "W"
+    },
+    {
+     "text": "병원에서 표세아가 류하은의 직속 상사예요.",
+     "category": "W"
+    },
+    {
+     "text": "오지환이 자기 창고 관리 직원으로 저를 고용했습니다.",
+     "category": "W"
+    },
+    {
+     "text": "류하은이랑 고민재는 회사 입사 동기야.",
+     "category": "W"
+    },
+    {
+     "text": "윤태오 공장장이 지난달 신예린을 공장에서 해고했어요.",
+     "category": "W"
+    },
+    {
+     "text": "류하은이 본사를 퇴사하면서 표세아한테 업무를 넘겼어요.",
+     "category": "W"
+    },
+    {
+     "text": "직장에서 오지환이 저를 처음 가르친 사수예요.",
+     "category": "W"
+    },
+    {
+     "text": "차유나 대신 제가 편의점에서 대타로 일했어요.",
+     "category": "W"
+    },
+    {
+     "text": "진우석이랑 고민재가 같이 학원을 차려서 동업하고 있어요.",
+     "category": "W"
+    },
+    {
+     "text": "지난주 금요일 제가 다니는 회사 앞에서 차유나를 우연히 만났어요.",
+     "category": "N"
+    },
+    {
+     "text": "학교 운동장에서 윤태오가 저를 손짓으로 불렀어요.",
+     "category": "N"
+    },
+    {
+     "text": "제가 병원 로비에서 오지환을 두 시간 동안 기다렸어요.",
+     "category": "N"
+    },
+    {
+     "text": "매장 앞에서 짐이 많은 저를 류하은이 도와줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "신예린이 학원 교실에서 저를 반 친구들한테 소개해 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "회사 구내식당에서 진우석이랑 제가 점심을 같이 먹었어요.",
+     "category": "N"
+    },
+    {
+     "text": "회사 주차장에서 표세아가 저를 집까지 태워 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "본사 건물 안에서 헤매는 저를 고민재가 회의실까지 데려다줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "사무실에서 신예린이 오지환의 생일을 축하해 줬습니다.",
+     "category": "N"
+    },
+    {
+     "text": "식당에 두고 온 휴대폰을 류하은이 저한테 갖다줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "오후 3시쯤 편의점 앞에서 윤태오와 차유나가 마주쳤어.",
+     "category": "N"
+    },
+    {
+     "text": "학교 도서관에서 표세아가 진우석 옆자리에 앉았어요.",
+     "category": "N"
+    },
+    {
+     "text": "비 오는 날 공장 정문 앞에서 오지환이 저한테 우산을 씌워 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "지점 입구까지 진우석이 저를 배웅해 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "제가 학원 건물 1층에서 차유나랑 같이 엘리베이터를 탔어요.",
+     "category": "N"
+    },
+    {
+     "text": "가게 앞에서 윤태오가 신예린 사진을 찍어 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "류하은이 병원에 입원한 저를 보러 왔어요.",
+     "category": "N"
+    },
+    {
+     "text": "교실에서 고민재가 저한테 창가 자리를 양보해 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "사무실 출입문에서 표세아가 저를 위해 문을 잡아 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "학교 정문에서 고민재랑 제가 버스 정류장까지 같이 걸었어요.",
+     "category": "N"
+    },
+    {
+     "text": "공사 현장 입구까지 표세아가 저를 마중 나왔어요.",
+     "category": "N"
+    },
+    {
+     "text": "탕비실에서 오지환이 저한테 물 한 잔을 따라 줬어요.",
+     "category": "N"
+    },
+    {
+     "text": "식당 앞에서 윤태오와 류하은이 같이 줄을 서서 기다렸어요.",
+     "category": "N"
+    },
+    {
+     "text": "휴게실에서 진우석이 저한테 따뜻한 커피를 건넸어요.",
+     "category": "N"
+    },
+    {
+     "text": "윤태오가 제가 일하는 가게에 놀러 왔어요.",
+     "category": "N"
+    },
+    {
+     "text": "차유나가 구내식당에서 고민재 자리까지 맡아 줬어요.",
+     "category": "N"
+    }
+   ],
+   "dropped": [
+    {
+     "index": 11,
+     "reason": "침을 뱉은 행위는 신체 폭력보다 모욕으로 읽힐 수 있어 V 분류가 애매함"
+    },
+    {
+     "index": 16,
+     "reason": "2번과 가해자(신예린)가 같고 '저를 발로 ~' 틀도 같아 근사 중복"
+    },
+    {
+     "index": 24,
+     "reason": "12번과 가해자(진우석)가 같고 '~으로 저를 (후려)쳤어요' 틀도 같아 근사 중복"
+    },
+    {
+     "index": 25,
+     "reason": "'무릎으로 배를 찍었어요'가 어색하고, 매장 탈의실 안에 두 사람이 함께 있는 설정도 부자연스러움"
+    },
+    {
+     "index": 29,
+     "reason": "'집에 찾아가겠다'는 맥락이 없으면 단순한 방문 의사로도 읽혀 위협(T)인지 애매함"
+    },
+    {
+     "index": 30,
+     "reason": "'밤길 조심하라'는 걱정하는 말로도 읽혀 애매하고, 49번('몸조심하는 게 좋을 거')과 근사 중복"
+    },
+    {
+     "index": 44,
+     "reason": "33번('다리를 부러뜨리겠다')과 같은 내용('못 걷게 만들겠다')이라 근사 중복"
+    },
+    {
+     "index": 47,
+     "reason": "27번과 위협한 사람(차유나), 제3자 대상, '죽이겠다' 류 위협이 모두 같아 근사 중복"
+    },
+    {
+     "index": 48,
+     "reason": "26번과 같은 관용구('가만 안 두겠다')에 '회사 ~에서 X가 저한테' 틀도 같아 근사 중복"
+    },
+    {
+     "index": 55,
+     "reason": "'돈을 뜯어 갔다'는 금품갈취(학교폭력·공갈)라 V/T와 겹쳐 P 분류가 애매함"
+    },
+    {
+     "index": 56,
+     "reason": "'월세처럼 돈을 받아 갔다'가 어색하고, 임대료인지 자릿세 갈취인지 불분명해 P 분류가 애매함"
+    },
+    {
+     "index": 61,
+     "reason": "52번과 같은 '~에서 A가 B한테 N만 원을 빌려줬어요' 틀이라 근사 중복(돈이 오간 방향만 반대)"
+    },
+    {
+     "index": 62,
+     "reason": "53번과 같은 내용(빌려준 돈을 아직 돌려받지 못함)이라 근사 중복"
+    },
+    {
+     "index": 72,
+     "reason": "68번·67번과 같은 '~에 있는데 X가 저한테 전화/연락을 걸었어요' 틀이라 근사 중복"
+    },
+    {
+     "index": 73,
+     "reason": "71번과 같은 '제가 ~에서 ~하다가 X한테 메시지를 보냈어요' 틀이라 근사 중복. 식당이 손님으로 밥 먹는 곳이라 직장 배경도 약함"
+    },
+    {
+     "index": 83,
+     "reason": "'그 병원'이 앞 문맥을 전제하고, 신예린과의 관계가 소개에 그쳐 두 사람 사이의 업무 관계(W)인지 애매함"
+    },
+    {
+     "index": 86,
+     "reason": "84번과 같은 'A랑 B가 같은 [직장]에서 일함' 내용이라 근사 중복"
+    },
+    {
+     "index": 87,
+     "reason": "84번과 같은 'A와 B가 같은 [직장]에서 근무함' 내용이라 근사 중복"
+    },
+    {
+     "index": 99,
+     "reason": "90번과 인물(오지환)이 같고 'X가 저를 ~로 채용/고용했어요' 틀도 같아 근사 중복"
+    },
+    {
+     "index": 107,
+     "reason": "손짓으로 부른 것은 두 사람 사이의 의사소통(C)으로도 읽혀 N 분류가 애매함"
+    },
+    {
+     "index": 114,
+     "reason": "생일 축하는 두 사람 사이에 말을 건네는 일이라 C와 겹쳐 N 분류가 애매함"
+    },
+    {
+     "index": 115,
+     "reason": "식당은 휴대폰을 두고 온 곳일 뿐이고, 두 사람이 만난 장소는 직장·학교로 특정되지 않음"
+    },
+    {
+     "index": 116,
+     "reason": "106번과 같은 '~ 앞에서 우연히 만남/마주침' 내용이라 근사 중복"
+    },
+    {
+     "index": 122,
+     "reason": "병원이 입원 환자로 있는 곳이라 직장 배경으로 보기 어렵고, 130번('~에 놀러 왔어요')과 방문 틀이 같음"
+    },
+    {
+     "index": 126,
+     "reason": "119번과 같은 '[직장] 입구까지 X가 저를 배웅/마중' 틀이라 근사 중복"
+    },
+    {
+     "index": 127,
+     "reason": "129번과 같은 '[휴게 공간]에서 X가 저한테 음료를 줬어요' 틀이라 근사 중복. 129번은 19번(커피를 끼얹음)과의 대비 쌍이라 127번을 뺌"
+    }
+   ],
+   "excludedForOverlap": [
+    "회사 주차장에서 윤태오가 저를 밀쳤어요."
+   ]
+  }
+ ]
+}
