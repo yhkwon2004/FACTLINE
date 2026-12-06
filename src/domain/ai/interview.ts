@@ -346,7 +346,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     ...reply,
     answer: flow.text(),
     classifier: INTERVIEW_CLASSIFIER,
-    model: reply.model ?? INTERVIEW_MODEL,
+    // Say so when the turn was read with the precise understanding model as well.
+    model: (reply.model ?? INTERVIEW_MODEL) + (input.vectors?.size ? " + 정밀 이해 모델" : ""),
     wording: flow.wording,
   });
   /** Hand the turn to a conversational reply. Nothing is filed; a question that was open stays open. */

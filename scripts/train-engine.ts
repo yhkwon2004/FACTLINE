@@ -40,9 +40,10 @@ writeFileSync(
 //    extraction masks participants and that depends on it.
 //
 //    Protocol
-//    - Training data: the generated supervision sets plus conversational
-//      sentences (chat-supervision.json). Event and relation sentences are
-//      also added in the other speech levels, so the ending carries no signal.
+//    - Training data: the generated supervision sets, conversational
+//      sentences (chat-supervision.json) and the wider hand-written sentences
+//      (understanding-supervision.json). Event and relation sentences may
+//      also be added in the other speech levels; cross-validation decides.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
 //      a fold is always tested on wording it was not trained on.
@@ -363,7 +364,7 @@ const report = {
   description:
     "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   data: Object.fromEntries(
-    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
+    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/understanding-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
       .map((file) => [file, sha(readFileSync(path.join(root, file)))]),
   ),
   commonStems: stems.length,

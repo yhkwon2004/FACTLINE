@@ -395,6 +395,25 @@ describe("server-sent events", () => {
   });
 });
 
+describe("everyday words are not people", () => {
+  const people = (text: string) => findMentions(text).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => m.text);
+  it("does not take a noun made of name syllables for a name", () => {
+    for (const text of [
+      "출근길에 회사 건물만 보여도 심장이 두근거립니다.", "관리인이 문자로 공사 일정을 알려 줬습니다.", "친구와 영화를 봤어.", "저녁에 운동을 했어요.",
+      "팔을 꺾여서 인대가 다쳤어요.", "카드 명세서를 확인했어.", "교관이 훈련생의 정강이를 걷어찼다.", "강제로 계약서에 도장을 찍게 했어요.",
+      "친구가 SNS에 댓글을 달았어.", "올린 영상은 주차장 CCTV를 휴대폰으로 찍은 겁니다.", "텔레비전을 보다가 잠들었습니다.", "증거가 하나도 없어요.",
+    ]) assert.deepEqual(people(text), [], text);
+  });
+  it("still finds full names, listed given names and names with a title", () => {
+    assert.deepEqual(people("정태윤이 표지안에게 문자를 보냈어요."), ["정태윤", "표지안"]);
+    assert.deepEqual(people("김지원이 이수정에게 사과했어요."), ["김지원", "이수정"]);
+    assert.deepEqual(people("하람이가 민우를 때렸어요."), ["하람", "민우"]);
+    assert.deepEqual(people("지원 씨가 그렇게 말했어요."), ["지원"]);
+    // A kind of person is a participant, but not a name.
+    assert.deepEqual(findMentions("고용주가 최저임금보다 적게 줬어요.").map((m) => [m.text, m.ambiguous]), [["고용주", true]]);
+  });
+});
+
 describe("names at their boundaries", () => {
   const relationsOf = (text: string, knownNames?: string[]) => inspectText(text, { referenceDate: "2026-12-02", knownNames }).relations;
   it("reads a quoted or introduced name without the tail of 라고", () => {

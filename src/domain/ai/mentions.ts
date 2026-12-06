@@ -12,7 +12,7 @@ import {
   COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
 import { looksVerbal, tokenize, type Eojeol, type Role } from "./text";
-import { GIVEN_NAMES, isCommonWord } from "./vocabulary";
+import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord } from "./vocabulary";
 
 export type Mention = {
   /** Verbatim substring of the sentence. */
@@ -33,6 +33,7 @@ export type MentionContext = {
 
 const MASKED = /^인물Q*[A-Z]\d*$/;
 const LATIN = /^[A-Za-z][A-Za-z0-9·._-]{0,24}$/;
+const ABBREVIATION = /^(?:[A-Z]{3,}|TV|PC|DM|ID|PW|IT|AI|HR|MT|OT|CS|AS|QR|PT|OK|NO|app|cctv|sns|pdf|url|usb|sms|atm|gps|pc|tv|dm|id)$/;
 const DEMONSTRATIVE = new Set(["그", "이", "저", "그런", "어떤", "한"]);
 const GENERIC_PERSON = new Set(
   "사람 남자 여자 애 분 친구 놈 년 학생 직원 아이 선배 후배 선생님 선생 아저씨 아주머니 아줌마 할머니 할아버지 손님 동료 형 누나 언니 오빠".split(" "),
@@ -46,8 +47,16 @@ const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean };
 
 /**
+ * Last syllables of words for places, papers, posts and kinds of people (경비실, 명세서, 부원장, 선임병, 고용주,
+ * 피해자, 직원, 임대인). A given name that ends this way (은서, 현주, 영자, 지원, 다인) has to be a listed one.
+ */
+const NOT_A_NAME_ENDING = new Set(Array.from("실소증표점청부과장료법죄병사생관서주자원인"));
+
+/**
  * Does a bare Hangul word read as a personal name?
  *
+ * A given name on its own has to be a listed one: two syllables that merely
+ * could be a name (심장, 일정, 영화, 운동) are everyday words far more often.
  * A full name is a surname and one or two more syllables. Four syllables are a
  * name only with a two-syllable surname (남궁민수): "성윤서라" is 성윤서 with the
  * start of "라고" or "라는" still attached, not a person called 윤서라.
@@ -55,14 +64,15 @@ type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; first
 export function looksLikeName(word: string) {
   if (!isHangul(word) || word.length < 2 || word.length > 4) return false;
   if (GIVEN_NAMES.has(word)) return true;
-  if (isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
+  if (word.length === 2 || isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
   const chars = Array.from(word);
-  if (word.length === 2) return chars.every((c) => NAME_SYLLABLES.has(c));
   const surname = word.length === 4 ? 2 : 1;
   if (surname === 2 ? !COMPOUND_SURNAMES.has(word.slice(0, 2)) : !SURNAMES.has(chars[0])) return false;
   const given = word.slice(surname);
-  if (GIVEN_NAMES.has(given)) return true;
-  return Array.from(given).every((c) => NAME_SYLLABLES.has(c)) && (given.length === 1 || !isCommonWord(given));
+  // After a surname a given name may also be an ordinary word: 김지원, 이수정, 박하나.
+  if (GIVEN_NAMES.has(given) || WORD_LIKE_GIVEN_NAMES.has(given)) return true;
+  if (!Array.from(given).every((c) => NAME_SYLLABLES.has(c))) return false;
+  return given.length === 1 || (!isCommonWord(given) && !NOT_A_NAME_ENDING.has(given[given.length - 1]));
 }
 
 /** What is left on a name when it is introduced or quoted: 성윤서라고, 성윤서라는, 성윤서란, 성윤서라며, 성윤서래. */
@@ -108,7 +118,8 @@ function classify(stem: string, context: MentionContext): Found | null {
   if (!stem) return null;
   if (MASKED.test(stem)) return { surface: stem, kind: "person", ambiguous: false };
   if (isKnownName(stem, context)) return { surface: stem, kind: "person", ambiguous: false };
-  if (LATIN.test(stem)) return { surface: stem, kind: "person", ambiguous: stem.length === 1 };
+  // SNS, CCTV, PDF: capitals of three letters or more are an abbreviation, as are a few shorter ones.
+  if (LATIN.test(stem)) return ABBREVIATION.test(stem) ? null : { surface: stem, kind: "person", ambiguous: stem.length === 1 };
   if (!/^[가-힣A-Za-z0-9·]+$/.test(stem)) return null;
   if (PRONOUNS.has(stem))
     return { surface: stem, kind: "person", ambiguous: true, firstPerson: FIRST_PERSON.has(stem) };
@@ -122,8 +133,8 @@ function classify(stem: string, context: MentionContext): Found | null {
     if (stem.length === 3 && stem.endsWith("이")) {
       const base = stem.slice(0, 2);
       if (isKnownName(base, context)) return { surface: base, kind: "person", ambiguous: false };
-      if (hasFinal(base) && (GIVEN_NAMES.has(base) || (Array.from(base).every((c) => NAME_SYLLABLES.has(c)) && !isCommonWord(base))))
-        return { surface: base, kind: "person", ambiguous: false };
+      // 정강이, 손잡이: only a listed given name takes the linking 이.
+      if (hasFinal(base) && GIVEN_NAMES.has(base)) return { surface: base, kind: "person", ambiguous: false };
     }
     if (looksLikeName(stem)) return { surface: stem, kind: "person", ambiguous: false };
     const quoted = quotedName(stem, context);
@@ -139,7 +150,7 @@ function classify(stem: string, context: MentionContext): Found | null {
     if (MASKED.test(base) || LATIN.test(base) || isKnownName(base, context))
       return { surface: base, kind: "person", ambiguous: false };
     if (ROLE_NOUNS.has(base)) return { surface: stem, kind: "person", ambiguous: true };
-    if (isHangul(base) && base.length >= 2 && base.length <= 4 && !isCommonWord(base) && !looksVerbal(base)) {
+    if (isHangul(base) && base.length >= 2 && base.length <= 4 && (!isCommonWord(base) || WORD_LIKE_GIVEN_NAMES.has(base)) && !looksVerbal(base)) {
       // An honorific is strong evidence: "하람 씨", "솔 님" need no further test.
       if (title === "씨" || title === "님" || looksLikeName(base) || SURNAMES.has(base[0]))
         return { surface: base, kind: "person", ambiguous: false };
@@ -168,6 +179,14 @@ function isNameToken(token: Eojeol, context: MentionContext) {
     looksLikeName(word) ||
     (word.length === 3 && word.endsWith("이") && looksLikeName(word.slice(0, 2)))
   );
+}
+
+const SPACED_TITLE = new Set(["씨", "님"]);
+/** Can this word be the name in "<word> 씨"? A name, or a word of name syllables that is not an everyday word. */
+function titledApart(word: string, context: MentionContext) {
+  if (!isHangul(word) || word.length < 2 || word.length > 4 || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
+  if (isKnownName(word, context) || looksLikeName(word) || WORD_LIKE_GIVEN_NAMES.has(word)) return true;
+  return !isCommonWord(word) && Array.from(word).every((c) => NAME_SYLLABLES.has(c));
 }
 
 const INTRODUCES = /^(?:이?라는|이?란)$/;
@@ -224,6 +243,11 @@ export function findMentions(
         const last = found.at(-1);
         if (last && last.start >= previous.start && last.end <= previous.end) found.pop();
       }
+    } else if (previous && !previous.josa && SPACED_TITLE.has(token.stem) && titledApart(previous.text, context)) {
+      // "지원 씨가", "하람 님이": a name and its title written apart. The title is the evidence, so the name
+      // need not be a listed one.
+      start = previous.start;
+      entity = { surface: previous.text, kind: "person", ambiguous: false };
     } else if (previous && !previous.josa && DEMONSTRATIVE.has(previous.text) && GENERIC_PERSON.has(token.stem)) {
       // "그 사람이", "이 분이".
       start = previous.start;
