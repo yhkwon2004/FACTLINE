@@ -23,6 +23,8 @@
     "ai:check-training": "node scripts/python.mjs check_training.py",
     "ai:layout": "node scripts/python.mjs train_layout.py",
     "ai:engine": "node --import tsx scripts/train-engine.ts",
+    "ai:understanding": "node --import tsx scripts/train-understanding.ts",
+    "ai:check-understanding": "node --import tsx scripts/check-understanding.ts",
     "ai:generator": "node --import tsx scripts/train-generator.ts",
     "ai:generator-search": "node --import tsx scripts/train-generator.ts --search",
     "ai:check-corroboration": "node --import tsx scripts/check-corroboration.ts",

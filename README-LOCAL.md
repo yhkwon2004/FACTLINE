@@ -17,7 +17,7 @@ npm run build
 npm run start
 ```
 
-브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 관계·시점 분석, 대화, 질문, 법률 근거 검색은 브라우저의 내장 엔진이 처리하므로 Python이나 API 키 없이 내 자료에도 바로 쓸 수 있습니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
+브라우저에서 [로컬 시연](http://localhost:3000/demo)을 엽니다. 관계·시점 분석, 대화, 질문, 법률 근거 검색은 브라우저의 내장 엔진이 처리하므로 Python이나 API 키 없이 내 자료에도 바로 쓸 수 있습니다. 시연 화면의 **내 문장으로 직접 분석해 보기**나 사건의 대화 화면(**장면·기준일·정밀 모델**)에서 **정밀 이해 모델**을 켜면 브라우저가 huggingface.co에서 오픈소스 문장 모델(118MB)을 한 번 내려받아 기기에서 실행하고, 관계·사건 종류와 대화의 답을 더 정확하게 읽습니다. 이 호스트에 닿지 않는 망에서는 켜지지 않으며 내장 엔진만으로 계속 동작합니다. 암호화 보관함은 HTTPS 또는 localhost가 필요합니다. 브라우저 데이터를 지우거나 암호를 잃으면 복원하기 어려우므로 원본과 암호화 백업을 별도 보관하세요.
 
 ## 외부 AI 서비스 없이 동작합니다
 
@@ -38,7 +38,16 @@ npm run start
 npm run ai:engine
 ```
 
-`ai/data`의 합성 문장으로 사건·관계·발화·짧은 답 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 교차검증·평가 기록을 씁니다. 설정을 그룹 교차검증으로 고르기 때문에 20초쯤 걸리며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`)이나 특징(`features.ts`)을 고친 뒤에는 반드시 다시 실행하세요. `chat-eval.json`과 `reply-acts.json`의 test, `corroboration-eval.json`의 test는 평가 전용이니 학습 문장으로 옮기거나 틀린 문장에 맞춰 규칙을 고치지 마세요.
+`ai/data`의 합성 문장으로 사건·관계·발화·짧은 답 분류기를 다시 학습해 `src/domain/ai/models`에 가중치를, `ai/training/engine-run.json`에 교차검증·평가 기록을 씁니다. 설정을 그룹 교차검증으로 고르기 때문에 1분쯤 걸리며 같은 데이터와 시드에서 같은 가중치가 나옵니다. 개념 사전(`src/domain/ai/lexicon.ts`), 특징(`features.ts`), 이름 인식 규칙(`mentions.ts`·`vocabulary.ts`)을 고친 뒤에는 반드시 다시 실행하세요. `chat-eval.json`과 `reply-acts.json`의 test, `corroboration-eval.json`의 test는 평가 전용이니 학습 문장으로 옮기거나 틀린 문장에 맞춰 규칙을 고치지 마세요.
+
+정밀 이해 모델의 분류 헤드는 내장 분류기를 학습한 **뒤에** 학습합니다. 헤드와 내장 분류기를 섞는 비율이 내장 분류기의 점수에 맞춰 정해지기 때문입니다.
+
+```powershell
+npm run ai:understanding
+npm run ai:check-understanding
+```
+
+처음 실행하면 문장 인코더(multilingual-e5-small 8비트 ONNX, 118MB)를 `ai/models/cache/understanding/`에 내려받고, 학습·평가 문장의 벡터를 같은 폴더에 저장합니다(Git에는 넣지 않음). 헤드는 `src/domain/ai/models/understanding.json`에, 기록은 `ai/training/understanding-run.json`에 씁니다. `understanding-eval.json`의 dev는 설정을 고르는 데 쓰고, test는 `--test`를 붙였을 때만 채점합니다. test는 평가 전용이니 평소에는 `--test`를 쓰지 말고, 틀린 문장에 맞춰 규칙이나 학습 자료를 고치지 마세요.
 
 대화 도우미의 언어 모델은 따로 학습합니다.
 
