@@ -10,10 +10,13 @@ import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName } from "./mentions";
 import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
+import type { SentenceVectors } from "./understanding";
 import { isVerbalWord } from "./vocabulary";
 
 export const ENGINE_NAME = "이음 엔진 v2";
 export const ENGINE_MODEL = ENGINE_NAME + " · 자체 개발 한국어 분석기(기기 실행)";
+/** Shown when the classifications also used the precise understanding model. */
+export const ENGINE_MODEL_PRECISE = ENGINE_NAME + " + 정밀 이해 모델 · 오픈소스 문장 인코더와 자체 분류 헤드(기기 실행)";
 export const ENGINE_NOTICE =
   "분류 점수는 내부 상대 점수입니다. 사건의 진위·법적 책임을 판정하지 않습니다.";
 
@@ -24,6 +27,11 @@ export type InspectOptions = {
   references?: LocalReference[];
   /** Names already confirmed in this case, e.g. from reviewed records. */
   knownNames?: Iterable<string>;
+  /**
+   * Vectors of this text's sentences from the precise understanding model, by the exact sentence. With them the
+   * classifications combine that model with the built-in one; without them the built-in engine answers alone.
+   */
+  vectors?: SentenceVectors | null;
 };
 
 const MAX_TEXT = 60000;
@@ -62,13 +70,18 @@ function keywordStems(sentence: string) {
   return out;
 }
 
+/** The sentences an inspection of `source` classifies, exactly as it will look them up in `vectors`. */
+export function sentencesToEncode(source: string): string[] {
+  return splitSentences(source.slice(0, MAX_TEXT)).slice(0, MAX_SENTENCES).map((sentence) => sentence.text);
+}
+
 export function inspectText(source: string, options: InspectOptions = {}): Inspection {
   if (!source.trim()) throw new Error("분석할 본문이 없습니다.");
   const text = source.slice(0, MAX_TEXT);
   const sentences = splitSentences(text);
   const analysed = sentences.slice(0, MAX_SENTENCES);
   const context = { knownNames: new Set(options.knownNames ?? []) };
-  const relations = extractRelations(text, analysed, context);
+  const relations = extractRelations(text, analysed, context, options.vectors);
   const bySentence = new Map(relations.map((r) => [r.candidateId, r]));
 
   let contextYear: number | null = null;
@@ -121,7 +134,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
       return { source: a, target: b, count, pmi: Math.round(pmi * 1000) / 1000 };
     });
 
-  const classification = classifyEvent(analysed.map((s) => s.text));
+  const classification = classifyEvent(analysed.map((s) => s.text), options.vectors);
   return {
     schemaVersion: 2,
     text,
@@ -142,7 +155,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     relations,
     associations,
     references: options.references ?? [],
-    model: ENGINE_MODEL,
+    model: analysed.some((s) => options.vectors?.has(s.text)) ? ENGINE_MODEL_PRECISE : ENGINE_MODEL,
     notice: ENGINE_NOTICE,
   };
 }

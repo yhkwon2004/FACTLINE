@@ -5,7 +5,8 @@
  * browser, in a server function and in tests. The entry points below are the
  * supported surface; everything else is an implementation detail.
  */
-export { inspectText, ENGINE_NAME, ENGINE_MODEL, type InspectOptions } from "./inspect";
+export { inspectText, sentencesToEncode, ENGINE_NAME, ENGINE_MODEL, ENGINE_MODEL_PRECISE, type InspectOptions } from "./inspect";
+export { ENCODER, similarity, type SentenceVectors } from "./understanding";
 export {
   interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, recordable, readDetail, INTENTS, CHIPS,
   type InterviewInput, type InterviewReply, type Intent, type Pending, type TurnAction,

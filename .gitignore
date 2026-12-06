@@ -38,6 +38,7 @@ ai/models/korean-pairs/*
 ai/__pycache__/
 
 public/device-speech.js
+public/device-understanding.js
 public/onnx/
 public/ocr/
 public/pdf.worker.min.mjs

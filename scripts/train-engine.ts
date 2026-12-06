@@ -256,6 +256,13 @@ const chatRows = (task: "event" | "relation" | "intent"): Row[] =>
   Object.entries(chatTraining[task] as Record<string, string[]>).flatMap(([label, texts]) =>
     texts.map((text, i) => ({ text, label, split: "train" as const, group: `chat:${label}:${i}` })),
   );
+// Sentences written to widen the training data (situations and ways of speaking the generated sets do not have).
+// Each is its own group: none is a variant of another.
+const widerTraining = read("ai/data/understanding-supervision.json");
+const widerRows = (task: "event" | "relation" | "intent" | "reply"): Row[] =>
+  Object.entries(widerTraining[task] as Record<string, string[]>).flatMap(([label, texts]) =>
+    texts.map((text, i) => ({ text, label, split: "train" as const, group: `wider:${label}:${i}` })),
+  );
 /** Add the other speech levels of every training sentence, in the same group. */
 const withStyles = (rows: Row[], copulaLabels: string[] = []): Row[] =>
   rows.flatMap((row) =>
@@ -271,6 +278,7 @@ const eventRows = withStyles([
     text: r.text, label: r.label, split: r.split, group: r.family,
   })),
   ...chatRows("event"),
+  ...widerRows("event"),
 ]);
 const relationRows = withStyles(
   [
@@ -278,6 +286,7 @@ const relationRows = withStyles(
       text: r.text, label: r.label, split: r.split, group: r.label + ":" + phrasing(r.text),
     })),
     ...chatRows("relation"),
+    ...widerRows("relation"),
   ],
   ["family", "work"],
 );
@@ -290,14 +299,18 @@ const intentRows: Row[] = [
     ),
   ),
   ...chatRows("intent"),
+  ...widerRows("intent"),
 ];
 
 const replies = read("ai/data/reply-acts.json");
-const replyRows: Row[] = (["train", "test"] as const).flatMap((split) =>
-  Object.entries(replies[split] as Record<string, string[]>).flatMap(([label, texts]) =>
-    texts.map((text) => ({ text, label, split, group: text })),
+const replyRows: Row[] = [
+  ...(["train", "test"] as const).flatMap((split) =>
+    Object.entries(replies[split] as Record<string, string[]>).flatMap(([label, texts]) =>
+      texts.map((text) => ({ text, label, split, group: text })),
+    ),
   ),
-);
+  ...widerRows("reply"),
+];
 
 const gridOf = (augment: boolean[]) =>
   augment.flatMap((a) => [1e-4, 3e-4, 1e-3].flatMap((l2) => [30, 60].map((epochs) => ({ epochs, learningRate: 0.5, l2, augment: a }))));

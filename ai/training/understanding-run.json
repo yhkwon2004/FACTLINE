@@ -1,0 +1,979 @@
+{
+ "model": "eum-understanding",
+ "description": "오픈소스 문장 인코더(multilingual-e5-small, 8비트 ONNX)의 문장 벡터 위에 분류 헤드를 학습하고, 내장 엔진의 분류기와 결합한 결과.",
+ "encoder": {
+  "id": "Xenova/multilingual-e5-small",
+  "revision": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+  "dtype": "q8",
+  "prefix": "query: ",
+  "dimension": 384,
+  "bytes": 118308185,
+  "source": "intfloat/multilingual-e5-small",
+  "licence": "MIT",
+  "note": "인코더 가중치는 바꾸지 않았다. 브라우저와 같은 파일을 transformers.js로 실행해 학습 벡터를 만들었다."
+ },
+ "data": {
+  "training": [
+   "ai/data/relation-supervision.json",
+   "ai/data/supervision.json",
+   "ai/data/interview-intents.json",
+   "ai/data/reply-acts.json",
+   "ai/data/chat-supervision.json",
+   "ai/data/understanding-supervision.json"
+  ],
+  "evaluation": "ai/data/understanding-eval.json",
+  "evaluationSha256": "7b0ad70c6fbbf3322d8e76ce74eee2c7a19ca9f8e188e8fd4964bd2399398d73",
+  "builtInBefore": "270ae77"
+ },
+ "weights": {
+  "file": "src/domain/ai/models/understanding.json",
+  "bytes": 69089,
+  "sha256": "64977d63c6a38ed3b95d7cfbd1cba582b08283c7ac3afe03e4373ae294a524ac"
+ },
+ "tasks": {
+  "relation": {
+   "labels": [
+    "communication",
+    "family",
+    "other",
+    "payment",
+    "threat",
+    "violence",
+    "work"
+   ],
+   "trainingSentences": 656,
+   "crossValidation": {
+    "folds": 5,
+    "grouping": "one phrasing",
+    "tried": [
+     {
+      "l2": 0.00001,
+      "accuracy": 0.9101
+     },
+     {
+      "l2": 0.0001,
+      "accuracy": 0.9131
+     },
+     {
+      "l2": 0.001,
+      "accuracy": 0.9131
+     }
+    ],
+    "chosen": 0.0001
+   },
+   "mixing": {
+    "chosenOn": "dev",
+    "alpha": 0.4,
+    "tried": [
+     {
+      "alpha": 0,
+      "accuracy": 0.9857,
+      "loss": 0.0469
+     },
+     {
+      "alpha": 0.1,
+      "accuracy": 0.9857,
+      "loss": 0.0384
+     },
+     {
+      "alpha": 0.2,
+      "accuracy": 0.9857,
+      "loss": 0.0327
+     },
+     {
+      "alpha": 0.3,
+      "accuracy": 0.9857,
+      "loss": 0.0292
+     },
+     {
+      "alpha": 0.4,
+      "accuracy": 0.9857,
+      "loss": 0.0273
+     },
+     {
+      "alpha": 0.5,
+      "accuracy": 0.9857,
+      "loss": 0.0273
+     },
+     {
+      "alpha": 0.6,
+      "accuracy": 1,
+      "loss": 0.0297
+     },
+     {
+      "alpha": 0.7,
+      "accuracy": 1,
+      "loss": 0.036
+     },
+     {
+      "alpha": 0.8,
+      "accuracy": 1,
+      "loss": 0.0489
+     },
+     {
+      "alpha": 0.9,
+      "accuracy": 0.9857,
+      "loss": 0.0749
+     },
+     {
+      "alpha": 1,
+      "accuracy": 0.9429,
+      "loss": 0.1255
+     }
+    ]
+   },
+   "dev": {
+    "builtInBefore": {
+     "examples": 70,
+     "correct": 65,
+     "accuracy": 0.9286,
+     "interval95": [
+      0.8434,
+      0.9691
+     ],
+     "perClass": {
+      "payment": {
+       "examples": 10,
+       "correct": 9
+      },
+      "violence": {
+       "examples": 10,
+       "correct": 10
+      },
+      "threat": {
+       "examples": 10,
+       "correct": 9
+      },
+      "communication": {
+       "examples": 10,
+       "correct": 10
+      },
+      "family": {
+       "examples": 10,
+       "correct": 9
+      },
+      "work": {
+       "examples": 10,
+       "correct": 10
+      },
+      "other": {
+       "examples": 10,
+       "correct": 8
+      }
+     }
+    },
+    "builtIn": {
+     "examples": 70,
+     "correct": 69,
+     "accuracy": 0.9857,
+     "interval95": [
+      0.9234,
+      0.9975
+     ],
+     "perClass": {
+      "payment": {
+       "examples": 10,
+       "correct": 10
+      },
+      "violence": {
+       "examples": 10,
+       "correct": 10
+      },
+      "threat": {
+       "examples": 10,
+       "correct": 10
+      },
+      "communication": {
+       "examples": 10,
+       "correct": 10
+      },
+      "family": {
+       "examples": 10,
+       "correct": 9
+      },
+      "work": {
+       "examples": 10,
+       "correct": 10
+      },
+      "other": {
+       "examples": 10,
+       "correct": 10
+      }
+     }
+    },
+    "headOnly": {
+     "examples": 70,
+     "correct": 66,
+     "accuracy": 0.9429,
+     "interval95": [
+      0.8621,
+      0.9776
+     ],
+     "perClass": {
+      "payment": {
+       "examples": 10,
+       "correct": 10
+      },
+      "violence": {
+       "examples": 10,
+       "correct": 10
+      },
+      "threat": {
+       "examples": 10,
+       "correct": 10
+      },
+      "communication": {
+       "examples": 10,
+       "correct": 8
+      },
+      "family": {
+       "examples": 10,
+       "correct": 10
+      },
+      "work": {
+       "examples": 10,
+       "correct": 8
+      },
+      "other": {
+       "examples": 10,
+       "correct": 10
+      }
+     }
+    },
+    "combined": {
+     "examples": 70,
+     "correct": 69,
+     "accuracy": 0.9857,
+     "interval95": [
+      0.9234,
+      0.9975
+     ],
+     "perClass": {
+      "payment": {
+       "examples": 10,
+       "correct": 10
+      },
+      "violence": {
+       "examples": 10,
+       "correct": 10
+      },
+      "threat": {
+       "examples": 10,
+       "correct": 10
+      },
+      "communication": {
+       "examples": 10,
+       "correct": 10
+      },
+      "family": {
+       "examples": 10,
+       "correct": 9
+      },
+      "work": {
+       "examples": 10,
+       "correct": 10
+      },
+      "other": {
+       "examples": 10,
+       "correct": 10
+      }
+     }
+    }
+   },
+   "devMistakes": [
+    {
+     "text": "제 올케가 그 가게 주인이에요.",
+     "expected": "family",
+     "predicted": "work"
+    }
+   ]
+  },
+  "event": {
+   "labels": [
+    "금품·강요",
+    "따돌림·사이버",
+    "상담·정서",
+    "신체 피해",
+    "언어·협박",
+    "일반 기록"
+   ],
+   "trainingSentences": 575,
+   "crossValidation": {
+    "folds": 5,
+    "grouping": "one phrasing",
+    "tried": [
+     {
+      "l2": 0.00001,
+      "accuracy": 0.873
+     },
+     {
+      "l2": 0.0001,
+      "accuracy": 0.8748
+     },
+     {
+      "l2": 0.001,
+      "accuracy": 0.887
+     }
+    ],
+    "chosen": 0.001
+   },
+   "mixing": {
+    "chosenOn": "dev",
+    "alpha": 0.4,
+    "tried": [
+     {
+      "alpha": 0,
+      "accuracy": 0.9667,
+      "loss": 0.1655
+     },
+     {
+      "alpha": 0.1,
+      "accuracy": 0.9667,
+      "loss": 0.133
+     },
+     {
+      "alpha": 0.2,
+      "accuracy": 0.9833,
+      "loss": 0.1082
+     },
+     {
+      "alpha": 0.3,
+      "accuracy": 0.9833,
+      "loss": 0.0917
+     },
+     {
+      "alpha": 0.4,
+      "accuracy": 1,
+      "loss": 0.0838
+     },
+     {
+      "alpha": 0.5,
+      "accuracy": 0.9833,
+      "loss": 0.0838
+     },
+     {
+      "alpha": 0.6,
+      "accuracy": 0.9667,
+      "loss": 0.0913
+     },
+     {
+      "alpha": 0.7,
+      "accuracy": 0.9667,
+      "loss": 0.1056
+     },
+     {
+      "alpha": 0.8,
+      "accuracy": 0.9667,
+      "loss": 0.127
+     },
+     {
+      "alpha": 0.9,
+      "accuracy": 0.9667,
+      "loss": 0.1579
+     },
+     {
+      "alpha": 1,
+      "accuracy": 0.9667,
+      "loss": 0.2051
+     }
+    ]
+   },
+   "dev": {
+    "builtInBefore": {
+     "examples": 60,
+     "correct": 50,
+     "accuracy": 0.8333,
+     "interval95": [
+      0.7197,
+      0.9069
+     ],
+     "perClass": {
+      "금품·강요": {
+       "examples": 10,
+       "correct": 9
+      },
+      "따돌림·사이버": {
+       "examples": 10,
+       "correct": 9
+      },
+      "상담·정서": {
+       "examples": 10,
+       "correct": 7
+      },
+      "신체 피해": {
+       "examples": 10,
+       "correct": 10
+      },
+      "언어·협박": {
+       "examples": 10,
+       "correct": 8
+      },
+      "일반 기록": {
+       "examples": 10,
+       "correct": 7
+      }
+     }
+    },
+    "builtIn": {
+     "examples": 60,
+     "correct": 58,
+     "accuracy": 0.9667,
+     "interval95": [
+      0.8864,
+      0.9908
+     ],
+     "perClass": {
+      "금품·강요": {
+       "examples": 10,
+       "correct": 9
+      },
+      "따돌림·사이버": {
+       "examples": 10,
+       "correct": 10
+      },
+      "상담·정서": {
+       "examples": 10,
+       "correct": 9
+      },
+      "신체 피해": {
+       "examples": 10,
+       "correct": 10
+      },
+      "언어·협박": {
+       "examples": 10,
+       "correct": 10
+      },
+      "일반 기록": {
+       "examples": 10,
+       "correct": 10
+      }
+     }
+    },
+    "headOnly": {
+     "examples": 60,
+     "correct": 58,
+     "accuracy": 0.9667,
+     "interval95": [
+      0.8864,
+      0.9908
+     ],
+     "perClass": {
+      "금품·강요": {
+       "examples": 10,
+       "correct": 10
+      },
+      "따돌림·사이버": {
+       "examples": 10,
+       "correct": 9
+      },
+      "상담·정서": {
+       "examples": 10,
+       "correct": 9
+      },
+      "신체 피해": {
+       "examples": 10,
+       "correct": 10
+      },
+      "언어·협박": {
+       "examples": 10,
+       "correct": 10
+      },
+      "일반 기록": {
+       "examples": 10,
+       "correct": 10
+      }
+     }
+    },
+    "combined": {
+     "examples": 60,
+     "correct": 60,
+     "accuracy": 1,
+     "interval95": [
+      0.9398,
+      1
+     ],
+     "perClass": {
+      "금품·강요": {
+       "examples": 10,
+       "correct": 10
+      },
+      "따돌림·사이버": {
+       "examples": 10,
+       "correct": 10
+      },
+      "상담·정서": {
+       "examples": 10,
+       "correct": 10
+      },
+      "신체 피해": {
+       "examples": 10,
+       "correct": 10
+      },
+      "언어·협박": {
+       "examples": 10,
+       "correct": 10
+      },
+      "일반 기록": {
+       "examples": 10,
+       "correct": 10
+      }
+     }
+    }
+   },
+   "devMistakes": []
+  },
+  "intent": {
+   "labels": [
+    "자료 설명",
+    "정정",
+    "진술",
+    "질문"
+   ],
+   "trainingSentences": 365,
+   "crossValidation": {
+    "folds": 5,
+    "grouping": "one phrasing",
+    "tried": [
+     {
+      "l2": 0.00001,
+      "accuracy": 0.9589
+     },
+     {
+      "l2": 0.0001,
+      "accuracy": 0.9589
+     },
+     {
+      "l2": 0.001,
+      "accuracy": 0.9589
+     }
+    ],
+    "chosen": 0.00001
+   },
+   "mixing": {
+    "chosenOn": "dev",
+    "alpha": 0.6,
+    "tried": [
+     {
+      "alpha": 0,
+      "accuracy": 1,
+      "loss": 0.0464
+     },
+     {
+      "alpha": 0.1,
+      "accuracy": 1,
+      "loss": 0.0391
+     },
+     {
+      "alpha": 0.2,
+      "accuracy": 1,
+      "loss": 0.0338
+     },
+     {
+      "alpha": 0.3,
+      "accuracy": 1,
+      "loss": 0.0301
+     },
+     {
+      "alpha": 0.4,
+      "accuracy": 1,
+      "loss": 0.0277
+     },
+     {
+      "alpha": 0.5,
+      "accuracy": 1,
+      "loss": 0.0262
+     },
+     {
+      "alpha": 0.6,
+      "accuracy": 1,
+      "loss": 0.0255
+     },
+     {
+      "alpha": 0.7,
+      "accuracy": 1,
+      "loss": 0.0257
+     },
+     {
+      "alpha": 0.8,
+      "accuracy": 1,
+      "loss": 0.027
+     },
+     {
+      "alpha": 0.9,
+      "accuracy": 1,
+      "loss": 0.0299
+     },
+     {
+      "alpha": 1,
+      "accuracy": 1,
+      "loss": 0.0365
+     }
+    ]
+   },
+   "dev": {
+    "builtInBefore": {
+     "examples": 48,
+     "correct": 46,
+     "accuracy": 0.9583,
+     "interval95": [
+      0.8602,
+      0.9885
+     ],
+     "perClass": {
+      "진술": {
+       "examples": 12,
+       "correct": 12
+      },
+      "질문": {
+       "examples": 12,
+       "correct": 12
+      },
+      "정정": {
+       "examples": 12,
+       "correct": 10
+      },
+      "자료 설명": {
+       "examples": 12,
+       "correct": 12
+      }
+     }
+    },
+    "builtIn": {
+     "examples": 48,
+     "correct": 48,
+     "accuracy": 1,
+     "interval95": [
+      0.9259,
+      1
+     ],
+     "perClass": {
+      "진술": {
+       "examples": 12,
+       "correct": 12
+      },
+      "질문": {
+       "examples": 12,
+       "correct": 12
+      },
+      "정정": {
+       "examples": 12,
+       "correct": 12
+      },
+      "자료 설명": {
+       "examples": 12,
+       "correct": 12
+      }
+     }
+    },
+    "headOnly": {
+     "examples": 48,
+     "correct": 48,
+     "accuracy": 1,
+     "interval95": [
+      0.9259,
+      1
+     ],
+     "perClass": {
+      "진술": {
+       "examples": 12,
+       "correct": 12
+      },
+      "질문": {
+       "examples": 12,
+       "correct": 12
+      },
+      "정정": {
+       "examples": 12,
+       "correct": 12
+      },
+      "자료 설명": {
+       "examples": 12,
+       "correct": 12
+      }
+     }
+    },
+    "combined": {
+     "examples": 48,
+     "correct": 48,
+     "accuracy": 1,
+     "interval95": [
+      0.9259,
+      1
+     ],
+     "perClass": {
+      "진술": {
+       "examples": 12,
+       "correct": 12
+      },
+      "질문": {
+       "examples": 12,
+       "correct": 12
+      },
+      "정정": {
+       "examples": 12,
+       "correct": 12
+      },
+      "자료 설명": {
+       "examples": 12,
+       "correct": 12
+      }
+     }
+    }
+   },
+   "devMistakes": []
+  },
+  "reply": {
+   "labels": [
+    "affirm",
+    "defer",
+    "deny",
+    "have",
+    "lack",
+    "other",
+    "unsure"
+   ],
+   "trainingSentences": 373,
+   "crossValidation": {
+    "folds": 5,
+    "grouping": "one phrasing",
+    "tried": [
+     {
+      "l2": 0.00001,
+      "accuracy": 0.8928
+     },
+     {
+      "l2": 0.0001,
+      "accuracy": 0.8954
+     },
+     {
+      "l2": 0.001,
+      "accuracy": 0.8928
+     }
+    ],
+    "chosen": 0.0001
+   },
+   "mixing": {
+    "chosenOn": "dev",
+    "alpha": 0.6,
+    "tried": [
+     {
+      "alpha": 0,
+      "accuracy": 0.98,
+      "loss": 0.0548
+     },
+     {
+      "alpha": 0.1,
+      "accuracy": 1,
+      "loss": 0.0377
+     },
+     {
+      "alpha": 0.2,
+      "accuracy": 1,
+      "loss": 0.0261
+     },
+     {
+      "alpha": 0.3,
+      "accuracy": 1,
+      "loss": 0.0183
+     },
+     {
+      "alpha": 0.4,
+      "accuracy": 1,
+      "loss": 0.0135
+     },
+     {
+      "alpha": 0.5,
+      "accuracy": 1,
+      "loss": 0.0107
+     },
+     {
+      "alpha": 0.6,
+      "accuracy": 1,
+      "loss": 0.0096
+     },
+     {
+      "alpha": 0.7,
+      "accuracy": 1,
+      "loss": 0.0098
+     },
+     {
+      "alpha": 0.8,
+      "accuracy": 1,
+      "loss": 0.0115
+     },
+     {
+      "alpha": 0.9,
+      "accuracy": 1,
+      "loss": 0.0165
+     },
+     {
+      "alpha": 1,
+      "accuracy": 1,
+      "loss": 0.0281
+     }
+    ]
+   },
+   "dev": {
+    "builtInBefore": {
+     "examples": 50,
+     "correct": 46,
+     "accuracy": 0.92,
+     "interval95": [
+      0.8116,
+      0.9685
+     ],
+     "perClass": {
+      "affirm": {
+       "examples": 8,
+       "correct": 8
+      },
+      "deny": {
+       "examples": 6,
+       "correct": 6
+      },
+      "defer": {
+       "examples": 7,
+       "correct": 6
+      },
+      "have": {
+       "examples": 8,
+       "correct": 8
+      },
+      "lack": {
+       "examples": 8,
+       "correct": 7
+      },
+      "unsure": {
+       "examples": 5,
+       "correct": 5
+      },
+      "other": {
+       "examples": 8,
+       "correct": 6
+      }
+     }
+    },
+    "builtIn": {
+     "examples": 50,
+     "correct": 49,
+     "accuracy": 0.98,
+     "interval95": [
+      0.895,
+      0.9965
+     ],
+     "perClass": {
+      "affirm": {
+       "examples": 8,
+       "correct": 8
+      },
+      "deny": {
+       "examples": 6,
+       "correct": 6
+      },
+      "defer": {
+       "examples": 7,
+       "correct": 7
+      },
+      "have": {
+       "examples": 8,
+       "correct": 8
+      },
+      "lack": {
+       "examples": 8,
+       "correct": 8
+      },
+      "unsure": {
+       "examples": 5,
+       "correct": 5
+      },
+      "other": {
+       "examples": 8,
+       "correct": 7
+      }
+     }
+    },
+    "headOnly": {
+     "examples": 50,
+     "correct": 50,
+     "accuracy": 1,
+     "interval95": [
+      0.9286,
+      1
+     ],
+     "perClass": {
+      "affirm": {
+       "examples": 8,
+       "correct": 8
+      },
+      "deny": {
+       "examples": 6,
+       "correct": 6
+      },
+      "defer": {
+       "examples": 7,
+       "correct": 7
+      },
+      "have": {
+       "examples": 8,
+       "correct": 8
+      },
+      "lack": {
+       "examples": 8,
+       "correct": 8
+      },
+      "unsure": {
+       "examples": 5,
+       "correct": 5
+      },
+      "other": {
+       "examples": 8,
+       "correct": 8
+      }
+     }
+    },
+    "combined": {
+     "examples": 50,
+     "correct": 50,
+     "accuracy": 1,
+     "interval95": [
+      0.9286,
+      1
+     ],
+     "perClass": {
+      "affirm": {
+       "examples": 8,
+       "correct": 8
+      },
+      "deny": {
+       "examples": 6,
+       "correct": 6
+      },
+      "defer": {
+       "examples": 7,
+       "correct": 7
+      },
+      "have": {
+       "examples": 8,
+       "correct": 8
+      },
+      "lack": {
+       "examples": 8,
+       "correct": 8
+      },
+      "unsure": {
+       "examples": 5,
+       "correct": 5
+      },
+      "other": {
+       "examples": 8,
+       "correct": 8
+      }
+     }
+    }
+   },
+   "devMistakes": []
+  }
+ },
+ "limitation": "평가 문장은 모델 작업 전에 써서 고정했지만 학습 문장과 같은 사람이 썼으므로 완전히 독립된 평가는 아니다. 합성 문장에서의 정확도이며 실제 상담 문장에서의 정확도나 법적 판단 성능을 뜻하지 않는다.",
+ "seconds": 58
+}

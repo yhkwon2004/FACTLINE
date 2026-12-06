@@ -64,6 +64,7 @@ import { VoiceRecorder } from "./VoiceRecorder";
 import { Button, Card, Input, Textarea, Field } from "./UI";
 import { digest, engineStatus, privateStream, type EngineStatus, type Verification } from "../../infrastructure/ai/private-analysis";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { vectorsFor } from "../../infrastructure/ai/understanding-model";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
 import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis } from "./case-ai";
@@ -728,7 +729,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
         for (const file of pending) {
           if (stopped) return;
           attempted.current.add(file.id + ":" + file.date + ":" + file.text.length);
-          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames });
+          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]) });
           await commit((s) => {
             const owner = s.cases.find((c) => c.id === item.id);
             const target = owner?.evidence.find((v) => v.id === file.id);
@@ -858,7 +859,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     try {
       const engine = await deviceEngine();
       if (task === "inspect") {
-        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames });
+        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames, vectors: await vectorsFor([e.text]) });
         await commit((s) => {
           const target = s.cases.find((c) => c.id === item.id)!;
           if (target.locked) throw Error("잠긴 사건입니다.");

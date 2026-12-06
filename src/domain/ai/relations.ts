@@ -7,6 +7,7 @@
  */
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { classifyRelation } from "./classifiers";
+import type { SentenceVectors } from "./understanding";
 import { findMentions, type Mention, type MentionContext } from "./mentions";
 import { looksVerbal, tokenize, type Eojeol, type Sentence } from "./text";
 import { isVerbalWord } from "./vocabulary";
@@ -72,14 +73,14 @@ function pick(mentions: Mention[], ...roles: Mention["role"][]) {
   return undefined;
 }
 
-export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}): SourceRelation[] {
+export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, vectors?: SentenceVectors | null): SourceRelation[] {
   const results: SourceRelation[] = [];
   sentences.slice(0, 90).forEach((source, index) => {
     const sentence = source.text;
     const tokens = tokenize(sentence);
     const names = findMentions(sentence, tokens, context);
     if (!names.length) return;
-    const ranked = classifyRelation(sentence);
+    const ranked = classifyRelation(sentence, vectors?.get(sentence));
     const kind = ranked[0].label;
     const subjects = names.filter((m) => m.role === "subject");
     let actor: Mention | undefined = subjects[0];

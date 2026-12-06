@@ -16,6 +16,7 @@ import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { answerQuestion, coreOf, timeLabel, type AnswerDocument, type EvidenceQuote, type RecordStatus } from "./answer";
 import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
+import type { SentenceVectors } from "./understanding";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
@@ -102,6 +103,11 @@ export type InterviewInput = {
   source?: { name: string; text: string } | null;
   /** Other analysed records of the case, searched when the user asks a question. */
   documents?: AnswerDocument[];
+  /**
+   * Vectors from the precise understanding model for this turn's texts (the message, the pending statement and
+   * their sentences), when that model is loaded. Without them the built-in engine reads the turn alone.
+   */
+  vectors?: SentenceVectors | null;
   /** Stored material that may back up a statement (not the chat's own text records). */
   materials?: Material[];
   /** Timeline records and what backs each of them, for questions about evidence. */
@@ -170,26 +176,36 @@ async function converse(input: InterviewInput, message: string): Promise<ChatRep
 const CORRECTION_CUE = /아니요?[,\s]|아뇨|아니라|아니고|아니었|사실은|실제로는|정정|수정|잘못\s*(?:말|적)|착각|틀렸|바로잡|고칠게|고쳐|다시\s*말하|말실수|헷갈렸|알고\s*보니|정확히는/;
 const MATERIAL_CUE = /자료|파일|캡처|녹음|녹취|사진|문서|계약서|영수증|내역|스크린샷|영상|문자|카톡|메시지|메일|진단서|기록물/;
 
+/** Confidence above which the combined reply reading is taken before the fixed phrases. Set on dev sentences (scripts/check-understanding.ts). */
+const PRECISE_REPLY = 0.8;
+
 /**
  * What a short answer to the assistant's question means. Fixed phrases are read
  * by rule; anything else goes to the trained classifier, which only answers
  * when it is sure, because "yes" files a record.
  */
-export function replyAct(message: string): ReplyAct {
+export function replyAct(message: string, vector?: ArrayLike<number> | null): ReplyAct {
   const text = message.trim();
   if (text.length > 40 || /[?？]/.test(text)) return "other";
+  // With the precise model the learned reading comes first when it is sure: it reads "내일 찾아서 올릴게" as
+  // later and "아니 필요 없어" as no, where a fixed phrase inside them says otherwise.
+  const precise = vector ? classifyReply(text, vector) : null;
+  if (precise && precise.score >= PRECISE_REPLY) return precise.act;
   if (DECLINE.test(text)) return "unsure";
   if (YES.test(text)) return "affirm";
   if (NO_MATERIAL.test(text)) return "lack";
   if (NO.test(text)) return "deny";
   if (LATER.test(text)) return "defer";
   if (HAS_MATERIAL.test(text)) return "have";
-  const learned = classifyReply(text);
+  const learned = precise ?? classifyReply(text);
   return learned.sure ? learned.act : "other";
 }
 
-export function detectIntent(message: string): Intent {
-  const top = classifyIntent(message)[0]?.label as Intent | undefined;
+export function detectIntent(message: string, vector?: ArrayLike<number> | null): Intent {
+  const top = classifyIntent(message, vector)[0]?.label as Intent | undefined;
+  // The combined model reads corrections and descriptions of material from their meaning; the cue words below
+  // guard the built-in classifier alone, which has only surface features to go on.
+  if (vector) return /[?？]\s*$/.test(message.trim()) ? "질문" : top && (INTENTS as readonly string[]).includes(top) ? top : "진술";
   // A trailing question mark settles what the classifier may leave open.
   if (/[?？]\s*$/.test(message.trim()) && top !== "질문") return "질문";
   // A correction or a description of material has to say so; otherwise it is a statement.
@@ -325,7 +341,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const pending = guided ? (input.pending ?? null) : null;
   const flow = composer(message);
   const empty = (analysis: Inspection): Inspection => ({ ...analysis, candidates: [], relations: [] });
-  const inspect = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames });
+  const inspect = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
   const finish = (reply: Omit<InterviewReply, "answer" | "classifier" | "model" | "wording"> & { model?: string }): InterviewReply => ({
     ...reply,
     answer: flow.text(),
@@ -368,8 +384,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   if (pending && message.length <= 120) {
     const short = message.length <= 40;
     const statement = { turnId: pending.turnId, text: pending.text };
-    const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames });
-    const act = replyAct(message);
+    const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
+    const act = replyAct(message, input.vectors?.get(message.trim()));
     if (pending.type === "record" && act !== "other") {
       if (act === "have" || act === "lack") {
         // An answer about material does not say whether to file the statement.
@@ -459,7 +475,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   }
 
   // --- A new turn --------------------------------------------------------------
-  const intent = detectIntent(message);
+  const intent = detectIntent(message, input.vectors?.get(message.trim()));
   const analysis = inspect(message);
   if (DECLINE.test(message)) {
     flow.say("PAUSE");
@@ -591,6 +607,8 @@ export function attachmentTurn(input: {
   unread?: boolean;
   covered?: Iterable<string>;
   knownNames?: Iterable<string>;
+  /** Vectors of the statement's sentences from the precise understanding model, when it is loaded. */
+  vectors?: SentenceVectors | null;
 }): Pick<InterviewReply, "answer" | "suggestions" | "ask" | "topic" | "wording" | "model"> {
   const flow = composer(input.fileName + (input.statement?.turnId ?? ""));
   if (!input.statement) {
@@ -600,7 +618,7 @@ export function attachmentTurn(input: {
   const { outcome } = input;
   flow.say(input.unread ? "ATTACHED_UNREAD" : !outcome ? "ATTACHED_PLAIN" : outcome.status === "conflict" ? "ATTACHED_CONFLICT" : "ATTACHED_MATCH", { F: input.fileName });
   if (outcome && !input.unread) flow.add(`\n‘${coreOf(outcome.quote)}’${outcome.notes.length ? " · " + outcome.notes.join(" · ") : ""}\n`);
-  const about = inspectText(input.statement.text, { referenceDate: input.referenceDate, knownNames: input.knownNames });
+  const about = inspectText(input.statement.text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
   const next = continueWithDetail(flow, input.statement, about, input.covered ?? []);
   return { answer: flow.text(), ...next, wording: flow.wording, model: INTERVIEW_MODEL };
 }

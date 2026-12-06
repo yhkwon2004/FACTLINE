@@ -11,12 +11,14 @@ import { pickedDateText } from "../../domain/ai/dates";
 import type { Pending } from "../../domain/ai/interview";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { vectorsFor } from "../../infrastructure/ai/understanding-model";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
   caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, recordableCandidates, statementSummary, textRecordName,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
 import { SixWList } from "./SixWList";
+import { UnderstandingSwitch, useUnderstanding } from "./UnderstandingSwitch";
 import { Button, Field, Input, Textarea } from "./UI";
 import styles from "./CaseConversation.module.css";
 
@@ -65,6 +67,7 @@ export function CaseConversation({ item, vault, commit }: {
   const [notice, setNotice] = useState("");
   const [nudge, setNudge] = useState(false);
   /** The calendar: open on request, and whenever the assistant has asked when something happened. */
+  const precise = useUnderstanding().status === "ready";
   const [whenOpen, setWhenOpen] = useState(false);
   const [whenDate, setWhenDate] = useState("");
   const [whenTime, setWhenTime] = useState("");
@@ -146,8 +149,10 @@ export function CaseConversation({ item, vault, commit }: {
       const sceneId = about ? (about.sceneId ?? about.id) : (scene || id);
       const preceding = turns.filter((t) => (t.sceneId ?? t.id) === sceneId).slice(-6);
       const engine = await deviceEngine();
+      // With the precise model on, the turn's sentences are read by it as well; otherwise this is null and nothing changes.
+      const vectors = await vectorsFor([value, pending?.text, about?.text]);
       const result = await engine.interviewTurn({
-        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames,
+        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames, vectors,
         covered: pending ? coveredTopics(item, pending.turnId) : [],
         history: preceding.map((t) => ({ text: t.text, reply: t.reply?.answer })),
         confirmed: item.events.filter((e) => (e.sceneId ?? e.id) === sceneId).slice(-5).map((e) => e.quote),
@@ -192,7 +197,8 @@ export function CaseConversation({ item, vault, commit }: {
     let outcome: { status: "supports" | "partial" | "conflict"; quote: string; notes: string[] } | null = null;
     if (statement?.reply && recorded && material.text.trim()) {
       const about = statement.reply.inspection;
-      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames });
+      const vectors = await vectorsFor([material.text.slice(0, 12000), statement.text]);
+      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames, vectors });
       const best = recordableCandidates(about)
         .flatMap((candidate) => engine.corroborate({ candidate, relation: about.relations?.find((r) => r.candidateId === candidate.id) }, [material], analyse))
         .sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score)[0];
@@ -202,6 +208,7 @@ export function CaseConversation({ item, vault, commit }: {
       fileName: shortName(material.name), referenceDate: statement?.date ?? date, knownNames,
       statement: statement && recorded ? { turnId: statement.id, text: statement.text } : null,
       outcome, unread: !material.text.trim(), covered: statement ? coveredTopics(item, statement.id) : [],
+      vectors: statement && recorded ? await vectorsFor([statement.text]) : null,
     });
     return { reply, outcome, recorded };
   }
@@ -239,7 +246,7 @@ export function CaseConversation({ item, vault, commit }: {
       } catch (e) { unread = "원본은 보관했어요. " + (e instanceof Error ? e.message : "글은 읽지 못했어요."); }
       setBusy("기록과 대조하고 있어요…");
       const engine = await deviceEngine();
-      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames }) : undefined;
+      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames, vectors: await vectorsFor([text]) }) : undefined;
       const entry: DeviceEvidence = {
         id, name: file.name.slice(0, 300), type: file.type, hash, size: file.size, text, date,
         createdAt: new Date().toISOString(), ...(analysis ? { analysis } : {}),
@@ -309,13 +316,14 @@ export function CaseConversation({ item, vault, commit }: {
   const textOnly = records.filter((r) => r.textOnly && !r.supports.length).length;
 
   return <section className={styles.chat} aria-label="대화로 기록">
-    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />자체 AI · 이 기기에서만 실행</small></header>
+    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />{precise ? "자체 AI + 정밀 이해 모델 · 이 기기에서만 실행" : "자체 AI · 이 기기에서만 실행"}</small></header>
     {records.length > 0 && <Link className={styles.summary} href={`/vault/cases/${item.id}/timeline`}>
       <span>타임라인 기록 <b>{records.length}</b>개</span><span>근거 자료 연결 <b>{backed}</b>개</span>
       <span data-warn={textOnly > 0 || undefined}>글 기록만 <b>{textOnly}</b>개</span><em>타임라인 보기</em></Link>}
     {!turns.length && <div className={styles.welcome}>
       <p>있었던 일을 편한 말로 적어 주세요. 글 기록으로 먼저 남기고, 녹음이나 캡처 같은 자료는 그 기록에 연결해요. 자료가 아직 없어도 괜찮아요.</p>
       <ol className={styles.steps} aria-label="기록하는 순서">{STEPS.map(([title, hint], i) => <li key={title}><b>{i + 1}</b><span>{title}<small>{hint}</small></span></li>)}</ol>
+      <UnderstandingSwitch />
     </div>}
     <ol className={styles.thread} aria-live="polite">{turns.map((t, at) => {
       const reply = t.reply;
@@ -410,7 +418,8 @@ export function CaseConversation({ item, vault, commit }: {
         <Button type="submit" disabled={!!busy || item.locked || !draft.trim()}>보내기 <ArrowUp size={16} /></Button>
       </div>
       <small>입력한 내용과 자료는 이 기기 안에서만 분석해요. 어디에도 전송하지 않습니다.</small>
-      <details><summary>장면과 기준일</summary>
+      <details><summary>장면·기준일·정밀 모델</summary>
+        <UnderstandingSwitch />
         {scenes.size > 0 && <Field label="이야기할 장면"><select value={scene} onChange={(e) => setScene(e.target.value)}>
           <option value="">다른 장면 시작</option>{[...scenes].map(([id, label], i) => <option key={id} value={id}>{i + 1}. {label.slice(0, 45)}</option>)}</select></Field>}
         <Field label="오늘·어제 해석 기준일"><Input type="date" value={date} required onChange={(e) => setDate(e.target.value)} /></Field>

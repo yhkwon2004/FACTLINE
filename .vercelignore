@@ -30,5 +30,6 @@ coverage
 /public/onnx
 /public/ocr
 /public/device-speech.js
+/public/device-understanding.js
 /public/pdf.worker.min.mjs
 /android
