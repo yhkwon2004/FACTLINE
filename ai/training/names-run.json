@@ -1,0 +1,68 @@
+{
+ "dev:before": {
+  "scoredAt": "2026-12-07T10:11:22.607Z",
+  "sentences": 173,
+  "names": 96,
+  "read": 5,
+  "recall": 0.052,
+  "asParticipant": 5,
+  "participantRecall": 0.052,
+  "wrongReadings": 5,
+  "precision": 0.5,
+  "wordSentences": 85,
+  "wordSentencesWrong": 4,
+  "wordSentencesClean": 0.953,
+  "kinds": {
+   "link": {
+    "names": 15,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "open": {
+    "names": 15,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "plain": {
+    "names": 8,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "aux": {
+    "names": 8,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "kin": {
+    "names": 8,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "apposition": {
+    "names": 8,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "called": {
+    "names": 8,
+    "read": 0,
+    "asParticipant": 0
+   },
+   "pair": {
+    "names": 16,
+    "read": 3,
+    "asParticipant": 3
+   },
+   "wordlike": {
+    "names": 10,
+    "read": 2,
+    "asParticipant": 2
+   },
+   "word": {
+    "names": 0,
+    "read": 0,
+    "asParticipant": 0
+   }
+  }
+ }
+}

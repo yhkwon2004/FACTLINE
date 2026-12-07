@@ -1,0 +1,2671 @@
+{
+ "provenance": "자체 작성 합성 문장 · 실제 상담·사건 기록 아님",
+ "purpose": "성이나 호칭 없이 쓴 이름을 사람으로 읽는지, 일상 낱말을 사람으로 읽지 않는지 채점하는 문장. 이름 인식기를 고치기 전에 써서 고정했다. people은 그 문장에서 사람으로 읽혀야 하는 이름(대명사·역할 낱말 제외)이고, 빈 목록이면 사람 이름이 없는 문장이다. dev는 기준을 고르는 데 쓰고, test는 마지막에 한 번만 채점해 합계만 본다. dev와 test의 이름은 서로 겹치지 않고, 인식기의 학습 자료에서 뺀다.",
+ "written": "2026-12-07",
+ "kinds": {
+  "link": "받침 있는 이름 + 이 + 조사 (채율이가)",
+  "open": "받침 없는 이름 + 조사 (루아가)",
+  "plain": "글말투, 이 없이 조사 (채율은)",
+  "aux": "보조사 도·만·까지",
+  "kin": "이름 뒤에 가족·소유 (채율이 엄마, 채율이네)",
+  "apposition": "역할 낱말 뒤의 이름 (친구 채율이가)",
+  "called": "부름·지칭 (채율아, 채율이었어요, 채율이라고)",
+  "pair": "이름 두 개 또는 성 있는 이름과 함께",
+  "wordlike": "낱말과 같은 이름이 사람으로 쓰인 문장",
+  "word": "사람 이름이 없는 문장"
+ },
+ "names": {
+  "dev": [
+   "채율",
+   "가온",
+   "하엘",
+   "다율",
+   "라온",
+   "한울",
+   "도겸",
+   "예솔",
+   "은결",
+   "하율",
+   "태온",
+   "연준",
+   "수안",
+   "채민",
+   "윤슬",
+   "루아",
+   "리우",
+   "노아",
+   "태이",
+   "유하",
+   "서하",
+   "로하",
+   "채이",
+   "리아",
+   "다래",
+   "은후",
+   "이나",
+   "도하",
+   "준하",
+   "다예",
+   "하늘",
+   "지원",
+   "수정",
+   "보람",
+   "사랑",
+   "유리",
+   "슬기"
+  ],
+  "test": [
+   "지온",
+   "세온",
+   "가율",
+   "나율",
+   "도율",
+   "은율",
+   "예율",
+   "리온",
+   "하온",
+   "다엘",
+   "라엘",
+   "루빈",
+   "유건",
+   "태건",
+   "시준",
+   "이현",
+   "로한",
+   "주안",
+   "해솔",
+   "다원",
+   "소담",
+   "아현",
+   "해담",
+   "채운",
+   "이룸",
+   "보겸",
+   "유겸",
+   "시헌",
+   "도헌",
+   "민솔",
+   "예담",
+   "하담",
+   "주하",
+   "루하",
+   "서이",
+   "루이",
+   "제이",
+   "로이",
+   "아리",
+   "나루",
+   "미르",
+   "소이",
+   "세이",
+   "시하",
+   "건후",
+   "연후",
+   "승후",
+   "태후",
+   "미유",
+   "로아",
+   "리하",
+   "태하",
+   "민하",
+   "세하",
+   "예하",
+   "지예",
+   "소예",
+   "시유",
+   "태우",
+   "찬우",
+   "영우",
+   "동우",
+   "보라",
+   "미래",
+   "지혜",
+   "나라",
+   "소라",
+   "이슬",
+   "한별",
+   "누리",
+   "아름",
+   "다운",
+   "정원",
+   "한솔",
+   "우주"
+  ]
+ },
+ "dev": [
+  {
+   "text": "채율이가 저를 밀쳤어요.",
+   "people": [
+    "채율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "어제 하엘이가 제 가방을 가져갔어요.",
+   "people": [
+    "하엘"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "라온이는 그런 적 없다고 했어요.",
+   "people": [
+    "라온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "제가 도겸이를 불렀는데 대답을 안 했어요.",
+   "people": [
+    "도겸"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "은결이한테 5만 원을 빌려줬어요.",
+   "people": [
+    "은결"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "태온이에게 문자를 세 번 보냈어요.",
+   "people": [
+    "태온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "쉬는 시간에 수안이랑 다퉜어요.",
+   "people": [
+    "수안"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "윤슬이가 단톡방에 제 사진을 올렸어요.",
+   "people": [
+    "윤슬"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "그날 가온이는 교실에 없었어요.",
+   "people": [
+    "가온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "다율이한테서 연락이 왔어요.",
+   "people": [
+    "다율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "한울이가 먼저 욕을 했어요.",
+   "people": [
+    "한울"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "선생님이 예솔이를 교무실로 불렀어요.",
+   "people": [
+    "예솔"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "하율이하고 같이 집에 갔어요.",
+   "people": [
+    "하율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "연준이의 휴대폰에 그 영상이 있어요.",
+   "people": [
+    "연준"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "채민이가 돈을 안 갚아요.",
+   "people": [
+    "채민"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "루아가 저를 밀쳤어요.",
+   "people": [
+    "루아"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "노아는 못 봤다고 했어요.",
+   "people": [
+    "노아"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "제가 유하를 말렸어요.",
+   "people": [
+    "유하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "로하한테 사과하라고 했어요.",
+   "people": [
+    "로하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "리아에게 3만 원을 보냈어요.",
+   "people": [
+    "리아"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "은후랑 통화했어요.",
+   "people": [
+    "은후"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "도하가 제 험담을 하고 다녀요.",
+   "people": [
+    "도하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "점심시간에 다예가 제 도시락을 엎었어요.",
+   "people": [
+    "다예"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "리우는 그 자리에 있었어요.",
+   "people": [
+    "리우"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "태이한테서 메시지를 받았어요.",
+   "people": [
+    "태이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "서하가 계속 전화를 해요.",
+   "people": [
+    "서하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "채이의 엄마가 학교에 왔어요.",
+   "people": [
+    "채이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "다래하고 싸웠어요.",
+   "people": [
+    "다래"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "팀장님이 이나를 따로 불렀어요.",
+   "people": [
+    "이나"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "준하가 약속을 안 지켰어요.",
+   "people": [
+    "준하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "채율은 그날 결근했습니다.",
+   "people": [
+    "채율"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "하엘이 먼저 때렸습니다.",
+   "people": [
+    "하엘"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "저는 라온을 말렸습니다.",
+   "people": [
+    "라온"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "도겸과 함께 귀가했습니다.",
+   "people": [
+    "도겸"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "은결은 사과하지 않았습니다.",
+   "people": [
+    "은결"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "태온이 제 물건을 가져갔습니다.",
+   "people": [
+    "태온"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "담임 선생님이 수안을 불렀습니다.",
+   "people": [
+    "수안"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "윤슬과 다툰 뒤로 연락이 없습니다.",
+   "people": [
+    "윤슬"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "채율이도 그 자리에 있었어요.",
+   "people": [
+    "채율"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "하엘이만 그 사실을 알아요.",
+   "people": [
+    "하엘"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "라온이도 봤다고 했어요.",
+   "people": [
+    "라온"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "도겸이까지 저를 무시했어요.",
+   "people": [
+    "도겸"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "루아도 같이 웃었어요.",
+   "people": [
+    "루아"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "그 얘기는 노아만 알고 있었어요.",
+   "people": [
+    "노아"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "유하도 돈을 못 받았대요.",
+   "people": [
+    "유하"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "로하까지 단톡방에서 나갔어요.",
+   "people": [
+    "로하"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "예솔이 엄마가 전화했어요.",
+   "people": [
+    "예솔"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "하율이네 집에서 놀았어요.",
+   "people": [
+    "하율"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "연준이 아빠가 찾아왔어요.",
+   "people": [
+    "연준"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "채민이 형이 저를 불러냈어요.",
+   "people": [
+    "채민"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "채이네 엄마가 사과했어요.",
+   "people": [
+    "채이"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "다래 언니한테 들었어요.",
+   "people": [
+    "다래"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "이나 휴대폰을 봤어요.",
+   "people": [
+    "이나"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "준하 친구가 말해 줬어요.",
+   "people": [
+    "준하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "같은 반 태이가 저를 놀렸어요.",
+   "people": [
+    "태이"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "친구 서하한테 털어놨어요.",
+   "people": [
+    "서하"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "동생 채이가 울면서 들어왔어요.",
+   "people": [
+    "채이"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "후배 다래가 보고서를 대신 썼어요.",
+   "people": [
+    "다래"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "옆자리 이나가 다 봤어요.",
+   "people": [
+    "이나"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "제 친구 준하는 그날 같이 있었어요.",
+   "people": [
+    "준하"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "동기 다율이한테 물어봤어요.",
+   "people": [
+    "다율"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "룸메이트 한울이가 문을 잠갔어요.",
+   "people": [
+    "한울"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "“한울아, 이리 와 봐”라고 했어요.",
+   "people": [
+    "한울"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "그 사람은 예솔이었어요.",
+   "people": [
+    "예솔"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "이름이 하율이라고 했어요.",
+   "people": [
+    "하율"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "연준이라는 애가 시켰어요.",
+   "people": [
+    "연준"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "“채민아 미안해”라고 문자가 왔어요.",
+   "people": [
+    "채민"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "범인은 서하였습니다.",
+   "people": [
+    "서하"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "채이라는 친구가 대신 전해 줬어요.",
+   "people": [
+    "채이"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "다들 다래라고 불렀어요.",
+   "people": [
+    "다래"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "채율이랑 한울이가 같이 왔어요.",
+   "people": [
+    "채율",
+    "한울"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "하엘이하고 예솔이는 사이가 안 좋아요.",
+   "people": [
+    "하엘",
+    "예솔"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "라온이가 하율이를 때렸어요.",
+   "people": [
+    "라온",
+    "하율"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "도겸이가 연준이한테 욕을 했어요.",
+   "people": [
+    "도겸",
+    "연준"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "김민수랑 은결이가 저를 둘러쌌어요.",
+   "people": [
+    "은결",
+    "김민수"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "태온이는 이서연한테 돈을 빌렸어요.",
+   "people": [
+    "태온",
+    "이서연"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "수안이가 노아 엄마한테 말했어요.",
+   "people": [
+    "수안",
+    "노아"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "박지훈이 윤슬이를 밀쳤어요.",
+   "people": [
+    "윤슬",
+    "박지훈"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "하늘이가 저를 밀었어요.",
+   "people": [
+    "하늘"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "수정이한테 말했어요.",
+   "people": [
+    "수정"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "사랑이는 모른다고 했어요.",
+   "people": [
+    "사랑"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "슬기 엄마가 전화했어요.",
+   "people": [
+    "슬기"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "지원이랑 싸웠어요.",
+   "people": [
+    "지원"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "친구 보람이가 봤어요.",
+   "people": [
+    "보람"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "유리도 같이 있었어요.",
+   "people": [
+    "유리"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "하늘이를 불렀어요.",
+   "people": [
+    "하늘"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "수정이네 집에 갔어요.",
+   "people": [
+    "수정"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "사랑이에게 사과를 받았어요.",
+   "people": [
+    "사랑"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "심장이 너무 빨리 뛰었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "일정이 갑자기 바뀌었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "영화가 끝나고 집에 갔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "운동을 하다가 다쳤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소식을 듣고 놀랐어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "재미가 없어서 그만뒀어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수도가 터져서 물이 샜어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지하에 주차했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "시위가 있어서 길이 막혔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "우유를 쏟았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소주를 마시고 들어왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "예의가 없다고 혼났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "도서를 반납했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "하수가 역류했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지진이 나서 대피했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수준이 안 맞는다고 무시했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "유서를 발견했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "시선이 너무 따가웠어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "인연을 끊자고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "서리가 내렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "연주가 끝나자 박수를 쳤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "주유를 하고 출발했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지도를 보고 찾아갔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수하에 있던 직원들이 다 그만뒀어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "미소를 지으며 지나갔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "하루가 너무 길었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "마루에 누워 있었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "경우가 없는 사람이에요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "한우를 사 준다고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "기우였으면 좋겠어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "하늘이 흐려서 우산을 챙겼어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지원이 끊겨서 생활이 어려워요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수정이 필요하다고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "보람이 없다고 느꼈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "사랑이 식었다고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "유리가 깨져서 손을 다쳤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "슬기롭게 넘어가자고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "하늘을 보다가 넘어졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지원을 받으려고 서류를 냈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "보람을 느낀 적이 없어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "정강이가 부어올랐어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "고양이가 할퀴었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "손잡이가 부러졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "목걸이를 잃어버렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "어린이가 다쳤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지팡이로 때렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "쌍둥이가 같이 왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "종이를 찢었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "높이가 안 맞아요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "먹이를 주다가 물렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "택배가 안 와서 전화했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "주차장에서 기다렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "급식을 먹다가 토했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "과제를 대신 해 줬어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "성적이 떨어져서 혼났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "전세가 만료돼서 나가야 해요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "이자가 너무 높아요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "보증금을 못 돌려받았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "야근을 강요받았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "연차를 못 쓰게 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수영을 배우다가 그만뒀어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지수가 떨어졌다고 뉴스에 나왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "인수인계를 안 해 주고 나갔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "진수성찬을 차려 놨어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "재수를 하게 됐어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "가해 학생이 사과를 안 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "피해 사실을 알렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "담임이 모른 척했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "상사가 소리를 질렀어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "주인이 문을 안 열어 줘요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소음이 심해서 잠을 못 자요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "누수가 생겨서 천장이 젖었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "계좌로 30만 원을 보냈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "월세를 두 달 밀렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "합의를 보자고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "CCTV에 다 찍혔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "SNS에 글을 올렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "PC방에서 만났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "DM으로 욕을 보냈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "USB에 저장해 뒀어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "모욕을 당했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수치를 느꼈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "증인이 없어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "사진을 지워 달라고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "연락이 끊겼어요.",
+   "people": [],
+   "kind": "word"
+  }
+ ],
+ "test": [
+  {
+   "text": "지온이가 제 뺨을 때렸어요.",
+   "people": [
+    "지온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "가율이가 제 돈을 가져가서 안 돌려줘요.",
+   "people": [
+    "가율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "도율이는 자기는 안 그랬다고 해요.",
+   "people": [
+    "도율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "복도에서 예율이를 마주쳤어요.",
+   "people": [
+    "예율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "하온이한테 10만 원을 송금했어요.",
+   "people": [
+    "하온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "라엘이에게 그만하라고 말했어요.",
+   "people": [
+    "라엘"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "유건이랑 크게 싸웠어요.",
+   "people": [
+    "유건"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "시준이가 제 계정으로 글을 올렸어요.",
+   "people": [
+    "시준"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "로한이는 계속 웃기만 했어요.",
+   "people": [
+    "로한"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "해솔이한테서 협박 문자가 왔어요.",
+   "people": [
+    "해솔"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "소담이가 뒤에서 발로 찼어요.",
+   "people": [
+    "소담"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "제가 해담이를 신고했어요.",
+   "people": [
+    "해담"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "이룸이하고 같이 밥을 먹었어요.",
+   "people": [
+    "이룸"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "유겸이의 가방에서 제 지갑이 나왔어요.",
+   "people": [
+    "유겸"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "도헌이가 매일 찾아와요.",
+   "people": [
+    "도헌"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "예담이가 제 물건을 숨겼어요.",
+   "people": [
+    "예담"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "어제 지온이한테 맞았어요.",
+   "people": [
+    "지온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "가율이가 소문을 퍼뜨렸어요.",
+   "people": [
+    "가율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "도율이는 사과할 생각이 없대요.",
+   "people": [
+    "도율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "예율이랑 화해했어요.",
+   "people": [
+    "예율"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "하온이가 대신 사과했어요.",
+   "people": [
+    "하온"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "라엘이를 믿었는데 배신당했어요.",
+   "people": [
+    "라엘"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "유건이에게 계약서를 보여 줬어요.",
+   "people": [
+    "유건"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "시준이가 저한테 침을 뱉었어요.",
+   "people": [
+    "시준"
+   ],
+   "kind": "link"
+  },
+  {
+   "text": "주하가 제 뺨을 때렸어요.",
+   "people": [
+    "주하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "서이는 기억이 안 난다고 해요.",
+   "people": [
+    "서이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "제가 제이를 붙잡았어요.",
+   "people": [
+    "제이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "아리한테 빌려준 돈이 20만 원이에요.",
+   "people": [
+    "아리"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "미르에게 전화를 걸었어요.",
+   "people": [
+    "미르"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "세이랑 같이 있었어요.",
+   "people": [
+    "세이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "건후가 저를 따돌려요.",
+   "people": [
+    "건후"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "승후가 제 휴대폰을 던졌어요.",
+   "people": [
+    "승후"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "미유는 먼저 집에 갔어요.",
+   "people": [
+    "미유"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "리하한테서 사과를 받았어요.",
+   "people": [
+    "리하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "민하가 밤마다 문자를 보내요.",
+   "people": [
+    "민하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "예하의 아빠가 회사로 찾아왔어요.",
+   "people": [
+    "예하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "소예하고 말다툼을 했어요.",
+   "people": [
+    "소예"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "부장님이 태우를 감쌌어요.",
+   "people": [
+    "태우"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "영우가 거짓말을 했어요.",
+   "people": [
+    "영우"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "주하가 제 책상을 뒤졌어요.",
+   "people": [
+    "주하"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "서이한테 욕을 들었어요.",
+   "people": [
+    "서이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "제이는 증인이 되어 주겠다고 했어요.",
+   "people": [
+    "제이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "아리랑 연락이 안 돼요.",
+   "people": [
+    "아리"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "미르가 월세를 안 내요.",
+   "people": [
+    "미르"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "세이를 설득해 봤어요.",
+   "people": [
+    "세이"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "건후에게 합의금을 요구했어요.",
+   "people": [
+    "건후"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "승후가 녹음을 했대요.",
+   "people": [
+    "승후"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "미유가 저를 차단했어요.",
+   "people": [
+    "미유"
+   ],
+   "kind": "open"
+  },
+  {
+   "text": "하온은 당일 조퇴했습니다.",
+   "people": [
+    "하온"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "라엘이 먼저 밀쳤습니다.",
+   "people": [
+    "라엘"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "저는 유건을 만류했습니다.",
+   "people": [
+    "유건"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "시준과 같은 조였습니다.",
+   "people": [
+    "시준"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "로한은 끝내 인정하지 않았습니다.",
+   "people": [
+    "로한"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "해솔이 제 사물함을 열었습니다.",
+   "people": [
+    "해솔"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "교감 선생님이 소담을 면담했습니다.",
+   "people": [
+    "소담"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "해담과 합의하지 못했습니다.",
+   "people": [
+    "해담"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "이룸은 현장에 있었습니다.",
+   "people": [
+    "이룸"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "유겸이 사진을 유포했습니다.",
+   "people": [
+    "유겸"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "저는 도헌을 고소했습니다.",
+   "people": [
+    "도헌"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "예담과 통화한 내용을 녹음했습니다.",
+   "people": [
+    "예담"
+   ],
+   "kind": "plain"
+  },
+  {
+   "text": "유건이도 같이 때렸어요.",
+   "people": [
+    "유건"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "시준이만 제 편을 들어줬어요.",
+   "people": [
+    "시준"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "로한이도 들었다고 해요.",
+   "people": [
+    "로한"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "건후까지 등을 돌렸어요.",
+   "people": [
+    "건후"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "승후도 그 방에 있었어요.",
+   "people": [
+    "승후"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "미유만 남아서 도와줬어요.",
+   "people": [
+    "미유"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "유건이도 사과를 안 했어요.",
+   "people": [
+    "유건"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "시준이까지 저를 욕했어요.",
+   "people": [
+    "시준"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "그건 로한이만 봤어요.",
+   "people": [
+    "로한"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "건후도 피해를 입었어요.",
+   "people": [
+    "건후"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "승후도 그 얘기를 알고 있어요.",
+   "people": [
+    "승후"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "미유만 빼고 다 초대했어요.",
+   "people": [
+    "미유"
+   ],
+   "kind": "aux"
+  },
+  {
+   "text": "해솔이 엄마가 학교에 찾아왔어요.",
+   "people": [
+    "해솔"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "소담이네 집 앞에서 기다렸어요.",
+   "people": [
+    "소담"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "해담이 아빠한테 연락이 왔어요.",
+   "people": [
+    "해담"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "리하 누나가 대신 사과했어요.",
+   "people": [
+    "리하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "민하네 부모님이 합의하자고 했어요.",
+   "people": [
+    "민하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "예하 오빠한테 맞았어요.",
+   "people": [
+    "예하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "해솔이 가방을 찾아 줬어요.",
+   "people": [
+    "해솔"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "소담이 동생이 다 봤어요.",
+   "people": [
+    "소담"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "해담이 삼촌이 변호사래요.",
+   "people": [
+    "해담"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "리하네 가게에서 일했어요.",
+   "people": [
+    "리하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "민하 할머니가 말려 주셨어요.",
+   "people": [
+    "민하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "예하 담임 선생님한테 말했어요.",
+   "people": [
+    "예하"
+   ],
+   "kind": "kin"
+  },
+  {
+   "text": "같은 반 주하가 제 실내화를 숨겼어요.",
+   "people": [
+    "주하"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "친구 서이한테 먼저 말했어요.",
+   "people": [
+    "서이"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "동생 제이가 맞고 왔어요.",
+   "people": [
+    "제이"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "후배 지온이가 야근을 떠맡았어요.",
+   "people": [
+    "지온"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "옆집 가율이가 밤마다 시끄럽게 해요.",
+   "people": [
+    "가율"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "제 친구 도율이는 다 알고 있어요.",
+   "people": [
+    "도율"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "동기 주하한테 부탁했어요.",
+   "people": [
+    "주하"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "선배 서이가 술을 강요했어요.",
+   "people": [
+    "서이"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "짝꿍 제이가 대신 대답했어요.",
+   "people": [
+    "제이"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "같은 팀 지온이가 제 실적을 가로챘어요.",
+   "people": [
+    "지온"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "사촌 가율이한테 돈을 빌렸어요.",
+   "people": [
+    "가율"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "조카 도율이가 다쳐서 왔어요.",
+   "people": [
+    "도율"
+   ],
+   "kind": "apposition"
+  },
+  {
+   "text": "“이룸아, 너 이리 와”라고 소리쳤어요.",
+   "people": [
+    "이룸"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "때린 사람은 유겸이었어요.",
+   "people": [
+    "유겸"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "자기 이름이 도헌이라고 했어요.",
+   "people": [
+    "도헌"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "예담이라는 애가 사진을 찍었어요.",
+   "people": [
+    "예담"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "“소예야 그만해”라고 말렸어요.",
+   "people": [
+    "소예"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "주동자는 태우였습니다.",
+   "people": [
+    "태우"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "영우라는 선배가 시켰대요.",
+   "people": [
+    "영우"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "애들이 이룸이라고 불러요.",
+   "people": [
+    "이룸"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "“유겸아”라고 부르면서 따라왔어요.",
+   "people": [
+    "유겸"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "보낸 사람이 도헌이었어요.",
+   "people": [
+    "도헌"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "예담이라는 사람한테서 전화가 왔어요.",
+   "people": [
+    "예담"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "닉네임이 아니라 본명이 소예라고 했어요.",
+   "people": [
+    "소예"
+   ],
+   "kind": "called"
+  },
+  {
+   "text": "주하랑 로이가 저를 화장실로 끌고 갔어요.",
+   "people": [
+    "주하",
+    "로이"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "서이하고 나루는 같은 학원에 다녀요.",
+   "people": [
+    "서이",
+    "나루"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "제이가 소이를 밀쳤어요.",
+   "people": [
+    "제이",
+    "소이"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "아리가 시하한테 돈을 빌렸어요.",
+   "people": [
+    "아리",
+    "시하"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "이서연이랑 미르가 같이 봤어요.",
+   "people": [
+    "미르",
+    "이서연"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "세이는 김민수한테 맞았어요.",
+   "people": [
+    "세이",
+    "김민수"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "건후가 로아 엄마한테 전화했어요.",
+   "people": [
+    "건후",
+    "로아"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "최유진이 승후를 감쌌어요.",
+   "people": [
+    "승후",
+    "최유진"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "미유랑 세하는 헤어졌어요.",
+   "people": [
+    "미유",
+    "세하"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "리하가 지예에게 사과했어요.",
+   "people": [
+    "리하",
+    "지예"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "한수빈과 민하가 다퉜어요.",
+   "people": [
+    "민하",
+    "한수빈"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "예하가 정하늘을 불러냈어요.",
+   "people": [
+    "예하",
+    "정하늘"
+   ],
+   "kind": "pair"
+  },
+  {
+   "text": "보라가 저를 때렸어요.",
+   "people": [
+    "보라"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "지혜한테 돈을 빌려줬어요.",
+   "people": [
+    "지혜"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "소라는 못 봤대요.",
+   "people": [
+    "소라"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "한별이 엄마가 찾아왔어요.",
+   "people": [
+    "한별"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "아름이랑 다퉜어요.",
+   "people": [
+    "아름"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "친구 정원이가 다 봤어요.",
+   "people": [
+    "정원"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "우주도 같이 갔어요.",
+   "people": [
+    "우주"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "미래를 만났어요.",
+   "people": [
+    "미래"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "나라네 집에서 잤어요.",
+   "people": [
+    "나라"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "이슬이에게 사과했어요.",
+   "people": [
+    "이슬"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "누리가 제 얘기를 퍼뜨렸어요.",
+   "people": [
+    "누리"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "같은 반 다운이한테 맞았어요.",
+   "people": [
+    "다운"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "한솔이 언니가 연락했어요.",
+   "people": [
+    "한솔"
+   ],
+   "kind": "wordlike"
+  },
+  {
+   "text": "가슴이 답답해서 숨을 못 쉬었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "분위기가 갑자기 싸해졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "드라마를 보다가 잠들었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "산책을 하다가 넘어졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소문이 금방 퍼졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "의미가 없다고 생각했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수도 요금이 너무 많이 나왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지상 주차장에 세웠어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "유세 차량이 시끄러웠어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "주스를 쏟아서 옷이 젖었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "맥주를 마시고 운전했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "태도가 불량하다고 지적했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "서적을 주문했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "배수가 안 돼서 물이 고였어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "태풍이 와서 휴교했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수위가 높아서 건너지 못했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "유품을 정리했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "시야가 가려서 못 봤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "우정을 끊자고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "이슬비가 내렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "연기가 나서 대피했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "주차를 하고 올라갔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지시를 받고 한 일이에요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수하물이 분실됐어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "미소가 사라졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "하루하루가 지옥 같았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "거실에 누워 있었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "도리가 아니라고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "한우 선물 세트를 받았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "기우에 그쳤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "나라가 시끄러워요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "미래가 안 보인다고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지혜가 필요하다고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "보라색 옷을 입고 있었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소라 껍데기를 주웠어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "이슬이 맺혀 있었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "한별도 안 보이는 밤이었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "우주가 넓다는 얘기를 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "정원에 꽃을 심었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "아름다운 사람이라고 생각했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "다운을 받다가 바이러스에 걸렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "한솔밥을 먹던 사이예요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "누리집에 공지가 올라왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "종아리가 터질 것 같았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "호랑이 선생님이라고 불렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "문고리가 고장났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "귀걸이를 잃어버렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "젊은이들이 떠들었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "몽둥이로 때렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "막둥이가 울었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "봉투를 찢었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "길이가 안 맞아요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "놀이를 하다가 다쳤어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소포가 반송됐어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "정류장에서 기다렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "간식을 먹다가 체했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "숙제를 대신 해 줬어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "점수가 떨어져서 혼났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "월세가 올라서 이사해야 해요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "원금도 못 받았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "계약금을 못 돌려받았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "특근을 강요받았어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "반차를 못 쓰게 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수영장에서 미끄러졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지수가 올랐다고 뉴스에 나왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "인수 절차가 끝났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "정수기가 고장났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "재수가 없는 날이었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "가해자가 사과를 안 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "피해 금액을 계산했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "교감이 모른 척했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "부장이 서류를 던졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "집주인이 연락을 안 받아요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "진동이 심해서 잠을 못 자요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "곰팡이가 생겨서 벽이 썩었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "통장으로 50만 원을 보냈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "관리비를 석 달 밀렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "화해를 하자고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "블랙박스에 다 찍혔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "인스타에 글을 올렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "노래방에서 만났어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "카톡으로 욕을 보냈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "클라우드에 저장해 뒀어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "조롱을 당했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "공포를 느꼈어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "목격자가 없어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "영상을 지워 달라고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "소식이 끊겼어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "성수기라 방이 없었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "조수석에 앉아 있었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "신호등 앞에서 기다렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "이발소에서 들었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "안경점에 맡겼어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "주유소에서 일했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "전성기가 지났다고 놀렸어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "선풍기를 던졌어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지우개를 빌려줬어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "연수원에서 있었던 일이에요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "서명을 하라고 강요했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "도장을 몰래 찍었어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "수리비를 청구했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "예고도 없이 찾아왔어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "유도 질문을 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "시연을 하다가 실수했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "재연을 해 보라고 했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "지연이 계속돼서 항의했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "준수하라고 공지했어요.",
+   "people": [],
+   "kind": "word"
+  },
+  {
+   "text": "인상이 험악했어요.",
+   "people": [],
+   "kind": "word"
+  }
+ ]
+}
