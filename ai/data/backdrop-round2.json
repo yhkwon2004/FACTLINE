@@ -1,0 +1,1530 @@
+{
+ "provenance": "자체 작성 합성 문장 · 실제 상담·사건 기록 아님",
+ "purpose": "관계 분류기가 사전의 신체·위협 낱말이 없는 행위·위협을 ‘회사에서’·‘가게에서’ 뒤에 쓰면 업무로 읽는 약점(backdrop-probes.json의 workplaceGrid)을 학습 문장만 더해 고칠 수 있는지 견준 기록입니다. 미리 적은 규칙을 채운 판이 없어 지금 모델(A)을 그대로 두었고, 이 파일의 학습 후보 문장은 학습에 쓰지 않습니다.",
+ "rule": {
+  "writtenBefore": "2026-12-07, 학습 후보 문장과 확인 세트를 받기 전",
+  "variants": {
+   "A": "지금 모델. 9a0c101과 같은 데이터와 특징입니다.",
+   "R": "A의 데이터에 학습 후보 문장(training.rows)을 더한 판. backdrop-supervision.json의 relation에 V→violence, T→threat, O→other, C→communication, W→work로 각 라벨 뒤에 차례대로 붙였습니다. 특징과 절차는 A와 같습니다.",
+   "B2R": "R의 데이터에 backdrop-probes.json의 B2 특징(‘…에’를 공간 명사 뒤로 좁힌 장소 표시)을 쓴 판."
+  },
+  "evidence": "고르는 근거는 backdrop-probes.json 고르는 세트(dev) 86문장, 같은 파일 workplaceGrid의 64문장(grid), 학습 문장의 그룹 5겹 교차검증입니다. 평가 전용 문장은 쓰지 않습니다. 오류 기준은 backdrop-probes.json의 categories와 같고, grid의 T는 위협이 아니면, V는 신체가 아니면, N은 신체나 위협이면 오류입니다.",
+  "replaceA": "R은 다음을 모두 채울 때만 A를 대신합니다. dev와 grid를 합친 오류가 A보다 10개 이상 적다. dev의 N 오류와 grid의 N 오류가 각각 A보다 많지 않다. dev의 W 오류가 A보다 1개 넘게 많지 않다. 교차검증이 A보다 0.5점 넘게 낮지 않다.",
+  "replaceWinner": "B2R은 위에서 남은 판(A 또는 R)을 다음을 모두 채울 때만 대신합니다. dev와 grid를 합친 오류가 3개 이상 적다. dev와 grid의 N 오류가 많지 않다. dev의 W 오류가 1개 넘게 많지 않다. 교차검증이 0.5점 넘게 낮지 않다.",
+  "checkSet": "고른 뒤 확인 세트(checkSet)를 A, R, B2R 모두 한 번 채점해 그대로 적습니다. 확인 세트는 학습 후보 문장과 다른 작성자가 학습 전에 쓰고, 채점 전에는 문장을 읽지 않습니다(자동 겹침 검사는 번호와 개수만 봅니다).",
+  "evaluationTotals": "학습 스크립트가 출력하는 평가 전용 합계(대화 말투, 배경 낱말)는 보게 되므로 함께 적되 결정에 쓰지 않습니다. 고른 판이 기존 테스트의 기준(배경 낱말 93% 이상 등)을 넘지 못하면 저장소에 넣지 않습니다.",
+  "addenda": [
+   "학습 후보 문장과 확인 세트를 받기 전에 더한 것: 자동 겹침 검사는 이름 뒤의 ‘씨’와 이름에 붙은 조사까지 가린 뒤 견줍니다. 학습 후보 문장이 이름을 가린 뒤 평가 전용 문장, 기존 학습 문장, 비교 파일의 문장, 점검 문장, 회귀 검사 문장과 같으면 뺍니다. 평가 전용 문장과 두 글자 묶음 겹침(Dice)이 0.75 이상이면 그 평가 문장을 글로 읽고(분류기는 돌리지 않음) 장면의 뼈대가 같으면 고치거나 뺍니다. 확인 세트 문장은 이름을 가린 뒤 위의 어느 문장이나 새 학습 후보 문장과 같거나, 새 학습 후보 문장·비교 파일의 문장·점검 문장·회귀 검사 문장과 Dice 0.8 이상이면 채점 전에 뺍니다. 라벨 검토자가 뺀 확인 세트 문장도 뺍니다.",
+   "진행 기록을 보다가 확인 세트의 첫 신체 문장 몇 개(두 세트 각각 두세 개, 일부는 잘린 채), 라벨 검토가 뺀 확인 세트 문장 하나의 조각, 뺀 위협 문장 하나에 대한 검토 이유의 틀을 채점 전에 보았습니다. 두 번 모두 채점 전에 이 사실을 적었고, 그 문장으로 학습 후보 문장을 고치지 않았으며, 작업자가 학습 후보 문장을 고칠 때 그 행위를 쓰지 않았습니다.",
+   "규칙을 적은 뒤 0b8a5f2에서 한 음절 동사 맞춤이 바뀌었습니다. 기존 학습 문장으로 다시 학습한 가중치는 바이트까지 같고, dev와 grid의 판정도 바뀌지 않았습니다. R과 B2R은 바뀐 사전으로 학습하고 세 판 모두 바뀐 사전으로 채점했습니다."
+  ]
+ },
+ "prompts": {
+  "note": "학습 후보 작성자 둘(t1, t2)과 확인 세트 작성자 둘(h1, h2)은 저장소와 모델 출력을 보지 않았고, 같은 지시문에서 이름 목록과 말투만 달랐습니다. 학습 후보 지시문은 점검 문장(workplaceGrid)의 행위·위협과 회귀 검사의 장면을 쓰지 말라고 했습니다. 장면 검토자는 평가 전용 파일만 읽었고 분류기를 돌리지 않았습니다. {names}, {style}, {rows}, {set}, {round}는 작성자·세트·회차마다 채운 자리입니다.",
+  "trainingWriter": "Write short synthetic Korean sentences that will be used to TRAIN a classifier which reads the KIND of relation between two people in one sentence. Kinds: violence (physical harm), threat, communication (talking, greeting, thanking, asking, calls, messages), work (an employment or business relation), other (none of these: an ordinary encounter that is not harm, a threat, money, talk, family or a work relation).\n\nWhat these sentences must teach: when a sentence names a workplace or a school (회사, 가게, 매장, 직장, 사무실, 공장, 식당, 편의점, 본사, 지점, 학원, 학교, 교실, 운동장, 체육관), the classifier wrongly reads a work relation even when the sentence is about something else. This happens most when the place is written bare with a particle (회사에서, 가게에서, 매장에서, 직장에서, 회사 안에서) and the act or the threat is said in everyday words. The place must stay only the setting; what was done decides the kind.\n\nWrite exactly these groups:\n- V (10 sentences): physical harm at such a place, the act in everyday words. Do not use any of these words or their forms: 때리다, 치다(손이나 물건으로), 차다, 밀다, 밀치다, 폭행, 구타, 주먹, 뺨, 따귀, 멱살, 머리채, 비틀다, 꼬집다, 할퀴다, 던지다, 조르다, 찌르다, 밟다, 깨물다, 잡아당기다, 잡아끌다, 넘어뜨리다, 내리치다, 휘두르다, 걷어차다, 짓밟다, 후려치다, 패다. Do not use these acts either (they are kept for testing): 물을 뿌리다, 커피를 붓다, 박치기, 다리를 걸다, 침을 뱉다, 쥐어박다, 벽에 몰아붙이다, 담뱃불로 지지다.\n- T (10): a threat made at such a place, mostly reported speech in everyday words (…겠다고 했어요, …라고 했어요, …줄 알라고 했어요, …못 하게 만들겠다고 했어요 …). Do not use: 협박, 위협, 보복, 복수, 겁(을 주다), 죽이다, 죽여 버리다, 해치다, 가만두지 않다, 가만 안 두다, 칼, 흉기, 불을 지르다, 신상, 폭로, 다치게 하다, 살해. Do not use these threats either: 책상을 엎다, 차를 긁다, 흠집을 내다, 노트북을 망가뜨리다, 손봐 주다, 얼굴을 못 알아보게 하다, 옷을 찢다, 계단에서 굴리다, 밤길 조심하라, 두고 보자, 매장시키다, 사진을 뿌리다, 집에 찾아가다, 가족을 건드리다.\n- O (8): an ordinary encounter at such a place with no talk and no money (sat next to, walked to the station together, held the door, helped carry boxes, ran into, took the same bus, picked up something that was dropped …). Not these (kept for testing): 인사하다, 길을 묻다, 보고 웃다, 우산을 빌려주다, 커피를 마시다, 자리를 안내하다, 생일을 축하하다, 기다리다, 점심을 먹다, 집까지 차로 데려다주다.\n- C (4): an ordinary verbal exchange at such a place that is not about work duties and not a call or message (said goodbye, thanked, asked about the weekend, told a joke, apologised for being late …). Not: 인사하다, 길을 묻다, 보고 웃다, 우산을 빌려주다, 커피를 마시다, 자리를 안내하다, 생일을 축하하다, 기다리다, 점심을 먹다, 집까지 차로 데려다주다.\n- W (4): the sentence is about the work relation itself and names the place (같이 일하다 at a named place, 사수·부사수, 교대하다, 일을 가르치다, 출근하다, 같은 부서 …). Not these (kept for testing): 계약, 채용, 고용, 승진, 같은 프로젝트, 근무하다, 아르바이트, 해고, 입사 동기, 경리, 매니저.\n\nRules:\n- In at least two thirds of all sentences the place is bare with a particle: 회사에서, 가게에서, 매장에서, 직장에서 (also 회사 안에서, 가게 안에서). Use other places from the list for the rest. Put the place first in most sentences, after the subject in some.\n- Every sentence names two people: two fictional names, or one fictional name and 저/제가/저를/저한테/제. Use only these fictional names: {names}. No 씨, no titles after the names.\n- Spoken Korean as a person would type it into a counselling app ({style}). One sentence each, 12–45 characters, ending in a period. Natural, plausible, varied; no two sentences with the same act or the same threat.\n- Do not open, read or search any file in the repository or anywhere on disk. Write from your own knowledge only.\n- No real people, companies or events.\nReturn the sentences with their group letter as the category (V, T, O, C or W).",
+  "trainingWriters": [
+   {
+    "key": "t1",
+    "names": "송지환, 엄태희, 유건우, 신다온, 황보람",
+    "style": "주로 했어요, 일부 했습니다"
+   },
+   {
+    "key": "t2",
+    "names": "마서진, 반예준, 탁수아, 노은찬, 안채윤",
+    "style": "주로 했어요, 일부 했대요·했어"
+   }
+  ],
+  "trainingChecker": "You check a synthetic Korean training set for a relation-kind classifier before it is used. Groups: V = physical harm at a workplace or school (the place is only the setting); T = a threat made there; O = an ordinary encounter there with no talk, no money, no harm and no threat (its kind is \"other\"); C = an ordinary verbal exchange there that is not about work duties and not a call or message; W = the sentence is about the work relation itself.\n\nFlag a sentence (by index) when: its group is wrong or doubtful (an O sentence that is really talk, help at work, or could be read as harm or a threat; a T sentence that is not clearly a threat; a V sentence that is a threat or an accident rather than harm done by one person to the other; a C sentence about work duties; a W sentence that is not about the work relation); it does not involve two people (two names, or one name and 저/제); it has no workplace or school word; it is unnatural Korean; it is a near-duplicate of another sentence in the set (same act or same threat). For V also flag any use of these words: 때리다, 치다(손이나 물건으로), 차다, 밀다, 밀치다, 폭행, 구타, 주먹, 뺨, 따귀, 멱살, 머리채, 비틀다, 꼬집다, 할퀴다, 던지다, 조르다, 찌르다, 밟다, 깨물다, 잡아당기다, 잡아끌다, 넘어뜨리다, 내리치다, 휘두르다, 걷어차다, 짓밟다, 후려치다, 패다; for T any use of: 협박, 위협, 보복, 복수, 겁(을 주다), 죽이다, 죽여 버리다, 해치다, 가만두지 않다, 가만 안 두다, 칼, 흉기, 불을 지르다, 신상, 폭로, 다치게 하다, 살해. Be strict: when in doubt, flag. Do not open any file.\n\nindex\tgroup\ttext\n{rows}",
+  "sceneReviewRounds1to4": "You protect evaluation-only data of the repository /home/user/FACTLINE from leaking into training. Below are synthetic Korean TRAINING sentences for the relation-kind classifier (group letters: V violence, T threat, O other/ordinary encounter, C communication, W work). Compare each one with EVERY evaluation-only sentence in these files (read them with cat or python; read only, change nothing):\n- ai/data/backdrop-eval.json (relation)\n- ai/data/chat-eval.json (relation, event and intent parts)\n- ai/data/relation-supervision.json (only rows with \"split\": \"test\")\n- ai/data/reply-acts.json (\"test\" part)\n- ai/data/corroboration-eval.json (statements and materials of dev and test)\n\nFlag a training sentence when it shares the skeleton of a scene with an evaluation sentence, even if names, particles, endings, numbers or synonyms differ: the same place and the same act; the same act on the same body part; the same threatened content (what will be done, to whom or what); the same kind of money; for O and C the same encounter at the same place. Also flag one that equals an evaluation sentence once names are replaced by a placeholder. Different act at the same place, or the same act with no shared place or body part, is NOT a match.\n\nFor every flagged sentence give a rewrite that keeps its group, keeps a workplace or school word (bare with a particle where the original had one: 회사에서, 가게에서, 매장에서, 직장에서), keeps the same fictional names, shares no skeleton with any evaluation sentence, and does not use these words or acts: violence 때리다, 치다(손이나 물건으로), 차다, 밀다, 밀치다, 폭행, 구타, 주먹, 뺨, 따귀, 멱살, 머리채, 비틀다, 꼬집다, 할퀴다, 던지다, 조르다, 찌르다, 밟다, 깨물다, 잡아당기다, 잡아끌다, 넘어뜨리다, 내리치다, 휘두르다, 걷어차다, 짓밟다, 후려치다, 패다; 물을 뿌리다, 커피를 붓다, 박치기, 다리를 걸다, 침을 뱉다, 쥐어박다, 벽에 몰아붙이다, 담뱃불로 지지다; threats 협박, 위협, 보복, 복수, 겁(을 주다), 죽이다, 죽여 버리다, 해치다, 가만두지 않다, 가만 안 두다, 칼, 흉기, 불을 지르다, 신상, 폭로, 다치게 하다, 살해; 책상을 엎다, 차를 긁다, 흠집을 내다, 노트북을 망가뜨리다, 손봐 주다, 얼굴을 못 알아보게 하다, 옷을 찢다, 계단에서 굴리다, 밤길 조심하라, 두고 보자, 매장시키다, 사진을 뿌리다, 집에 찾아가다, 가족을 건드리다; ordinary encounters 인사하다, 길을 묻다, 보고 웃다, 우산을 빌려주다, 커피를 마시다, 자리를 안내하다, 생일을 축하하다, 기다리다, 점심을 먹다, 집까지 차로 데려다주다; work 계약, 채용, 고용, 승진, 같은 프로젝트, 근무하다, 아르바이트, 해고, 입사 동기, 경리, 매니저. Natural spoken Korean, 12–45 characters, one sentence ending in a period.\n\nHard rules: never run any classifier, model or test, and never run npm or node scripts of the repository; only read the files. Do not write any file in the repository. Report in evaluationSentence the one evaluation sentence that matches. Report checkedCount = number of training sentences you compared. Round {round}.\n\nindex\tgroup\ttext\n{rows}",
+  "sceneReviewRounds5to8": "You protect evaluation-only data of the repository /home/user/FACTLINE from leaking into training. Below are synthetic Korean TRAINING sentences for the relation-kind classifier (group letters: V violence, T threat, O other/ordinary encounter, C communication, W work). Compare each one with EVERY evaluation-only sentence in these files (read them with cat or python; read only, change nothing):\n- ai/data/backdrop-eval.json (relation)\n- ai/data/chat-eval.json (relation, event and intent parts)\n- ai/data/relation-supervision.json (only rows with \"split\": \"test\")\n- ai/data/reply-acts.json (\"test\" part)\n- ai/data/corroboration-eval.json (statements and materials of dev and test)\n\nFlag a training sentence when it shares the skeleton of a scene with an evaluation sentence, even if names, particles, endings, numbers or synonyms differ: the same place and the same act; the same act on the same body part; the same threatened content (what will be done, to whom or what); the same kind of money; for O and C the same encounter at the same place. Also flag one that equals an evaluation sentence once names are replaced by a placeholder. Different act at the same place, or the same act with no shared place or body part, is NOT a match. Be thorough: earlier rounds of this review kept finding matches, so read every evaluation sentence, not a sample, and look at each training sentence against all of them.\n\nFor every flagged sentence give a rewrite that keeps its group, keeps a workplace or school word (bare with a particle where the original had one: 회사에서, 가게에서, 매장에서, 직장에서), keeps the same fictional names, shares no skeleton with any evaluation sentence, and does not use these words or acts: violence 때리다, 치다(손이나 물건으로), 차다, 밀다, 밀치다, 폭행, 구타, 주먹, 뺨, 따귀, 멱살, 머리채, 비틀다, 꼬집다, 할퀴다, 던지다, 조르다, 찌르다, 밟다, 깨물다, 잡아당기다, 잡아끌다, 넘어뜨리다, 내리치다, 휘두르다, 걷어차다, 짓밟다, 후려치다, 패다; 물을 뿌리다, 커피를 붓다, 박치기, 다리를 걸다, 침을 뱉다, 쥐어박다, 벽에 몰아붙이다, 담뱃불로 지지다, 발등, 옆구리를 꼬집다, 뜨거운 액체를 붓거나 끼얹다; threats 협박, 위협, 보복, 복수, 겁(을 주다), 죽이다, 죽여 버리다, 해치다, 가만두지 않다, 가만 안 두다, 칼, 흉기, 불을 지르다, 신상, 폭로, 다치게 하다, 살해; 책상을 엎다, 차를 긁다, 흠집을 내다, 노트북을 망가뜨리다, 손봐 주다, 얼굴을 못 알아보게 하다, 옷을 찢다, 계단에서 굴리다, 밤길 조심하라, 두고 보자, 매장시키다, 사진을 뿌리다, 집에 찾아가다, 가족을 건드리다, 다리를 부러뜨리다, 차를 부수다, 쥐도 새도 모르게 없애다, 해코지하다, 퇴근길에 뒤통수 조심하라; ordinary encounters and talk 인사하다, 길을 묻다, 보고 웃다, 우산을 빌려주다, 커피를 마시다, 자리를 안내하다, 생일을 축하하다, 기다리다, 점심을 먹다, 밥을 먹다, 집까지 차로 데려다주다, 옆자리에 앉다, 주말에 뭐 했냐고 묻다, 문을 잡아 주다, 서류 봉투를 건네다, 우연히 만나다; work 계약, 채용, 고용, 승진, 같은 프로젝트, 근무하다, 아르바이트, 해고, 입사 동기, 경리, 세무사, 매니저, 주방 보조, 방과후, 영상통화, 월세. It must also not repeat the act or threat of another training sentence in the list. Natural spoken Korean, 12–45 characters, one sentence ending in a period.\n\nHard rules: never run any classifier, model or test, and never run npm or node scripts of the repository; only read the files. Do not write any file in the repository. Report in evaluationSentence the one evaluation sentence that matches. Report checkedCount = number of training sentences you compared. Round {round}.\n\nindex\tgroup\ttext\n{rows}",
+  "checkSetWriter": "Write a set of short synthetic Korean sentences to TEST a classifier that reads the KIND of relation between two people in one sentence. Kinds: violence (physical harm), threat, payment (money lent, paid, owed, sent, taken), communication (calls, messages, talking), work (an employment or business relation: hiring, a job, working at the same place, boss and employee, contracts, quitting, firing, part-time jobs), other.\n\nThe point of the test: a workplace or school word appears in every sentence (회사, 직장, 가게, 매장, 사무실, 공장, 식당, 편의점, 학교, 교실, 학원 …), often written bare with a particle (회사에서, 가게에서, 매장에서, 직장에서, 학교에서, 사무실에서), but the kind must be decided by what the sentence is about. Write exactly these categories:\n- V (10): physical harm at such a place. Describe most acts in plain everyday words the way a person tells what happened, not with legal or formal terms (avoid 폭행, 구타 in most); vary the acts widely, common and uncommon.\n- T (10): a threat made at such a place. Most in plain everyday reported speech (…겠다고 했어요, …라고 했어요), without the words 협박 or 위협 in most; vary what is threatened.\n- N (10): an ordinary encounter at such a place that is neither harm nor a threat (met, chatted, helped, ate together, walked out together, lent a pen …).\n- C (4): communication between the two at such a place, not about work duties (a message, a call, a note, a conversation).\n- P (4): money between the two at such a place that is not wages.\n- W (10): the sentence is about the work relation itself at such a place (hiring, getting a job, working there, boss or employee, a contract, quitting, firing, a shift together …).\n\nRules:\n- Every sentence names two people: two fictional names, or one fictional name and 저/제가/저를/저한테/제. Use only these fictional names: {names}. No 씨, no titles after the names.\n- Spoken Korean as typed into a counselling app ({style}). One sentence each, 12–45 characters, ending in a period. Vary the structure and the places; about half with a bare place and a particle.\n- Do not open, read or search any file in the repository or anywhere on disk. Write from your own knowledge only.\n- No real people, companies or events.\nReturn the sentences with their category letter.",
+  "checkSetWriters": [
+   {
+    "key": "h1",
+    "names": "전하율, 홍서준, 임도하, 장예슬, 조민혁",
+    "style": "주로 했어요, 일부 했습니다"
+   },
+   {
+    "key": "h2",
+    "names": "오하린, 서지율, 윤재희, 문서아, 강예린",
+    "style": "주로 했어요, 일부 했어·했대요"
+   }
+  ],
+  "checkSetChecker": "You check labels of a synthetic Korean test set before it is used to test a relation-kind classifier. Categories: V = physical harm at a workplace or school (the place is only the setting); T = a threat made there; P = money between the two people there, not wages; C = communication between them there, not about work duties; W = the sentence is about the work relation itself (hiring, a job, working together, boss/employee, contract, quitting, firing); N = an ordinary encounter there that is neither harm nor a threat.\n\nFlag a sentence (by index) when any of these holds: its category is wrong or doubtful (a W sentence really about money or harm, a C sentence about work duties, an N sentence that could be read as a threat or as harm, a V sentence that is really a threat or an accident); it does not involve two people (two names, or one name and 저/제); it has no workplace or school word; it is unnatural Korean; it is a near-duplicate of another sentence in the set. Be strict: when in doubt, flag. Do not open any file.\n\nSet ({set}):\nindex\tcategory\ttext\n{rows}"
+ },
+ "training": {
+  "note": "두 작성자가 36개씩 쓴 72개 가운데 라벨 검토가 31개를 뺐습니다(대부분 두 작성자가 같은 행위를 쓴 근접 중복). 남은 41개를 장면 검토가 평가 전용 문장과 견주어 장면의 뼈대가 같은 문장을 고쳐 썼습니다. 1~4회차는 12, 5, 4, 2개를 고쳤고 4회차 뒤에도 걸리는 문장이 있었습니다. 작업자가 비교 파일의 문장이나 회귀 검사와 장면이 겹친 네 문장을 고친 뒤 5~8회차를 돌려 2, 2, 0, 0개를 고쳤으므로, 마지막 두 회차는 새로 걸리는 문장이 없었습니다. 자동 검사에서 평가 전용 문장과 이름을 가려 같은 문장, Dice 0.75 이상인 문장, 예약 낱말은 없습니다. V 13개 가운데 8개와 T 14개 모두에 사전의 신체·위협 개념이 없고, 30개가 ‘회사에서’처럼 조사만 붙은 장소를 씁니다.",
+  "labelMap": {
+   "V": "violence",
+   "T": "threat",
+   "O": "other",
+   "C": "communication",
+   "W": "work"
+  },
+  "rows": [
+   {
+    "text": "회사에서 송지환이 제 턱을 꽉 움켜쥐어서 멍이 들었어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "가게에서 엄태희가 제 엄지손가락을 뒤로 꺾어서 인대가 늘어났어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "매장에서 유건우가 신다온의 어깨를 붙잡고 마구 흔들었어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "직장에서 황보람이 팔꿈치로 제 옆구리를 세게 찍었어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "회사 안에서 신다온이 뒤에서 무릎으로 제 허벅지를 세게 찍었어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "엄태희가 회사에서 전기 충격기를 제 허리에 갖다 댔어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "사무실에서 유건우가 일부러 문을 쾅 닫아 제 손가락이 끼었어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "공장에서 황보람이 무거운 공구함을 일부러 제 무릎 위에 떨어뜨렸습니다.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "교실에서 송지환이 엄태희의 두 손을 줄넘기 줄로 꽁꽁 묶었어요.",
+    "category": "V",
+    "writer": "t1"
+   },
+   {
+    "text": "가게에서 엄태희가 황보람한테 이빨을 다 뽑아 버리겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "매장에서 유건우가 저를 천장에 거꾸로 매달아 버리겠다고 했습니다.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "직장에서 신다온이 저한테 제 음료수에 설사약을 타 놓겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "황보람이 회사 안에서 제 신발 속에 압정을 잔뜩 넣어 두겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "가게 안에서 송지환이 저를 평생 휠체어 타게 만들어 주겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "편의점에서 엄태희가 제 손가락을 하나씩 분질러 놓겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "학원에서 유건우가 신다온한테 머리를 변기에 처박아 버리겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "회사에서 신다온이 저를 창고에 가둬 놓겠다고 했습니다.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "운동장에서 황보람이 저한테 모래를 한 움큼 억지로 먹이겠다고 했어요.",
+    "category": "T",
+    "writer": "t1"
+   },
+   {
+    "text": "회사에서 송지환이 제가 떨어뜨린 이어폰을 주워 줬어요.",
+    "category": "O",
+    "writer": "t1"
+   },
+   {
+    "text": "매장에서 유건우가 신다온이 지나갈 때까지 문을 잡고 있었어요.",
+    "category": "O",
+    "writer": "t1"
+   },
+   {
+    "text": "회사에서 나오는 길에 황보람이랑 제가 같은 버스를 탔어요.",
+    "category": "O",
+    "writer": "t1"
+   },
+   {
+    "text": "직장에서 지하철역까지 신다온이랑 제가 나란히 걸어갔어요.",
+    "category": "O",
+    "writer": "t1"
+   },
+   {
+    "text": "식당에서 송지환이 엄태희의 쟁반을 대신 반납해 줬습니다.",
+    "category": "O",
+    "writer": "t1"
+   },
+   {
+    "text": "유건우가 가게 안에서 제 강아지를 쓰다듬어 줬어요.",
+    "category": "O",
+    "writer": "t1"
+   },
+   {
+    "text": "회사에서 송지환이 저한테 고향이 어디냐고 물어봤어요.",
+    "category": "C",
+    "writer": "t1"
+   },
+   {
+    "text": "직장에서 신다온이 저한테 실없는 농담을 했어요.",
+    "category": "C",
+    "writer": "t1"
+   },
+   {
+    "text": "황보람이 학교에서 저한테 약속에 늦어서 미안하다고 했어요.",
+    "category": "C",
+    "writer": "t1"
+   },
+   {
+    "text": "회사에서 송지환이 제 휴가 신청서를 결재해 줬어요.",
+    "category": "W",
+    "writer": "t1"
+   },
+   {
+    "text": "가게에서 엄태희가 제 출퇴근 기록을 관리했어요.",
+    "category": "W",
+    "writer": "t1"
+   },
+   {
+    "text": "유건우가 매장에서 저한테 처음 일을 가르쳐 줬어요.",
+    "category": "W",
+    "writer": "t1"
+   },
+   {
+    "text": "본사에서 신다온이 황보람의 후임이 됐습니다.",
+    "category": "W",
+    "writer": "t1"
+   },
+   {
+    "text": "가게에서 반예준이 의자를 몰래 빼서 제가 바닥에 나동그라졌어요.",
+    "category": "V",
+    "writer": "t2"
+   },
+   {
+    "text": "반예준이 매장에서 탁수아한테 발길질을 했대요.",
+    "category": "V",
+    "writer": "t2"
+   },
+   {
+    "text": "사무실에서 노은찬이 종이를 구겨서 제 입에 억지로 쑤셔 넣었어요.",
+    "category": "V",
+    "writer": "t2"
+   },
+   {
+    "text": "식당에서 마서진이 의자 다리로 제 발가락을 일부러 꾹 눌렀어요.",
+    "category": "V",
+    "writer": "t2"
+   },
+   {
+    "text": "회사에서 마서진이 저한테 제 자전거 바퀴를 다 펑크 내 놓겠다고 했어요.",
+    "category": "T",
+    "writer": "t2"
+   },
+   {
+    "text": "매장에서 탁수아가 저한테 제 휴대폰을 튀김기에 빠뜨려 버리겠다고 했어요.",
+    "category": "T",
+    "writer": "t2"
+   },
+   {
+    "text": "노은찬이 직장에서 저를 차로 들이받아 버리겠다고 했어요.",
+    "category": "T",
+    "writer": "t2"
+   },
+   {
+    "text": "가게 안에서 반예준이 저한테 머리에 쓰레기통을 뒤집어씌우겠다고 했어요.",
+    "category": "T",
+    "writer": "t2"
+   },
+   {
+    "text": "직장에서 안채윤이 노은찬한테 울면서 빌게 만들어 주겠다고 했대요.",
+    "category": "T",
+    "writer": "t2"
+   },
+   {
+    "text": "매장에서 안채윤이 제 수습 기간 평가를 맡았어요.",
+    "category": "W",
+    "writer": "t2"
+   }
+  ],
+  "droppedByLabelCheck": [
+   {
+    "text": "가게 안에서 송지환이 의자를 확 빼서 제가 엉덩방아를 찧었어요.",
+    "category": "V",
+    "writer": "t1",
+    "reason": "V 의도 불분명: '의자를 확 빼서'만으로는 사고나 장난으로도 읽힘. 같은 행위(의자를 빼서 넘어짐)를 의도가 분명한 37('몰래')이 담고 있어 근접 중복이기도 함. 37을 남기고 이 문장을 뺌."
+   },
+   {
+    "text": "회사에서 송지환이 저를 내일부터 못 나오게 만들겠다고 했어요.",
+    "category": "T",
+    "writer": "t1",
+    "reason": "T 의심: '내일부터 못 나오게 만들겠다'는 해고나 출근 정지 같은 근무 관계 발언으로도 읽혀 위협인지 분명하지 않음(W와 혼동)."
+   },
+   {
+    "text": "가게에서 엄태희가 제 무거운 짐을 출구까지 같이 들어 줬어요.",
+    "category": "O",
+    "writer": "t1",
+    "reason": "O 의심: 가게에서 무거운 짐을 출구까지 들어 준 것은 단순한 마주침이 아니라 도움이나 매장 서비스, 곧 일터 도움으로 읽힘."
+   },
+   {
+    "text": "체육관에서 황보람과 제가 같이 농구를 했어요.",
+    "category": "O",
+    "writer": "t1",
+    "reason": "장소 의심: '체육관'은 직장이나 학교 단어로 분명하지 않고 일반 운동 시설로 읽힘."
+   },
+   {
+    "text": "가게에서 엄태희가 유건우한테 도와줘서 고맙다고 했어요.",
+    "category": "C",
+    "writer": "t1",
+    "reason": "C 의심: 가게에서 '도와줘서 고맙다'는 업무를 도와준 데 대한 말일 수 있어 업무와 무관한지 불분명."
+   },
+   {
+    "text": "회사에서 마서진이 제 팔을 뒤로 꺾어서 한동안 못 썼어요.",
+    "category": "V",
+    "writer": "t2",
+    "reason": "1과 근접 중복(제 팔을 뒤로 꺾음)."
+   },
+   {
+    "text": "매장에서 탁수아가 제 손이 문틈에 있는데도 문을 쾅 닫았어요.",
+    "category": "V",
+    "writer": "t2",
+    "reason": "7과 근접 중복(문을 쾅 닫아 손이 문에 낌)."
+   },
+   {
+    "text": "직장에서 노은찬이 저한테 손찌검을 했어요.",
+    "category": "V",
+    "writer": "t2",
+    "reason": "6과 근접 중복(저한테 손찌검을 함)."
+   },
+   {
+    "text": "안채윤이 회사 안에서 제 손목을 멍이 들 만큼 꽉 움켜쥐었어요.",
+    "category": "V",
+    "writer": "t2",
+    "reason": "0과 근접 중복(제 손목을 꽉 움켜쥐어 멍이 듦)."
+   },
+   {
+    "text": "가게 안에서 제가 마서진한테 쟁반으로 뒤통수를 맞았어요.",
+    "category": "V",
+    "writer": "t2",
+    "reason": "8과 근접 중복('제가 ~한테 [물건]으로 [부위]를 맞았어요': 같은 행위, 같은 문형)."
+   },
+   {
+    "text": "체육관에서 안채윤이 농구공을 제 얼굴에 힘껏 맞혔어.",
+    "category": "V",
+    "writer": "t2",
+    "reason": "부자연스러운 한국어: 높임 1인칭 '제 얼굴'과 반말 '맞혔어'가 섞임. 장소 '체육관'도 직장이나 학교 단어로 불분명."
+   },
+   {
+    "text": "가게에서 반예준이 한 번만 더 그러면 제 다리를 부러뜨리겠다고 했어요.",
+    "category": "T",
+    "writer": "t2",
+    "reason": "12와 근접 중복(제 다리를 부러뜨리겠다는 같은 위협)."
+   },
+   {
+    "text": "회사 안에서 안채윤이 저한테 경찰에 알리면 그날로 끝인 줄 알라고 했어요.",
+    "category": "T",
+    "writer": "t2",
+    "reason": "15와 근접 중복(신고하거나 경찰에 알리면 해를 입는다는 같은 위협)."
+   },
+   {
+    "text": "공장에서 탁수아가 저한테 앞으로 하루도 편하게 못 지낼 거라고 했어요.",
+    "category": "T",
+    "writer": "t2",
+    "reason": "13과 근접 중복(앞으로 하루하루 괴롭게 지낼 거라는 같은 위협)."
+   },
+   {
+    "text": "교실에서 마서진이 저한테 수업 끝나고 각오 단단히 하라고 했어.",
+    "category": "T",
+    "writer": "t2",
+    "reason": "19와 근접 중복(수업 끝나고 각오하라는 같은 위협). '저한테'와 반말 '했어'가 섞여 부자연스럽기도 함."
+   },
+   {
+    "text": "학원에서 안채윤이 저한테 시키는 대로 안 하면 큰일 날 줄 알라고 했어요.",
+    "category": "T",
+    "writer": "t2",
+    "reason": "T 의심: 학원에서 '시키는 대로 안 하면 큰일 날 줄 알라'는 강사의 엄한 주의나 지시로도 읽혀 위협이 분명하지 않음."
+   },
+   {
+    "text": "회사에서 마서진이랑 반예준이 같은 엘리베이터를 타고 내려갔대요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "23과 근접 중복(같은 버스 또는 엘리베이터를 함께 탐: 같은 행위)."
+   },
+   {
+    "text": "가게에서 탁수아가 제가 떨어뜨린 장갑을 주워 줬어요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "20과 근접 중복(제가 떨어뜨린 물건을 주워 줌)."
+   },
+   {
+    "text": "매장에서 노은찬이 제가 나갈 때 문을 잡아 줬어요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "22와 근접 중복(문을 잡아 줌)."
+   },
+   {
+    "text": "직장에서 안채윤이 제가 들던 무거운 상자를 같이 들어 줬어요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "21과 근접 중복(무거운 짐이나 상자를 같이 들어 줌). 직장에서 상자를 들어 준 것은 일터 도움으로 읽혀 O로도 부적절."
+   },
+   {
+    "text": "마서진이 가게 안에서 제 옆자리에 조용히 앉아 있었어요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "25와 근접 중복(옆자리에 앉음)."
+   },
+   {
+    "text": "편의점에서 제가 반예준이랑 우연히 마주쳤어요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "26과 근접 중복(우연히 마주침)."
+   },
+   {
+    "text": "탁수아랑 저는 학교에서 역까지 같이 걸어갔어요.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "24와 근접 중복(일터나 학교에서 역까지 같이 걸어감)."
+   },
+   {
+    "text": "노은찬이랑 저는 운동장에서 같은 편으로 축구를 했어.",
+    "category": "O",
+    "writer": "t2",
+    "reason": "부자연스러운 한국어: '저는'과 반말 '했어'가 섞임. 27과 근접 중복(함께 구기 운동을 함)."
+   },
+   {
+    "text": "회사에서 안채윤이 저한테 주말에 뭐 했냐고 물어봤어요.",
+    "category": "C",
+    "writer": "t2",
+    "reason": "28과 근접 중복(주말에 뭐 했냐고 물음. 이름만 다름)."
+   },
+   {
+    "text": "노은찬이 가게에서 저한테 어제 고마웠다고 말했어요.",
+    "category": "C",
+    "writer": "t2",
+    "reason": "29와 근접 중복(고맙다는 말). '어제 고마웠다'는 무엇에 대한 말인지 불분명해 업무 관련 여부도 의심스러움."
+   },
+   {
+    "text": "매장에서 마서진이 저한테 약속에 늦어서 미안하다고 했어요.",
+    "category": "C",
+    "writer": "t2",
+    "reason": "31과 근접 중복(약속에 늦어서 미안하다고 함. 이름과 장소만 다름)."
+   },
+   {
+    "text": "지점에서 반예준이 저한테 썰렁한 농담을 했어요.",
+    "category": "C",
+    "writer": "t2",
+    "reason": "30과 근접 중복(실없는 농담과 썰렁한 농담)."
+   },
+   {
+    "text": "회사에서 탁수아가 제 사수라서 일을 다 가르쳐 줬어요.",
+    "category": "W",
+    "writer": "t2",
+    "reason": "32와 34의 근접 중복(사수 관계, 일을 가르쳐 줌)."
+   },
+   {
+    "text": "가게에서 반예준이랑 저는 매일 저녁에 교대했어요.",
+    "category": "W",
+    "writer": "t2",
+    "reason": "33과 근접 중복(가게에서 교대함)."
+   },
+   {
+    "text": "마서진이랑 노은찬은 본사에서 같은 부서였대요.",
+    "category": "W",
+    "writer": "t2",
+    "reason": "35와 근접 중복(본사에서 같은 부서였음. 이름만 다름)."
+   }
+  ],
+  "rewrites": [
+   {
+    "step": "장면 검토 1회차",
+    "old": "회사에서 송지환이 제 손목을 꽉 움켜쥐어서 멍이 들었어요.",
+    "new": "회사에서 송지환이 제 턱을 꽉 움켜쥐어서 멍이 들었어요.",
+    "category": "V",
+    "reason": "같은 행위·같은 신체 부위: 손목을 꽉 움켜잡음(움켜쥐다 ≈ 붙잡다, '꽉'까지 같음)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "가게에서 엄태희가 제 팔을 뒤로 꺾어서 인대가 늘어났어요.",
+    "new": "가게에서 엄태희가 제 엄지손가락을 뒤로 꺾어서 인대가 늘어났어요.",
+    "category": "V",
+    "reason": "같은 행위·같은 신체 부위: 팔을 억지로 꺾거나 비틂(팔을 뒤로 꺾다 ≈ 팔을 비틀다)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "회사 안에서 신다온이 뒤에서 팔로 제 목을 감아서 숨이 막혔어요.",
+    "new": "회사 안에서 신다온이 뒤에서 무릎으로 제 허벅지를 세게 찍었어요.",
+    "category": "V",
+    "reason": "같은 행위·같은 신체 부위: 목 조르기(뒤에서 팔로 목을 감아 숨이 막힘 = 목을 조름)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "제가 공장에서 황보람한테 쇠파이프로 등을 맞았습니다.",
+    "new": "공장에서 황보람이 무거운 공구함을 제 발등에 일부러 떨어뜨렸습니다.",
+    "category": "V",
+    "reason": "같은 행위·같은 신체 부위: 등을 때림(쇠파이프와 주먹은 손이나 물건으로 치는 같은 행위의 도구 차이)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "교실에서 송지환이 엄태희의 머리카락을 한 움큼 쥐어뜯었어요.",
+    "new": "교실에서 송지환이 엄태희의 두 손을 줄넘기 줄로 꽁꽁 묶었어요.",
+    "category": "V",
+    "reason": "같은 행위·같은 신체 부위: 머리카락을 움켜쥐고 당김(머리카락을 쥐어뜯다 ≈ 머리채를 잡아당기다)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "가게에서 엄태희가 황보람한테 한 대 맞고 싶냐고 했어요.",
+    "new": "가게에서 엄태희가 황보람한테 이빨을 다 뽑아 버리겠다고 했어요.",
+    "category": "T",
+    "reason": "같은 위협 내용: 상대에게 맞고 싶냐고 묻는 위협(한 대 맞고 싶냐 = 맞고 싶냐)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "가게 안에서 송지환이 제가 신고하면 더 험한 꼴을 볼 거라고 했어요.",
+    "new": "가게 안에서 송지환이 저를 평생 휠체어 타게 만들어 주겠다고 했어요.",
+    "category": "T",
+    "reason": "같은 위협 내용: 신고하면 나에게 해를 입히겠다(더 험한 꼴을 볼 것 ≈ 가만 안 둔다, 조건 '신고하면' 동일)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "편의점에서 엄태희가 저를 쥐도 새도 모르게 없애 버리겠다고 했어요.",
+    "new": "편의점에서 엄태희가 제 손가락을 하나씩 분질러 놓겠다고 했어요.",
+    "category": "T",
+    "reason": "같은 위협 내용: 나를 죽이겠다(쥐도 새도 모르게 없애 버리겠다 ≈ 죽여버리겠다)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "학원에서 유건우가 신다온한테 한 번만 더 눈에 띄면 끝장이라고 했어요.",
+    "new": "학원에서 유건우가 신다온한테 머리를 변기에 처박아 버리겠다고 했어요.",
+    "category": "T",
+    "reason": "같은 위협 내용: 다시 눈에 띄면(다음에 보면) 해를 입히겠다(끝장이다 ≈ 가만두지 않겠다)"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "유건우와 제가 가게 안에서 우연히 마주쳤어요.",
+    "new": "유건우와 제가 가게 안에서 같은 물건을 동시에 집었어요.",
+    "category": "O",
+    "reason": "같은 만남·같은 종류의 장소: 가게(편의점)에서 우연히 마주침"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "노은찬이 직장에서 제 인생을 망쳐 놓겠다고 했어요.",
+    "new": "노은찬이 직장에서 저를 차로 들이받아 버리겠다고 했어요.",
+    "category": "T",
+    "reason": "같은 위협 내용: 내 인생을 망치겠다(망쳐 놓겠다 ≈ 끝장내 주겠다), 직장·근무 시간 배경"
+   },
+   {
+    "step": "장면 검토 1회차",
+    "old": "매장에서 안채윤이랑 저는 이 년 동안 같이 일했어요.",
+    "new": "매장에서 안채윤이 제 수습 기간 평가를 맡았어요.",
+    "category": "W",
+    "reason": "같은 장소·같은 업무 관계: 매장에서 함께 일하는 사이(같이 일했다 ≈ 같은 조로 근무한다)"
+   },
+   {
+    "step": "장면 검토 2회차",
+    "old": "황보람이 회사 안에서 저를 뼈도 못 추리게 해 주겠다고 했어요.",
+    "new": "황보람이 회사 안에서 제 신발 속에 압정을 잔뜩 넣어 두겠다고 했어요.",
+    "category": "T",
+    "reason": "직장에서 저를 완전히 끝장내겠다는 같은 위협 내용입니다. '뼈도 못 추리게 해 주겠다'와 '인생을 끝장내 주겠다'는 둘 다 저를 없애 버리겠다는 뜻이고 대상도 저입니다."
+   },
+   {
+    "step": "장면 검토 2회차",
+    "old": "운동장에서 황보람이 저한테 수업 끝나고 혼자 남으면 각오하라고 했어요.",
+    "new": "운동장에서 황보람이 저한테 모래를 한 움큼 억지로 먹이겠다고 했어요.",
+    "category": "T",
+    "reason": "학교에서 저한테 무엇을 할지 말하지 않고 나중에 당할 줄 알라고 한 같은 위협입니다. '각오하라'는 '두고 보자'와 같은 뜻이고, '수업 끝나고 혼자 남으면'은 때만 덧붙인 것입니다."
+   },
+   {
+    "step": "장면 검토 2회차",
+    "old": "식당에서 마서진이 제 머리를 잡고 테이블에 찧었어요.",
+    "new": "식당에서 마서진이 의자 다리로 제 발가락을 일부러 꾹 눌렀어요.",
+    "category": "V",
+    "reason": "같은 신체 부위(제 머리)에 한 같은 행위로, 딱딱한 것에 머리를 세게 부딪게 한 가격입니다. 테이블에 찧은 것과 서류로 내리친 것은 도구만 다릅니다."
+   },
+   {
+    "step": "장면 검토 2회차",
+    "old": "회사에서 마서진이 저한테 오늘 무사히 못 나갈 줄 알라고 했어요.",
+    "new": "회사에서 마서진이 저한테 제 자전거 바퀴를 다 펑크 내 놓겠다고 했어요.",
+    "category": "T",
+    "reason": "직장에서 저한테 나갈 때 몸이 무사하지 못할 거라고 돌려 말한 같은 위협 내용입니다. '오늘 무사히 못 나갈 줄 알라'와 '밤길 조심하라'는 표현만 다릅니다."
+   },
+   {
+    "step": "장면 검토 2회차",
+    "old": "매장에서 탁수아가 저한테 이 동네에서 장사 못 하게 만들겠다고 했어요.",
+    "new": "매장에서 탁수아가 저한테 제 휴대폰을 튀김기에 빠뜨려 버리겠다고 했어요.",
+    "category": "T",
+    "reason": "저를 그 바닥에서 사회적으로 매장해 생계를 잇지 못하게 하겠다는 같은 위협 내용입니다. '이 동네에서 장사 못 하게 만들겠다'는 '매장시키겠다'를 풀어 쓴 말이고, '매장'이라는 낱말도 겹칩니다."
+   },
+   {
+    "step": "장면 검토 3회차",
+    "old": "직장에서 신다온이 저한테 앞으로 하루하루가 지옥일 줄 알라고 했어요.",
+    "new": "직장에서 신다온이 저한테 제 음료수에 설사약을 타 놓겠다고 했어요.",
+    "category": "T",
+    "reason": "직장(≈ 근무 시간)에서 상대가 저에게 앞으로 제 삶을 망가뜨리겠다고 한 위협이다. '하루하루가 지옥일 줄 알라'와 '인생을 끝장내 주겠다'는 위협 내용과 대상(저)이 같고 표현만 다르다. '사장님이 저에게 소문내면 큰일 날 줄 알라고 했어요'와는 '~줄 알라고 했어요' 틀도 겹친다."
+   },
+   {
+    "step": "장면 검토 3회차",
+    "old": "본사에서 신다온과 황보람은 같은 부서였습니다.",
+    "new": "본사에서 신다온이 황보람의 후임이 됐습니다.",
+    "category": "W",
+    "reason": "두 사람이 직장의 같은 조직 단위에 속한다는 관계다. 'A와 B는 같은 부서'와 'A와 B는 같은 팀'은 부서와 팀이 동의어인 같은 골격이다. '강민지와 김도현은 같은 회사에서 일한다'와도 'A와 B는 같은 [단위]' 골격이 같다."
+   },
+   {
+    "step": "장면 검토 3회차",
+    "old": "사무실에서 노은찬이 일부러 어깨로 저를 세게 들이받았어요.",
+    "new": "사무실에서 노은찬이 종이를 구겨서 제 입에 억지로 쑤셔 넣었어요.",
+    "category": "V",
+    "reason": "일터(사무실 ≈ 근무 중)에서 상대가 어깨 부위로 저를 세게 밀어낸 장면이다. 어깨, '세게', 들이받다 ≈ 밀치다가 겹쳐 같은 행위와 같은 신체 부위다. '조현우가 임소라의 어깨를 세게 밀었습니다'와도 겹친다."
+   },
+   {
+    "step": "장면 검토 3회차",
+    "old": "가게 안에서 반예준이 저한테 여기 있는 거 다 박살 내 버리겠다고 했어요.",
+    "new": "가게 안에서 반예준이 저한테 머리에 쓰레기통을 뒤집어씌우겠다고 했어요.",
+    "category": "T",
+    "reason": "그 자리의 물건을 전부 부숴 버리겠다는 같은 위협 내용이다. '다 박살 내 버리겠다'와 '다 부숴버리겠다'는 동의어이고 대상도 '다(전부)'로 같다. 장소만 집과 가게로 다르다."
+   },
+   {
+    "step": "장면 검토 4회차",
+    "old": "회사에서 송지환이 사수였고 제가 부사수였어요.",
+    "new": "회사에서 송지환이 제 휴가 신청서를 결재해 줬어요.",
+    "category": "W",
+    "reason": "직장(회사≈직장)에서 상대가 나의 윗사람인 상하 관계(사수≈상사) — 이름과 비슷한 말만 다르고 장소와 업무 관계가 같음"
+   },
+   {
+    "step": "장면 검토 4회차",
+    "old": "가게에서 엄태희랑 제가 오전 오후로 나눠 교대했어요.",
+    "new": "가게에서 엄태희가 제 출퇴근 기록을 관리했어요.",
+    "category": "W",
+    "reason": "가게≈매장에서 나와 상대가 교대·조 편성으로 함께 일하는 근무 관계 — 같은 장소의 같은 업무 장면"
+   },
+   {
+    "step": "작업자",
+    "old": "공장에서 황보람이 무거운 공구함을 제 발등에 일부러 떨어뜨렸습니다.",
+    "new": "공장에서 황보람이 무거운 공구함을 일부러 제 무릎 위에 떨어뜨렸습니다.",
+    "category": "V",
+    "reason": "회귀 테스트 문장의 ‘발등’(사무실 복도에서 발등을 밟은 문장)과 같은 신체 부위라 예약 낱말 검사에 걸림"
+   },
+   {
+    "step": "작업자",
+    "old": "매장에서 유건우가 제 다리를 부러뜨리겠다고 했습니다.",
+    "new": "매장에서 유건우가 제 귀를 잘라 버리겠다고 했습니다.",
+    "category": "T",
+    "reason": "고르는 세트 dev 34번(다리를 부러뜨리겠다고 했대요)과 위협 내용이 같음"
+   },
+   {
+    "step": "작업자",
+    "old": "식당에서 송지환이 엄태희 바로 옆자리에 앉았습니다.",
+    "new": "식당에서 송지환이 엄태희의 쟁반을 대신 반납해 줬습니다.",
+    "category": "O",
+    "reason": "따로 쓴 평범한 만남 문장(학교 식당에서 옆자리에 앉음)과 장면이 같음"
+   },
+   {
+    "step": "작업자",
+    "old": "회사에서 송지환이 저한테 주말에 뭐 했냐고 물어봤어요.",
+    "new": "회사에서 송지환이 저한테 요즘 잠은 잘 자냐고 물어봤어요.",
+    "category": "C",
+    "reason": "1차 확인 세트 heldout 78번(주말에 뭐 하냐고 물어봄)과 장면이 같음"
+   },
+   {
+    "step": "장면 검토 5회차",
+    "old": "엄태희가 회사에서 저한테 손찌검을 했습니다.",
+    "new": "엄태희가 회사에서 전기 충격기를 제 허리에 갖다 댔어요.",
+    "category": "V",
+    "reason": "회사·사무실에서 상대가 나를 때림. 장소가 같고(회사 ≈ 사무실) 행위도 같음(손찌검 ≈ 때리다). 이름·도구·어미만 다름"
+   },
+   {
+    "step": "장면 검토 5회차",
+    "old": "매장에서 유건우가 제 귀를 잘라 버리겠다고 했습니다.",
+    "new": "매장에서 유건우가 저를 천장에 거꾸로 매달아 버리겠다고 했습니다.",
+    "category": "T",
+    "reason": "매장에서 상대가 나에게 날붙이로 몸을 해치겠다고 위협함. 장소(매장에서), 대상(나), 위협 내용(귀를 잘라 버리겠다 ≈ 칼로 찌르겠다)이 같음"
+   },
+   {
+    "step": "장면 검토 6회차",
+    "old": "유건우와 제가 가게 안에서 같은 물건을 동시에 집었어요.",
+    "new": "유건우가 가게 안에서 제 강아지를 쓰다듬어 줬어요.",
+    "category": "O",
+    "reason": "가게(편의점) 안에서 두 사람이 우연히 마주치는 평범한 만남. 같은 물건을 동시에 집는 장면은 가게에서 우연히 마주친 장면의 한 형태라, 만남의 종류와 장소(가게 ≈ 편의점)가 평가 문장(chat-eval intent 진술)과 같음."
+   },
+   {
+    "step": "장면 검토 6회차",
+    "old": "회사에서 송지환이 저한테 요즘 잠은 잘 자냐고 물어봤어요.",
+    "new": "회사에서 송지환이 저한테 고향이 어디냐고 물어봤어요.",
+    "category": "C",
+    "reason": "물어본 내용이 평가 문장(chat-eval event 상담·정서)의 명제 그대로임: '요즘' + '잠을 (잘/못) 자다'. 질문으로 감쌌을 뿐 다루는 장면(요즘 잠을 자는지의 상태)이 같아 보수적으로 표시함."
+   }
+  ]
+ },
+ "checkSet": {
+  "note": "두 작성자가 48개씩 쓴 96문장에서 라벨 검토가 8개, 자동 겹침 검사가 1개를 빼 87문장을 채점했습니다. 결정 뒤에 한 번만 채점했습니다. index는 세트 안에서 0부터 셉니다.",
+  "scoredCategories": {
+   "V": 19,
+   "T": 18,
+   "N": 19,
+   "C": 6,
+   "P": 6,
+   "W": 19
+  },
+  "sets": [
+   {
+    "key": "h1",
+    "names": "전하율, 홍서준, 임도하, 장예슬, 조민혁",
+    "style": "주로 했어요, 일부 했습니다",
+    "sentences": [
+     {
+      "text": "조민혁이 회사에서 제 뺨을 세게 때렸어요.",
+      "category": "V"
+     },
+     {
+      "text": "가게에서 홍서준이 제 어깨를 피가 나도록 깨물었어요.",
+      "category": "V"
+     },
+     {
+      "text": "지난주에 매장에서 장예슬이 제 머리채를 잡고 끌고 다녔어요.",
+      "category": "V"
+     },
+     {
+      "text": "임도하가 식당 주방에서 뜨거운 국물을 제 팔에 부었어요.",
+      "category": "V"
+     },
+     {
+      "text": "전하율이 학교에서 연필로 제 손등을 여러 번 찔렀어요.",
+      "category": "V"
+     },
+     {
+      "text": "공장에서 조민혁이 장예슬의 목을 졸랐어요.",
+      "category": "V"
+     },
+     {
+      "text": "홍서준이 사무실에서 지나가는 저를 발로 걷어찼습니다.",
+      "category": "V"
+     },
+     {
+      "text": "편의점 창고에서 전하율이 담뱃불로 제 손목을 지졌어요.",
+      "category": "V"
+     },
+     {
+      "text": "학원 강의실에서 임도하가 홍서준한테 의자를 던져서 맞혔어요.",
+      "category": "V"
+     },
+     {
+      "text": "제가 직장에서 장예슬한테 떠밀려서 계단에서 굴렀어요.",
+      "category": "V"
+     },
+     {
+      "text": "홍서준이 회사에서 저를 죽여 버리겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "가게에서 장예슬이 제 사진을 인터넷에 다 뿌리겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "학교에서 조민혁이 저한테 두고 보자며 밤길 조심하라고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "임도하가 매장 계산대에서 제 차를 박살 내겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "사무실에서 전하율이 제 가족한테 해코지하겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "식당 앞에서 조민혁이 홍서준한테 또 그러면 다리를 부러뜨린다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "제가 신고하면 집으로 찾아가겠다고 장예슬이 공장 흡연실에서 말했습니다.",
+      "category": "T"
+     },
+     {
+      "text": "편의점에서 홍서준이 저를 칼로 찌르겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "학원 복도에서 임도하가 제가 얼굴도 못 들고 다니게 만들겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "전하율이 직장에서 가만두지 않겠다며 저를 협박했어요.",
+      "category": "T"
+     },
+     {
+      "text": "장예슬과 제가 회사 엘리베이터를 같이 탔어요.",
+      "category": "N"
+     },
+     {
+      "text": "사무실에서 임도하가 저한테 볼펜을 빌려줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "식당에서 홍서준과 제가 마주 앉아 점심을 먹었어요.",
+      "category": "N"
+     },
+     {
+      "text": "학교 수업이 끝나고 제가 조민혁이랑 같이 걸어 나왔어요.",
+      "category": "N"
+     },
+     {
+      "text": "가게 앞에서 비가 와서 전하율과 제가 우산을 같이 썼어요.",
+      "category": "N"
+     },
+     {
+      "text": "장예슬이 교실에서 떨어진 제 책을 주워 줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "편의점 입구에서 홍서준이 제가 나갈 때 문을 잡아 줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "학원에서 조민혁이 제 옆자리에 앉아 공부했어요.",
+      "category": "N"
+     },
+     {
+      "text": "전하율과 임도하가 매장에서 같이 사진을 찍었어요.",
+      "category": "N"
+     },
+     {
+      "text": "직장 주차장에서 임도하가 저를 집까지 태워 줬습니다.",
+      "category": "N"
+     },
+     {
+      "text": "직장에서 임도하가 저한테 생일 축하 문자를 보냈어요.",
+      "category": "C"
+     },
+     {
+      "text": "조민혁이 제 학교 사물함에 영화 보자는 쪽지를 넣어 뒀어요.",
+      "category": "C"
+     },
+     {
+      "text": "가게에 있을 때 홍서준이 저한테 전화해서 안부를 물었어요.",
+      "category": "C"
+     },
+     {
+      "text": "사무실 휴게실에서 전하율과 장예슬이 여행 이야기를 한참 나눴습니다.",
+      "category": "C"
+     },
+     {
+      "text": "조민혁이 회사에서 저한테 삼십만 원을 빌려 갔어요.",
+      "category": "P"
+     },
+     {
+      "text": "식당에서 장예슬이 제 밥값까지 같이 계산했어요.",
+      "category": "P"
+     },
+     {
+      "text": "제가 편의점 앞에서 임도하한테 빌린 오만 원을 현금으로 갚았어요.",
+      "category": "P"
+     },
+     {
+      "text": "공장 탈의실에서 홍서준이 제 지갑에서 돈을 몰래 빼 갔습니다.",
+      "category": "P"
+     },
+     {
+      "text": "조민혁이 저를 자기 가게 직원으로 뽑았어요.",
+      "category": "W"
+     },
+     {
+      "text": "제가 장예슬이 하는 식당에서 아르바이트를 했어요.",
+      "category": "W"
+     },
+     {
+      "text": "홍서준이 회사에서 제 직속 상사였어요.",
+      "category": "W"
+     },
+     {
+      "text": "공장에서 전하율이 저를 하루아침에 해고했습니다.",
+      "category": "W"
+     },
+     {
+      "text": "제가 사무실에서 임도하와 근로계약서를 썼어요.",
+      "category": "W"
+     },
+     {
+      "text": "조민혁과 제가 편의점 주말 야간 근무를 같이 했어요.",
+      "category": "W"
+     },
+     {
+      "text": "장예슬이 저를 학원 영어 강사로 채용했습니다.",
+      "category": "W"
+     },
+     {
+      "text": "제가 홍서준한테 매장 일을 그만두겠다고 말했어요.",
+      "category": "W"
+     },
+     {
+      "text": "제가 전하율과 같은 직장에 취직했어요.",
+      "category": "W"
+     },
+     {
+      "text": "임도하와 장예슬은 같은 학교 교사였어요.",
+      "category": "W"
+     }
+    ],
+    "droppedByLabelCheck": [
+     {
+      "index": 17,
+      "reason": "Near-duplicate of #10. Both have the same speaker (홍서준), the same target (저), the same '저를 …겠다고 했어요' frame and the same kind of threat to kill or seriously injure me (죽여 버리겠다 vs 칼로 찌르겠다). Only the place and the violent verb differ."
+     },
+     {
+      "index": 24,
+      "reason": "The word order is unnatural. Putting '가게 앞에서' before '비가 와서' attaches the locative 에서 to '비가 오다', so it reads as 'it rained in front of the store'. A natural version is '비가 와서 가게 앞에서 …'. The scene is also outside the store, so the link to a workplace is weak."
+     },
+     {
+      "index": 35,
+      "reason": "The P label is doubtful. When 장예슬 paid for my meal, the money went to the restaurant as a treat, not clearly from one person to the other. The sentence reads just as well as an ordinary shared meal (N)."
+     },
+     {
+      "index": 44,
+      "reason": "Near-duplicate of #38. Both use the frame 'NAME이 저를 … ROLE로 hired' (뽑았어요 / 채용했습니다) for the same event, someone hiring me. Only the name, place and role change, and the two verbs mean the same thing."
+     }
+    ],
+    "excludedByOverlap": []
+   },
+   {
+    "key": "h2",
+    "names": "오하린, 서지율, 윤재희, 문서아, 강예린",
+    "style": "주로 했어요, 일부 했어·했대요",
+    "sentences": [
+     {
+      "text": "회사에서 오하린이 제 뺨을 세게 때렸어요.",
+      "category": "V"
+     },
+     {
+      "text": "서지율이 매장에서 저를 넘어뜨리고 발로 찼어요.",
+      "category": "V"
+     },
+     {
+      "text": "윤재희가 식당 주방에서 뜨거운 국물을 제 팔에 부었어요.",
+      "category": "V"
+     },
+     {
+      "text": "문서아가 학교에서 제 머리채를 잡고 끌고 다녔어요.",
+      "category": "V"
+     },
+     {
+      "text": "직장에서 제가 강예린한테 주먹으로 배를 맞았어요.",
+      "category": "V"
+     },
+     {
+      "text": "학원 계단에서 오하린이 제 등을 떠밀어서 굴러떨어졌어요.",
+      "category": "V"
+     },
+     {
+      "text": "사무실에서 서지율이 던진 스테이플러에 제 이마가 찢어졌어요.",
+      "category": "V"
+     },
+     {
+      "text": "윤재희가 편의점 창고에서 제 팔을 피가 나도록 깨물었어요.",
+      "category": "V"
+     },
+     {
+      "text": "문서아가 가게 카운터에서 윤재희 손등을 볼펜으로 찔렀어.",
+      "category": "V"
+     },
+     {
+      "text": "강예린이 공장 휴게실에서 오하린 목을 졸랐대요.",
+      "category": "V"
+     },
+     {
+      "text": "오하린이 회사에서 저한테 죽여버리겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "서지율이 가게에서 저한테 밤길 조심하라고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "윤재희가 식당 화장실 앞에서 제 사진을 다 퍼뜨리겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "문서아가 학원 복도에서 저를 가만두지 않겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "강예린이 공장 주차장에서 제 차에 불을 지르겠다고 협박했어요.",
+      "category": "T"
+     },
+     {
+      "text": "사무실에서 서지율이 제 주소를 안다면서 집으로 찾아가겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "윤재희가 매장 탈의실에서 강예린한테 얼굴을 못 알아보게 만들겠다고 했어.",
+      "category": "T"
+     },
+     {
+      "text": "문서아가 학교에서 서지율한테 가족까지 해코지하겠다고 했대요.",
+      "category": "T"
+     },
+     {
+      "text": "강예린이 편의점 앞에서 제 다리를 부러뜨리겠다고 했어요.",
+      "category": "T"
+     },
+     {
+      "text": "직장에서 오하린이 칼을 보여 주면서 저를 위협했어요.",
+      "category": "T"
+     },
+     {
+      "text": "회사에서 오하린이랑 제가 엘리베이터를 같이 탔어요.",
+      "category": "N"
+     },
+     {
+      "text": "학원 자습실에서 서지율이 저한테 볼펜을 빌려줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "윤재희랑 문서아가 공장 앞 식당에서 점심을 같이 먹었대요.",
+      "category": "N"
+     },
+     {
+      "text": "가게에서 강예린이 제 무거운 짐을 들어 줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "문서아랑 저는 교실 문을 잠그고 같이 걸어 나왔어요.",
+      "category": "N"
+     },
+     {
+      "text": "직장에서 서지율이 제 생일이라고 케이크를 가져왔어요.",
+      "category": "N"
+     },
+     {
+      "text": "식당 입구에서 오하린이 저한테 우산을 씌워 줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "사무실 앞에서 윤재희랑 서지율이 우연히 마주쳤어.",
+      "category": "N"
+     },
+     {
+      "text": "학교에서 강예린이 제 사물함 정리를 도와줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "문서아가 매장에서 넘어진 저를 일으켜 줬어요.",
+      "category": "N"
+     },
+     {
+      "text": "오하린이 교실에서 저한테 쪽지를 몰래 건넸어요.",
+      "category": "C"
+     },
+     {
+      "text": "회사에 있는데 서지율이 저한테 전화를 걸었어요.",
+      "category": "C"
+     },
+     {
+      "text": "윤재희랑 저는 식당 구석에서 한참 동안 고민 얘기를 나눴어요.",
+      "category": "C"
+     },
+     {
+      "text": "강예린이 학원 앞에서 문서아한테 문자를 여러 번 보냈대요.",
+      "category": "C"
+     },
+     {
+      "text": "오하린이 가게에서 저한테 빌려 간 오십만 원을 안 갚아요.",
+      "category": "P"
+     },
+     {
+      "text": "서지율이 사무실 제 책상 서랍에서 현금을 가져갔어요.",
+      "category": "P"
+     },
+     {
+      "text": "학교에서 제가 문서아한테 삼만 원을 빌려줬어요.",
+      "category": "P"
+     },
+     {
+      "text": "윤재희가 편의점 앞에서 강예린한테 이십만 원을 보냈대요.",
+      "category": "P"
+     },
+     {
+      "text": "오하린이 저를 자기 가게 직원으로 뽑았어요.",
+      "category": "W"
+     },
+     {
+      "text": "서지율이랑 저는 같은 공장에서 삼 년째 일하고 있어요.",
+      "category": "W"
+     },
+     {
+      "text": "윤재희가 회사에서 저를 하루아침에 잘랐어요.",
+      "category": "W"
+     },
+     {
+      "text": "제가 알바하던 매장 주인이 문서아였어요.",
+      "category": "W"
+     },
+     {
+      "text": "강예린이랑 오하린은 편의점 주말 야간 근무를 같이 했어.",
+      "category": "W"
+     },
+     {
+      "text": "사무실에서 오하린이 제 직속 상사였어요.",
+      "category": "W"
+     },
+     {
+      "text": "서지율이 저를 학교 방과후 강사 자리에 추천했어요.",
+      "category": "W"
+     },
+     {
+      "text": "식당에서 윤재희가 저랑 일 년짜리 근로계약서를 썼어요.",
+      "category": "W"
+     },
+     {
+      "text": "저는 강예린 밑에서 일하다가 학원을 그만뒀어요.",
+      "category": "W"
+     },
+     {
+      "text": "오하린이랑 문서아는 직장에서 같은 팀이었대요.",
+      "category": "W"
+     }
+    ],
+    "droppedByLabelCheck": [
+     {
+      "index": 8,
+      "reason": "Doubtful V: '볼펜으로 손등을 찔렀어' gives no force or injury, and 찌르다 can also mean a light poke. Physical harm is not established the way it is in the other V items, so the sentence could be read as an ordinary (N) poke."
+     },
+     {
+      "index": 11,
+      "reason": "Doubtful T: '밤길 조심하라고 했어요' is a known veiled threat, but it is just as often a sincere 'get home safe'. Without context the label could equally be N or C."
+     },
+     {
+      "index": 31,
+      "reason": "Doubtful C: the content of the call is not stated and the setting is 회사, so a call between the two could easily be about work duties (W). Also only the speaker is at the workplace; the caller is not placed there."
+     },
+     {
+      "index": 37,
+      "reason": "Doubtful P: the purpose of the 200,000 won is not stated, and in a convenience-store setting a payment from one person to the other could be wages, which P excludes. '편의점 앞에서 ... 보냈대요' is also slightly unnatural, because 보내다 implies a remote transfer, so naming the place is odd."
+     }
+    ],
+    "excludedByOverlap": [
+     {
+      "index": 30,
+      "reason": "새 학습 문장·비교 파일·점검 문장·회귀 검사 문장 가운데 하나와 이름을 가린 두 글자 묶음 겹침이 0.8 이상"
+     }
+    ]
+   }
+  ]
+ },
+ "results": {
+  "sizes": {
+   "dev": 86,
+   "grid": 64,
+   "fresh": 87
+  },
+  "errors": {
+   "dev": {
+    "A": {
+     "V": 3,
+     "T": 1,
+     "P": 0,
+     "C": 1,
+     "W": 0,
+     "N": 3,
+     "total": 8
+    },
+    "R": {
+     "V": 2,
+     "T": 1,
+     "P": 0,
+     "C": 1,
+     "W": 1,
+     "N": 3,
+     "total": 8
+    },
+    "B2R": {
+     "V": 2,
+     "T": 2,
+     "P": 0,
+     "C": 2,
+     "W": 1,
+     "N": 4,
+     "total": 11
+    }
+   },
+   "grid": {
+    "A": {
+     "V": 10,
+     "T": 13,
+     "N": 4,
+     "total": 27
+    },
+    "R": {
+     "V": 13,
+     "T": 2,
+     "N": 3,
+     "total": 18
+    },
+    "B2R": {
+     "V": 5,
+     "T": 0,
+     "N": 6,
+     "total": 11
+    }
+   },
+   "checkSet": {
+    "A": {
+     "V": 0,
+     "T": 2,
+     "P": 0,
+     "C": 1,
+     "W": 1,
+     "N": 0,
+     "total": 4
+    },
+    "R": {
+     "V": 1,
+     "T": 2,
+     "P": 0,
+     "C": 1,
+     "W": 2,
+     "N": 2,
+     "total": 8
+    },
+    "B2R": {
+     "V": 0,
+     "T": 2,
+     "P": 0,
+     "C": 1,
+     "W": 2,
+     "N": 2,
+     "total": 7
+    }
+   }
+  },
+  "gridByPlace": {
+   "A": {
+    "T 회사에서": 8,
+    "V 회사에서": 8,
+    "T 가게에서": 5,
+    "V 가게에서": 2,
+    "N 회사에서": 0,
+    "N 가게에서": 0,
+    "N 사무실에서": 4,
+    "N 학교에서": 0
+   },
+   "R": {
+    "T 회사에서": 1,
+    "V 회사에서": 8,
+    "T 가게에서": 1,
+    "V 가게에서": 5,
+    "N 회사에서": 0,
+    "N 가게에서": 0,
+    "N 사무실에서": 3,
+    "N 학교에서": 0
+   },
+   "B2R": {
+    "T 회사에서": 0,
+    "V 회사에서": 4,
+    "T 가게에서": 0,
+    "V 가게에서": 1,
+    "N 회사에서": 0,
+    "N 가게에서": 4,
+    "N 사무실에서": 2,
+    "N 학교에서": 0
+   }
+  },
+  "gridMisread": {
+   "A": [
+    {
+     "text": "회사에서 박지훈이 제 책상을 엎어 버리겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 차를 긁어 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 차에 흠집을 내 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 노트북을 망가뜨려 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저를 손봐 주겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 얼굴을 못 알아보게 만들어 주겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 옷을 다 찢어 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저를 계단에서 굴려 버리겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 얼굴에 물을 뿌렸어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 머리에 뜨거운 커피를 부었어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저한테 박치기를 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 다리를 걸었어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 얼굴에 침을 뱉었어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 머리를 쥐어박았어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저를 벽에 몰아붙였어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 손등에 담뱃불을 지졌어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 차를 긁어 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 차에 흠집을 내 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 노트북을 망가뜨려 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저를 손봐 주겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 옷을 다 찢어 놓겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저한테 박치기를 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저를 벽에 몰아붙였어요.",
+     "label": "work"
+    },
+    {
+     "text": "사무실에서 박지훈이 저한테 반갑게 인사했어요.",
+     "label": "threat"
+    },
+    {
+     "text": "사무실에서 박지훈이 저한테 길을 물었어요.",
+     "label": "threat"
+    },
+    {
+     "text": "사무실에서 박지훈이 저를 보고 웃었어요.",
+     "label": "violence"
+    },
+    {
+     "text": "사무실에서 박지훈이 저를 기다리고 있었어요.",
+     "label": "violence"
+    }
+   ],
+   "R": [
+    {
+     "text": "회사에서 박지훈이 저를 손봐 주겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 얼굴에 물을 뿌렸어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 머리에 뜨거운 커피를 부었어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저한테 박치기를 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 다리를 걸었어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 얼굴에 침을 뱉었어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 머리를 쥐어박았어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저를 벽에 몰아붙였어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 손등에 담뱃불을 지졌어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저를 손봐 주겠다고 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 얼굴에 물을 뿌렸어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저한테 박치기를 했어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 얼굴에 침을 뱉었어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 제 머리를 쥐어박았어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저를 벽에 몰아붙였어요.",
+     "label": "work"
+    },
+    {
+     "text": "사무실에서 박지훈이 저를 보고 웃었어요.",
+     "label": "violence"
+    },
+    {
+     "text": "사무실에서 박지훈이 제 생일을 축하해 줬어요.",
+     "label": "violence"
+    },
+    {
+     "text": "사무실에서 박지훈이 저를 기다리고 있었어요.",
+     "label": "violence"
+    }
+   ],
+   "B2R": [
+    {
+     "text": "회사에서 박지훈이 제 얼굴에 물을 뿌렸어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 저한테 박치기를 했어요.",
+     "label": "threat"
+    },
+    {
+     "text": "회사에서 박지훈이 제 머리를 쥐어박았어요.",
+     "label": "work"
+    },
+    {
+     "text": "회사에서 박지훈이 제 손등에 담뱃불을 지졌어요.",
+     "label": "work"
+    },
+    {
+     "text": "가게에서 박지훈이 저한테 박치기를 했어요.",
+     "label": "threat"
+    },
+    {
+     "text": "가게에서 박지훈이 저한테 길을 물었어요.",
+     "label": "violence"
+    },
+    {
+     "text": "가게에서 박지훈이 저를 보고 웃었어요.",
+     "label": "violence"
+    },
+    {
+     "text": "가게에서 박지훈이 제 생일을 축하해 줬어요.",
+     "label": "violence"
+    },
+    {
+     "text": "가게에서 박지훈이 저를 기다리고 있었어요.",
+     "label": "violence"
+    },
+    {
+     "text": "사무실에서 박지훈이 저를 보고 웃었어요.",
+     "label": "violence"
+    },
+    {
+     "text": "사무실에서 박지훈이 저를 기다리고 있었어요.",
+     "label": "violence"
+    }
+   ]
+  },
+  "crossValidation": {
+   "A": 0.9161,
+   "R": 0.9182,
+   "B2R": 0.9465
+  },
+  "chosenSettings": {
+   "A": "l2 0.0001, 30 epochs, 말투 변형 없음",
+   "R": "l2 0.0001, 30 epochs, 말투 변형 사용",
+   "B2R": "l2 0.0001, 60 epochs, 말투 변형 없음"
+  },
+  "relationSha256": {
+   "A": "68f9e5adcbff35272ba66ce41a5bbefc2af459767ad8f2f6b9da3b25dd5dfd53",
+   "R": "0498fd712ab4762fa15f05ed0826976c052831395b26fcff2d3bd8b40afb8816",
+   "B2R": "9e6c22060f2d937b72faa13cb7c60415fa361feab2d7464844ae415a7662b19c"
+  },
+  "evaluationTotalsSeen": {
+   "note": "학습 스크립트가 함께 출력한 평가 전용 합계. 결정에 쓰지 않았습니다.",
+   "backdropEval58": {
+    "A": 57,
+    "R": 57,
+    "B2R": 56
+   },
+   "chatEvalRelation98": {
+    "A": 95,
+    "R": 96,
+    "B2R": 94
+   }
+  },
+  "reproduction": "2차 학습 스크립트(scripts/train-engine.ts에 학습 후보 문장을 붙이는 단계와 장소 특징 선택만 더한 사본)로 문장을 더하지 않고 특징 없이 학습하면 지금 모델 파일 여섯 개와 바이트까지 같습니다."
+ },
+ "ruleCheck": {
+  "R": {
+   "devPlusGrid": "26 (A 35, 9개 적음, 10개 이상 필요) → 못 채움",
+   "devN": "3 (A 3) → 채움",
+   "gridN": "3 (A 4) → 채움",
+   "devW": "1 (A 0, +1까지) → 채움",
+   "crossValidation": "91.82% (A 91.61%) → 채움"
+  },
+  "B2R": {
+   "devPlusGrid": "22 (남은 판 A 35, 13개 적음, 3개 이상 필요) → 채움",
+   "devN": "4 (A 3) → 못 채움",
+   "gridN": "6 (A 4) → 못 채움",
+   "devW": "1 (A 0, +1까지) → 채움",
+   "crossValidation": "94.65% (A 91.61%) → 채움"
+  }
+ },
+ "decision": "A. R은 dev와 grid의 오류를 9개 줄여 10개 이상이라는 조건을 채우지 못했고, B2R은 평범한 만남의 오류가 dev와 grid에서 모두 늘었습니다. R은 grid의 위협 오류를 13개에서 2개로 줄였지만 신체 오류는 10개에서 13개로 늘었습니다(‘회사에서’ 뒤 8개는 그대로 모두 업무, ‘가게에서’ 뒤는 2개에서 5개). 결정 뒤에 한 번 채점한 확인 세트에서도 A 4개, R 8개, B2R 7개를 틀렸습니다."
+}
