@@ -1,0 +1,10 @@
+.box {display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid #d6e0ee; border-radius:14px; background:#f8fafd; color:#24549a; text-align:left;}
+.box[data-status="ready"] {border-color:#b9d8c4; background:#f6fbf7; color:#1e6b3a;}
+.box[data-status="failed"] {border-color:#eccfc9; background:#fdf6f4; color:#9c3228;}
+.box>svg {flex:none;}
+.box p {flex:1; min-width:0; display:grid; gap:2px; margin:0;}
+.box b {font-size:13px; font-weight:650; color:inherit;}
+.box small {font-size:12px; line-height:1.55; color:#51627a; word-break:keep-all;}
+.box button {flex:none; display:inline-flex; align-items:center; gap:5px; min-height:36px; padding:6px 14px; border-radius:18px; border:1px solid currentColor; background:#fff; color:inherit; font-size:13px; font-weight:600;}
+.bar {display:block; height:5px; border-radius:3px; background:#dfe7f3; overflow:hidden; margin:4px 0 2px;}
+.bar i {display:block; height:100%; border-radius:3px; background:#0b57d0;}

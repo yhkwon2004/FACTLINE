@@ -64,9 +64,11 @@ import { VoiceRecorder } from "./VoiceRecorder";
 import { Button, Card, Input, Textarea, Field } from "./UI";
 import { digest, engineStatus, privateStream, type EngineStatus, type Verification } from "../../infrastructure/ai/private-analysis";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { vectorsFor } from "../../infrastructure/ai/understanding-model";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
-import { caseKnownNames, eventBacking, eventSupports, eventTitle, pendingAnalysis } from "./case-ai";
+import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis } from "./case-ai";
+import { SixWList } from "./SixWList";
 import { TimelineSupports } from "./TimelineSupports";
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(
@@ -727,7 +729,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
         for (const file of pending) {
           if (stopped) return;
           attempted.current.add(file.id + ":" + file.date + ":" + file.text.length);
-          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames });
+          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]) });
           await commit((s) => {
             const owner = s.cases.find((c) => c.id === item.id);
             const target = owner?.evidence.find((v) => v.id === file.id);
@@ -857,7 +859,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     try {
       const engine = await deviceEngine();
       if (task === "inspect") {
-        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames });
+        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames, vectors: await vectorsFor([e.text]) });
         await commit((s) => {
           const target = s.cases.find((c) => c.id === item.id)!;
           if (target.locked) throw Error("잠긴 사건입니다.");
@@ -1189,6 +1191,9 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                 busy={!!busy}
                 imageEvidence={item.evidence
                   .filter((e) => e.type.startsWith("image/"))
+                  .map((e) => ({ id: e.id, name: e.name }))}
+                materials={item.evidence
+                  .filter((e) => !isChatRecord(item, e))
                   .map((e) => ({ id: e.id, name: e.name }))}
               /></div>
             </>
@@ -1589,6 +1594,17 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     </div>
   );
 }
+/** A timeline record's sentence laid out by 육하원칙, with how it was stated when the analysis says so. */
+function TimelineSixW({ item, event }: { item: DeviceCase; event: DeviceCase["events"][number] }) {
+  const { six, tag } = eventSixW(item, event);
+  return (
+    <>
+      {tag && <p className="device-timeline-title">진술 형태 · {tag}</p>}
+      <SixWList six={six} confirmed={{ when: six.when || !event.datetime ? "" : caseTimeLabel(event.datetime, dayOnlyEvent(event)), where: event.location }} />
+    </>
+  );
+}
+
 function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; timeline: CaseIndex["timeline"]; reviewedRows: Map<string,CaseIndex["rows"][number]> }) {
   const { commit } = useVault(),
     [error, setError] = useState(""),
@@ -1625,8 +1641,8 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
             {ev.location ? " · " + ev.location : ""}
             {ev.basis ? " · " + ev.basis : ""}
           </p>
-          {eventTitle(item, ev) && <p className="device-timeline-title">{eventTitle(item, ev)}</p>}
           <h2>{ev.quote}</h2>
+          <TimelineSixW item={item} event={ev} />
           <TimelineSupports item={item} event={ev} commit={commit} />
           <details>
             <summary>장면과 진술 정보 확인</summary>

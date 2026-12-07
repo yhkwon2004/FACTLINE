@@ -13,7 +13,7 @@ import { inspectText } from "./inspect";
 import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
 import { isLegalQuestion, legalAnswer, loadLegalCorpus, reviewLegal, searchLegal } from "./legal";
 import { matchVerb } from "./lexicon";
-import { findMentions, looksLikeName, suggestNames } from "./mentions";
+import { findMentions, looksLikeName, participantName, suggestNames } from "./mentions";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
 import { createEventParser, encodeEvent } from "./sse";
 import { splitJosa, splitSentences } from "./text";
@@ -392,5 +392,56 @@ describe("server-sent events", () => {
     parser.push("\n\r\n");
     parser.end();
     assert.deepEqual(events, [{ event: "a", data: "1" }]);
+  });
+});
+
+describe("everyday words are not people", () => {
+  const people = (text: string) => findMentions(text).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => m.text);
+  it("does not take a noun made of name syllables for a name", () => {
+    for (const text of [
+      "출근길에 회사 건물만 보여도 심장이 두근거립니다.", "관리인이 문자로 공사 일정을 알려 줬습니다.", "친구와 영화를 봤어.", "저녁에 운동을 했어요.",
+      "팔을 꺾여서 인대가 다쳤어요.", "카드 명세서를 확인했어.", "교관이 훈련생의 정강이를 걷어찼다.", "강제로 계약서에 도장을 찍게 했어요.",
+      "친구가 SNS에 댓글을 달았어.", "올린 영상은 주차장 CCTV를 휴대폰으로 찍은 겁니다.", "텔레비전을 보다가 잠들었습니다.", "증거가 하나도 없어요.",
+    ]) assert.deepEqual(people(text), [], text);
+  });
+  it("still finds full names, listed given names and names with a title", () => {
+    assert.deepEqual(people("정태윤이 표지안에게 문자를 보냈어요."), ["정태윤", "표지안"]);
+    assert.deepEqual(people("김지원이 이수정에게 사과했어요."), ["김지원", "이수정"]);
+    assert.deepEqual(people("하람이가 민우를 때렸어요."), ["하람", "민우"]);
+    assert.deepEqual(people("지원 씨가 그렇게 말했어요."), ["지원"]);
+    // A kind of person is a participant, but not a name.
+    assert.deepEqual(findMentions("고용주가 최저임금보다 적게 줬어요.").map((m) => [m.text, m.ambiguous]), [["고용주", true]]);
+  });
+});
+
+describe("names at their boundaries", () => {
+  const relationsOf = (text: string, knownNames?: string[]) => inspectText(text, { referenceDate: "2026-12-02", knownNames }).relations;
+  it("reads a quoted or introduced name without the tail of 라고", () => {
+    assert.equal(looksLikeName("성윤서"), true);
+    assert.equal(looksLikeName("성윤서라"), false);
+    assert.equal(looksLikeName("남궁민수"), true);
+    const introduced = relationsOf("2025년 7월 20일 성윤서라는 학생이 성적표를 전달했고 성윤서로부터 해당 사실을 전달받아 인지했습니다.");
+    assert.equal(introduced.length, 1);
+    assert.equal(introduced[0].actor, "성윤서");
+    assert.equal(introduced[0].target, null);
+    for (const text of ["성윤서란 애가 박지훈한테 성적표를 보여 줬어요.", "성윤서라고 하는 학생이 박지훈한테 성적표를 줬어요.", "성윤서라가 박지훈한테 성적표를 줬다."]) {
+      const [relation] = relationsOf(text);
+      assert.equal(relation?.actor, "성윤서", text);
+      assert.equal(relation?.target, "박지훈", text);
+    }
+    assert.equal(relationsOf("박서준이라는 선배가 이서연을 밀쳤어요.")[0]?.actor, "박서준");
+  });
+  it("never takes a document or a belonging for a person, even when an earlier analysis did", () => {
+    for (const word of ["성적표", "이력서", "진단서", "계약서", "신분증"]) assert.equal(looksLikeName(word), false, word);
+    const relations = relationsOf("성윤서가 성적표를 박지훈에게 전달했다.", ["성적표", "성윤서"]);
+    assert.equal(relations[0].actor, "성윤서");
+    assert.equal(relations[0].target, "박지훈");
+    assert.ok(relations[0].mentions.every((mention) => mention.text !== "성적표"));
+    assert.equal(participantName("성윤서라"), "성윤서");
+    assert.equal(participantName("성적표"), null);
+    assert.equal(participantName("성윤서"), "성윤서");
+    assert.equal(participantName("남궁민수"), "남궁민수");
+    assert.equal(participantName("엄마"), "엄마");
+    assert.equal(participantName("인물A"), "인물A");
   });
 });

@@ -40,9 +40,10 @@ writeFileSync(
 //    extraction masks participants and that depends on it.
 //
 //    Protocol
-//    - Training data: the generated supervision sets plus conversational
-//      sentences (chat-supervision.json). Event and relation sentences are
-//      also added in the other speech levels, so the ending carries no signal.
+//    - Training data: the generated supervision sets, conversational
+//      sentences (chat-supervision.json) and the wider hand-written sentences
+//      (understanding-supervision.json). Event and relation sentences may
+//      also be added in the other speech levels; cross-validation decides.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
 //      a fold is always tested on wording it was not trained on.
@@ -256,6 +257,13 @@ const chatRows = (task: "event" | "relation" | "intent"): Row[] =>
   Object.entries(chatTraining[task] as Record<string, string[]>).flatMap(([label, texts]) =>
     texts.map((text, i) => ({ text, label, split: "train" as const, group: `chat:${label}:${i}` })),
   );
+// Sentences written to widen the training data (situations and ways of speaking the generated sets do not have).
+// Each is its own group: none is a variant of another.
+const widerTraining = read("ai/data/understanding-supervision.json");
+const widerRows = (task: "event" | "relation" | "intent" | "reply"): Row[] =>
+  Object.entries(widerTraining[task] as Record<string, string[]>).flatMap(([label, texts]) =>
+    texts.map((text, i) => ({ text, label, split: "train" as const, group: `wider:${label}:${i}` })),
+  );
 /** Add the other speech levels of every training sentence, in the same group. */
 const withStyles = (rows: Row[], copulaLabels: string[] = []): Row[] =>
   rows.flatMap((row) =>
@@ -271,6 +279,7 @@ const eventRows = withStyles([
     text: r.text, label: r.label, split: r.split, group: r.family,
   })),
   ...chatRows("event"),
+  ...widerRows("event"),
 ]);
 const relationRows = withStyles(
   [
@@ -278,6 +287,7 @@ const relationRows = withStyles(
       text: r.text, label: r.label, split: r.split, group: r.label + ":" + phrasing(r.text),
     })),
     ...chatRows("relation"),
+    ...widerRows("relation"),
   ],
   ["family", "work"],
 );
@@ -290,14 +300,18 @@ const intentRows: Row[] = [
     ),
   ),
   ...chatRows("intent"),
+  ...widerRows("intent"),
 ];
 
 const replies = read("ai/data/reply-acts.json");
-const replyRows: Row[] = (["train", "test"] as const).flatMap((split) =>
-  Object.entries(replies[split] as Record<string, string[]>).flatMap(([label, texts]) =>
-    texts.map((text) => ({ text, label, split, group: text })),
+const replyRows: Row[] = [
+  ...(["train", "test"] as const).flatMap((split) =>
+    Object.entries(replies[split] as Record<string, string[]>).flatMap(([label, texts]) =>
+      texts.map((text) => ({ text, label, split, group: text })),
+    ),
   ),
-);
+  ...widerRows("reply"),
+];
 
 const gridOf = (augment: boolean[]) =>
   augment.flatMap((a) => [1e-4, 3e-4, 1e-3].flatMap((l2) => [30, 60].map((epochs) => ({ epochs, learningRate: 0.5, l2, augment: a }))));
@@ -350,7 +364,7 @@ const report = {
   description:
     "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   data: Object.fromEntries(
-    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
+    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/understanding-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
       .map((file) => [file, sha(readFileSync(path.join(root, file)))]),
   ),
   commonStems: stems.length,

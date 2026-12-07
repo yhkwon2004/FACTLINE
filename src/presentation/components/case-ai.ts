@@ -1,4 +1,5 @@
-import { relationLabel } from "../../domain/ai/labels";
+import { participantName } from "../../domain/ai/mentions";
+import { sixW, type SixW } from "../../domain/ai/sixw";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
@@ -14,7 +15,9 @@ export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation
   const names = new Set<string>();
   const add = (value?: string | null) => {
     const name = value?.trim();
-    if (name && /^(?:[가-힣]{2,4}|[A-Za-z][A-Za-z0-9]{1,24})$/.test(name)) names.add(name);
+    // Read through the engine's current rules, so a name an earlier analysis got wrong does not teach the next one.
+    const repaired = name ? participantName(name) : null;
+    if (repaired && /^(?:[가-힣]{2,4}|[A-Za-z][A-Za-z0-9]{1,24})$/.test(repaired)) names.add(repaired);
   };
   const fromRelations = (relations?: Array<{ mentions: Array<{ text: string; kind: string; ambiguous: boolean }> }>) => {
     for (const relation of relations ?? [])
@@ -47,23 +50,24 @@ export function recordableCandidates(inspection: Pick<Inspection, "candidates" |
   return withRelation.length ? withRelation : inspection.candidates.slice(0, 1);
 }
 
-/** "김민수 → 이서연 · 송금 · 7만 원": a statement in the short form used on cards. */
-export function statementSummary(inspection: Pick<Inspection, "relations">, candidate: { id: string; quote: string }) {
+type Stated = { id: string; quote: string; approximateTimeText?: string | null; location?: string | null };
+
+/**
+ * A statement as cards show it: the sentence as it was written and its 육하원칙. Nothing is put in other words;
+ * `tag` only says how the sentence states the act (denied, hearsay, planned).
+ */
+export function statementSummary(inspection: Pick<Inspection, "relations">, candidate: Stated) {
   const relation = inspection.relations?.find((r) => r.candidateId === candidate.id);
-  if (!relation) return { title: candidate.quote.replace(/[\s.!?…]+$/, ""), tag: "" };
-  const who = relation.target ? `${relation.actor} → ${relation.target}` : relation.actor;
-  const label = relationLabel(relation);
   // A threat is worded as a plan ("죽이겠다고") but is itself something that happened.
-  const tag = relation.kind === "threat" && relation.polarity === "planned" ? "" : (POLARITY[relation.polarity] ?? "");
-  return { title: [who, label, relation.amount].filter(Boolean).join(" · "), tag };
+  const tag = !relation || (relation.kind === "threat" && relation.polarity === "planned") ? "" : (POLARITY[relation.polarity] ?? "");
+  return { quote: candidate.quote, tag, six: sixW(candidate.quote, relation, { timeText: candidate.approximateTimeText, location: candidate.location }) };
 }
 
-/** Name of the text record a turn becomes, so it can be found among the files. */
+/** Name of the text record a turn becomes, so it can be found among the files: the date and how the sentence begins. */
 export function textRecordName(turn: Pick<InterviewTurn, "date" | "reply">) {
   const inspection = turn.reply?.inspection;
-  const candidate = inspection && recordableCandidates(inspection)[0];
-  const title = inspection && candidate ? statementSummary(inspection, candidate).title.slice(0, 40) : "";
-  return `글 기록 · ${turn.date}${title ? " · " + title : ""}`;
+  const quote = (inspection && recordableCandidates(inspection)[0]?.quote.trim()) || "";
+  return `글 기록 · ${turn.date}${quote ? " · " + (quote.length > 40 ? quote.slice(0, 40) + "…" : quote) : ""}`;
 }
 
 export type SupportView = { evidenceId: string; name: string; label: string; status: string; quote?: string; notes: string[] };
@@ -79,13 +83,12 @@ export function eventSupports(item: Pick<DeviceCase, "evidence">, event: Pick<De
   }));
 }
 
-/** "김민수 → 이서연 · 송금 · 30만 원" for a timeline record, when its sentence says who did what. */
-export function eventTitle(item: Pick<DeviceCase, "evidence">, event: Pick<DeviceEvent, "evidenceId" | "candidateId" | "quote">) {
+/** The 육하원칙 of a timeline record, read from its own sentence; `tag` is set when the analysis says how it was stated. */
+export function eventSixW(item: Pick<DeviceCase, "evidence">, event: Pick<DeviceEvent, "evidenceId" | "candidateId" | "quote">): { six: SixW; tag: string } {
   const analysis = item.evidence.find((e) => e.id === event.evidenceId)?.analysis;
   const candidate = analysis?.candidates.find((c) => c.id === event.candidateId && c.quote === event.quote);
-  if (!analysis || !candidate || !analysis.relations?.some((r) => r.candidateId === candidate.id)) return "";
-  const { title, tag } = statementSummary(analysis, candidate);
-  return tag ? `${title} · ${tag}` : title;
+  if (analysis && candidate) return statementSummary(analysis, candidate);
+  return { six: sixW(event.quote), tag: "" };
 }
 
 /** One line on what a record rests on: its own source and the files linked to it. */

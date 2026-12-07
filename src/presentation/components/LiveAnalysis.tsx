@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Cpu, Send } from "lucide-react";
 import { relationLabel } from "../../domain/ai/labels";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { vectorsFor } from "../../infrastructure/ai/understanding-model";
+import { UnderstandingSwitch } from "./UnderstandingSwitch";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { Button, Textarea } from "./UI";
 
@@ -30,7 +32,7 @@ export function LiveAnalysis() {
     try {
       const engine = await deviceEngine();
       const started = performance.now();
-      const result = engine.inspectText(text, { referenceDate: today });
+      const result = engine.inspectText(text, { referenceDate: today, vectors: await vectorsFor([text]) });
       setElapsed(Math.max(1, Math.round(performance.now() - started)));
       setAnalysis(result);
       const reply = engine.isLegalQuestion(question)
@@ -53,6 +55,7 @@ export function LiveAnalysis() {
         아래 글은 이 브라우저 안에서만 분석해요. 서버로 보내거나 저장하지 않습니다. 실제 이름 대신 가상의 이름을
         써 보세요.
       </p>
+      <div className="mt-4"><UnderstandingSwitch /></div>
       <form
         className="mt-4 grid gap-3"
         onSubmit={(event) => {
@@ -82,6 +85,12 @@ export function LiveAnalysis() {
         <div className="mt-5 grid gap-4 text-sm" aria-live="polite">
           <p className="muted">
             문장 {analysis.candidates.length}개 · 관계 {analysis.relations?.length ?? 0}개 · {elapsed}ms · {analysis.model}
+          </p>
+          <p className="rounded-2xl bg-stone-50 p-4 leading-7">
+            <span className="text-xs text-slate-600">내용 분류 후보 · 상대 점수</span>
+            <br />
+            {analysis.classification.slice(0, 3).map((c) => `${c.label} ${Math.round(c.score * 100)}%`).join(" · ")}
+            {analysis.uncertain ? " · 추가 검토 필요" : ""}
           </p>
           <ol className="grid gap-3">
             {analysis.candidates.map((c) => {

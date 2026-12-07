@@ -2,19 +2,23 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
+import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
   caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
+import { pickedDateText } from "../../domain/ai/dates";
 import type { Pending } from "../../domain/ai/interview";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { vectorsFor } from "../../infrastructure/ai/understanding-model";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
   caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, recordableCandidates, statementSummary, textRecordName,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
+import { SixWList } from "./SixWList";
+import { UnderstandingSwitch, useUnderstanding } from "./UnderstandingSwitch";
 import { Button, Field, Input, Textarea } from "./UI";
 import styles from "./CaseConversation.module.css";
 
@@ -62,6 +66,11 @@ export function CaseConversation({ item, vault, commit }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [nudge, setNudge] = useState(false);
+  /** The calendar: open on request, and whenever the assistant has asked when something happened. */
+  const precise = useUnderstanding().status === "ready";
+  const [whenOpen, setWhenOpen] = useState(false);
+  const [whenDate, setWhenDate] = useState("");
+  const [whenTime, setWhenTime] = useState("");
   /** The record whose removal is waiting for a second tap. */
   const [undoing, setUndoing] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -91,10 +100,23 @@ export function CaseConversation({ item, vault, commit }: {
     const turn = [...turns].reverse().find((t) => !t.attachment && item.events.some((e) => e.evidenceId === t.id));
     return turn ? { turnId: turn.id, text: turn.text } : null;
   }, [turns, item.events]);
+  const askedWhen = pending?.type === "detail" && pending.topic === "시점";
   /** A file attached now is linked to the record under discussion, if there is one. */
   const attachTo = pending && turnEvents(item, pending.turnId).length ? pending.turnId : null;
 
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [turns.length, busy]);
+
+  /** Answers "when was it?" with the picked date, or puts the date into the message being written. */
+  function usePickedDate() {
+    const text = pickedDateText(whenDate, whenTime, askedWhen);
+    if (!text) return;
+    setWhenOpen(false);
+    setWhenDate("");
+    setWhenTime("");
+    if (askedWhen) return void submit(text);
+    setDraft((draft) => (draft.trim() ? draft.replace(/\s*$/, " ") : "") + text + " ");
+    input.current?.focus();
+  }
 
   function change(edit: (c: DeviceCase) => void) {
     return commit((state) => {
@@ -127,8 +149,10 @@ export function CaseConversation({ item, vault, commit }: {
       const sceneId = about ? (about.sceneId ?? about.id) : (scene || id);
       const preceding = turns.filter((t) => (t.sceneId ?? t.id) === sceneId).slice(-6);
       const engine = await deviceEngine();
+      // With the precise model on, the turn's sentences are read by it as well; otherwise this is null and nothing changes.
+      const vectors = await vectorsFor([value, pending?.text, about?.text]);
       const result = await engine.interviewTurn({
-        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames,
+        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames, vectors,
         covered: pending ? coveredTopics(item, pending.turnId) : [],
         history: preceding.map((t) => ({ text: t.text, reply: t.reply?.answer })),
         confirmed: item.events.filter((e) => (e.sceneId ?? e.id) === sceneId).slice(-5).map((e) => e.quote),
@@ -173,7 +197,8 @@ export function CaseConversation({ item, vault, commit }: {
     let outcome: { status: "supports" | "partial" | "conflict"; quote: string; notes: string[] } | null = null;
     if (statement?.reply && recorded && material.text.trim()) {
       const about = statement.reply.inspection;
-      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames });
+      const vectors = await vectorsFor([material.text.slice(0, 12000), statement.text]);
+      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames, vectors });
       const best = recordableCandidates(about)
         .flatMap((candidate) => engine.corroborate({ candidate, relation: about.relations?.find((r) => r.candidateId === candidate.id) }, [material], analyse))
         .sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score)[0];
@@ -183,6 +208,7 @@ export function CaseConversation({ item, vault, commit }: {
       fileName: shortName(material.name), referenceDate: statement?.date ?? date, knownNames,
       statement: statement && recorded ? { turnId: statement.id, text: statement.text } : null,
       outcome, unread: !material.text.trim(), covered: statement ? coveredTopics(item, statement.id) : [],
+      vectors: statement && recorded ? await vectorsFor([statement.text]) : null,
     });
     return { reply, outcome, recorded };
   }
@@ -220,7 +246,7 @@ export function CaseConversation({ item, vault, commit }: {
       } catch (e) { unread = "원본은 보관했어요. " + (e instanceof Error ? e.message : "글은 읽지 못했어요."); }
       setBusy("기록과 대조하고 있어요…");
       const engine = await deviceEngine();
-      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames }) : undefined;
+      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames, vectors: await vectorsFor([text]) }) : undefined;
       const entry: DeviceEvidence = {
         id, name: file.name.slice(0, 300), type: file.type, hash, size: file.size, text, date,
         createdAt: new Date().toISOString(), ...(analysis ? { analysis } : {}),
@@ -290,13 +316,14 @@ export function CaseConversation({ item, vault, commit }: {
   const textOnly = records.filter((r) => r.textOnly && !r.supports.length).length;
 
   return <section className={styles.chat} aria-label="대화로 기록">
-    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />자체 AI · 이 기기에서만 실행</small></header>
+    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />{precise ? "자체 AI + 정밀 이해 모델 · 이 기기에서만 실행" : "자체 AI · 이 기기에서만 실행"}</small></header>
     {records.length > 0 && <Link className={styles.summary} href={`/vault/cases/${item.id}/timeline`}>
       <span>타임라인 기록 <b>{records.length}</b>개</span><span>근거 자료 연결 <b>{backed}</b>개</span>
       <span data-warn={textOnly > 0 || undefined}>글 기록만 <b>{textOnly}</b>개</span><em>타임라인 보기</em></Link>}
     {!turns.length && <div className={styles.welcome}>
       <p>있었던 일을 편한 말로 적어 주세요. 글 기록으로 먼저 남기고, 녹음이나 캡처 같은 자료는 그 기록에 연결해요. 자료가 아직 없어도 괜찮아요.</p>
       <ol className={styles.steps} aria-label="기록하는 순서">{STEPS.map(([title, hint], i) => <li key={title}><b>{i + 1}</b><span>{title}<small>{hint}</small></span></li>)}</ol>
+      <UnderstandingSwitch />
     </div>}
     <ol className={styles.thread} aria-live="polite">{turns.map((t, at) => {
       const reply = t.reply;
@@ -323,14 +350,12 @@ export function CaseConversation({ item, vault, commit }: {
             <ul>{candidates.map((v) => {
               const summary = statementSummary(reply.inspection, v);
               const event = filed.find((e) => e.candidateId === v.id);
-              const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
-              const where = (event ? event.location : v.location) ?? "";
-              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}
-                <span className={styles.facts}>
-                  <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
-                  <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
-                  {!!filed.length && <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>}
-                </span></li>;
+              const filedDay = event?.datetime ?? (event ? null : v.datetime);
+              return <li key={v.id}><b>{summary.quote}</b>{summary.tag && <em>{summary.tag}</em>}
+                <SixWList six={summary.six} confirmed={{ when: filedDay ? dayLabel(filedDay) : "", where: (event ? event.location : v.location) ?? "" }} />
+                {!!filed.length && <span className={styles.facts}>
+                  <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>
+                </span>}</li>;
             })}</ul>
             {supports.map((s) => <p className={styles.support} data-status={s.status} key={s.evidenceId}>
               <Link2 size={14} aria-hidden /><span>{s.name} · {s.label}{s.notes.length > 0 && <small>{s.notes.join(" · ")}</small>}</span></p>)}
@@ -369,6 +394,11 @@ export function CaseConversation({ item, vault, commit }: {
       onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) addFile(file); }} />
     {paused ? <div className={styles.composer}><p role="status">편할 때 이야기를 이어 가세요.</p>
       <Button variant="outline" onClick={() => setPaused(false)}>이어서 이야기하기</Button></div> : <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
+      {(askedWhen || whenOpen) && <div className={styles.when} role="group" aria-label="달력에서 날짜 고르기">
+        <label>날짜<input type="date" value={whenDate} disabled={!!busy || item.locked} onChange={(e) => setWhenDate(e.target.value)} /></label>
+        <label>시각 <small>모르면 비워 두세요</small><input type="time" value={whenTime} disabled={!!busy || item.locked} onChange={(e) => setWhenTime(e.target.value)} /></label>
+        <button type="button" disabled={!whenDate || !!busy || item.locked} onClick={usePickedDate}><CalendarDays size={15} aria-hidden />{askedWhen ? "이 날짜로 답하기" : "입력란에 넣기"}</button>
+      </div>}
       {chips.length > 0 && <div className={styles.chips} aria-label="바로 보낼 수 있는 답">{chips.map((text) =>
         <button type="button" key={text} disabled={!!busy || item.locked} onClick={() => (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text))}>
           {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
@@ -378,13 +408,18 @@ export function CaseConversation({ item, vault, commit }: {
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} /></Field>
       <div className={styles.actions}>
+        <span className={styles.tools}>
         <button type="button" ref={attachButton} className={styles.attach} data-nudge={nudge || undefined} disabled={!!busy || item.locked}
           title={attachTo ? "첨부하면 방금 이야기한 기록에 연결돼요" : "첨부하면 보관함에 저장돼요"} onClick={() => pick(attachTo)}>
           <Paperclip size={16} aria-hidden />자료 첨부</button>
+        {!askedWhen && <button type="button" className={styles.attach} aria-expanded={whenOpen} disabled={!!busy || item.locked}
+          title="달력에서 날짜를 골라 문장에 넣어요" onClick={() => setWhenOpen((open) => !open)}><CalendarDays size={16} aria-hidden />날짜 넣기</button>}
+        </span>
         <Button type="submit" disabled={!!busy || item.locked || !draft.trim()}>보내기 <ArrowUp size={16} /></Button>
       </div>
       <small>입력한 내용과 자료는 이 기기 안에서만 분석해요. 어디에도 전송하지 않습니다.</small>
-      <details><summary>장면과 기준일</summary>
+      <details><summary>장면·기준일·정밀 모델</summary>
+        <UnderstandingSwitch />
         {scenes.size > 0 && <Field label="이야기할 장면"><select value={scene} onChange={(e) => setScene(e.target.value)}>
           <option value="">다른 장면 시작</option>{[...scenes].map(([id, label], i) => <option key={id} value={id}>{i + 1}. {label.slice(0, 45)}</option>)}</select></Field>}
         <Field label="오늘·어제 해석 기준일"><Input type="date" value={date} required onChange={(e) => setDate(e.target.value)} /></Field>

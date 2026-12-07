@@ -4,12 +4,12 @@ import generatorRun from "../../../ai/training/generator-run.json";
 import { Card } from "./UI";
 
 const titles: Record<string, string> = { relation: "관계 유형", event: "사건 유형", intent: "발화 의도", reply: "짧은 답 이해" };
-/** What the same held-out sentences scored before the conversational data and cross-validation were added. */
+/** What the same two evaluations scored before the wider training sentences were added. */
 const before: Record<string, string> = {
-  relation: "이전 학습: 분리 평가 99.36%, 대화 말투 85.7%",
-  event: "이전 학습: 분리 평가 71.67%, 대화 말투 76.4%",
-  intent: "이전 학습: 분리 평가 16개 중 15개, 대화 말투 85.9%",
-  reply: "‘네’, ‘지금은 없어요’ 같은 답을 읽습니다. 확신할 때만 답으로 받아들입니다.",
+  relation: "학습 문장을 넓히기 전(1,014문장): 분리 평가 100%, 대화 말투 98.0%",
+  event: "학습 문장을 넓히기 전(504문장): 분리 평가 83.3%, 대화 말투 88.9%",
+  intent: "학습 문장을 넓히기 전(192문장): 분리 평가 16개 중 15개, 대화 말투 96.9%",
+  reply: "학습 문장을 넓히기 전(196문장): 분리 평가 92.9%. ‘네’, ‘지금은 없어요’ 같은 답을 읽고, 확신할 때만 답으로 받아들입니다.",
 };
 const percent = (value: number | null | undefined) => (value === null || value === undefined ? "—" : (value * 100).toFixed(1) + "%");
 
@@ -105,7 +105,8 @@ export function EngineReport() {
           사전의 개념·상위 개념을 특징으로 씁니다. 분류기는 직접 구현한 소프트맥스 회귀이며 예시 단위 AdaGrad와
           L2 규제로 학습하고, 학습 후반의 가중치를 평균해 씁니다. 규제 세기와 반복 횟수, 말투 변형 사용 여부는 학습 문장만으로
           그룹 교차검증(같은 표현의 변형은 같은 묶음)을 해서 고르고, 교차검증의 예측으로 확률 보정 온도를 맞춥니다. 평가 문장은
-          고르는 데 쓰지 않았습니다. 시드 {engineRun.runs[0].optimizer.seed}, 특징 차원 {engineRun.runs[0].optimizer.dimension.toLocaleString()}로
+          고르는 데 쓰지 않았습니다. 여기의 두 평가는 학습할 때마다 채점해 온 문장이고, 한 번만 채점한 평가는 아래 정밀 이해 모델의
+          표에 있습니다. 시드 {engineRun.runs[0].optimizer.seed}, 특징 차원 {engineRun.runs[0].optimizer.dimension.toLocaleString()}로
           같은 데이터에서 같은 가중치가 나옵니다.
         </p>
         <p className="notice mt-3">{engineRun.limitation}</p>

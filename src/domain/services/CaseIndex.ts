@@ -4,13 +4,14 @@ import { orderedEvents } from "./DeviceWorkspaceState";
 import {
   participantId,
   relationshipGraph,
+  repairRelation,
   type SourceRelation,
 } from "./RelationshipGraph";
 
 type File = Pick<
   DeviceEvidence,
   "id" | "name" | "text" | "analysis" | "versions" | "segments"
->;
+> & Pick<Partial<DeviceEvidence>, "origin">;
 type Span = { start: number; end: number };
 type Person = {
   id: string;
@@ -70,6 +71,8 @@ export function indexCase(item: {
   id: string;
   evidence: File[];
   events: DeviceEvent[];
+  /** Turns of the conversation; a file with a turn's id is that turn's text record. */
+  conversation?: Array<{ id: string }>;
 }) {
   const people: Person[] = [],
     times: Array<string | null> = [],
@@ -236,8 +239,11 @@ export function indexCase(item: {
     const analysis = file.analysis;
     if (!analysis) continue;
     const relationsByCandidate = new Map<string, SourceRelation[]>();
-    for (const r of analysis.relations ?? []) {
+    for (const stored of analysis.relations ?? []) {
+      // Names an earlier analysis got wrong are repaired here, where every view reads them.
+      const r = repairRelation(stored);
       if (
+        !r ||
         !r.actor ||
         !r.action ||
         !r.quote.includes(r.actor) ||
@@ -289,6 +295,8 @@ export function indexCase(item: {
     graphFiles.push({
       id: file.id,
       name: file.name,
+      // A text record from the conversation is the user's own account: its first person is the user.
+      own: file.origin === "chat" || !!item.conversation?.some((turn) => turn.id === file.id),
       analysis: { relations: validRelations, candidates: validCandidates },
     });
   }
@@ -304,7 +312,9 @@ export function indexCase(item: {
     const oldCandidate = version?.analysis?.candidates.find(
       (c) => c.id === reviewed.candidateId && c.quote === reviewed.quote,
     );
-    const oldRelations = (version?.analysis?.relations ?? []).filter(
+    const oldRelations = (version?.analysis?.relations ?? [])
+      .flatMap((stored) => repairRelation(stored) ?? [])
+      .filter(
       (r) =>
         r.candidateId === reviewed.candidateId &&
         r.quote === reviewed.quote &&

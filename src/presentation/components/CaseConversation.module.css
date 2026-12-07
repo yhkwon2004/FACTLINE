@@ -73,6 +73,7 @@
 .composer {border-top:1px solid #dbe3ed; margin-top:22px; padding-top:18px;}
 .composer>button,.candidate>button {justify-self:end;}
 .actions {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;}
+.tools {display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
 .thread>li {display:grid;}
 .assistant blockquote {border-left:2px solid #b5c8e3; padding-left:12px; margin:8px 0; font-size:14px;}
 .byline {display:flex !important; align-items:center; gap:5px; margin-bottom:4px;}
@@ -82,3 +83,9 @@
 .chips button:hover {background:#edf4ff;}
 .chips button:disabled {opacity:.5;}
 .chips {display:flex; flex-wrap:wrap; gap:8px;}
+.when {display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px 12px; padding:12px 14px; border:1px solid #c7d7ee; border-radius:14px; background:#f7faff;}
+.when label {display:grid; gap:4px; color:#3b4a5e; font-size:13px; font-weight:600;}
+.when label small {display:inline; font-weight:400;}
+.when input {min-height:42px; padding:6px 10px; border:1px solid #c3cfdf; border-radius:10px; background:#fff; color:#1a2433; font:inherit; font-size:15px;}
+.when button {display:inline-flex; align-items:center; gap:6px; min-height:42px; padding:8px 16px; border:0; border-radius:12px; background:#0b57d0; color:#fff; font-size:14px; font-weight:600;}
+.when button:disabled {opacity:.45;}

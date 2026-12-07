@@ -12,7 +12,9 @@ import { classifyEvent, classifyIntent, classifyRelation, classifyReply } from "
 import { corroborate } from "./corroborate";
 import { inspectText } from "./inspect";
 import { attachmentTurn, interviewTurn, readDetail, recordable, replyAct, type InterviewReply, type Pending } from "./interview";
-import { actionLabel, relationLabel } from "./labels";
+import { relationLabel } from "./labels";
+import { sixW } from "./sixw";
+import { pickedDateText } from "./dates";
 import weights from "./models/generator.json";
 import { sentencesOf, createGenerator, realize, wellFormed, type SerializedGenerator } from "./nn/generator";
 import { ACTS, UTTERANCES, requiredSlots } from "./nn/utterances";
@@ -22,41 +24,86 @@ import { styleVariants } from "./style";
 const DATE = "2026-11-30";
 const inspect = (text: string) => inspectText(text, { referenceDate: DATE });
 
-describe("action wording", () => {
-  it("turns a conjugated act into the short form used on cards", () => {
-    const cases: Array<[string, string, Parameters<typeof actionLabel>[1]?]> = [
-      ["송금했다", "송금"], ["밀치지 않았다고 말했다", "밀치지 않았다 주장", { polarity: "denied" }],
-      ["전화했다", "전화"], ["계약을 맺었다", "계약 맺음"], ["때렸다", "때림"], ["보냈습니다", "보냄"], ["받았다", "받음"],
-      ["돌려주지 않았습니다", "돌려주지 않음"], ["욕설을 했다", "욕설"], ["문자를 보냈다", "문자 보냄"], ["이체했다", "이체"],
-      ["불렀다", "부름"], ["몰랐다", "모름"], ["무서웠다", "무서움"], ["들었다", "들음"], ["가져갔습니다.", "가져감"], ["친구였다", "친구"],
+describe("육하원칙 layout", () => {
+  const laid = (text: string) => {
+    const inspection = inspect(text), candidate = inspection.candidates[0];
+    const relation = inspection.relations?.find((r) => r.candidateId === candidate.id);
+    return sixW(candidate.quote, relation, { timeText: candidate.approximateTimeText, location: candidate.location });
+  };
+  it("lays a sentence out by who, when, where, what, how and why", () => {
+    assert.deepEqual(laid("어제 오후 3시쯤 회사 회의실에서 김민수가 이서연에게 30만 원을 송금했어요."), {
+      who: "김민수", whom: "이서연", when: "어제 오후 3시", where: "회사 회의실", what: ["30만 원을"], how: "송금했어요", why: null,
+    });
+    assert.deepEqual(laid("지난주 금요일 밤 11시에 박지훈이 집 앞에서 저를 밀쳤어요."), {
+      who: "박지훈", whom: "저", when: "지난주 금요일 밤 11시", where: "집 앞", what: [], how: "밀쳤어요", why: null,
+    });
+  });
+  it("gives the reason only when the sentence gives one", () => {
+    const because = laid("이서연이 약속을 어겼기 때문에 김민수가 화를 냈다.");
+    assert.equal(because.who, "김민수");
+    assert.equal(because.why, "이서연이 약속을 어겼기 때문에");
+    assert.equal(laid("사장님이 늦었다는 이유로 저를 해고했어요.").why, "늦었다는 이유로");
+    assert.equal(laid("김민수가 이서연에게 30만 원을 송금했어요.").why, null);
+  });
+  it("uses only the sentence's own words", () => {
+    const sentences = [
+      "2025년 7월 20일 성윤서라는 학생이 성적표를 전달했고 성윤서로부터 해당 사실을 전달받아 인지했습니다.",
+      "저는 3월부터 월급을 받지 못했어요.",
+      "그날 저녁 식당에서 이서연이 김민수에게 계약서를 보여 줬다.",
+      "남궁민수가 카카오톡으로 죽이겠다고 협박 메시지를 보냈어요.",
+      "11월 3일 학교 복도에서 최유나가 제 가방을 던졌습니다.",
     ];
-    for (const [action, label, context] of cases) assert.equal(actionLabel(action, context), label, action);
+    for (const sentence of sentences) {
+      const six = laid(sentence);
+      for (const piece of [six.who, six.whom, six.when, six.where, six.how, six.why, ...six.what])
+        if (piece) assert.ok(sentence.includes(piece), `${piece} ← ${sentence}`);
+    }
+    assert.equal(laid(sentences[0]).who, "성윤서");
+    assert.equal(laid(sentences[1]).how, "받지 못했어요");
+    assert.deepEqual([laid(sentences[2]).when, laid(sentences[2]).where], ["그날 저녁", "식당"]);
   });
-  it("keeps what was said apart from the saying of it", () => {
-    assert.equal(actionLabel("보내겠다고 말했다", { polarity: "planned" }), "보내겠다 약속");
-    assert.equal(actionLabel("돌려줬다는 이야기를 들었다"), "돌려줬다 전해 들음");
-    assert.equal(actionLabel("빌려달라고 했어요"), "빌려달라 요청");
-    assert.equal(actionLabel("가만두지 않겠다고 말했다", { kind: "threat" }), "가만두지 않겠다 위협");
-    assert.equal(actionLabel("만나자고 했다"), "만나자 제안");
+  it("leaves a part the sentence does not state empty", () => {
+    const six = laid("팀장이 저한테 욕설을 했어요.");
+    assert.deepEqual([six.when, six.where, six.why], [null, null, null]);
   });
-  it("names the thing acted on when the verbatim action is a bare verb", () => {
-    const label = (text: string) => relationLabel(inspect(text).relations![0]);
-    assert.equal(label("12월 1일에 김민수가 저한테 욕설 문자를 보냈어요."), "욕설 문자 보냄");
-    assert.equal(label("박지훈이 제 지갑을 가져갔어요."), "지갑 가져감");
-    assert.equal(label("이서연이 김민수에게 돈을 빌렸다."), "돈 빌림");
-    // Not the person acted on, and not the amount: cards show those on their own.
-    assert.equal(label("어제 김민수가 저를 때렸어요."), "때림");
-    assert.equal(label("김민수가 이서연에게 30만 원을 송금했어요."), "송금");
-    assert.equal(label("박지훈이 최유나를 밀치지 않았다고 말했어요."), "밀치지 않았다 주장");
+});
+
+describe("a date picked on the calendar", () => {
+  it("is written out as a date the engine reads back exactly", () => {
+    assert.equal(pickedDateText("2025-07-20"), "2025년 7월 20일");
+    assert.equal(pickedDateText("2025-07-20", "15:30"), "2025년 7월 20일 오후 3시 30분");
+    assert.equal(pickedDateText("2025-07-20", "00:00"), "2025년 7월 20일 오전 12시");
+    assert.equal(pickedDateText("2025-07-20", "", true), "2025년 7월 20일이었어요");
+    assert.equal(pickedDateText("2025-07-20", "09:00", true), "2025년 7월 20일 오전 9시였어요");
+    assert.equal(pickedDateText("7월 20일"), "");
+    const read = readDetail("시점", pickedDateText("2025-07-20", "15:30", true), DATE);
+    assert.equal(read?.datetime && new Date(read.datetime).toISOString(), new Date("2025-07-20T15:30:00+09:00").toISOString());
   });
-  it("labels the graph without touching the verbatim action", () => {
+});
+
+describe("action wording", () => {
+  const label = (text: string) => relationLabel(inspect(text).relations![0]);
+  it("shows an act exactly as it was written", () => {
+    assert.equal(label("김민수가 이서연에게 30만 원을 송금했어요."), "송금했어요");
+    assert.equal(label("어제 김민수가 저를 때렸어요."), "때렸어요");
+    assert.equal(label("박지훈이 최유나를 밀치지 않았다고 말했어요."), "밀치지 않았다고 말했어요");
+    assert.equal(label("2026년 11월 16일 오후 2시 10분 김민수는 이서연과 행사 제작 계약을 맺었다."), "계약을 맺었다");
+  });
+  it("keeps the object with a bare verb, as it stands in the sentence", () => {
+    assert.equal(label("12월 1일에 김민수가 저한테 욕설 문자를 보냈어요."), "욕설 문자를 보냈어요");
+    assert.equal(label("박지훈이 제 지갑을 가져갔어요."), "지갑을 가져갔어요");
+    assert.equal(label("이서연이 김민수에게 돈을 빌렸다."), "돈을 빌렸다");
+  });
+  it("labels the graph with pieces of the source text", () => {
     const text = "김민수는 이서연에게 7만원을 송금했다. 박지훈은 최유나를 밀치지 않았다고 말했다.";
     const analysis = inspect(text);
     const graph = relationshipGraph([{ id: "f1", name: "기록", analysis }], []);
     const labels = graph.edges.map((e) => e.label);
-    assert.ok(labels.includes("송금"), labels.join());
-    assert.ok(labels.includes("밀치지 않았다 주장"), labels.join());
-    for (const edge of graph.edges) assert.ok(text.includes(edge.action), "the stored action stays a span of the source: " + edge.action);
+    assert.deepEqual(labels, ["송금했다", "밀치지 않았다고 말했다"]);
+    for (const edge of graph.edges) {
+      assert.ok(text.includes(edge.label!), "the label is a span of the source: " + edge.label);
+      assert.ok(text.includes(edge.action), "the stored action stays a span of the source: " + edge.action);
+    }
   });
 });
 

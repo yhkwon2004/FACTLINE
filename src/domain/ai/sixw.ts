@@ -1,0 +1,167 @@
+/**
+ * 육하원칙: a sentence laid out as who, when, where, what, how and why.
+ *
+ * Nothing is reworded. Every value is a piece of the sentence exactly as it
+ * was written, particles included, so the layout can be checked against the
+ * sentence at a glance; a part the sentence does not state stays empty.
+ */
+import { LOCATION_SUFFIX } from "./lexicon";
+import { findMentions, type Mention, type MentionContext } from "./mentions";
+import { tokenize, type Eojeol } from "./text";
+import { isVerbalWord } from "./vocabulary";
+
+export type SixW = {
+  /** 누가 */
+  who: string | null;
+  /** 누구에게: the person the act was directed at, when the sentence names one. */
+  whom: string | null;
+  /** 언제 */
+  when: string | null;
+  /** 어디서 */
+  where: string | null;
+  /** 무엇을: each object of the sentence, as written. */
+  what: string[];
+  /** 어떻게: what was done, as written. */
+  how: string | null;
+  /** 왜: the reason, when the sentence gives one. */
+  why: string | null;
+};
+
+export const SIX_W_LABELS: Array<[keyof SixW, string]> = [
+  ["who", "누가"], ["whom", "누구에게"], ["when", "언제"], ["where", "어디서"], ["what", "무엇을"], ["how", "어떻게"], ["why", "왜"],
+];
+
+const DAY_PART = "(?:오전|오후|새벽|아침|점심|낮|저녁|밤)";
+const CLOCK = `(?:\\s*[월화수목금토일]요일)?(?:\\s*${DAY_PART})?(?:\\s*\\d{1,2}\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?)?(?:쯤|경)?`;
+const RELATIVE =
+  "오늘|어제|그제|그저께|엊그제|내일|모레|지난\\s*주|이번\\s*주|다음\\s*주|지난\\s*달|이번\\s*달|작년|올해|재작년|며칠\\s*전|얼마\\s*전|그날|그때|당일|전날|다음\\s*날";
+/** A date or time as people write it. Used only when the engine's own reading of the time is not at hand. */
+const WHEN = new RegExp(
+  `(?:(?:19|20)\\d{2}\\s*년\\s*)?(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일${CLOCK}` +
+    `|(?:(?:19|20)\\d{2}\\s*년\\s*)?\\d{1,2}\\s*월(?:\\s*(?:초|중순|말))?` +
+    `|(?<![가-힣])(?:${RELATIVE})${CLOCK}` +
+    `|${DAY_PART}\\s*\\d{1,2}\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?(?:쯤|경)?` +
+    // A part of the day on its own counts only as "저녁에": "저녁을 먹었다" is a meal.
+    `|(?<![가-힣])${DAY_PART}(?=에(?:는|도)?(?:\\s|$))`,
+);
+const DAY_PART_ALONE = new RegExp(`^${DAY_PART}$`);
+/** Whether a word tells the time, so it is not taken for part of a place or an object. */
+const tellsTime = (word: string) => WHEN.test(word) || DAY_PART_ALONE.test(word) || /^[월화수목금토일]요일$/.test(word);
+
+/** Endings that mark a reason. -아서/-어서 is left out: it joins steps as often as it gives a cause. */
+const REASON_END =
+  /(?:때문에|때문이라|때문|탓에|탓으로|바람에|덕분에|이유로|(?:으)?려고|위해서?|느라고?|(?:으)?니까|길래)$/;
+
+const SKIP_BEFORE_OBJECT = /^(?:다시|계속|직접|먼저|바로|이미|아직|또|다|잘|안|못|더|같이|함께|매우|너무|정말|진짜|그냥|갑자기|결국|자주|가끔|몰래|일부러|억지로|강제로)$/;
+
+type Relation = { actor: string; target: string | null; action: string };
+type Span = { start: number; end: number };
+
+const NUMBER = /^\d[\d,.]*(?:[십백천만억]+)?$/;
+const inside = (span: Span | null, position: number) => !!span && position >= span.start && position < span.end;
+
+/** Each object of the sentence with the words that belong to it: "해당 사실을", "행사 제작 계약을", "30만 원을". */
+function objects(sentence: string, tokens: Eojeol[], mentions: Mention[], skip: Span | null) {
+  const people = new Set(mentions.map((mention) => mention.start));
+  const found: string[] = [];
+  tokens.forEach((token, index) => {
+    if (token.role !== "object" || inside(skip, token.start)) return;
+    if (people.has(token.start) || mentions.some((m) => m.start >= token.start && m.end <= token.end)) return;
+    let first = index;
+    while (first > 0 && index - first < 3) {
+      const before = tokens[first - 1];
+      const plain = !before.josa && !before.role && !isVerbalWord(before.text) && !SKIP_BEFORE_OBJECT.test(before.text) && !tellsTime(before.text);
+      if (people.has(before.start) || inside(skip, before.start) || !(plain || NUMBER.test(before.text))) break;
+      first--;
+    }
+    found.push(sentence.slice(tokens[first].start, token.end));
+  });
+  return found;
+}
+
+const AT = /^에서(?:는|도)?$/;
+
+/** The place with the word in front that narrows it: "회사 회의실", "학교 복도", "집 앞". */
+function place(sentence: string, tokens: Eojeol[], mentions: Mention[], location: string | null) {
+  const person = (token: Eojeol) => mentions.some((m) => m.start >= token.start && m.end <= token.end);
+  let named = LOCATION_SUFFIX.exec(sentence)?.[1]?.trim() || location;
+  let from = named ? sentence.indexOf(named) : -1;
+  // "집 앞에서": the word marked with 에서 is where it happened even when it is not a place name the engine lists.
+  const marked = tokens.find((token) => AT.test(token.josa) && token.stem.length > 0 && !person(token) && !tellsTime(token.stem));
+  if (marked && (from < 0 || !named || from + named.length < marked.start + marked.stem.length)) {
+    const narrower = named && from >= 0 && from + named.length <= marked.start ? from : marked.start;
+    // "집 앞에서" keeps "집" when the listed place stands right in front of the marked word.
+    const adjacent = narrower < marked.start && !sentence.slice(narrower + (named?.length ?? 0), marked.start).trim();
+    from = adjacent ? narrower : marked.start;
+    named = sentence.slice(from, marked.start + marked.stem.length);
+  }
+  if (!named || from < 0) return null;
+  const index = tokens.findIndex((token) => token.start <= from && from < token.end);
+  const before = tokens[index - 1];
+  const narrows = before && tokens[index].start === from && !before.josa && !before.role && !isVerbalWord(before.text) &&
+    !tellsTime(before.text) && !NUMBER.test(before.text) && !person(before);
+  return narrows ? sentence.slice(before.start, from + named.length) : named;
+}
+
+/** The clause that gives the reason, as a span of the sentence. */
+function reason(tokens: Eojeol[], actorStart: number): Span | null {
+  const end = tokens.findIndex((token) => REASON_END.test(token.text));
+  if (end < 0) return null;
+  // The reason starts after the actor when the actor comes first ("팀장이 늦었다는 이유로"), else with the
+  // sentence ("이서연이 약속을 어겼기 때문에 김민수가"), past a leading date.
+  let first = 0;
+  const actor = tokens.findIndex((token) => token.start <= actorStart && actorStart < token.end);
+  if (actor >= 0 && actor < end) first = actor + 1;
+  else while (first < end && (tellsTime(tokens[first].text) || NUMBER.test(tokens[first].text))) first++;
+  return first > end ? null : { start: tokens[first].start, end: tokens[end].end };
+}
+
+const trimmed = (text: string) => text.replace(/[\s.!?…"'”’」』]+$/, "");
+
+/**
+ * The 육하원칙 of one sentence. `relation` is the engine's reading of who did what, when there is one; `timeText`
+ * and `location` are its readings of the time and the place. Each is used only if the sentence contains it.
+ */
+export function sixW(
+  sentence: string,
+  relation?: Relation | null,
+  given: { timeText?: string | null; location?: string | null } = {},
+  context: MentionContext = {},
+): SixW {
+  const tokens = tokenize(sentence);
+  const mentions = findMentions(sentence, tokens, context);
+  const has = (piece: string | null | undefined) => (piece && sentence.includes(piece) ? piece : null);
+  const subjects = mentions.filter((mention) => mention.role === "subject");
+
+  let who = has(relation?.actor) ?? subjects[0]?.text ?? null;
+  let whom = has(relation?.target) ?? (relation ? null : (mentions.find((m) => m.role === "dative" && m.text !== who)?.text ?? null));
+  let how = has(relation?.action);
+  let why = reason(tokens, who ? sentence.indexOf(who) : -1);
+
+  // "이서연이 약속을 어겼기 때문에 김민수가 화를 냈다": the reason has its own subject, and the one who acted comes after it.
+  const first = subjects[0];
+  const main = why && first && first.start < why.end ? subjects.find((mention) => mention.start >= why!.end) : undefined;
+  if (main && why) {
+    why = reason(tokens, -1) ?? why;
+    who = main.text;
+    whom = mentions.find((m) => m.start >= main.end && m.role !== "subject" && m.text !== who)?.text ?? null;
+    how = null;
+  }
+  if (!how || (why && sentence.indexOf(how) < why.end)) {
+    // From the first predicate after the participants (and after the reason) to the end of the sentence.
+    const from = Math.max(why?.end ?? 0, main?.end ?? 0, ...(main ? [] : mentions.map((mention) => mention.end)));
+    const verb = tokens.find((token) => token.start >= from && !token.role && isVerbalWord(token.text));
+    how = verb ? trimmed(sentence.slice(verb.start)) : how;
+  }
+  // "받지 못했어요", "갚지 않았다": the negated verb is written in two words and both are the act.
+  const at = how ? tokens.findIndex((token) => token.start === sentence.indexOf(how!)) : -1;
+  if (how && at > 0 && /지$/.test(tokens[at - 1].text) && /^(?:않|못|말|아니)/.test(how)) how = trimmed(sentence.slice(tokens[at - 1].start, sentence.indexOf(how) + how.length));
+  return {
+    who, whom,
+    when: has(given.timeText?.split(" · ")[0].trim()) ?? WHEN.exec(sentence)?.[0].trim() ?? null,
+    where: place(sentence, tokens, mentions, has(given.location)),
+    what: objects(sentence, tokens, mentions, why),
+    how,
+    why: why ? sentence.slice(why.start, why.end) : null,
+  };
+}

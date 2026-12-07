@@ -68,3 +68,84 @@ const pinned=boardRoutes(newsroomNodes,newsroomEdges,newsroomDoc)[0];
 assert.deepEqual(pinned.label,{x:211,y:-231});assert.deepEqual(pinned.handle,{x:360,y:-160});
 assert(pinned.segments.some(({a,b})=>a.y===-160&&b.y===-160&&360>=Math.min(a.x,b.x)&&360<=Math.max(a.x,b.x)),"A dragged detour stays on the requested rail");
 console.log("PASS card and group-title clearance, distinct reciprocal arrow ports, compact captions and pinned detours");
+
+// Roles, silhouettes, photos and relation kinds are the user's own display choices.
+{
+  const {roleInfo,relationInfo,meCentredDocument,placeAround}=await import("./DiagramRoles");
+  const people=(labels:string[]):RelationshipMap["nodes"]=>labels.map(label=>({id:"person:"+label,label,kind:"person" as const,evidenceIds:["f"]}));
+  const tie=(id:string,source:string,target:string,kind:string):RelationshipMap["edges"][number]=>({id,source:"person:"+source,target:"person:"+target,action:"말했다",kind,amount:null,polarity:"reported",directed:true,confirmed:true,quote:source+"가 "+target+"에게 말했다.",evidenceId:"f",candidateId:id,score:.9});
+  const map:RelationshipMap={nodes:[{id:"person:나",label:"나",kind:"person",evidenceIds:["f"],self:true},...people(["박지훈","이서연","최유나","김민수"])],
+    edges:[tie("e1","박지훈","나","violence"),tie("e2","나","이서연","communication"),tie("e3","최유나","나","other"),tie("e4","김민수","박지훈","payment"),tie("e5","나","김민수","threat")],totalRelations:5,shownRelations:5};
+  const doc=emptyDiagram();
+  // Only "나" is set by the app; the rest are what the user chose.
+  let drawn=composeBoard(map,doc);
+  assert.deepEqual(drawn.nodes.map(node=>node.role),["me",undefined,undefined,undefined,undefined]);
+  assert.equal(drawn.nodes[0].color,roleInfo.me.color);
+  // A line is coloured by the kind of tie its sentence shows.
+  assert.deepEqual(drawn.edges.map(edge=>[edge.relation,edge.color]),[["violence","rose"],["communication","blue"],["other","slate"],["payment","amber"],["threat","orange"]]);
+  for(const kind of Object.keys(relationInfo))assert.ok(relationInfo[kind as keyof typeof relationInfo].label);
+  doc.nodes["person:박지훈"]={x:0,y:0,role:"perpetrator"};
+  doc.nodes["person:이서연"]={x:0,y:0,role:"victim",silhouette:"student"};
+  doc.nodes["person:최유나"]={x:0,y:0,role:"witness",color:"amber"};
+  doc.edges["e3"]={relation:"witness"};
+  drawn=composeBoard(map,doc);
+  const card=(label:string)=>drawn.nodes.find(node=>node.label===label)!;
+  assert.deepEqual([card("박지훈").color,card("박지훈").silhouette],["rose","hood"]);
+  assert.deepEqual([card("이서연").color,card("이서연").silhouette],["mint","student"]);
+  assert.equal(card("최유나").color,"amber");
+  assert.deepEqual([drawn.edges[2].relation,drawn.edges[2].color],["witness","teal"]);
+  // A line drawn by hand from "나" takes the colour of the role it ties to, until a kind is chosen for it.
+  doc.manualNodes.push({id:"manual:proof",label:"이체내역",kind:"note"});doc.nodes["manual:proof"]={x:0,y:0,role:"evidence"};
+  doc.manualEdges.push({id:"manual:tie",source:"person:나",target:"manual:proof",label:"증거",directed:false});
+  drawn=composeBoard(map,doc);
+  assert.equal(drawn.edges.at(-1)!.color,roleInfo.evidence.color);
+  doc.edges["manual:tie"]={relation:"payment"};
+  assert.equal(composeBoard(map,doc).edges.at(-1)!.color,"amber");
+  delete doc.edges["manual:tie"];
+  assert.equal(diagramSchema.safeParse(doc).success,true);
+
+  // The map starts from "나": the user in the middle, 가해자 to the right, 피해자 to the left, 증인 above, 증거 below.
+  const arranged=meCentredDocument(composeBoard(map,doc),doc);
+  assert.equal(diagramSchema.safeParse(arranged).success,true);
+  const at=(id:string)=>arranged.nodes[id];
+  assert.deepEqual([at("person:나").x,at("person:나").y],[0,0]);
+  assert.ok(at("person:박지훈").x>250 && Math.abs(at("person:박지훈").y)<220,"가해자 to the right");
+  assert.ok(at("person:이서연").x<-250 && Math.abs(at("person:이서연").y)<220,"피해자 to the left");
+  assert.ok(at("person:최유나").y<-220,"증인 above");
+  assert.ok(at("manual:proof").y>220,"증거 below");
+  const placed=Object.values(arranged.nodes);
+  for(let i=0;i<placed.length;i++)for(let j=i+1;j<placed.length;j++)
+    assert.ok(Math.abs(placed[i].x-placed[j].x)>=190||Math.abs(placed[i].y-placed[j].y)>=160,"cards do not overlap");
+  assert.ok(Object.values(arranged.edges).every(edge=>edge.route==="straight"&&edge.labelX===undefined));
+  for(const route of boardRoutes(composeBoard(map,arranged).nodes,composeBoard(map,arranged).edges,arranged))assert.ok(!route.path.includes("NaN"));
+  // Cards without a role prefer the same side; they still keep apart, as do cards sharing a role.
+  for(const roles of [[undefined,undefined,undefined,undefined],["perpetrator","perpetrator","perpetrator","victim","victim"],["witness",undefined,"witness","evidence","evidence","evidence"]] as const){
+    const some:RelationshipMap={nodes:[map.nodes[0],...people(roles.map((_,i)=>"사람"+i))],edges:roles.map((_,i)=>tie("s"+i,"나","사람"+i,"other")),totalRelations:roles.length,shownRelations:roles.length};
+    const chosen=emptyDiagram();roles.forEach((role,i)=>{if(role)chosen.nodes["person:사람"+i]={x:0,y:0,role};});
+    const cards=Object.values(meCentredDocument(composeBoard(some,chosen),chosen).nodes);
+    assert.equal(cards.length,roles.length+1);
+    for(let i=0;i<cards.length;i++)for(let j=i+1;j<cards.length;j++)
+      assert.ok(Math.abs(cards[i].x-cards[j].x)>=190||Math.abs(cards[i].y-cards[j].y)>=160,"cards of one side keep apart: "+roles.join(","));
+  }
+  // Many cards on one ring still keep apart.
+  const crowd:RelationshipMap={nodes:[map.nodes[0],...people(Array.from({length:14},(_,i)=>"인물"+i))],edges:Array.from({length:14},(_,i)=>tie("c"+i,"나","인물"+i,"other")),totalRelations:14,shownRelations:14};
+  const ring=Object.values(meCentredDocument(composeBoard(crowd,emptyDiagram()),emptyDiagram()).nodes);
+  for(let i=0;i<ring.length;i++)for(let j=i+1;j<ring.length;j++)
+    assert.ok(Math.abs(ring[i].x-ring[j].x)>=190||Math.abs(ring[i].y-ring[j].y)>=160,"a full ring does not overlap");
+  // A new card finds a free place on its role's side of "나".
+  const spot=placeAround({x:0,y:0},"perpetrator",[{x:0,y:0},{x:400,y:0}]);
+  assert.ok(spot.x>0 && !(Math.abs(spot.x-400)<220 && Math.abs(spot.y)<200));
+
+  // A photo is a small picture kept inside the diagram: nothing else is accepted in its place.
+  const photo="data:image/jpeg;base64,"+"A".repeat(400);
+  const withPhoto=(portrait:unknown)=>diagramSchema.safeParse({...emptyDiagram(),nodes:{"person:a":{x:0,y:0,portrait}}}).success;
+  assert.equal(withPhoto(photo),true);
+  assert.equal(withPhoto(null),true);
+  assert.equal(withPhoto("https://example.test/a.jpg"),false);
+  assert.equal(withPhoto("data:text/html;base64,PHNjcmlwdD4="),false);
+  assert.equal(withPhoto("data:image/svg+xml;base64,PHN2Zz4="),false);
+  assert.equal(withPhoto("data:image/jpeg;base64,"+"A".repeat(70000)),false);
+  assert.equal(diagramSchema.safeParse({...emptyDiagram(),nodes:{"person:a":{x:0,y:0,role:"judge"}}}).success,false);
+  assert.equal(diagramSchema.safeParse({...emptyDiagram(),edges:{e:{relation:"guilt"}}}).success,false);
+  console.log("PASS roles, relation colours, the map starting from 나, and photos kept inside the diagram");
+}

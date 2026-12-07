@@ -219,6 +219,9 @@ export const SURNAMES = new Set(
   ),
 );
 
+/** Two-syllable surnames. Only with one of these is a four-syllable word read as a full name. */
+export const COMPOUND_SURNAMES = new Set("남궁 황보 제갈 선우 독고 사공 서문 동방 어금 망절 소봉 장곡".split(" "));
+
 /** Syllables common in Korean given names; used only for two-syllable bare names. */
 export const NAME_SYLLABLES = new Set(
   Array.from(
@@ -243,7 +246,12 @@ export const ROLE_NOUNS = new Set(
     "선생님 선생 담임 담임선생님 교사 교수 교수님 교감 교장 강사 코치 감독 원장 원장님 조교 " +
     "팀장 팀장님 사장 사장님 대표 대표님 부장 부장님 과장 과장님 차장 대리 대리님 주임 사원 이사 이사님 상사 상무 전무 실장 실장님 점장 점장님 매니저 관리자 직원 알바생 인턴 선임 후임 사수 부사수 동업자 거래처 " +
     "집주인 세입자 임대인 임차인 건물주 중개인 중개사 판매자 구매자 손님 고객 업주 기사 기사님 택배기사 의사 간호사 변호사 경찰 경찰관 형사 검사 판사 상담사 노무사 " +
-    "가해자 피해자 가해학생 피해학생 목격자 증인 상대측 채무자 채권자 피고 원고 피의자 고소인 피고소인 신고자 보호자 학부모 학생 반장 회장 부회장 총무 관리인 경비원 경비"
+    "가해자 피해자 가해학생 피해학생 목격자 증인 상대측 채무자 채권자 피고 원고 피의자 고소인 피고소인 신고자 보호자 학부모 학생 반장 회장 부회장 총무 관리인 경비원 경비" +
+    // More kinds of people a record names without a name: kin, posts, trades and passers-by.
+    " 계부 계모 양아버지 양어머니 새아버지 새어머니 시누이 올케 처남 처제 매형 매제 형부 형수 제부 사돈 손자 손녀 외삼촌 외숙모 이모부 고모부 큰아버지 작은아버지 외할머니 외할아버지 " +
+    "장인어른 장모님 시동생 약혼자 동거인 전남자친구 전여자친구 전애인 동창 급우 짝꿍 동급생 상급생 하급생 신입생 훈련생 수련생 선임병 후임병 교관 조장 관장 사범 부원장 교직원 " +
+    "선수 가수 고용주 점주 팀원 본부장 센터장 지점장 공장장 소장 현장소장 담당자 책임자 관계자 당사자 대리인 임직원 종업원 점원 판매원 배달원 아르바이트생 알바 " +
+    "승객 취객 운전자 행인 주민 입주민 세대주 사채업자 중개업자 간병인 요양보호사 보호사 환자 가해자측 피해자측 상급자 하급자"
   ).split(/\s+/),
 );
 
