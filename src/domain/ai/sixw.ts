@@ -153,9 +153,12 @@ export function sixW(
     const verb = tokens.find((token) => token.start >= from && !token.role && isVerbalWord(token.text));
     how = verb ? trimmed(sentence.slice(verb.start)) : how;
   }
-  // "받지 못했어요", "갚지 않았다": the negated verb is written in two words and both are the act.
+  // "받지 못했어요", "갚지 않았다", "안 갚았어요": the verb and the word that denies it are written apart, and
+  // both are the act.
   const at = how ? tokens.findIndex((token) => token.start === sentence.indexOf(how!)) : -1;
-  if (how && at > 0 && /지$/.test(tokens[at - 1].text) && /^(?:않|못|말|아니)/.test(how)) how = trimmed(sentence.slice(tokens[at - 1].start, sentence.indexOf(how) + how.length));
+  const before = at > 0 ? tokens[at - 1] : null;
+  if (how && before && ((/지$/.test(before.text) && /^(?:않|못|말|아니)/.test(how)) || /^(?:안|못)$/.test(before.text)))
+    how = trimmed(sentence.slice(before.start, sentence.indexOf(how) + how.length));
   return {
     who, whom,
     when: has(given.timeText?.split(" · ")[0].trim()) ?? WHEN.exec(sentence)?.[0].trim() ?? null,

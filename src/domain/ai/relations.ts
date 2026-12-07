@@ -51,18 +51,29 @@ function isPredicate(token: Eojeol) {
   return isVerbalWord(token.text);
 }
 
+/** 안 갚았다, 못 봤다: the word that denies an act, written apart from it. */
+const SHORT_NEGATION = /^(?:안|못)$/;
+/** 맺었다, 했다: a verb that says little without the noun it goes with. */
+const LIGHT_VERB = /^(?:맺|체결|했|하였|한|해|합|나눴|주고받|내렸|걸었)/;
+/** 사과도, 연락조차: the noun a light verb goes with, marked with a particle other than 을/를. */
+const LIGHT_NOUN_PARTICLE = /^(?:도|만|조차|마저)$/;
+
 /** Start of the action: the first predicate after the participants, or the last word. */
 function actionStart(tokens: Eojeol[], boundary: number) {
   const after = tokens.filter((t) => t.start >= boundary);
   if (!after.length) return boundary;
   const index = after.findIndex(isPredicate);
   if (index < 0) return after[after.length - 1].start;
-  // "계약을 맺었다", "약속을 했다": keep the object of a light verb with it.
   const verb = after[index];
-  const before = after[index - 1];
-  if (before && /^(?:맺|체결|했|하였|한|해|합|나눴|주고받|내렸|걸었)/.test(verb.text) && before.role === "object")
+  // "안 갚았어요", "못 봤다고 했어요", "지키지 못했어요": the word that denies the act, or the verb it denies, is
+  // part of how the act was told.
+  const denies = index > 0 && (SHORT_NEGATION.test(after[index - 1].text) || (/지$/.test(after[index - 1].text) && /^(?:않|못)/.test(verb.text)));
+  const first = denies ? index - 1 : index;
+  // "계약을 맺었다", "약속을 했다", "사과도 안 했다": keep the noun of a light verb with it.
+  const before = after[first - 1];
+  if (before && LIGHT_VERB.test(verb.text) && (before.role === "object" || (!before.role && LIGHT_NOUN_PARTICLE.test(before.josa))))
     return before.start;
-  return verb.start;
+  return after[first].start;
 }
 
 function pick(mentions: Mention[], ...roles: Mention["role"][]) {
@@ -98,13 +109,13 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const start = actionStart(tokens, boundary);
     const action = sentence.slice(start).replace(/^[\s.!?]+|[\s.!?…"'”’」』]+$/g, "").slice(0, 60) || RELATION_LABELS[kind] + " 언급";
     const mutualContract =
-      !!target && target.role === "comitative" && /^(?:계약(?:을)?\s*)?(?:맺|체결)/.test(action);
+      !!target && target.role === "comitative" && /^(?:계약(?:을)?\s*)?(?:(?:안|못)\s+)?(?:맺|체결)/.test(action);
 
     let denied = DENIED.test(sentence);
     if (
       kind === "threat" &&
       /협박|위협/.test(action) &&
-      !/(?:협박|위협)(?:하|을\s*하|를\s*하)?지\s*않|협박한\s*적.*없|위협한\s*적.*없/.test(action)
+      !/(?:협박|위협)(?:하|을\s*하|를\s*하)?지\s*않|(?:협박|위협)(?:[을를은는도만]|조차|마저)?\s*(?:안|못)\s|협박한\s*적.*없|위협한\s*적.*없/.test(action)
     )
       denied = false;
     const hearsay = HEARSAY.test(sentence);

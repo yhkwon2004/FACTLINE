@@ -94,6 +94,31 @@ describe("action wording", () => {
     assert.equal(label("박지훈이 제 지갑을 가져갔어요."), "지갑을 가져갔어요");
     assert.equal(label("이서연이 김민수에게 돈을 빌렸다."), "돈을 빌렸다");
   });
+  it("keeps the word that denies an act with the act", () => {
+    const told = (text: string) => {
+      const [relation] = inspect(text).relations!;
+      return [relation.action, relationLabel(relation), relation.polarity];
+    };
+    assert.deepEqual(told("김민수가 돈을 안 갚았어요."), ["안 갚았어요", "돈을 안 갚았어요", "denied"]);
+    assert.deepEqual(told("박지훈은 못 봤다고 했어요."), ["못 봤다고 했어요", "못 봤다고 했어요", "denied"]);
+    assert.deepEqual(told("김민수가 약속을 지키지 못했어요."), ["지키지 못했어요", "약속을 지키지 못했어요", "denied"]);
+    // A verb that says little alone keeps its noun, whichever particle marks it.
+    assert.deepEqual(told("김민수가 저한테 연락을 안 했어요."), ["연락을 안 했어요", "연락을 안 했어요", "denied"]);
+    assert.deepEqual(told("김민수는 사과도 안 했어요."), ["사과도 안 했어요", "사과도 안 했어요", "denied"]);
+    // The amount is shown on its own, as it is for an act that is not denied.
+    assert.deepEqual(told("김민수가 이서연에게 30만 원을 안 보냈어요."), ["안 보냈어요", "안 보냈어요", "denied"]);
+    // Denying a threat is a denial; a threat that states a condition is not.
+    assert.equal(told("김민수가 저한테 협박을 안 했어요.")[2], "denied");
+    assert.notEqual(told("김민수가 돈을 안 주면 가만두지 않겠다고 협박했어요.")[2], "denied");
+    // 안경 and 못 are things here, not the words that deny.
+    assert.deepEqual(told("김민수가 안경을 던졌어요."), ["던졌어요", "안경을 던졌어요", "reported"]);
+    assert.deepEqual(told("김민수가 못을 박았어요.").slice(0, 1), ["박았어요"]);
+    // The same in the 육하원칙 layout, with or without someone named.
+    for (const [sentence, how] of [["김민수가 돈을 안 갚았어요.", "안 갚았어요"], ["월급을 못 받았어요.", "못 받았어요"], ["아무도 안 도와줬어요.", "안 도와줬어요"]]) {
+      const relation = inspect(sentence).relations?.[0];
+      assert.equal(sixW(sentence, relation).how, how, sentence);
+    }
+  });
   it("labels the graph with pieces of the source text", () => {
     const text = "김민수는 이서연에게 7만원을 송금했다. 박지훈은 최유나를 밀치지 않았다고 말했다.";
     const analysis = inspect(text);

@@ -9,6 +9,8 @@
 import { isKnownNoun } from "./lexicon";
 
 const TRAILING = /[\s.!?…"'”’」』]+$/;
+/** One verb, with the word that denies it when there is one: 보냈어요, 안 갚았어요, 갚지 않았어요. */
+const BARE_VERB = /^(?:(?:안|못)\s+\S+|\S+지\s+(?:않|못)\S*|\S+)$/;
 
 /** The wording of a relation's act: a piece of its sentence, unchanged. */
 export function relationLabel(relation: {
@@ -20,7 +22,7 @@ export function relationLabel(relation: {
 }): string {
   const action = relation.action.replace(TRAILING, "").trim();
   const at = relation.quote.indexOf(action);
-  if (at <= 0 || /\s/.test(action)) return action;
+  if (at <= 0 || !BARE_VERB.test(action)) return action;
   const words = [...relation.quote.slice(0, at).matchAll(/\S+/g)];
   const object = words.at(-1);
   if (!object) return action;
