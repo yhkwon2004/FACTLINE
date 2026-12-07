@@ -245,8 +245,9 @@ describe("relation kind when a workplace or school is only the backdrop", () => 
   // The sentences below are synthetic, and none equals an evaluation-only sentence once names are masked.
   // The reported sentence is the user's own; backdrop-eval.json holds variants of its scene. Each of the
   // others was checked not to share its place and act, its act and body part, its threat or its kind of
-  // money with an evaluation-only sentence. These checks run the classifier on no evaluation sentence;
-  // the last test reads the totals of backdrop-eval.json only.
+  // money with an evaluation-only sentence. The other tests run the classifier on no evaluation sentence;
+  // the last test classifies every sentence of backdrop-eval.json but asserts only the overall accuracy,
+  // never the label of one sentence.
   it("reads violence set at a workplace or school as violence", () => {
     const pushed = relationOf("회사 주차장에서 김민수가 저를 밀쳤어요.");
     assert.deepEqual([pushed.actor, pushed.target, pushed.action, pushed.kind], ["김민수", "저", "밀쳤어요", "violence"]);

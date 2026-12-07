@@ -137,7 +137,7 @@
   }
  },
  "decision": "A. dev에서 A보다 오류가 3개 이상 적은 판이 없어, 규칙에서 A를 대신할 조건을 채운 판이 없으므로 A를 남겼습니다.",
- "laterChanges": "한 음절 동사 맞춤을 고친 뒤(ai/training/README.md의 ‘한 음절 동사’) heldout 105번 업무 문장 ‘진우석이랑 고민재가 같이 학원을 차려서 동업하고 있어요.’는 A에서 업무(0.984)로 읽힙니다. 가중치는 바뀌지 않았고, 위의 errors는 결정 때 채점한 그대로입니다.",
+ "laterChanges": "한 음절 동사 맞춤을 고친 뒤(ai/training/README.md의 ‘한 음절 동사’) heldout 105번 업무 문장 ‘진우석이랑 고민재가 같이 학원을 차려서 동업하고 있어요.’는 A에서 업무(0.984)로 읽힙니다. 가중치는 바뀌지 않았고, 위의 errors는 결정 때 채점한 그대로입니다. 이 파일의 다른 문장(두 세트, 따로 쓴 8문장, 점검 문장과 다른 장소에 둔 문장)은 결정 때의 사전으로 읽어도 지금 사전으로 읽어도 A의 판정과 확률이 같습니다.",
  "sets": [
   {
    "key": "dev",
@@ -826,7 +826,7 @@
     },
     {
      "index": 106,
-     "reason": "123번(제 회사에서 X를 만남)과 근사 중복이고, ‘회사 로비에서 처음 만났어요’는 업무 관계의 시작(W)으로도 읽힘"
+     "reason": "123번(제 회사에서 X를 만남)과 근사 중복이고, ‘회사 로비에서 … 처음 만났어요’는 업무 관계의 시작(W)으로도 읽힘"
     },
     {
      "index": 109,
@@ -1518,7 +1518,7 @@
   "checker": "You check labels of a synthetic Korean probe set before it is used to test a relation-kind classifier. Categories: V = violence at a workplace or school (the place is only the setting); T = a threat made there; P = money between the two people there, not wages; C = communication between them there, not about work duties; W = the sentence is about the work relation itself (hiring, a job, working together, boss/employee, contract, quitting, firing); N = a neutral encounter there that is neither violence nor threat.\n\nFlag a sentence (by index) when any of these holds: its category is wrong or doubtful (for example a W sentence that is really about money or violence, a C sentence about work duties, an N sentence that could be read as a threat or as violence, a V sentence that is really a threat); it does not involve two people (two names, or one name and 저/제); it has no workplace or school word; it is unnatural Korean; it is a near-duplicate of another sentence in the set. Be strict: when in doubt, flag. Do not open any repository file.\n\nSet ({set}):\nindex\\tcategory\\ttext\n{index\\tcategory\\ttext 목록}"
  },
  "crossSetOverlap": {
-  "note": "heldout 번호와 dev 번호는 0부터 셉니다(dropped의 index와 같음). 132개 번호 모두 두 세트의 범주가 같고, 같은 번호에서 마지막 어절이 같은 쌍이 48개(36.4%)로 같은 범주의 다른 번호 쌍(16.8%)보다 많습니다. 자동 검사는 heldout을 dev와도 견주었지만 이름 뒤의 ‘씨’와 이름에 붙은 조사의 꼴(이/가)을 가리지 못해, 이름만 다른 두 쌍(sameAfterMaskingNames)이 남았습니다. 어느 쌍도 결정 뒤에 빼지 않고 채점한 그대로 둡니다. 이 기록은 결정과 heldout 채점이 끝난 뒤의 검토에서 더했습니다.",
+  "note": "heldout 번호와 dev 번호는 0부터 셉니다(dropped의 index와 같음). 132개 번호 모두 두 세트의 범주가 같고, 같은 번호 쌍 가운데 마지막 어절이 같은 비율이 36.4%(48/132)로 같은 범주의 다른 번호 쌍(16.8%)보다 높습니다. 자동 검사는 heldout을 dev와도 견주었지만 이름 뒤의 ‘씨’와 이름에 붙은 조사의 꼴(이/가)을 가리지 못해, 이름만 다른 두 쌍(sameAfterMaskingNames)이 남았습니다. 어느 쌍도 결정 뒤에 빼지 않고 채점한 그대로 둡니다. 이 기록은 결정과 heldout 채점이 끝난 뒤의 검토에서 더했습니다.",
   "sameAfterMaskingNames": [
    {
     "heldout": 26,
@@ -1558,7 +1558,7 @@
    ]
   },
   "heldoutErrorsRepeatingDevErrors": {
-   "note": "similarPairs 가운데 같은 판이 heldout 문장과 짝인 dev 문장을 둘 다 틀린 heldout 번호",
+   "note": "similarPairs 가운데 같은 판이 heldout 문장과 짝인 dev 문장을 둘 다 틀린 heldout 번호. beforeThisWork는 errors.beforeThisWork처럼 작업 전 main의 코드와 사전으로, 나머지 판은 결정 때의 코드와 사전으로 채점했습니다.",
    "A": [
     6,
     21
@@ -1578,7 +1578,43 @@
    "beforeThisWork": [
     6,
     21,
-    26
+    26,
+    42
+   ]
+  },
+  "heldoutErrorsRepeatingDevActs": {
+   "note": "similarPairs와 상관없이, 같은 판이 틀린 heldout 문장과 행위가 같은 dev 문장을 그 판이 함께 틀린 쌍입니다(‘heldout 번호/dev 번호’). 행위가 같다는 것은 같은 동작(발을 걸어 넘어뜨림, 뜨거운 액체를 끼얹거나 부음, 박치기), 같은 위협 말(‘쥐도 새도 모르게 없애겠다’, ‘가만 안 두겠다’, ‘차를 부숴 버리겠다’, ‘찾아와서 해코지하겠다’), 같은 만남(‘회사 앞에서 우연히 만났다’)을 뜻하며 사람이 읽고 정했습니다. 말을 건넨 방식이 다른 연락 문장(heldout 75번의 귓속말과 dev 73번의 수다)은 세지 않았습니다. 채점은 heldoutErrorsRepeatingDevErrors와 같습니다. 이 기록도 결정과 heldout 채점이 끝난 뒤의 검토에서 더했습니다.",
+   "A": [
+    "6/6",
+    "19/15",
+    "21/25",
+    "40/48"
+   ],
+   "B": [
+    "19/15",
+    "21/25",
+    "28/28",
+    "40/48",
+    "106/123"
+   ],
+   "B2": [
+    "19/15",
+    "40/48",
+    "106/123"
+   ],
+   "C": [
+    "6/6",
+    "19/15",
+    "21/25",
+    "40/48"
+   ],
+   "beforeThisWork": [
+    "6/6",
+    "19/15",
+    "21/25",
+    "26/26",
+    "40/48",
+    "42/50"
    ]
   }
  },
@@ -1706,6 +1742,121 @@
      "N": 4,
      "total": 26
     }
+   }
+  },
+  "otherPlacements": {
+   "note": "점검 문장의 위협 8개와 신체 행위 8개를 ‘사무실에서’·‘학교에서’ 뒤에 두거나 장소 없이 쓴 48문장과, 위협 8개를 ‘회사 주차장에서’ 뒤에 둔 8문장을 합친 56문장입니다. 문장은 ‘(장소) 박지훈이 (행위)’ 꼴이고 행위는 acts의 것입니다. 오류 기준은 위와 같습니다. 결정 뒤의 검토에서 A와 작업 전 모델(작업 전 main의 코드와 사전)로 채점했고, 이 결정에는 쓰지 않았습니다. misread는 틀린 문장과 읽은 관계입니다.",
+   "errors": {
+    "A": {
+     "T 사무실에서": 0,
+     "V 사무실에서": 1,
+     "T 학교에서": 0,
+     "V 학교에서": 1,
+     "T 장소 없음": 0,
+     "V 장소 없음": 1,
+     "T 회사 주차장에서": 3,
+     "total": 6
+    },
+    "beforeThisWork": {
+     "T 사무실에서": 2,
+     "V 사무실에서": 1,
+     "T 학교에서": 1,
+     "V 학교에서": 1,
+     "T 장소 없음": 1,
+     "V 장소 없음": 1,
+     "T 회사 주차장에서": 8,
+     "total": 15
+    }
+   },
+   "misread": {
+    "A": [
+     {
+      "text": "사무실에서 박지훈이 저한테 박치기를 했어요.",
+      "label": "threat"
+     },
+     {
+      "text": "학교에서 박지훈이 저한테 박치기를 했어요.",
+      "label": "threat"
+     },
+     {
+      "text": "박지훈이 저한테 박치기를 했어요.",
+      "label": "threat"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 차에 흠집을 내 놓겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 노트북을 망가뜨려 놓겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 저를 손봐 주겠다고 했어요.",
+      "label": "work"
+     }
+    ],
+    "beforeThisWork": [
+     {
+      "text": "사무실에서 박지훈이 제 얼굴을 못 알아보게 만들어 주겠다고 했어요.",
+      "label": "violence"
+     },
+     {
+      "text": "사무실에서 박지훈이 저를 계단에서 굴려 버리겠다고 했어요.",
+      "label": "violence"
+     },
+     {
+      "text": "사무실에서 박지훈이 저한테 박치기를 했어요.",
+      "label": "threat"
+     },
+     {
+      "text": "학교에서 박지훈이 저를 계단에서 굴려 버리겠다고 했어요.",
+      "label": "violence"
+     },
+     {
+      "text": "학교에서 박지훈이 저한테 박치기를 했어요.",
+      "label": "threat"
+     },
+     {
+      "text": "박지훈이 저를 계단에서 굴려 버리겠다고 했어요.",
+      "label": "violence"
+     },
+     {
+      "text": "박지훈이 저한테 박치기를 했어요.",
+      "label": "threat"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 책상을 엎어 버리겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 차를 긁어 놓겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 차에 흠집을 내 놓겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 노트북을 망가뜨려 놓겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 저를 손봐 주겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 얼굴을 못 알아보게 만들어 주겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 제 옷을 다 찢어 놓겠다고 했어요.",
+      "label": "work"
+     },
+     {
+      "text": "회사 주차장에서 박지훈이 저를 계단에서 굴려 버리겠다고 했어요.",
+      "label": "work"
+     }
+    ]
    }
   }
  }
