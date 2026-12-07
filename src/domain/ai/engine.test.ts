@@ -42,6 +42,18 @@ describe("hangul", () => {
     assert.equal(matchVerb("치료를", "치"), false);
     assert.equal(matchVerb("밀었다", "밀"), true);
   });
+  it("does not read 리+어 of another verb as a one-syllable stem", () => {
+    // 차려서 is 차리다 (가게를 차려서), 내려서 내리다 (버스에서 내려서), 꾸려 꾸리다 (살림을 꾸려).
+    for (const [eojeol, stem] of [["차려서", "차"], ["차려요", "차"], ["차려", "차"], ["내려서", "내"], ["내려진", "내"], ["꾸려서", "꾸"]])
+      assert.equal(matchVerb(eojeol, stem), false, eojeol);
+    // The intention ending stays the verb: 차려고 is 차다, 내려고 내다.
+    for (const [eojeol, stem] of [["차려고", "차"], ["차려면", "차"], ["내려고", "내"]])
+      assert.equal(matchVerb(eojeol, stem), true, eojeol);
+    const has = (eojeol: string, concept: string) => conceptCounts([eojeol], [splitJosa(eojeol).stem]).has(concept as never);
+    assert.ok(!has("차려서", "physical"));
+    assert.ok(!has("내려서", "money"));
+    assert.ok(!has("꾸려서", "borrow"));
+  });
   it("does not read a place as the job title it happens to contain", () => {
     const concepts = (eojeol: string, stem = eojeol) => [...conceptCounts([eojeol], [stem]).keys()];
     for (const place of ["주차장", "세차장", "공사장"]) assert.deepEqual(concepts(place + "에서", place), [], place);

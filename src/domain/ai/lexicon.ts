@@ -209,6 +209,9 @@ export function matchVerb(eojeol: string, stem: string) {
   const stemJamo = decompose(stem);
   // A fused adnominal (찬, 칠) or a bare stem is as likely a noun as a verb.
   if (!jamo || !stemJamo || jamo.final !== stemJamo.final) return false;
+  // After an open stem, 려 is this verb only as the intention ending (차려고, 차려면). Otherwise it is
+  // 리+어 of another verb: 차려서 is 차리다 (to set up), 내려서 내리다 (to get off), 꾸려 꾸리다 (to run).
+  if (stemJamo.final === "" && /^려(?![고면는다던니나])/.test(rest)) return false;
   if (SAFE_SHORT_TAILS.test(rest)) return true;
   return stemJamo.final !== "" && CLOSED_SHORT_TAILS.test(rest);
 }

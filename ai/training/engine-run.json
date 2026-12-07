@@ -414,7 +414,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 5.99
+      "seconds": 5.24
     },
     {
       "name": "relation",
@@ -898,7 +898,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 10.55
+      "seconds": 9.4
     },
     {
       "name": "intent",
@@ -1139,7 +1139,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.92
+      "seconds": 0.74
     },
     {
       "name": "reply",
@@ -1495,7 +1495,7 @@
           "trainAccuracy": 0.9898
         }
       ],
-      "seconds": 1.54,
+      "seconds": 1.23,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",
