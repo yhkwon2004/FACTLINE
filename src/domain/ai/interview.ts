@@ -21,7 +21,7 @@ import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
-import { FIRST_PERSON, LOCATION_SUFFIX } from "./lexicon";
+import { ENDS_IN_PLACE, FIRST_PERSON, LOCATION_SUFFIX } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import type { Act } from "./nn/utterances";
 
@@ -214,6 +214,25 @@ export function detectIntent(message: string, vector?: ArrayLike<number> | null)
   return top && (INTENTS as readonly string[]).includes(top) ? top : "진술";
 }
 
+/** Someone other than the speaker is said to have done something. */
+const tellsOfSomeone = (analysis: Inspection) =>
+  !!analysis.relations?.some((relation) => relation.actorKind === "person" && !FIRST_PERSON.has(relation.actor));
+
+/** A yes or a no said outright; what follows it explains the answer. */
+const OPENS_WITH_ANSWER = /^(?:네네?|넵|예|응|아니요?|아뇨|ㅇㅇ|ㄴㄴ)(?=[\s,.!~]|$)/;
+
+/**
+ * "도하는 사과도 안 했어요", "루아는 못 봤다고 했어요", "서연이가 나중에 사과했어요": what someone else did is a
+ * statement of its own, though its ending sounds like "there is none" or "later" to a question about material.
+ * A plain yes, an answer that opens with yes or no, and one that names the material it speaks of ("친구가 찍은
+ * 영상이 있어요") stay answers.
+ */
+function ownStatement(message: string, act: ReplyAct, analysis: Inspection) {
+  if (act === "other" || act === "affirm" || OPENS_WITH_ANSWER.test(message)) return false;
+  if (act === "have" && MATERIAL_CUE.test(message)) return false;
+  return tellsOfSomeone(analysis);
+}
+
 /** Topics the scene has not covered yet, in the order they are worth asking. */
 export function followUpOptions(analysis: Inspection, covered: Iterable<string>, message: string) {
   const asked = new Set(covered);
@@ -289,8 +308,11 @@ function contextDocuments(input: InterviewInput): AnswerDocument[] {
   return [...documents, ...(input.documents ?? [])];
 }
 
-/** What a short answer to "when / where / how do you know" puts on the record. */
-export function readDetail(topic: string, message: string, referenceDate: string) {
+/**
+ * What a short answer to "when / where / how do you know" puts on the record. `told` says the answer is a sentence
+ * in which someone else does something.
+ */
+export function readDetail(topic: string, message: string, referenceDate: string, told = false) {
   const text = message.trim();
   if (topic === "시점") {
     const parsed = parseDate(text, referenceDate);
@@ -300,8 +322,10 @@ export function readDetail(topic: string, message: string, referenceDate: string
   if (topic === "장소") {
     const named = LOCATION_SUFFIX.exec(text)?.[1]?.trim();
     const bare = text.replace(/[.!~\s]+$/, "").replace(/(?:에서 있었던 일이에요|에서였어요|에서요?|이었어요|였어요|이에요|예요|이요|요|입니다)$/, "").trim();
-    // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word.
-    const location = bare.length >= 2 && bare.length <= 24 && bare.split(/\s+/).length <= 3 ? bare : (named ?? null);
+    // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word. So is a
+    // sentence about what someone did ("민수가 웃었어요"), unless it ends by naming a place ("민수가 다니는 학원이요").
+    const whole = bare.length >= 2 && bare.length <= 24 && bare.split(/\s+/).length <= 3 && (!told || ENDS_IN_PLACE.test(bare));
+    const location = whole ? bare : (named ?? null);
     return location ? { location, label: location } : null;
   }
   if (topic === "알게 된 경위") {
@@ -386,7 +410,10 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const short = message.length <= 40;
     const statement = { turnId: pending.turnId, text: pending.text };
     const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
-    const act = replyAct(message, input.vectors?.get(message.trim()));
+    const read = replyAct(message, input.vectors?.get(message.trim()));
+    const said = inspect(message);
+    // A sentence about what someone else did is not an answer; it starts its own record below.
+    const act: ReplyAct = ownStatement(message, read, said) ? "other" : read;
     if (pending.type === "record" && act !== "other") {
       if (act === "have" || act === "lack") {
         // An answer about material does not say whether to file the statement.
@@ -453,13 +480,13 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
     if (pending.type === "detail" && !/[?？]/.test(message)) {
       // A new statement is not an answer; it starts its own record below.
-      const answersOnly = (short || !inspect(message).relations?.length) && !aside(message);
+      const answersOnly = (short || !said.relations?.length) && !aside(message);
       if (DECLINE.test(message) || (short && !aside(message) && ["unsure", "deny", "defer"].includes(act))) {
         flow.say("PAUSE");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next, model: "상담 진행 안내" });
       }
-      const detail = answersOnly ? readDetail(pending.topic, message, input.referenceDate) : null;
+      const detail = answersOnly ? readDetail(pending.topic, message, input.referenceDate, tellsOfSomeone(said)) : null;
       if (detail) {
         const { label, ...patch } = detail;
         flow.say(pending.topic === "시점" ? "DETAIL_WHEN" : pending.topic === "장소" ? "DETAIL_WHERE" : "DETAIL_SOURCE", { D: label });
@@ -467,7 +494,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "detail", turnId: pending.turnId, ...patch } });
       }
       // An answer that cannot be put on the record is not thrown away or guessed at.
-      if (answersOnly && !inspect(message).relations?.length) {
+      if (answersOnly && !said.relations?.length) {
         flow.say("DETAIL_KEPT");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next });

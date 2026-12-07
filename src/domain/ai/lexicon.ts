@@ -292,5 +292,12 @@ const STOP_SOURCE =
   "천원 만원 억원 원 개 명 번째 시 분 초 년 월 주 달";
 export const STOP_WORDS = new Set(STOP_SOURCE.split(/\s+/).filter(Boolean));
 
-export const LOCATION_SUFFIX =
-  /([가-힣A-Za-z0-9]{0,12}(?:교실|복도|운동장|급식실|화장실|체육관|도서관|단체방|단톡방|대화방|채팅방|회사|사무실|회의실|카페|식당|집|학교|학원|공원|병원|가게|매장|편의점|주차장|지하철역|버스정류장|역|골목|현관|엘리베이터|계단|옥상|기숙사|숙소|차 안|차안|온라인|게시판))(?:에서|에서는|에서도|으로|에)(?:요|였어요|이었어요)?(?=[\s,.!?]|$)/;
+/** Words a place is named with. */
+const PLACE_WORDS =
+  "교실|복도|운동장|급식실|화장실|체육관|도서관|단체방|단톡방|대화방|채팅방|회사|사무실|회의실|카페|식당|집|학교|학원|공원|병원" +
+  "|가게|매장|편의점|주차장|지하철역|버스정류장|역|골목|현관|엘리베이터|계단|옥상|기숙사|숙소|차 안|차안|온라인|게시판";
+export const LOCATION_SUFFIX = new RegExp(
+  "([가-힣A-Za-z0-9]{0,12}(?:" + PLACE_WORDS + "))(?:에서|에서는|에서도|으로|에)(?:요|였어요|이었어요)?(?=[\\s,.!?]|$)",
+);
+/** "민수가 다니는 학원", "3층 복도": the phrase ends by naming a place. */
+export const ENDS_IN_PLACE = new RegExp("(?:" + PLACE_WORDS + ")$");

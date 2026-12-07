@@ -362,6 +362,38 @@ describe("record-keeping conversation", () => {
     assert.equal(next.ask?.type, "record");
     assert.notEqual(next.ask?.turnId, "s1");
   });
+  it("takes what someone else did as a new statement, not as the answer to an open question", async () => {
+    const text = "김도하가 제 가방을 던졌어요.";
+    const evidence: Pending = { type: "evidence", turnId: "s1", text };
+    // The endings sound like "there is none", "later" and "there is"; the sentences say what a person did.
+    for (const message of ["도하는 사과도 안 했어요.", "서연이는 사과도 안 했어요.", "루아는 못 봤다고 했어요.", "서연이가 나중에 사과했어요.", "채율이가 옆에 있어요."]) {
+      const reply = await turn(message, evidence, { knownNames: ["김도하"] });
+      assert.equal(reply.ask?.type, "record", message);
+      assert.notEqual(reply.ask?.turnId, "s1", message);
+      assert.equal(reply.action, undefined, message);
+      assert.ok(reply.answer.includes(message.replace(/\.$/, "")), message);
+    }
+    // Answers stay answers: what the speaker has or lacks, a no said outright, and material that is named.
+    for (const message of ["지금은 없어요", "아니요 없어요", "제가 지웠어요", "못 찾았어요", "아니요, 박지훈이 가져갔어요."])
+      assert.deepEqual((await turn(message, evidence)).action, { type: "text-only", turnId: "s1" }, message);
+    for (const message of ["친구가 찍은 영상이 있어요", "서연이가 자료를 갖고 있어요."])
+      assert.deepEqual((await turn(message, evidence)).action, { type: "attach", turnId: "s1" }, message);
+    const later = await turn("나중에 할게요", evidence);
+    assert.deepEqual([later.ask?.type, later.action], ["detail", undefined]);
+
+    // While the place is asked, such a sentence is not written onto the record as the place.
+    const place: Pending = { type: "detail", topic: "장소", turnId: "s1", text };
+    for (const message of ["채율이가 웃었어요.", "도하는 나중에 사과했어요.", "김민수가 범인이에요"]) {
+      const reply = await turn(message, place, { knownNames: ["김도하"] });
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.ask?.type, "record", message);
+    }
+    // The place it names is still read, and so is a place described by who goes there.
+    assert.deepEqual((await turn("학교에서 김민수가 그랬어요", place)).action, { type: "detail", turnId: "s1", location: "학교" });
+    assert.deepEqual((await turn("김민수가 다니는 학원이요", place)).action, { type: "detail", turnId: "s1", location: "김민수가 다니는 학원" });
+    assert.deepEqual((await turn("제가 다니는 학원이요", place)).action, { type: "detail", turnId: "s1", location: "제가 다니는 학원" });
+    assert.equal(readDetail("장소", "민수가 웃었어요", DATE, true), null);
+  });
   it("greets, explains and waits without inventing a record", async () => {
     for (const message of ["안녕하세요", "어떻게 쓰는지 알려 주세요", "어제 있었던 일을 적어 볼게요", "힘들었어요"]) {
       const reply = await turn(message);
