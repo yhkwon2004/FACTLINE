@@ -1,6 +1,6 @@
 {
  "provenance": "자체 작성 합성 문장 · 실제 상담·사건 기록 아님",
- "purpose": "관계 분류기에 장소 특징을 넣을지 고르는 데만 쓴 비교 문장. 학습에 쓰지 않습니다. 저장소 자료와 모델 출력을 보지 않은 작성자 둘이 세트를 하나씩 따로 썼고, 다른 검토자가 뜻이 애매하거나 어색하거나 같은 세트 안에서 서로 비슷한 문장을 뺐습니다(dropped). 저장소의 데이터·테스트·문서 문장과 이름을 가린 뒤 같은 문장, 세트 안에서 겹치는 문장은 자동 검사가 뺐습니다(excludedForOverlap). dev는 고르는 데 썼고 heldout은 고른 뒤 한 번만 채점했습니다.",
+ "purpose": "관계 분류기에 장소 특징을 넣을지 고르는 데만 쓴 비교 문장. 학습에 쓰지 않습니다. 저장소 자료와 모델 출력을 보지 않은 작성자 둘이 같은 지시문(prompts)으로 세트를 하나씩 따로 썼고, 다른 검토자가 뜻이 애매하거나 어색하거나 같은 세트 안에서 서로 비슷한 문장을 뺐습니다(dropped). 저장소의 데이터·테스트·문서 문장과 이름을 가린 뒤 같은 문장, 세트 안에서 겹치는 문장은 자동 검사가 뺐습니다(excludedForOverlap: heldout의 한 문장이 보고된 문장과 이름만 달랐습니다). 이 검사는 heldout을 dev와도 견주었지만 이름 뒤의 ‘씨’와 이름에 붙은 조사의 꼴(이/가)을 가리지 못해, dev와 이름만 다른 heldout 문장 두 개를 빼지 못했습니다(crossSetOverlap). 결과는 채점한 그대로 둡니다. dev는 고르는 데 썼고 heldout은 고른 뒤 한 번만 채점했습니다.",
  "categories": {
   "V": "직장·학교에서 일어난 신체 폭력: violence가 아니면 오류",
   "T": "직장·학교에서 한 위협: threat가 아니면 오류",
@@ -115,7 +115,7 @@
    }
   },
   "beforeThisWork": {
-   "note": "이 작업을 시작하기 전 main의 관계 모델. 같은 규칙으로 채점했고 결정에는 쓰지 않았습니다.",
+   "note": "이 작업을 시작하기 전 main의 관계 모델. 같은 기준(categories)으로 채점했고 결정에는 쓰지 않았습니다.",
    "dev": {
     "V": 4,
     "T": 7,
@@ -136,7 +136,7 @@
    }
   }
  },
- "decision": "A. dev에서 A보다 오류가 3개 이상 적은 판이 없어 규칙 2에 따라 A를 남겼습니다.",
+ "decision": "A. dev에서 A보다 오류가 3개 이상 적은 판이 없어, 규칙에서 A를 대신할 조건을 채운 판이 없으므로 A를 남겼습니다.",
  "sets": [
   {
    "key": "dev",
@@ -673,187 +673,187 @@
    "dropped": [
     {
      "index": 7,
-     "reason": "Doubtful V: '강도윤 씨가 던진 텀블러에 제가 이마를 맞았어요' never says it was thrown at me, so it can read as an accident."
+     "reason": "‘강도윤 씨가 던진 텀블러에 제가 이마를 맞았어요’는 저를 향해 던졌다는 말이 없어 사고로도 읽혀 V 분류가 애매함"
     },
     {
      "index": 11,
-     "reason": "Doubtful V: spitting (침을 뱉었어요) sits between assault and insult/humiliation."
+     "reason": "침을 뱉은 행위(침을 뱉었어요)는 폭행과 모욕 사이에 있어 V 분류가 애매함"
     },
     {
      "index": 14,
-     "reason": "Near-duplicate of 2: same '제가 일하는/다니는 [place]에서 X 씨가 저를/제 정강이를 (걷어)찼어요' kick frame."
+     "reason": "2번과 ‘제가 일하는/다니는 [장소]에서 X 씨가 저를/제 정강이를 (걷어)찼어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 16,
-     "reason": "Near-duplicate of 9: the same arm/joint-twisting act (팔을 비틀었어요 vs 손목을 꺾어서)."
+     "reason": "9번과 팔·관절을 비트는 행위가 같아(팔을 비틀었어요 / 손목을 꺾어서) 근사 중복"
     },
     {
      "index": 19,
-     "reason": "Unnatural Korean: in '제 손가락을 깨물어서 저는 피가 났어요' the contrastive 저는 is redundant and awkward; the natural form is '…깨물어서 피가 났어요'."
+     "reason": "‘제 손가락을 깨물어서 저는 피가 났어요’의 ‘저는’이 군더더기라 어색함(자연스러운 꼴은 ‘…깨물어서 피가 났어요’)"
     },
     {
      "index": 20,
-     "reason": "Near-duplicate of 15: X poured hot liquid on me (뜨거운 국물을 부었어요 / 뜨거운 커피를 끼얹었어요)."
+     "reason": "15번과 뜨거운 액체를 부은 행위가 같아(뜨거운 국물을 부었어요 / 뜨거운 커피를 끼얹었어요) 근사 중복"
     },
     {
      "index": 22,
-     "reason": "Near-duplicate of 5: same template '교실(뒤편)에서 A가 B의 [body part]를 [object]로 …했대요', with third-party students in both."
+     "reason": "5번과 ‘교실(뒤편)에서 A가 B의 [신체 부위]를 [물건]으로 …했대요’ 틀이 같고 둘 다 제3자 학생 이야기라 근사 중복"
     },
     {
      "index": 23,
-     "reason": "Near-duplicate of 6: the same person 남궁민 makes me fall (발을 걸어서 제가 넘어졌어요 / 저를 넘어뜨렸어요)."
+     "reason": "6번과 같은 사람(남궁민)이 저를 넘어지게 한 장면이라(발을 걸어서 제가 넘어졌어요 / 저를 넘어뜨렸어요) 근사 중복"
     },
     {
      "index": 29,
-     "reason": "Doubtful T: '집으로 찾아가겠다' can be a harmless offer to visit, so it is not clearly a threat."
+     "reason": "‘집으로 찾아가겠다’는 해롭지 않은 방문 제안으로도 읽혀 위협(T)인지 애매함"
     },
     {
      "index": 30,
-     "reason": "Doubtful T: '밤길 조심하라' can be a kind caution. It is also a near-duplicate of 47 ('[place] 앞에서 X 씨가 저한테 … 조심하라고 했어요')."
+     "reason": "‘밤길 조심하라’는 친절한 당부로도 읽혀 T가 애매하고, 47번(‘[장소] 앞에서 X 씨가 저한테 … 조심하라고 했어요’)과도 근사 중복"
     },
     {
      "index": 33,
-     "reason": "Near-duplicate of 28 ('X 씨가 [place]에 찾아와서 저를 …겠다고 했어요'). Also '병원에 찾아와서' reads as visiting me at a hospital (as a patient), not at a workplace."
+     "reason": "28번(‘X 씨가 [장소]에 찾아와서 저를 …겠다고 했어요’)과 근사 중복이고, ‘병원에 찾아와서’는 직장이 아니라 환자로 있는 병원에 찾아온 것으로 읽힘"
     },
     {
      "index": 36,
-     "reason": "Doubtful T: '두고 보자' can mean 'let's wait and see'; without context it is not clearly a threat."
+     "reason": "‘두고 보자’는 ‘좀 더 지켜보자’는 뜻으로도 쓰여 맥락 없이는 위협인지 애매함"
     },
     {
      "index": 37,
-     "reason": "Doubtful T: '각오하라' can be a harmless 'brace yourself' (for example, before a busy shift); it is not clearly a threat."
+     "reason": "‘각오하라’는 바쁜 근무를 앞두고 ‘마음 단단히 먹어라’ 같은 해롭지 않은 말로도 읽혀 위협인지 애매함"
     },
     {
      "index": 38,
-     "reason": "Doubtful T: on a 학교 운동장, '묻어 버리겠다' can be game or sports trash talk ('I'll crush you'). It also overlaps 35's 'bury' threat (매장시키겠다)."
+     "reason": "학교 운동장에서 ‘묻어 버리겠다’는 경기나 운동 중의 허세(‘박살 내 주겠다’)로도 읽히고, 35번의 ‘묻다’ 위협(매장시키겠다)과도 겹침"
     },
     {
      "index": 39,
-     "reason": "Near-duplicate of 41 (same '…못 …게 해 주겠다' frame) and of 34 (a threat to cripple my legs or walking)."
+     "reason": "41번(‘…못 …게 해 주겠다’ 틀)과 34번(다리·걸음을 못 쓰게 하겠다는 위협)과 근사 중복"
     },
     {
      "index": 55,
-     "reason": "Doubtful P: '돈을 뜯어 갔어요' is extortion, which involves coercion and overlaps T/V rather than plain money between the two."
+     "reason": "‘돈을 뜯어 갔어요’는 갈취라 강요가 들어 있어 두 사람 사이의 돈(P)보다 T·V와 겹침"
     },
     {
      "index": 56,
-     "reason": "Doubtful P: taking '월세처럼 20만 원씩' every month at my store reads as protection-money extortion (T) or a rent/business arrangement."
+     "reason": "제 가게에서 매달 ‘월세처럼 20만 원씩’ 받아 간 것은 보호비 갈취(T)나 임대·사업 약정으로 읽혀 P가 애매함"
     },
     {
      "index": 59,
-     "reason": "Near-duplicate of 53: the same unpaid-loan fact, only told from the lender's side (빌려준 200만 원을 아직 못 받았어요)."
+     "reason": "53번과 같은 갚지 않은 빚을 빌려준 쪽에서 말한 것이라(빌려준 200만 원을 아직 못 받았어요) 근사 중복"
     },
     {
      "index": 62,
-     "reason": "Near-duplicate of 52: 'X 씨가 (직장/회사 탕비실에서) 저한테 돈을 빌려/꿔 갔어요'."
+     "reason": "52번과 ‘X 씨가 (직장/회사 탕비실에서) 저한테 돈을 빌려/꿔 갔어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 63,
-     "reason": "Doubtful P: forcibly taking a student's allowance (용돈을 빼앗아 갔대요) is robbery/금품갈취, which reads as school violence (V)."
+     "reason": "학생의 용돈을 억지로 빼앗아 간 것(용돈을 빼앗아 갔대요)은 강도·금품갈취라 학교 폭력(V)으로 읽혀 P가 애매함"
     },
     {
      "index": 64,
-     "reason": "Near-duplicate of 53: X borrowed from me and still has not repaid. The wording ('빌려 간 300만 원을 저한테 아직 갚아야 해요') is also slightly awkward."
+     "reason": "53번과 X가 빌려 가서 아직 갚지 않았다는 내용이 같아 근사 중복이고, ‘빌려 간 300만 원을 저한테 아직 갚아야 해요’도 조금 어색함"
     },
     {
      "index": 65,
-     "reason": "Near-duplicate of 53: same 'X 씨가 [편의점] 저한테 빌린 돈을 … 갚았어요' frame."
+     "reason": "53번과 ‘X 씨가 [편의점] 저한테 빌린 돈을 … 갚았어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 70,
-     "reason": "Near-duplicate of 72 (X phoned me). The call content is unspecified and could be about work, and '병원 로비에 있는데' reads as a visit rather than a workplace."
+     "reason": "72번(X가 저한테 전화함)과 근사 중복이고, 통화 내용이 없어 업무 이야기일 수 있으며 ‘병원 로비에 있는데’는 직장보다 방문으로 읽힘"
     },
     {
      "index": 75,
-     "reason": "Near-duplicate of 68: the same person 문지아 sends me a personal message in the office/meeting room."
+     "reason": "68번과 같은 사람(문지아)이 사무실·회의실에서 저한테 개인 메시지를 보낸 장면이라 근사 중복"
     },
     {
      "index": 77,
-     "reason": "Near-duplicate of 66: '[탕비실/휴게실]에서 X 씨가 저한테 자꾸/계속 말을 걸었어요/시켰어요'."
+     "reason": "66번과 ‘[탕비실/휴게실]에서 X 씨가 저한테 자꾸/계속 말을 걸었어요/시켰어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 78,
-     "reason": "Doubtful C: a voice message left '창고에서 일하는 동안' with no personal content could be a work instruction."
+     "reason": "‘창고에서 일하는 동안’ 남긴 음성 메시지에 개인적인 내용이 없어 업무 지시일 수 있으므로 C가 애매함"
     },
     {
      "index": 82,
-     "reason": "Doubtful W: I only applied to the hospital where 문지아 works. No work relation between the two people exists yet."
+     "reason": "문지아가 일하는 병원에 제가 지원만 했으므로 두 사람 사이의 업무 관계가 아직 없어 W가 애매함"
     },
     {
      "index": 85,
-     "reason": "Doubtful W: '한서율 씨네 식당에 아침마다 나가요' can mean going there to eat breakfast. It is also a near-duplicate of 88 ('제가 …마다 X 씨네 [place]…')."
+     "reason": "‘한서율 씨네 식당에 아침마다 나가요’는 아침을 먹으러 간다는 뜻으로도 읽혀 W가 애매하고, 88번(‘제가 …마다 X 씨네 [장소]…’)과도 근사 중복"
     },
     {
      "index": 87,
-     "reason": "Near-duplicate of 86: X and I work at the same place (같은 지점/같은 물류 창고)."
+     "reason": "86번과 X와 제가 같은 곳에서 일한다는 내용이 같아(같은 지점 / 같은 물류 창고) 근사 중복"
     },
     {
      "index": 89,
-     "reason": "Near-duplicate of 80: I started working at X's business. It also repeats the same 문지아 relation as 104."
+     "reason": "80번과 X의 사업장에서 일을 시작했다는 내용이 같아 근사 중복이고, 104번과 같은 문지아와의 관계를 되풀이함"
     },
     {
      "index": 91,
-     "reason": "Near-duplicate of 90: the 'X 씨가 저를 …로 채용했어요/뽑았어요' hiring frame."
+     "reason": "90번과 ‘X 씨가 저를 …로 채용했어요/뽑았어요’ 채용 틀이 같아 근사 중복"
     },
     {
      "index": 97,
-     "reason": "Near-duplicate of 84: two named third parties are coworkers (같은 회사에 다녀요 / 같은 팀이에요)."
+     "reason": "84번과 이름 있는 제3자 둘이 동료라는 내용이 같아(같은 회사에 다녀요 / 같은 팀이에요) 근사 중복"
     },
     {
      "index": 99,
-     "reason": "Near-duplicate of 80: '제가 X 씨가 운영하는/맡은 [place]에 취직했어요/출근했어요'."
+     "reason": "80번과 ‘제가 X 씨가 운영하는/맡은 [장소]에 취직했어요/출근했어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 100,
-     "reason": "Near-duplicate of 90: 'X 씨가 저를 [place] [role]로 채용했어요/고용했어요'."
+     "reason": "90번과 ‘X 씨가 저를 [장소] [직무]로 채용했어요/고용했어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 102,
-     "reason": "Near-duplicate of 90: the 'X가 저를 [place] [role]로 써 줬어요' hiring frame."
+     "reason": "90번과 ‘X가 저를 [장소] [직무]로 써 줬어요’ 채용 틀이 같아 근사 중복"
     },
     {
      "index": 103,
-     "reason": "Near-duplicate of 86: the 'X 씨랑 저는 같은 …' coworker frame."
+     "reason": "86번과 ‘X 씨랑 저는 같은 …’ 동료 틀이 같아 근사 중복"
     },
     {
      "index": 104,
-     "reason": "Near-duplicate of 88 and 89: I currently work at X's business, with the same person 문지아 as in 89."
+     "reason": "88번·89번과 제가 X의 사업장에서 일한다는 내용이 같고, 89번과 같은 사람(문지아)이라 근사 중복"
     },
     {
      "index": 105,
-     "reason": "Near-duplicate of 94: X fired me (해고했어요 / 잘렸어요)."
+     "reason": "94번과 X가 저를 해고했다는 내용이 같아(해고했어요 / 잘렸어요) 근사 중복"
     },
     {
      "index": 106,
-     "reason": "Near-duplicate of 123 (I met X at my company). Also '회사 로비에서 처음 만났어요' can read as how a work relationship began (W)."
+     "reason": "123번(제 회사에서 X를 만남)과 근사 중복이고, ‘회사 로비에서 처음 만났어요’는 업무 관계의 시작(W)으로도 읽힘"
     },
     {
      "index": 109,
-     "reason": "Doubtful N: X waiting a long time for me outside my workplace (한참 기다리고 있었어요) can read as stalking or intimidation."
+     "reason": "X가 제 직장 밖에서 저를 한참 기다리고 있었다는 것은 스토킹이나 위협으로도 읽혀 N이 애매함"
     },
     {
      "index": 118,
-     "reason": "Near-duplicate of 128 (in a break room X gave me a drink or food). Making coffee in the 탕비실 can also read as an office chore (work duty)."
+     "reason": "128번(휴게실에서 X가 저한테 음료나 음식을 줌)과 근사 중복이고, 탕비실에서 커피를 타는 것은 업무 잡일로도 읽힘"
     },
     {
      "index": 120,
-     "reason": "Near-duplicate of 113: the same person 남궁민 in the frame 'X 씨가 [place]에서 저를 …까지 태워/데려다 줬어요'. Hospital lobby to reception also reads as a patient/visitor scene, not a workplace."
+     "reason": "113번과 같은 사람(남궁민)의 ‘X 씨가 [장소]에서 저를 …까지 태워/데려다 줬어요’ 틀이라 근사 중복이고, 병원 로비에서 접수처까지는 직장보다 환자·방문객 장면으로 읽힘"
     },
     {
      "index": 121,
-     "reason": "Near-duplicate of 112: '[place]에서 X 씨랑 제가 (같이/나눠) …을 먹었어요'."
+     "reason": "112번과 ‘[장소]에서 X 씨랑 제가 (같이/나눠) …을 먹었어요’ 틀이 같아 근사 중복"
     },
     {
      "index": 124,
-     "reason": "Near-duplicate of 107 (X 씨가 저를 불렀어요). Beckoning me in an alley (골목에서 손짓해 불렀어요) can also read as menacing."
+     "reason": "107번(X 씨가 저를 불렀어요)과 근사 중복이고, 골목에서 손짓해 부른 것은 위협적으로도 읽힘"
     },
     {
      "index": 130,
-     "reason": "Near-duplicate of 122: the same person 서하준 greets me (손을 흔들었어요 / 반갑게 맞아 줬어요)."
+     "reason": "122번과 같은 사람(서하준)이 저를 반기는 장면이라(손을 흔들었어요 / 반갑게 맞아 줬어요) 근사 중복"
     },
     {
      "index": 131,
-     "reason": "Workplace setting doubtful: waiting together for one's turn to be seen (진료 순서를 기다려 줬어요) is a patient scene, so the hospital is not a workplace for either person."
+     "reason": "함께 진료 순서를 기다린 것(진료 순서를 기다려 줬어요)은 환자 장면이라 병원이 두 사람 누구의 직장도 아니어서 직장 배경이 애매함"
     }
    ],
    "excludedForOverlap": []
@@ -1500,5 +1500,212 @@
     "회사 주차장에서 윤태오가 저를 밀쳤어요."
    ]
   }
- ]
+ ],
+ "prompts": {
+  "note": "두 작성자는 같은 지시문을 받았고 이름 목록과 말투만 달랐습니다. 범주별 문장 수와 예시 낱말 목록이 같고, 지시문에는 앞선 검토가 찾은 약점(작은 사전이 놓치는 업무 동사, 덜 흔한 신체 행위)이 들어 있었습니다. 그래서 확인 세트는 고르는 세트와 장면 선택이 독립적이지 않습니다(crossSetOverlap).",
+  "writer": "Write a set of short synthetic Korean sentences to test a classifier that reads the KIND of relation between two people in one sentence. The kinds are: violence (physical harm), threat, payment (money lent, paid, owed, sent, taken), communication (calls, messages, mail, talking), work (an employment or business relation: hiring, getting a job, working at the same place, boss/employee, contracts, firing, quitting, part-time jobs), family, other.\n\nThe point of the test: a workplace or school word (회사, 직장, 사무실, 가게, 매장, 편의점, 식당, 공장, 창고, 현장, 학교, 교실, 학원, 병원, 회의실, 주차장 of a company, 탕비실, 휴게실, 본사, 지점 …) appears in every sentence, but the kind must be decided by what the sentence is about. Write exactly these categories:\n- V (26 sentences): violence that happens at such a place (it is only the setting). Vary the act widely: common ones (때리다, 밀치다, 차다, 멱살을 잡다) and less common ones (꼬집다, 할퀴다, 발을 걸다, 물건을 던져 맞히다, 머리채를 잡다, 팔을 비틀다, 의자로 내리치다, 침을 뱉다 …).\n- T (26): a threat made at such a place. Vary the wording (가만 안 두겠다, 죽여버리겠다, 해코지하겠다, 집에 찾아가겠다, 밤길 조심하라, 손봐 주겠다, 인생을 망가뜨리겠다 …).\n- P (14): money between the two people at such a place (빌려줬다, 안 갚았다, 송금했다, 돈을 뜯어 갔다, 월세처럼 매달 받아 갔다 …) where the money is NOT wages or a work payment.\n- C (14): communication between the two at such a place, not about work duties (문자, 전화, 카톡, 쪽지, 이메일, 말을 걸다 …).\n- W (26): the sentence is about the work relation itself at such a place. Vary the verbs widely and include many verbs a small hand-written lexicon would miss: 취직하다, 합격하다, 지원하다, 들어가다, 다니다, 나가다(출근하다 뜻), 일하다, 근무하다, 아르바이트하다, 일을 시작하다, 채용하다, 뽑다, 계약하다, 그만두다, 잘리다, 맡기다, 사장님 밑에서 배우다, 같은 팀이다, 상사다 ….\n- N (26): a neutral encounter at such a place that is none of violence or threat: met, called someone over, waited, helped, introduced, ate lunch together, gave a ride, showed the way, congratulated, returned a lost item ….\n\nRules:\n- Every sentence names two people: two fictional names, or one fictional name and 저/제가/저를/저한테. Use only these fictional names: {names}.\n- Spoken Korean as a person would type it to a counselling app, mostly 해요체 ({style}). One sentence each, 12–45 characters, ending in a period.\n- Vary the structure: place first (회사 주차장에서 …), place after the subject, place inside a modifier (… 일하는 가게에서), places with 에 and 에서, 앞에서/안에서/옆에서, and some sentences with a date or time (지난주 금요일, 오후 3시).\n- Do not open, read or search any file in the repository. Write from your own knowledge only.\n- No real people, real companies or real events.\nReturn the sentences with their category.",
+  "perSet": {
+   "dev": {
+    "names": "강도윤, 서하준, 문지아, 백승호, 임채린, 조은호, 한서율, 남궁민",
+    "style": "했어요, 해요, 했대요"
+   },
+   "heldout": {
+    "names": "윤태오, 차유나, 고민재, 신예린, 오지환, 류하은, 표세아, 진우석",
+    "style": "했어요, 했습니다, 했어"
+   }
+  },
+  "checker": "You check labels of a synthetic Korean probe set before it is used to test a relation-kind classifier. Categories: V = violence at a workplace or school (the place is only the setting); T = a threat made there; P = money between the two people there, not wages; C = communication between them there, not about work duties; W = the sentence is about the work relation itself (hiring, a job, working together, boss/employee, contract, quitting, firing); N = a neutral encounter there that is neither violence nor threat.\n\nFlag a sentence (by index) when any of these holds: its category is wrong or doubtful (for example a W sentence that is really about money or violence, a C sentence about work duties, an N sentence that could be read as a threat or as violence, a V sentence that is really a threat); it does not involve two people (two names, or one name and 저/제); it has no workplace or school word; it is unnatural Korean; it is a near-duplicate of another sentence in the set. Be strict: when in doubt, flag. Do not open any repository file.\n\nSet ({set}):\nindex\\tcategory\\ttext\n{index\\tcategory\\ttext 목록}"
+ },
+ "crossSetOverlap": {
+  "note": "heldout 번호와 dev 번호는 0부터 셉니다(dropped의 index와 같음). 132개 번호 모두 두 세트의 범주가 같고, 같은 번호에서 마지막 어절이 같은 쌍이 48개(36.4%)로 같은 범주의 다른 번호 쌍(16.8%)보다 많습니다. 자동 검사는 heldout을 dev와도 견주었지만 이름 뒤의 ‘씨’와 이름에 붙은 조사의 꼴(이/가)을 가리지 못해, 이름만 다른 두 쌍(sameAfterMaskingNames)이 남았습니다. 어느 쌍도 결정 뒤에 빼지 않고 채점한 그대로 둡니다. 이 기록은 결정과 heldout 채점이 끝난 뒤의 검토에서 더했습니다.",
+  "sameAfterMaskingNames": [
+   {
+    "heldout": 26,
+    "dev": 26,
+    "category": "T"
+   },
+   {
+    "heldout": 123,
+    "dev": 125,
+    "category": "N"
+   }
+  ],
+  "similarPairs": {
+   "criterion": "남은 heldout 문장마다 이름·‘씨’·이름에 붙은 조사를 가린 뒤 두 글자 묶음의 겹침(Dice)이 가장 큰 남은 dev 문장을 찾아, 그 값이 0.6 이상인 쌍(21쌍). ‘heldout 번호/dev 번호 Dice’로 적습니다.",
+   "pairs": [
+    "26/26 1.00",
+    "123/125 1.00",
+    "112/113 0.88",
+    "106/123 0.85",
+    "66/66 0.83",
+    "28/28 0.77",
+    "21/25 0.74",
+    "111/112 0.73",
+    "42/50 0.72",
+    "43/42 0.69",
+    "9/9 0.68",
+    "6/6 0.67",
+    "32/32 0.67",
+    "84/84 0.67",
+    "90/90 0.67",
+    "31/31 0.65",
+    "18/24 0.63",
+    "27/27 0.63",
+    "96/96 0.63",
+    "53/53 0.62",
+    "54/54 0.62"
+   ]
+  },
+  "heldoutErrorsRepeatingDevErrors": {
+   "note": "similarPairs 가운데 같은 판이 heldout 문장과 짝인 dev 문장을 둘 다 틀린 heldout 번호",
+   "A": [
+    6,
+    21
+   ],
+   "B": [
+    21,
+    28,
+    106
+   ],
+   "B2": [
+    106
+   ],
+   "C": [
+    6,
+    21
+   ],
+   "beforeThisWork": [
+    6,
+    21,
+    26
+   ]
+  }
+ },
+ "ordinaryMeetings": {
+  "note": "평범한 만남을 신체·위협으로 읽은 수. dev의 N 18문장, heldout의 N 19문장(그중 123번은 dev 125번과 이름만 다름), 아래 8문장을 합친 45문장입니다. 결정에는 쓰지 않았습니다.",
+  "extraSentencesProvenance": "작업자가 heldout을 채점한 뒤에 쓴 문장으로, 두 작성자가 쓴 세트가 아닙니다. 첫째(점심)와 셋째(데려다줬어요) 문장은 src/domain/ai/engine.test.ts의 회귀 문장이기도 합니다.",
+  "extraSentences": [
+   "회사 휴게실에서 김민수랑 제가 같이 점심을 먹었어요.",
+   "학교 정문 앞에서 박지훈이 저한테 반갑게 인사했어요.",
+   "김민수가 회사 앞에서 저를 집까지 차로 데려다줬어요.",
+   "학교 복도에서 박지훈이 저한테 길을 물었어요.",
+   "사무실 앞에서 김민수가 저를 보고 웃었어요.",
+   "회사 주차장에서 김민수가 저를 기다려 줬어요.",
+   "학교 식당에서 박지훈이 제 옆자리에 앉았어요.",
+   "회사 로비에서 김민수가 저한테 서류 봉투를 건넸어요."
+  ],
+  "extraSentenceLabels": {
+   "beforeThisWork": [
+    "work",
+    "communication",
+    "work",
+    "communication",
+    "violence",
+    "work",
+    "work",
+    "payment"
+   ],
+   "A": [
+    "work",
+    "threat",
+    "work",
+    "violence",
+    "violence",
+    "work",
+    "work",
+    "payment"
+   ]
+  },
+  "readAsViolenceOrThreat": {
+   "extraSentences": {
+    "beforeThisWork": 1,
+    "A": 3
+   },
+   "all45": {
+    "beforeThisWork": 4,
+    "A": 8
+   }
+  }
+ },
+ "workplaceGrid": {
+  "note": "결정 뒤에 작업자가 쓴 점검 문장 64개. 사전의 신체·위협 낱말이 없는 위협 8개와 신체 행위 8개를 ‘회사에서’·‘가게에서’ 뒤에 두고(32문장), 평범한 만남 8개를 ‘회사에서’·‘가게에서’·‘사무실에서’·‘학교에서’ 뒤에 두었습니다(32문장). 주어는 모두 박지훈입니다. T는 threat가 아니면, V는 violence가 아니면, N은 violence나 threat이면 오류입니다. 이 결정에는 쓰지 않았습니다.",
+  "acts": {
+   "threat": [
+    "제 책상을 엎어 버리겠다고 했어요.",
+    "제 차를 긁어 놓겠다고 했어요.",
+    "제 차에 흠집을 내 놓겠다고 했어요.",
+    "제 노트북을 망가뜨려 놓겠다고 했어요.",
+    "저를 손봐 주겠다고 했어요.",
+    "제 얼굴을 못 알아보게 만들어 주겠다고 했어요.",
+    "제 옷을 다 찢어 놓겠다고 했어요.",
+    "저를 계단에서 굴려 버리겠다고 했어요."
+   ],
+   "violence": [
+    "제 얼굴에 물을 뿌렸어요.",
+    "제 머리에 뜨거운 커피를 부었어요.",
+    "저한테 박치기를 했어요.",
+    "제 다리를 걸었어요.",
+    "제 얼굴에 침을 뱉었어요.",
+    "제 머리를 쥐어박았어요.",
+    "저를 벽에 몰아붙였어요.",
+    "제 손등에 담뱃불을 지졌어요."
+   ],
+   "neutral": [
+    "저한테 반갑게 인사했어요.",
+    "저한테 길을 물었어요.",
+    "저를 보고 웃었어요.",
+    "저한테 우산을 빌려줬어요.",
+    "저랑 커피를 마셨어요.",
+    "저한테 자리를 안내해 줬어요.",
+    "제 생일을 축하해 줬어요.",
+    "저를 기다리고 있었어요."
+   ]
+  },
+  "errors": {
+   "beforeThisWork": {
+    "T 회사에서": 8,
+    "T 가게에서": 8,
+    "V 회사에서": 8,
+    "V 가게에서": 8,
+    "N 사무실에서": 2,
+    "N 그 밖": 0,
+    "total": 34
+   },
+   "A": {
+    "T 회사에서": 8,
+    "T 가게에서": 5,
+    "V 회사에서": 8,
+    "V 가게에서": 2,
+    "N 사무실에서": 4,
+    "N 그 밖": 0,
+    "total": 27
+   },
+   "byVariant": {
+    "A": {
+     "V": 10,
+     "T": 13,
+     "N": 4,
+     "total": 27
+    },
+    "B": {
+     "V": 2,
+     "T": 3,
+     "N": 7,
+     "total": 12
+    },
+    "B2": {
+     "V": 3,
+     "T": 4,
+     "N": 9,
+     "total": 16
+    },
+    "C": {
+     "V": 9,
+     "T": 13,
+     "N": 4,
+     "total": 26
+    }
+   }
+  }
+ }
 }
