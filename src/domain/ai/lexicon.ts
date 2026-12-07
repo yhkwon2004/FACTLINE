@@ -206,6 +206,11 @@ export function knownVerbStem(eojeol: string) {
   return best;
 }
 
+/** The concepts one of whose verbs an eojeol is a conjugated form of: 때렸어요 → physical. Their nouns do not count. */
+export function verbConcepts(eojeol: string): Concept[] {
+  return COMPILED.filter((entry) => entry.verbs.some((verb) => matchVerb(eojeol, verb))).map((entry) => entry.concept);
+}
+
 /** True when an eojeol is a conjugated form of any verb the lexicon knows. */
 export const isKnownVerb = (eojeol: string) => knownVerbStem(eojeol) !== null;
 

@@ -1,0 +1,140 @@
+{
+ "sources": {
+  "open-korean-text": {
+   "archive": "https://repo1.maven.org/maven2/org/openkoreantext/open-korean-text/2.1.0/open-korean-text-2.1.0.jar",
+   "sha256": "568fd66e85b849a18f838a9ff88b5e1c6c29b210fa36eb3b61865a736c7b3fe6",
+   "license": "Apache-2.0"
+  },
+  "mecab-ko-dic": {
+   "archive": "https://files.pythonhosted.org/packages/db/86/b88d823b0c912bb8e86584d697d51c866df567bd328f9196efab7835b8ab/mecab-ko-dic-1.0.0.tar.gz",
+   "sha256": "3ba22858736e02e8a0e92f2a7f099528c733ae47701b29d12c75e982a85d1f11",
+   "file": "mecab-ko-dic-1.0.0/mecab_ko_dic/dicdir/sys.dic",
+   "license": "Apache-2.0",
+   "entries": 548295
+  }
+ },
+ "heldOutNames": 112,
+ "names": {
+  "total": 14637,
+  "sources": {
+   "engine name list": {
+    "listed": 496,
+    "added": 476
+   },
+   "open-korean-text given names": {
+    "listed": 201,
+    "added": 77
+   },
+   "given names of members of the National Assembly (open-korean-text)": {
+    "listed": 2627,
+    "added": 1791
+   },
+   "given names of singers (open-korean-text)": {
+    "listed": 349,
+    "added": 152
+   },
+   "names written for this model": {
+    "listed": 850,
+    "added": 424
+   },
+   "given names borne with two or more surnames in the list of people (mecab-ko-dic)": {
+    "listed": 14441,
+    "added": 11717
+   }
+  }
+ },
+ "words": {
+  "total": 76080,
+  "ordinary": 29516,
+  "uncounted": 54172,
+  "writtenInTweets": {
+   "list": "freq/entity-freq.txt.gz (open-korean-text)",
+   "confirmedAt": 0.1,
+   "confirmed": 1054,
+   "confirmedOfThreeSyllables": 981,
+   "addedAt": 0.2,
+   "added": 1269
+  }
+ },
+ "features": 5485,
+ "optimizer": {
+  "method": "full-batch AdaGrad, balanced classes",
+  "epochs": 400,
+  "l2": 0.00001
+ },
+ "crossValidation": {
+  "folds": 5,
+  "by": "word",
+  "compared": [
+   {
+    "l2": 0.00001,
+    "auc": 0.961,
+    "namesAboveWords99": 0.457,
+    "namesAboveWords95": 0.787
+   },
+   {
+    "l2": 0.00003,
+    "auc": 0.96,
+    "namesAboveWords99": 0.462,
+    "namesAboveWords95": 0.786
+   },
+   {
+    "l2": 0.0001,
+    "auc": 0.957,
+    "namesAboveWords99": 0.457,
+    "namesAboveWords95": 0.775
+   },
+   {
+    "l2": 0.0003,
+    "auc": 0.949,
+    "namesAboveWords99": 0.425,
+    "namesAboveWords95": 0.733
+   },
+   {
+    "l2": 0.001,
+    "auc": 0.93,
+    "namesAboveWords99": 0.348,
+    "namesAboveWords95": 0.646
+   }
+  ],
+  "selected": {
+   "l2": 0.00001,
+   "auc": 0.961,
+   "namesAboveWords99": 0.457,
+   "namesAboveWords95": 0.787
+  }
+ },
+ "givenNames": {
+  "nameLikeAbove": 0.5,
+  "widelyBorneFrom": 20,
+  "known": 9643,
+  "widely": 427,
+  "shared": 7299,
+  "wordlike": 243,
+  "heldOutAmongKnown": 24,
+  "heldOutAmongWidely": 2,
+  "heldOutAmongShared": 31,
+  "heldOutAmongWordlike": 0
+ },
+ "files": {
+  "name-shape.json": {
+   "bytes": 76378,
+   "sha256": "ae880e991add659c2850a4fa5814351dcc584f30c17928c35105f1f56faf4374",
+   "weights": 5066
+  },
+  "words.json": {
+   "bytes": 297252,
+   "sha256": "3c6092ef307ac8fb80537b1e35661fc9dce11e85e1de27cddd5d0f6ac37e5c14",
+   "two": 29516,
+   "three": 19408,
+   "threeUncountedNouns": 13174,
+   "four": 259,
+   "stems": 2966,
+   "stem": 510
+  },
+  "given-names.json": {
+   "bytes": 60946,
+   "sha256": "f19237b1b2fba577d9eaaa5a4cd547761a84feee3d3dbb012023f2c5acb6664e"
+  }
+ }
+}

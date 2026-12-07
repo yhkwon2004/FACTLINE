@@ -1,0 +1,452 @@
+/**
+ * Builds what the engine needs to read a given name written without a surname or a title ("채율이가 …").
+ *
+ *   node --import tsx scripts/train-names.ts
+ *
+ * 1. Ordinary words, from two open dictionaries (open-korean-text and mecab-ko-dic, both Apache-2.0). A candidate
+ *    that is one of them is a word, not a name, unless the sentence gives evidence of a person. An entry the
+ *    dictionary did not count is a word when open-korean-text's frequency list has seen it written and no list
+ *    of people has it; the stems of verbs and adjectives are kept apart (나오, 준하, and the one-syllable ones).
+ * 2. A name-shape model: logistic regression over the syllables and jamo of a two-syllable word, trained to tell
+ *    given names from words. It generalises from names it saw to names it did not.
+ * 3. Given names people are known to bear: the given-name part of the full names in mecab-ko-dic's list of
+ *    people. A name that is nothing else is "known". One that is also a dictionary entry nobody counted is
+ *    "widely" borne when the list has it under twenty surnames or more, and "shared" (as is a place) when under
+ *    fewer; an ordinary word that many people bear is "wordlike". Each needs more from the sentence than the last.
+ *
+ * The names of ai/data/name-eval.json (dev and test) are removed from everything the model learns from. They
+ * stay in the list of known names when the dictionary has them; scripts/check-names.ts scores them as if no
+ * list had them.
+ * Outputs src/domain/ai/models/{words,given-names,name-shape}.json and ai/training/names-model.json.
+ * The run is deterministic: the same inputs give byte-identical files.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { gunzipSync, inflateRawSync } from "node:zlib";
+import { hasFinal } from "../src/domain/ai/hangul";
+import { COMPOUND_SURNAMES, NAME_SYLLABLES, PRONOUNS, ROLE_NOUNS, SURNAMES } from "../src/domain/ai/lexicon";
+import { shapeFeatures } from "../src/domain/ai/name-shape";
+import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord } from "../src/domain/ai/vocabulary";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const models = path.join(root, "src/domain/ai/models");
+const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+const read = (file: string) => JSON.parse(readFileSync(path.join(root, file), "utf8"));
+
+// ---------------------------------------------------------------------------------------------------------
+// 1. Word lists
+// ---------------------------------------------------------------------------------------------------------
+const JAR = {
+  url: "https://repo1.maven.org/maven2/org/openkoreantext/open-korean-text/2.1.0/open-korean-text-2.1.0.jar",
+  sha256: "568fd66e85b849a18f838a9ff88b5e1c6c29b210fa36eb3b61865a736c7b3fe6",
+  file: path.join(root, "ai/models/cache/names/open-korean-text-2.1.0.jar"),
+  prefix: "org/openkoreantext/processor/util/",
+};
+
+/** mecab-ko-dic 2.1.1 as packaged for Python: the compiled system dictionary inside the source archive. */
+const DIC = {
+  url: "https://files.pythonhosted.org/packages/db/86/b88d823b0c912bb8e86584d697d51c866df567bd328f9196efab7835b8ab/mecab-ko-dic-1.0.0.tar.gz",
+  sha256: "3ba22858736e02e8a0e92f2a7f099528c733ae47701b29d12c75e982a85d1f11",
+  file: path.join(root, "ai/models/cache/names/mecab-ko-dic-1.0.0.tar.gz"),
+  member: "mecab-ko-dic-1.0.0/mecab_ko_dic/dicdir/sys.dic",
+};
+
+/** A pinned download, kept in the cache and checked against its hash every time it is read. */
+async function pinned(source: { url: string; sha256: string; file: string }) {
+  if (!existsSync(source.file)) {
+    mkdirSync(path.dirname(source.file), { recursive: true });
+    const response = await fetch(source.url);
+    if (!response.ok) throw new Error(`Could not download ${source.url}: ${response.status}`);
+    writeFileSync(source.file, Buffer.from(await response.arrayBuffer()));
+  }
+  const bytes = readFileSync(source.file);
+  if (sha(bytes) !== source.sha256) throw new Error(`${path.basename(source.file)} is not the pinned file.`);
+  return bytes;
+}
+
+/** The files of a zip archive, read from its central directory. */
+function unzip(bytes: Buffer) {
+  let end = bytes.length - 22;
+  while (end >= 0 && bytes.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("Not a zip archive.");
+  const files = new Map<string, Buffer>();
+  let at = bytes.readUInt32LE(end + 16);
+  for (let i = 0; i < bytes.readUInt16LE(end + 10); i++) {
+    if (bytes.readUInt32LE(at) !== 0x02014b50) throw new Error("Broken zip directory.");
+    const method = bytes.readUInt16LE(at + 10), size = bytes.readUInt32LE(at + 20);
+    const nameLength = bytes.readUInt16LE(at + 28), extra = bytes.readUInt16LE(at + 30), comment = bytes.readUInt16LE(at + 32);
+    const local = bytes.readUInt32LE(at + 42);
+    const name = bytes.toString("utf8", at + 46, at + 46 + nameLength);
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    const body = bytes.subarray(start, start + size);
+    if (!name.endsWith("/")) files.set(name, method === 8 ? inflateRawSync(body) : Buffer.from(body));
+    at += 46 + nameLength + extra + comment;
+  }
+  return files;
+}
+
+/** One file of a gzipped tar archive. */
+function untar(bytes: Buffer, member: string) {
+  const tar = gunzipSync(bytes);
+  for (let at = 0; at + 512 <= tar.length; ) {
+    const name = tar.toString("utf8", at, at + 100).replace(/\0.*$/, "");
+    if (!name) break;
+    const size = parseInt(tar.toString("latin1", at + 124, at + 136).replace(/[^0-7]/g, ""), 8) || 0;
+    if (name === member) return tar.subarray(at + 512, at + 512 + size);
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  throw new Error(`${member} is not in the archive.`);
+}
+
+type Entry = { surface: string; tag: string; kind: string; cost: number };
+/**
+ * The entries of a MeCab system dictionary whose surface is one to four Hangul syllables: the surface, its
+ * part-of-speech tag, its semantic class (인명, 지명) and its word cost. The file is a header, a double-array
+ * trie of the surfaces, a table of tokens and their feature strings; it is only read, never run.
+ */
+function dictionaryEntries(dic: Buffer): Entry[] {
+  if (((dic.readUInt32LE(0) ^ 0xef718f77) >>> 0) !== dic.length) throw new Error("Not a MeCab dictionary.");
+  const trieBytes = dic.readUInt32LE(24), tokenBytes = dic.readUInt32LE(28);
+  const trieAt = 72, tokensAt = trieAt + trieBytes, featuresAt = tokensAt + tokenBytes;
+  const units = trieBytes / 8;
+  const base = new Int32Array(units), check = new Uint32Array(units);
+  for (let i = 0; i < units; i++) { base[i] = dic.readInt32LE(trieAt + 8 * i); check[i] = dic.readUInt32LE(trieAt + 8 * i + 4); }
+  const features = new Map<number, string[]>();
+  const feature = (at: number) => {
+    let fields = features.get(at);
+    if (!fields) {
+      let end = featuresAt + at;
+      while (dic[end] !== 0) end++;
+      fields = dic.toString("utf8", featuresAt + at, end).split(",");
+      features.set(at, fields);
+    }
+    return fields;
+  };
+  const out: Entry[] = [];
+  const key = Buffer.alloc(64);
+  const walk = (state: number, depth: number) => {
+    // A key ends where the state points at itself with a negative value: the value is a token index and a count.
+    if (state >= 0 && state < units && check[state] === state && base[state] < 0 && depth % 3 === 0 && depth >= 3 && depth <= 12) {
+      const surface = key.toString("utf8", 0, depth);
+      if (/^[가-힣]+$/.test(surface)) {
+        const value = -base[state] - 1;
+        for (let t = 0; t < (value & 0xff); t++) {
+          const at = tokensAt + 16 * ((value >>> 8) + t);
+          const fields = feature(dic.readUInt32LE(at + 8));
+          out.push({ surface, tag: fields[0], kind: fields[1], cost: dic.readInt16LE(at + 6) });
+        }
+      }
+    }
+    if (depth >= 12) return;
+    for (let byte = 0; byte < 256; byte++) {
+      const next = state + byte + 1;
+      if (next > 0 && next < units && check[next] === state) { key[depth] = byte; walk(base[next], depth + 1); }
+    }
+  };
+  walk(base[0], 0);
+  return out;
+}
+
+const archive = unzip(await pinned(JAR));
+const list = (name: string) => {
+  const file = archive.get(JAR.prefix + name);
+  if (!file) throw new Error("Missing word list " + name);
+  const text = (name.endsWith(".gz") ? gunzipSync(file) : file).toString("utf8");
+  return text.split("\n").map((line) => line.trim()).filter(Boolean);
+};
+const HANGUL = /^[가-힣]+$/;
+const hangul = (words: string[], min = 2, max = 4) => words.filter((word) => HANGUL.test(word) && word.length >= min && word.length <= max);
+const entries = dictionaryEntries(untar(await pinned(DIC), DIC.member));
+
+// Names the evaluation keeps for itself.
+const evaluation = read("ai/data/name-eval.json");
+const held = new Set<string>([...evaluation.names.dev, ...evaluation.names.test]);
+
+// ---------------------------------------------------------------------------------------------------------
+// 2. Ordinary words
+// ---------------------------------------------------------------------------------------------------------
+/**
+ * The cost mecab-ko-dic gives a noun it has no count for. A noun below it was met often enough, in the corpus
+ * the dictionary was trained on, to earn a lower cost; one at or above it is an entry with nothing behind it.
+ */
+const UNCOUNTED_NOUN = 2788;
+/** Places with a cost this low are the ones the corpus speaks of: countries, large cities. */
+const COUNTED_PLACE = 3200;
+/** The same for the root of an adjective (확실, 궁금): most roots are listed without a count. */
+const UNCOUNTED_ROOT = 4700;
+const BARE_STEM = new Set(["VV", "VA", "VX", "VCP", "VCN"]);
+/** Tags of words that stand on their own. Endings, particles and affixes (E…, J…, XS…) do not. */
+const STANDS_ALONE = /^(?:V[VAXC][PN]?\+|MAG|MAJ|MM|IC|NP|NR|NNB|NNBC|NNG\+)/;
+
+const oktNouns = hangul(list("noun/nouns.txt"));
+const oktOthers = hangul([
+  ...list("adverb/adverb.txt"), ...list("auxiliary/exclamation.txt"), ...list("auxiliary/conjunctions.txt"), ...list("auxiliary/determiner.txt"),
+  ...list("substantives/modifier.txt"), ...list("noun/slangs.txt"), ...list("noun/twitter.txt"), ...list("noun/profane.txt"), ...list("noun/geolocations.txt"),
+]);
+const oktStems = hangul([...list("verb/verb.txt"), ...list("adjective/adjective.txt")]);
+const places: { places: string[] } = read("ai/data/places.json");
+
+/**
+ * How often open-korean-text met a word in the tweets it was built from, as its own score: 0.048 for the rarest
+ * and 0.66 for the most frequent. The list has typing errors and names among its words, so it only confirms
+ * what another list already says, or speaks for a word no list of people has.
+ */
+const seen = new Map<string, number>();
+for (const line of list("freq/entity-freq.txt.gz")) {
+  const [word, score] = line.split("\t");
+  if (HANGUL.test(word) && (word.length === 2 || word.length === 3) && Number(score) > 0) seen.set(word, Number(score));
+}
+/** Met more than a few times, and met often. */
+const SEEN = 0.1, OFTEN = 0.2;
+/** A given name listed with this many surnames is a name before it is anything else. */
+const WIDELY_BORNE = 20;
+
+const common = new Set<string>([...oktNouns, ...oktOthers, ...hangul(places.places)]);
+const uncounted = new Set<string>(); // nouns, places and other proper nouns the dictionary lists without a count
+const stems = new Set<string>(oktStems);
+const oneSyllableStems = new Set<string>(); // 먹(다), 울(다), 하(다)
+const people = new Set<string>(); // two-syllable entries of the list of people
+const fullNames = new Set<string>(); // its three-syllable entries
+const unclassed = new Set<string>(); // proper nouns the dictionary puts in no class; some are people
+const longNouns = new Set<string>(); // three-syllable nouns it lists without a count
+const bearers = new Map<string, Set<string>>(); // given name → the surnames it is listed with
+const familyNames = new Set([...SURNAMES, ...list("substantives/family_names.txt").filter((name) => name.length === 1)]);
+for (const { surface, tag, kind, cost } of entries) {
+  if (surface.length === 1) {
+    if (BARE_STEM.has(tag) && tag !== "VCP" && tag !== "VCN") oneSyllableStems.add(surface);
+    continue;
+  }
+  if (tag === "NNG") {
+    (cost < UNCOUNTED_NOUN ? common : uncounted).add(surface);
+    if (surface.length === 3 && cost >= UNCOUNTED_NOUN) longNouns.add(surface);
+  }
+  else if (tag === "NNP" && kind === "지명") (cost < COUNTED_PLACE ? common : uncounted).add(surface);
+  else if (tag === "NNP" && kind === "인명") {
+    if (surface.length === 2) people.add(surface);
+    if (surface.length === 3) fullNames.add(surface);
+    if (surface.length === 3 && familyNames.has(surface[0])) {
+      const given = surface.slice(1);
+      if (!bearers.has(given)) bearers.set(given, new Set());
+      bearers.get(given)!.add(surface[0]);
+    }
+  } else if (tag === "NNP") { uncounted.add(surface); unclassed.add(surface); }
+  else if (BARE_STEM.has(tag)) {
+    // 준하(다), 채이(다): a stem never stands alone, so it only speaks against a name before an ending (준하는).
+    if (surface.length <= 3) stems.add(surface);
+  } else if (surface.length === 2 && (STANDS_ALONE.test(tag) || (tag === "XR" && cost < UNCOUNTED_ROOT))) {
+    // Inflected forms (나온, 해서, 준다), adverbs, pronouns, numerals, contractions (이건, 뭘).
+    common.add(surface);
+  }
+}
+for (const word of common) uncounted.delete(word);
+const borneBy = (name: string) => bearers.get(name)?.size ?? 0;
+const inListOfPeople = (word: string) => (word.length === 3 ? fullNames.has(word) : people.has(word) || bearers.has(word));
+// 타악, 헬륨, 민들레, 유명세: an entry without a count that people do write is a word. 액션, 리뷰, 웹툰, 셀카: so
+// is a two-syllable word they write often, entry or not. Neither says anything about a word the list of people
+// has (서연, 삼성). Of three syllables only nouns and places count: what people write often may be a full name
+// (a singer's), and so may a proper noun without a class.
+const confirmed = [...uncounted].filter((word) => (seen.get(word) ?? 0) >= SEEN && !inListOfPeople(word) && !(word.length === 3 && unclassed.has(word)));
+const written = [...seen].filter(([word, score]) => word.length === 2 && score >= OFTEN && !inListOfPeople(word) && !common.has(word)).map(([word]) => word);
+for (const word of [...confirmed, ...written]) { common.add(word); uncounted.delete(word); }
+
+// ---------------------------------------------------------------------------------------------------------
+// 3. Given names
+// ---------------------------------------------------------------------------------------------------------
+/** The given name of a three-syllable full name (surname + two syllables). */
+const givenOf = (full: string) => (HANGUL.test(full) && full.length === 3 && familyNames.has(full[0]) ? full.slice(1) : null);
+const extra: { given: string[] } = read("ai/data/names.json");
+const sources: Record<string, string[]> = {
+  "engine name list": [...GIVEN_NAMES, ...WORD_LIKE_GIVEN_NAMES].filter((name) => name.length === 2),
+  "open-korean-text given names": hangul(list("substantives/given_names.txt"), 2, 2),
+  "given names of members of the National Assembly (open-korean-text)": list("noun/congress.txt").map(givenOf).filter((name): name is string => !!name),
+  "given names of singers (open-korean-text)": list("noun/kpop.txt").map(givenOf).filter((name): name is string => !!name),
+  "names written for this model": extra.given,
+  // One full name could be a foreign name that happens to begin with a surname syllable (하라다, 구보다).
+  "given names borne with two or more surnames in the list of people (mecab-ko-dic)": [...bearers.keys()].filter((name) => borneBy(name) >= 2).sort(),
+};
+const positives = new Set<string>();
+const counts: Record<string, { listed: number; added: number }> = {};
+for (const [source, names] of Object.entries(sources)) {
+  let added = 0;
+  for (const name of names) {
+    if (!HANGUL.test(name) || name.length !== 2 || held.has(name) || positives.has(name)) continue;
+    positives.add(name); added++;
+  }
+  counts[source] = { listed: names.length, added };
+}
+const negatives = new Set<string>();
+for (const word of [...common, ...uncounted, ...stems]) if (word.length === 2 && !positives.has(word) && !held.has(word)) negatives.add(word);
+
+// ---------------------------------------------------------------------------------------------------------
+// 4. Logistic regression
+// ---------------------------------------------------------------------------------------------------------
+type Example = { word: string; features: number[]; label: 0 | 1 };
+const featureIndex = new Map<string, number>();
+const featureNames: string[] = [];
+const index = (name: string, grow: boolean) => {
+  let id = featureIndex.get(name);
+  if (id === undefined && grow) { id = featureNames.length; featureIndex.set(name, id); featureNames.push(name); }
+  return id;
+};
+const examples: Example[] = [
+  ...[...positives].sort().map((word) => ({ word, label: 1 as const })),
+  ...[...negatives].sort().map((word) => ({ word, label: 0 as const })),
+].map(({ word, label }) => ({ word, label, features: shapeFeatures(word).map((name) => index(name, true)!) }));
+
+const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
+function train(rows: Example[], l2: number, epochs: number) {
+  const weights = new Float64Array(featureNames.length);
+  let bias = 0;
+  // Both classes weigh the same in the loss, so the score does not depend on how many words were listed.
+  const positive = rows.filter((row) => row.label === 1).length;
+  const weightOf = (row: Example) => (row.label === 1 ? rows.length / (2 * positive) : rows.length / (2 * (rows.length - positive)));
+  const gradient = new Float64Array(weights.length), squares = new Float64Array(weights.length).fill(1e-8);
+  let biasSquare = 1e-8;
+  for (let epoch = 0; epoch < epochs; epoch++) {
+    gradient.fill(0);
+    let biasGradient = 0;
+    for (const row of rows) {
+      let z = bias;
+      for (const f of row.features) z += weights[f];
+      const error = (sigmoid(z) - row.label) * weightOf(row);
+      for (const f of row.features) gradient[f] += error;
+      biasGradient += error;
+    }
+    for (let f = 0; f < weights.length; f++) {
+      const g = gradient[f] / rows.length + l2 * weights[f];
+      squares[f] += g * g;
+      weights[f] -= (0.5 * g) / Math.sqrt(squares[f]);
+    }
+    const g = biasGradient / rows.length;
+    biasSquare += g * g;
+    bias -= (0.5 * g) / Math.sqrt(biasSquare);
+  }
+  return { weights, bias };
+}
+const scoreWith = (model: { weights: Float64Array; bias: number }, features: number[]) => {
+  let z = model.bias;
+  for (const f of features) z += model.weights[f];
+  return sigmoid(z);
+};
+
+/** Area under the ROC curve, and the share of names scoring above what 99% and 95% of words score below. */
+function measure(scored: Array<{ score: number; label: 0 | 1 }>) {
+  const names = scored.filter((s) => s.label === 1).map((s) => s.score).sort((a, b) => a - b);
+  const words = scored.filter((s) => s.label === 0).map((s) => s.score).sort((a, b) => a - b);
+  let below = 0, at = 0;
+  for (const name of names) { while (at < words.length && words[at] < name) at++; below += at; }
+  const cut = (share: number) => words[Math.min(words.length - 1, Math.floor(words.length * share))];
+  const above = (threshold: number) => names.filter((score) => score > threshold).length / names.length;
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return { auc: round(below / (names.length * words.length)), namesAboveWords99: round(above(cut(0.99))), namesAboveWords95: round(above(cut(0.95))) };
+}
+
+// Five folds by word, so a name is always scored by a model that never saw it.
+const fold = (word: string) => parseInt(sha(word).slice(0, 8), 16) % 5;
+const EPOCHS = 400;
+const settings = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3];
+const compared = settings.map((l2) => {
+  const scored: Array<{ score: number; label: 0 | 1 }> = [];
+  for (let k = 0; k < 5; k++) {
+    const model = train(examples.filter((row) => fold(row.word) !== k), l2, EPOCHS);
+    for (const row of examples.filter((row) => fold(row.word) === k)) scored.push({ score: scoreWith(model, row.features), label: row.label });
+  }
+  return { l2, ...measure(scored) };
+});
+const best = compared.reduce((a, b) => (b.auc > a.auc ? b : a));
+const model = train(examples, best.l2, EPOCHS);
+
+// ---------------------------------------------------------------------------------------------------------
+// 5. Files
+// ---------------------------------------------------------------------------------------------------------
+const weights: Record<string, number> = {};
+featureNames.forEach((name, id) => { const value = Math.round(model.weights[id] * 1000) / 1000; if (value) weights[name] = value; });
+const shipped = { bias: Math.round(model.bias * 1000) / 1000, weights };
+const shapeBody = JSON.stringify(shipped);
+writeFileSync(path.join(models, "name-shape.json"), shapeBody);
+/** The score the engine will compute, from the rounded weights. */
+const shape = (word: string) => {
+  let z = shipped.bias;
+  for (const name of shapeFeatures(word)) z += shipped.weights[name] ?? 0;
+  return sigmoid(z);
+};
+
+/** Two-syllable words by their first syllable: { 가: "게격결…" }. */
+const byFirst = (words: Iterable<string>) => {
+  const table: Record<string, string> = {};
+  for (const word of [...words].filter((w) => w.length === 2).sort()) table[word[0]] = (table[word[0]] ?? "") + word[1];
+  return table;
+};
+
+// A given name people bear: listed with two surnames, or listed once and shaped like a name.
+const NAME_LIKE = 0.5;
+const handWord = (word: string) => isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || GIVEN_NAMES.has(word) || WORD_LIKE_GIVEN_NAMES.has(word);
+const borne = [...new Set([...bearers.keys(), ...people])].filter((name) => name.length === 2 && !common.has(name) && !stems.has(name) && !handWord(name))
+  .filter((name) => borneBy(name) >= 2 || shape(name) >= NAME_LIKE).sort();
+const known = borne.filter((name) => !uncounted.has(name));
+const widely = borne.filter((name) => uncounted.has(name) && borneBy(name) >= WIDELY_BORNE);
+const shared = borne.filter((name) => uncounted.has(name) && borneBy(name) < WIDELY_BORNE);
+// 영웅, 상식, 연주: an ordinary word that many people are also called.
+const wordlike = [...bearers.keys()].filter((name) => name.length === 2 && common.has(name) && borneBy(name) >= WIDELY_BORNE && !handWord(name)).sort();
+const namesBody = JSON.stringify({
+  source:
+    "mecab-ko-dic 2.1.1 (Apache-2.0): given names of the people it lists. known: nothing else in the dictionary; widely: also an entry without a count, " +
+    `but listed with ${WIDELY_BORNE} surnames or more; shared: such an entry with fewer; wordlike: an ordinary word listed with ${WIDELY_BORNE} surnames or more`,
+  known: byFirst(known), widely: byFirst(widely), shared: byFirst(shared), wordlike: byFirst(wordlike),
+});
+writeFileSync(path.join(models, "given-names.json"), namesBody);
+
+// Words of three and four syllables matter only where they could be cut into a name: 국정원 (국 + 정원),
+// 고양이 (고양 + 이), 우리나라 (우리나 + 라).
+const longer = [...common].filter((word) => word.length >= 3 && (familyNames.has(word[0]) || COMPOUND_SURNAMES.has(word.slice(0, 2)) || word.endsWith("이")));
+// 어린이, 원숭이, 움직이(다): any entry, counted or not, says the 이 is part of the word.
+const withI = [...uncounted, ...stems].filter((word) => word.length === 3 && word.endsWith("이") && hasFinal(word[1]));
+// 예비비, 추모비, 전자석: a noun of three syllables is not a full name, counted or not, unless the list of people
+// has it as well (강우진). Kept are those whose last two syllables the engine could take for a given name.
+const nameable = (given: string) =>
+  positives.has(given) || bearers.has(given) || people.has(given) || shape(given) >= NAME_LIKE || Array.from(given).every((c) => NAME_SYLLABLES.has(c));
+const cuttable = [...longNouns].filter((word) => SURNAMES.has(word[0]) && !fullNames.has(word) && !common.has(word) && nameable(word.slice(1)));
+const three = [...new Set([...longer.filter((word) => word.length === 3), ...withI, ...cuttable])].sort();
+const four = longer.filter((word) => word.length === 4 && (COMPOUND_SURNAMES.has(word.slice(0, 2)) || /[라란래이]$/.test(word))).sort();
+const shortStems = [...stems].filter((word) => word.length === 2).sort();
+const wordsBody = JSON.stringify({
+  source:
+    "open-korean-text 2.1.0 and mecab-ko-dic 2.1.1 (both Apache-2.0), with the places of ai/data/places.json. two: ordinary words; three, four: words that could be cut into a name; " +
+    "stems: verb and adjective stems of two syllables; stem: of one",
+  two: byFirst(common), three: three.join(""), four: four.join(""), stems: byFirst(shortStems), stem: [...oneSyllableStems].sort().join(""),
+});
+writeFileSync(path.join(models, "words.json"), wordsBody);
+
+const twoSyllables = (words: Iterable<string>) => [...words].filter((word) => word.length === 2).length;
+const report = {
+  sources: {
+    "open-korean-text": { archive: JAR.url, sha256: JAR.sha256, license: "Apache-2.0" },
+    "mecab-ko-dic": { archive: DIC.url, sha256: DIC.sha256, file: DIC.member, license: "Apache-2.0", entries: entries.length },
+  },
+  heldOutNames: held.size,
+  names: { total: positives.size, sources: counts },
+  words: {
+    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted),
+    writtenInTweets: { list: "freq/entity-freq.txt.gz (open-korean-text)", confirmedAt: SEEN, confirmed: confirmed.filter((word) => word.length === 2).length, confirmedOfThreeSyllables: confirmed.filter((word) => word.length === 3).length, addedAt: OFTEN, added: written.length },
+  },
+  features: featureNames.length,
+  optimizer: { method: "full-batch AdaGrad, balanced classes", epochs: EPOCHS, l2: best.l2 },
+  crossValidation: { folds: 5, by: "word", compared, selected: best },
+  givenNames: {
+    nameLikeAbove: NAME_LIKE, widelyBorneFrom: WIDELY_BORNE, known: known.length, widely: widely.length, shared: shared.length, wordlike: wordlike.length,
+    heldOutAmongKnown: known.filter((name) => held.has(name)).length, heldOutAmongWidely: widely.filter((name) => held.has(name)).length,
+    heldOutAmongShared: shared.filter((name) => held.has(name)).length, heldOutAmongWordlike: wordlike.filter((name) => held.has(name)).length,
+  },
+  files: {
+    "name-shape.json": { bytes: Buffer.byteLength(shapeBody), sha256: sha(shapeBody), weights: Object.keys(weights).length },
+    "words.json": {
+      bytes: Buffer.byteLength(wordsBody), sha256: sha(wordsBody), two: twoSyllables(common), three: three.length, threeUncountedNouns: cuttable.length,
+      four: four.length, stems: shortStems.length, stem: oneSyllableStems.size,
+    },
+    "given-names.json": { bytes: Buffer.byteLength(namesBody), sha256: sha(namesBody) },
+  },
+};
+writeFileSync(path.join(root, "ai/training/names-model.json"), JSON.stringify(report, null, 1) + "\n");
+console.log(JSON.stringify(report, null, 1));

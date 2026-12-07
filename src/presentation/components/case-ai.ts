@@ -19,9 +19,10 @@ export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation
     const repaired = name ? participantName(name) : null;
     if (repaired && /^(?:[가-힣]{2,4}|[A-Za-z][A-Za-z0-9]{1,24})$/.test(repaired)) names.add(repaired);
   };
-  const fromRelations = (relations?: Array<{ mentions: Array<{ text: string; kind: string; ambiguous: boolean }> }>) => {
+  const fromRelations = (relations?: Array<{ mentions: Array<{ text: string; kind: string; ambiguous: boolean; tentative?: boolean }> }>) => {
+    // A name read only from how the word looks is read again each time; it does not teach the rest of the case.
     for (const relation of relations ?? [])
-      for (const mention of relation.mentions) if (mention.kind === "person" && !mention.ambiguous) add(mention.text);
+      for (const mention of relation.mentions) if (mention.kind === "person" && !mention.ambiguous && !mention.tentative) add(mention.text);
   };
   for (const evidence of item.evidence) fromRelations(evidence.analysis?.relations);
   for (const turn of item.conversation ?? []) {

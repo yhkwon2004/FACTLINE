@@ -1,0 +1,146 @@
+/**
+ * A given name written without a surname or a title ("채율이가 …"): which sentences make it a person, and which
+ * leave a word a word. The names here are in no hand list; scripts/check-names.ts measures the same on sentences
+ * the reader was not tuned on.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { inspectText } from "./inspect";
+import { findMentions, findNames, looksLikeName, namesInText, suggestNames } from "./mentions";
+import { decideGivenName, givenNameEvidence, nameShape, wordClass } from "./names";
+import { tokenize } from "./text";
+
+const people = (text: string) => findMentions(text).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}`);
+const named = (text: string) => findNames(text).map((name) => name.text);
+
+describe("given names without a surname or a title", () => {
+  it("reads the linking 이 that only a spoken name takes", () => {
+    assert.deepEqual(people("채율이가 저를 밀쳤어요."), ["채율/subject"]);
+    assert.deepEqual(people("다율이는 그날 결석했어요."), ["다율/subject"]);
+    // A word of the dictionary is a name here too: 은결 is also the grain of silver.
+    assert.deepEqual(people("은결이한테 물어봤어요."), ["은결/dative"]);
+    assert.deepEqual(people("하늘이가 먼저 때렸어요."), ["하늘/subject"]);
+  });
+  it("reads a particle only a living being takes, and a relationship word before the name", () => {
+    assert.deepEqual(people("루아한테 돈을 빌려줬어요."), ["루아/dative"]);
+    assert.deepEqual(people("친구 루아가 다 봤어요."), ["루아/subject"]);
+    assert.deepEqual(people("같은 반 태이가 놀렸어요."), ["태이/subject"]);
+  });
+  it("reads what two people do together, and a name joined to a person", () => {
+    assert.deepEqual(people("수안이랑 다퉜어요."), ["수안/comitative"]);
+    assert.deepEqual(people("채율이랑 한울이가 저를 놀렸어요."), ["채율/comitative", "한울/subject"]);
+    assert.deepEqual(people("저랑 채율은 같은 반이에요."), ["채율/subject"]);
+  });
+  it("reads the one who does something to the speaker, though the name is also a word", () => {
+    assert.deepEqual(people("지수가 저를 밀쳤어요."), ["지수/subject"]);
+    assert.deepEqual(people("제가 후배 지원을 불렀어요."), ["지원/object"]);
+  });
+  it("reads the one who does what only a person does, as a guess when no list has the name", () => {
+    assert.deepEqual(people("채율이도 같이 웃었어요."), ["채율/subject"]);
+    assert.deepEqual(people("루아만 사과했어요."), ["루아/subject"]);
+    const [said] = findMentions("노아는 못 봤다고 했어요.");
+    assert.deepEqual([said.text, said.role, said.tentative], ["노아", "subject", true]);
+    const acted = findMentions("제가 유하를 말렸어요.").find((mention) => mention.text === "유하");
+    assert.deepEqual([acted?.role, acted?.tentative], ["object", true]);
+  });
+  it("reads family and friends of a named person", () => {
+    assert.deepEqual(people("채율이 엄마가 학교에 왔어요."), ["채율이 엄마/subject"]);
+    assert.deepEqual(people("루아 친구가 말해 줬어요."), ["루아 친구/subject"]);
+    assert.deepEqual(named("채율이 엄마가 학교에 왔어요."), ["채율"]);
+  });
+  it("reads a name that is introduced, even a word of the dictionary that looks like a name", () => {
+    assert.deepEqual(people("연준이라는 애가 저를 밀쳤어요."), ["연준/subject"]);
+    assert.deepEqual(people("채이라는 친구가 도와줬어요."), ["채이/subject"]);
+  });
+  it("finds names a sentence gives without making them do anything", () => {
+    assert.deepEqual(named("한울아, 이리 와 봐."), ["한울"]);
+    assert.deepEqual(named('"루아야, 그만해"라고 말했어요.'), ["루아"]);
+    assert.deepEqual(named("범인은 서하였습니다."), ["서하"]);
+    assert.deepEqual(named("이름이 하율이라고 했어요."), ["하율"]);
+    assert.deepEqual(named("하율이네 집에서 놀았어요."), ["하율"]);
+    assert.deepEqual(named("같은 반 태이가 놀렸어요."), ["태이"]);
+  });
+  it("puts a bare name back together when it ends like a particle", () => {
+    assert.deepEqual(people("지은 씨가 말했어요."), ["지은/subject"]);
+    assert.deepEqual(people("유나 대리가 불렀어요."), ["유나 대리/subject"]);
+    assert.deepEqual(people("이나 씨가 회의에서 소리를 질렀어요."), ["이나/subject"]);
+    assert.deepEqual(people("하나 님이 보고 계세요."), []);
+    assert.deepEqual(people("수박 씨가 목에 걸렸어요."), []);
+  });
+  it("reads a full name whose given name people are listed with, whatever its syllables", () => {
+    for (const name of ["김태이", "박로하", "박한울", "김가온"]) assert.equal(looksLikeName(name), true, name);
+    assert.deepEqual(people("김태이가 저를 밀쳤어요."), ["김태이/subject"]);
+    for (const word of ["연구진", "설명회", "전국민", "예비비", "추모비", "노르웨"]) assert.equal(looksLikeName(word), false, word);
+  });
+});
+
+describe("words that stay words", () => {
+  it("does not read a word as a person because a verb follows", () => {
+    for (const text of [
+      "제보가 들어왔다고 했어요.", "하늘이 흐려서 우산을 챙겼어요.", "지수가 떨어졌다고 뉴스에 나왔어요.", "수영을 배우다가 그만뒀어요.",
+      "직원 지원을 받았어요.", "이웃 사랑이 넘쳐요.", "삼성이 전화를 계속 해요.", "알람이 계속 울렸어요.", "링거를 맞고 집에 왔어요.",
+      "연구진이 발표했어요.", "예비비가 부족했어요.", "유리도 같이 있었어요.",
+    ]) assert.deepEqual(people(text), [], text);
+  });
+  it("does not read what is left of a verb, a count or an ending", () => {
+    for (const text of [
+      "먹지도 않고 울기만 했어요.", "한명도 사과하지 않았어요.", "말해도 소용이 없었어요.", "볼수가 없어서 전화했어요.",
+      "명부를 비치하고 변경 사항을 적었다.", "이정도는 괜찮다고 했어요.",
+    ]) {
+      assert.deepEqual(people(text), [], text);
+      assert.deepEqual(named(text), [], text);
+    }
+  });
+  it("does not take a kind of person, a pet name or a question for a name that is called", () => {
+    for (const text of ["얘들아 조용히 해라고 했어요.", "아니야, 내가 안 했어.", "누구야! 하고 소리쳤어요.", "그 애는 일진이었어요.", "다들 돼지라고 불렀어요.", "선배라는 사람이 그러면 안 되죠."])
+      assert.deepEqual(named(text), [], text);
+  });
+  it("keeps the classes of words apart", () => {
+    assert.equal(wordClass("서연"), "listed");
+    assert.equal(wordClass("하늘"), "wordlike");
+    assert.equal(wordClass("사진"), "everyday");
+    assert.equal(wordClass("도하"), "dictionary");
+    assert.ok(["known", "widely"].includes(wordClass("채율")));
+    assert.ok(nameShape("채율") > nameShape("참외"));
+    assert.equal(nameShape("가"), 0);
+  });
+  it("decides from a record of evidence", () => {
+    const tokens = tokenize("채율이가 저를 밀쳤어요.");
+    const evidence = givenNameEvidence(tokens, 0, () => false);
+    assert.ok(evidence && evidence.linked && evidence.toSpeaker && evidence.core);
+    assert.deepEqual(decideGivenName(evidence!), { name: "채율", strong: true, by: "link" });
+    // Without the linking 이, the particle and the act, the same word of the dictionary is not read.
+    assert.equal(decideGivenName({ ...evidence!, name: "도하", kind: "dictionary", linked: false, toSpeaker: false }), null);
+  });
+});
+
+describe("names carried through a text", () => {
+  const actors = (text: string, knownNames?: string[]) => inspectText(text, { referenceDate: "2026-12-07", knownNames }).relations.map((r) => r.actor);
+  it("reads a bare name where the text gave it in full, before or after", () => {
+    assert.deepEqual(people("도하는 사과도 안 했어요."), []);
+    assert.deepEqual(actors("김도하가 저를 밀쳤어요. 도하는 사과도 안 했어요."), ["김도하", "도하"]);
+    assert.deepEqual(actors("도하는 사과도 안 했어요. 그날 김도하가 저를 밀쳤어요."), ["도하", "김도하"]);
+    assert.deepEqual(actors("이나 씨가 회의에서 소리를 질렀어요. 이나는 그 뒤로 저를 피했어요."), ["이나", "이나"]);
+    assert.deepEqual(actors("준하라는 애가 있어요. 준하가 약속을 안 지켰어요."), ["준하", "준하"]);
+  });
+  it("still asks a name that is an everyday word to do something", () => {
+    assert.deepEqual(actors("김지원이 제 가방을 던졌어요. 지원은 그날 결근했어요. 지원이 끊겼어요."), ["김지원", "지원"]);
+    assert.deepEqual(actors("박하늘이 저를 놀렸어요. 하늘이 흐렸어요. 하늘은 웃기만 했어요."), ["박하늘", "하늘"]);
+    assert.deepEqual(actors("이수정이 욕을 했어요. 수정이 필요합니다."), ["이수정"]);
+  });
+  it("reads a name the case already has, and its given name alone", () => {
+    assert.deepEqual(actors("도하는 사과도 안 했어요.", ["김도하"]), ["도하"]);
+    assert.deepEqual(actors("지원은 사과하지 않았어요.", ["김지원"]), ["지원"]);
+    assert.deepEqual([...namesInText(["김도하가 저를 밀쳤어요."])].sort(), ["김도하", "도하"]);
+  });
+  it("does not carry over a name read only as a guess", () => {
+    const [relation] = inspectText("노아는 못 봤다고 했어요.", { referenceDate: "2026-12-07" }).relations;
+    assert.deepEqual(relation.mentions, [{ text: "노아", kind: "person", ambiguous: false, tentative: true }]);
+    assert.deepEqual([...namesInText(["노아는 못 봤다고 했어요."])], []);
+    assert.deepEqual([...namesInText(["제보가 들어왔다고 했어요.", "제보는 익명이었어요."])], []);
+  });
+  it("offers the given name for masking next to the full name", () => {
+    assert.deepEqual(suggestNames("김도하가 저를 밀쳤어요.\n도하는 사과도 안 했어요."), ["김도하", "도하"]);
+    assert.deepEqual(suggestNames("채율이가 저를 밀쳤어요.\n한울아, 이리 와 봐."), ["채율", "한울"]);
+  });
+});

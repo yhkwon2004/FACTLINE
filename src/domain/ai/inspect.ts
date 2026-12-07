@@ -7,7 +7,7 @@ import type { Candidate, Inspection, LocalReference } from "../../infrastructure
 import { classifyEvent } from "./classifiers";
 import { parseDate } from "./dates";
 import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
-import { findMentions, looksLikeName } from "./mentions";
+import { findMentions, looksLikeName, namesInText } from "./mentions";
 import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import type { SentenceVectors } from "./understanding";
@@ -80,7 +80,8 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const text = source.slice(0, MAX_TEXT);
   const sentences = splitSentences(text);
   const analysed = sentences.slice(0, MAX_SENTENCES);
-  const context = { knownNames: new Set(options.knownNames ?? []) };
+  // A name the text gives once with good reason (김도하가, 도하 씨가) is read wherever else it stands (도하는).
+  const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set(options.knownNames ?? []) }) };
   const relations = extractRelations(text, analysed, context, options.vectors);
   const bySentence = new Map(relations.map((r) => [r.candidateId, r]));
 

@@ -64,5 +64,179 @@
     "asParticipant": 0
    }
   }
+ },
+ "dev:after": {
+  "scoredAt": "2026-12-07T12:25:44.529Z",
+  "sentences": 173,
+  "names": 96,
+  "read": 83,
+  "recall": 0.865,
+  "asParticipant": 76,
+  "participantRecall": 0.792,
+  "wrongReadings": 0,
+  "precision": 1,
+  "wordSentences": 85,
+  "wordSentencesWrong": 0,
+  "wordSentencesClean": 1,
+  "kinds": {
+   "link": {
+    "names": 15,
+    "read": 15,
+    "asParticipant": 15
+   },
+   "open": {
+    "names": 15,
+    "read": 11,
+    "asParticipant": 11
+   },
+   "plain": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 7
+   },
+   "aux": {
+    "names": 8,
+    "read": 8,
+    "asParticipant": 8
+   },
+   "kin": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 4
+   },
+   "apposition": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 5
+   },
+   "called": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 2
+   },
+   "pair": {
+    "names": 16,
+    "read": 16,
+    "asParticipant": 16
+   },
+   "wordlike": {
+    "names": 10,
+    "read": 9,
+    "asParticipant": 8
+   },
+   "word": {
+    "names": 0,
+    "read": 0,
+    "asParticipant": 0
+   }
+  }
+ },
+ "dev:after:listed": {
+  "scoredAt": "2026-12-07T12:25:44.875Z",
+  "sentences": 173,
+  "names": 96,
+  "read": 82,
+  "recall": 0.854,
+  "asParticipant": 75,
+  "participantRecall": 0.781,
+  "wrongReadings": 0,
+  "precision": 1,
+  "wordSentences": 85,
+  "wordSentencesWrong": 0,
+  "wordSentencesClean": 1,
+  "kinds": {
+   "link": {
+    "names": 15,
+    "read": 15,
+    "asParticipant": 15
+   },
+   "open": {
+    "names": 15,
+    "read": 10,
+    "asParticipant": 10
+   },
+   "plain": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 7
+   },
+   "aux": {
+    "names": 8,
+    "read": 8,
+    "asParticipant": 8
+   },
+   "kin": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 4
+   },
+   "apposition": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 5
+   },
+   "called": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 2
+   },
+   "pair": {
+    "names": 16,
+    "read": 16,
+    "asParticipant": 16
+   },
+   "wordlike": {
+    "names": 10,
+    "read": 9,
+    "asParticipant": 8
+   },
+   "word": {
+    "names": 0,
+    "read": 0,
+    "asParticipant": 0
+   }
+  }
+ },
+ "test:before": {
+  "scoredAt": "2026-12-07T12:26:15.176Z",
+  "sentences": 241,
+  "names": 145,
+  "read": 5,
+  "recall": 0.034,
+  "asParticipant": 5,
+  "participantRecall": 0.034,
+  "wrongReadings": 6,
+  "precision": 0.455,
+  "wordSentences": 108,
+  "wordSentencesWrong": 6,
+  "wordSentencesClean": 0.944
+ },
+ "test": {
+  "scoredAt": "2026-12-07T12:25:45.266Z",
+  "sentences": 241,
+  "names": 145,
+  "read": 96,
+  "recall": 0.662,
+  "asParticipant": 93,
+  "participantRecall": 0.641,
+  "wrongReadings": 2,
+  "precision": 0.98,
+  "wordSentences": 108,
+  "wordSentencesWrong": 2,
+  "wordSentencesClean": 0.981
+ },
+ "test:listed": {
+  "scoredAt": "2026-12-07T12:25:45.653Z",
+  "sentences": 241,
+  "names": 145,
+  "read": 97,
+  "recall": 0.669,
+  "asParticipant": 94,
+  "participantRecall": 0.648,
+  "wrongReadings": 2,
+  "precision": 0.98,
+  "wordSentences": 108,
+  "wordSentencesWrong": 2,
+  "wordSentencesClean": 0.981
  }
 }

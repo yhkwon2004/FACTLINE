@@ -139,7 +139,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       amount,
       quote: sentence,
       sourceSpan: { start: source.start, end: source.end },
-      mentions: unique.map((m) => ({ text: m.text, kind: m.kind, ambiguous: m.ambiguous })),
+      mentions: unique.map((m) => ({ text: m.text, kind: m.kind, ambiguous: m.ambiguous, ...(m.tentative ? { tentative: true } : {}) })),
       model: RELATION_MODEL,
     });
   });
