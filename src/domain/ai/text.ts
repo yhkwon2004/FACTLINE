@@ -98,8 +98,8 @@ type JosaRule = { form: string; role: Role | null; after?: "final" | "open" };
 const rule = (forms: string, role: Role | null, after?: "final" | "open"): JosaRule[] =>
   forms.split(" ").map((form) => ({ form, role, after }));
 
-/** Auxiliary particles that may follow a case particle: 에게는, 한테도, 께서만. */
-const TRAILERS = ["는", "도", "만", "까지", "조차", "마저", "부터"];
+/** Auxiliary particles that may follow a case particle: 에게는, 한테도, 께서만, 이랑은. */
+const TRAILERS = ["는", "은", "도", "만", "까지", "조차", "마저", "부터"];
 
 const BASE_RULES: JosaRule[] = [
   ...rule("에게서 한테서 으로부터 로부터", "source"),

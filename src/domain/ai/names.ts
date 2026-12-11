@@ -75,11 +75,11 @@ export function wordClass(word: string, unlisted?: ReadonlySet<string>): WordCla
 }
 
 /** After the linking 이 of a name. None of them can follow "noun + 이": 하늘이는 is a person, 하늘은 the sky. */
-const AFTER_LINK = /^(?:가|는|를|도|만|까지|조차|마저|부터|보다|처럼|의|와|랑|하고|한테|에게|께|께서|더러|한테서|에게서|로부터)(?:는|도|만|까지|조차|마저|부터)?$/;
+const AFTER_LINK = /^(?:가|는|를|도|만|까지|조차|마저|부터|밖에|보다|처럼|의|와|랑|하고|한테|에게|께|께서|더러|한테서|에게서|로부터)(?:는|도|만|까지|조차|마저|부터)?$/;
 /** Particles that only a living being takes. */
 const ANIMATE = /^(?:한테|에게|께|더러|한테서|에게서)(?:는|도|만|까지|조차|마저|부터)?$/;
 /** Particles that stand where 이/가 or 을/를 would: 채율이도, 루아만. */
-export const AUXILIARY = /^(?:도|만|까지|조차|마저)$/;
+export const AUXILIARY = /^(?:도|만|까지|조차|마저|부터|밖에)$/;
 
 /** Words that say who someone is to the speaker, right before the name: 친구 루아가, 같은 반 태이가. */
 const RELATION_BEFORE = new Set(
@@ -152,7 +152,7 @@ export const NAME_THRESHOLDS = {
 /** What makes a word a name here. */
 export type NameReason =
   | "link" | "particle" | "relation" | "together" | "joined" | "kin" | "list" | "known" | "speaker" | "act" | "cue" | "shape"
-  | "called" | "is" | "named" | "introduced" | "household";
+  | "called" | "is" | "named" | "introduced" | "household" | "compared";
 export type GivenName = {
   name: string;
   /** Read from a list, the grammar or the words around it, not from its shape. Such a name is safe to carry over to the rest of a text. */
@@ -681,6 +681,19 @@ export function calledNames(sentence: string, tokens: Eojeol[], context: NameCon
     if (rest === (closed ? "이네" : "네") && next && HOUSEHOLD.has(next.stem)) {
       const found = nameBeforeNoun(text, "household", context, true);
       if (found) add(token, found.name, "household");
+      continue;
+    }
+    // 하율이네서 잤어요, 루아네로 갔어요: the household itself, where someone stays or goes.
+    const home = /^(이?)네(?:서|로|에서|에|에선|에서는|에서도)$/.exec(rest);
+    if (home && (home[1] === "이") === closed) {
+      const found = nameBeforeNoun(name + home[1] + "네", "household", context, true);
+      if (found) add(token, found.name, "household");
+      continue;
+    }
+    // 채율이보다 늦게 왔어요, 채율이처럼: someone others are measured against, with the 이 only a spoken name takes.
+    if (closed && /^이(?:보다|보단|처럼|만큼|같이)$/.test(rest)) {
+      const found = nameBeforeNoun(name + "이", "compared", context, false);
+      if (found) add(token, found.name, "compared");
       continue;
     }
     const tail = IS.exec(rest)?.[0];

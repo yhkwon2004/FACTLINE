@@ -103,6 +103,37 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("김태이가 저를 밀쳤어요."), ["김태이/subject"]);
     for (const word of ["연구진", "설명회", "전국민", "예비비", "추모비", "노르웨"]) assert.equal(looksLikeName(word), false, word);
   });
+  it("reads a name before 보다, 처럼, 밖에, 부터, 랑은, a spoken 요, a household's place and 인가 하는 애", () => {
+    // Someone compared or whose home it is: a name, though not one who acts.
+    for (const text of ["채율이보다 늦게 왔어요.", "채율이처럼 하면 안 돼요.", "채율이네서 잤어요."]) {
+      assert.deepEqual(named(text), ["채율"], text);
+      assert.deepEqual(people(text), [], text);
+    }
+    assert.deepEqual(named("루아네로 갔어요."), ["루아"]);
+    assert.deepEqual(people("그건 하엘이밖에 몰라요."), ["하엘/subject"]);
+    assert.deepEqual(people("채율이부터 저를 때렸어요."), ["채율/subject"]);
+    assert.deepEqual(people("채율이랑은 말 안 해요."), ["채율/comitative"]);
+    assert.deepEqual(people("채율이가요, 저를 밀었어요."), ["채율/subject"]);
+    assert.deepEqual(people("채율이는요 맨날 늦어요."), ["채율/subject"]);
+    assert.deepEqual(people("민수한테요, 돈을 빌려줬어요."), ["민수/dative"]);
+    assert.deepEqual(people("채율쌤이 저를 불렀어요."), ["채율/subject"]);
+    assert.deepEqual(people("채율인가 하는 애가 저를 때렸어요."), ["채율/subject"]);
+  });
+  it("reads whose doing, word, place or thing it is apart from who acts", () => {
+    assert.deepEqual(people("채율이 때문에 다쳤어요."), ["채율/genitive"]);
+    assert.deepEqual(people("채율이 부탁으로 갔어요."), ["채율/genitive"]);
+    assert.deepEqual(people("채율이 말로는 루아가 먼저 때렸대요."), ["채율/genitive", "루아/subject"]);
+    assert.deepEqual(people("민수 때문에 지훈이가 울었어요."), ["민수/genitive", "지훈/subject"]);
+    assert.deepEqual(people("김민수 대신 제가 혼났어요."), ["김민수/genitive"]);
+    assert.deepEqual(people("채율이 대신 제가 혼났어요."), ["채율/genitive"]);
+    assert.deepEqual(people("채율이 휴대폰을 제가 가져갔어요."), ["채율/genitive"]);
+    // With no one else who acts, 채율 may well be the one who went.
+    assert.deepEqual(people("채율이 대신 갔어요."), ["채율/subject"]);
+    const actors = (text: string) => inspectText(text, { referenceDate: "2026-12-07" }).relations.map((relation) => relation.actor);
+    assert.deepEqual(actors("채율이 말로는 루아가 먼저 때렸대요."), ["루아"]);
+    assert.deepEqual(actors("채율이 대신 제가 혼났어요."), ["제"]);
+    assert.deepEqual(actors("채율이 때문에 다쳤어요."), []);
+  });
 });
 
 describe("words that stay words", () => {
@@ -113,6 +144,17 @@ describe("words that stay words", () => {
       "연구진이 발표했어요.", "예비비가 부족했어요.", "유리도 같이 있었어요.", "유리가 깨졌어요.", "수정이 필요해요.",
       "소리치는 사람이 있었어요.", "가르치는 선생님이 화를 냈어요.", "상대는 원청이었어요.", "제가 먼저 사과했어요.",
     ]) assert.deepEqual(people(text), [], text);
+  });
+  it("does not read a word before 보다, 처럼, a spoken 요 or 때문에 as a person", () => {
+    for (const text of [
+      "지나가요.", "차가 지나가요.", "올라가요.", "다가가요.", "나가요.", "들어가요.", "잠깐만요.", "그래도요.", "그런가요?",
+      "고양이보다 귀여워요.", "어린이처럼 굴었어요.", "학생인가 하는 애가 그랬어요.", "회사 때문에 힘들어요.",
+      "사랑 때문에 울었어요.", "하늘 때문에 기분이 좋아요.", "은혜 덕분에 살았어요.", "방문한 뒤 집에 갔어요.",
+      "경위를 조사한 뒤 영장을 신청했어요.", "노동후 집에서 쉬었어요.", "선생님 말로는 괜찮대요.",
+    ]) {
+      assert.deepEqual(people(text), [], text);
+      assert.deepEqual(named(text), [], text);
+    }
   });
   it("does not read what is left of a verb, a count or an ending", () => {
     for (const text of [
