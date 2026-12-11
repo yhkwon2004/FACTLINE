@@ -287,6 +287,57 @@ describe("given names without a surname or a title", () => {
     // An everyday word is a friend only as a figure of speech.
     assert.deepEqual(read("운동은 좋은 친구예요."), []);
   });
+  it("reads a name no list has from a request, a feeling, a likeness, a class, a body, a message and a chat line", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    // Whoever 이/가 marks before 달래요 is the one who asks. Alone 달래요 soothes, and 진달래 is a flower.
+    assert.deepEqual(read("로하가 또 돈 빌려 달래요."), ["로하/subject?"]);
+    assert.deepEqual(read("해솔이 문제집 사달래서 사 줬어요."), ["해솔/subject?"]);
+    assert.deepEqual(read("엄마가 우는 아이를 달래요."), []);
+    assert.deepEqual(read("이건 진달래요."), []);
+    // Missing work or school, a report or a complaint, crossing the line: what a person does.
+    assert.deepEqual(read("라온 어제 출근 안 했어요."), ["라온/subject?"]);
+    assert.deepEqual(read("채율 오늘도 결석함"), ["채율/subject?"]);
+    assert.deepEqual(read("로하가 결국 고소했어요."), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 진짜 선 넘었음"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 ㅋㅋ 또 지각함"), ["로하/subject?"]);
+    // Feared or missed as only a person is; not a test.
+    assert.deepEqual(read("로하가 너무 무서워요."), ["로하/subject?"]);
+    assert.deepEqual(read("시험이 너무 무서워요."), []);
+    // Likened to the speaker, the name is spoken of, not made to act.
+    assert.deepEqual(read("저도 채율처럼 맞을까 봐 무서웠어요."), ["채율/genitive?"]);
+    // In the same class as someone; one of two names.
+    assert.deepEqual(read("태이랑 같은 반 됐어요."), ["태이/comitative"]);
+    assert.deepEqual(read("채율이나 로하한테 물어보세요."), ["채율/dative", "로하/dative"]);
+    // How tall or rough someone is; what someone sent by message.
+    assert.deepEqual(read("해솔은 덩치도 크고 말투도 거칠어요."), ["해솔/subject?"]);
+    assert.deepEqual(read("라온이 카톡으로 이상한 사진을 보냈어요."), ["라온/subject"]);
+    // A name in brackets after a word for the person; not a note about them.
+    assert.deepEqual(read("같은 반 여자애(라온)가 제 필통을 숨겼어요."), ["라온/subject?"]);
+    assert.deepEqual(read("친구(가명)가 왔어요."), []);
+    // Counted, each is someone.
+    assert.deepEqual(read("채율, 로하, 태이 셋이서 매점에 갔어요."), ["채율/subject", "로하/subject", "태이/subject"]);
+    // A pet, the end of a way, and what is pushed onto the speaker are no one.
+    assert.deepEqual(read("강아지 로하랑 산책했어요."), []);
+    assert.deepEqual(read("고양이 라온이가 아파요."), []);
+    assert.deepEqual(read("일산에서 파주까지 데려다 달래요."), []);
+    assert.deepEqual(read("정산은 다 저한테 떠넘겼어요."), []);
+  });
+  it("reads a name before a title of a church, and keeps quoted 내 and 저 with whoever is quoted", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    assert.deepEqual(read("해솔 형제가 제 험담을 하고 다녀요."), ["해솔 형제/subject"]);
+    assert.deepEqual(read("라온 집사님께서 전화하셨어요."), ["라온 집사님/subject"]);
+    // 내 in the quotation is the woman's own: she does nothing to the one telling.
+    assert.deepEqual(read("한 여성이 '내 가방을 훔쳐 갔다'라고 소리쳤어요."), []);
+    assert.deepEqual(read("로하가 '내가 다 갚을게'라고 했어요."), ["로하/subject?"]);
+    assert.deepEqual(
+      tokenize("로하가 '내가 다 갚을게'라고 했어요.").map((token) => [token.text, !!token.opensQuote, !!token.closesQuote]),
+      [["로하가", false, false], ["내가", true, false], ["다", false, false], ["갚을게'라고", false, true], ["했어요", false, false]],
+    );
+  });
 });
 
 describe("words that stay words", () => {

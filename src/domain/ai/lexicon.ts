@@ -149,8 +149,8 @@ const ENDING_HEADS = new Set(
 );
 /** Endings that are unambiguous even on a one-syllable stem without a tense marker. */
 const SAFE_SHORT_TAILS = /^(?:고|며|면|서|지|려|자|기|다(?:가|고|는|며|면)?$|다$)/;
-/** Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서). */
-const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니)/;
+/** Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까). */
+const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니|을(?:까|지|게|래))/;
 
 /**
  * Conjugation-tolerant verb match. One-syllable stems collide with nouns
@@ -256,7 +256,9 @@ export const ROLE_NOUNS = new Set(
     " 계부 계모 양아버지 양어머니 새아버지 새어머니 시누이 올케 처남 처제 매형 매제 형부 형수 제부 사돈 손자 손녀 외삼촌 외숙모 이모부 고모부 큰아버지 작은아버지 외할머니 외할아버지 " +
     "장인어른 장모님 시동생 약혼자 동거인 전남자친구 전여자친구 전애인 동창 급우 짝꿍 동급생 상급생 하급생 신입생 훈련생 수련생 선임병 후임병 교관 조장 관장 사범 부원장 교직원 " +
     "선수 가수 고용주 점주 팀원 본부장 센터장 지점장 공장장 소장 현장소장 담당자 책임자 관계자 당사자 대리인 임직원 종업원 점원 판매원 배달원 아르바이트생 알바 " +
-    "승객 취객 운전자 행인 주민 입주민 세대주 사채업자 중개업자 간병인 요양보호사 보호사 환자 가해자측 피해자측 상급자 하급자"
+    "승객 취객 운전자 행인 주민 입주민 세대주 사채업자 중개업자 간병인 요양보호사 보호사 환자 가해자측 피해자측 상급자 하급자 " +
+    // People of a church or a temple, who are called by these after their name too: 다엘 형제, 라희 집사님.
+    "목사 목사님 전도사 전도사님 집사 집사님 권사 권사님 장로 장로님 성도 형제 자매 신부 신부님 수녀 수녀님 스님"
   ).split(/\s+/),
 );
 
@@ -264,6 +266,7 @@ export const ROLE_NOUNS = new Set(
 export const HONORIFICS = [
   "선생님", "교수님", "팀장님", "사장님", "대표님", "부장님", "과장님", "대리님", "실장님", "원장님", "점장님", "이사님", "기사님",
   "팀장", "사장", "대표", "부장", "과장", "차장", "대리", "주임", "실장", "원장", "점장", "이사", "상무", "전무", "교수", "선생", "변호사", "의사", "기자", "형사", "간호사",
+  "목사님", "전도사님", "집사님", "권사님", "장로님", "목사", "전도사", "집사", "권사", "장로",
   "씨", "님", "군", "양", "옹", "쌤",
 ];
 

@@ -19,6 +19,9 @@ export type Eojeol = Span & {
   stem: string;
   josa: string;
   role: Role | null;
+  /** '내 마누라를 … 고발합니다'라고: a quotation mark opens before the word, or closes after it or inside it. */
+  opensQuote?: true;
+  closesQuote?: true;
 };
 
 const CLOSERS = new Set(Array.from("\"'”’)]}>」』"));
@@ -263,6 +266,19 @@ export function piecesOf(chunk: string): Array<{ text: string; at: number }> {
   return out;
 }
 
+const OPENING_QUOTE = /["'“‘「『]/;
+const CLOSING_QUOTE = /["'”’」』]/;
+/** 고발합니다'라고, 싫어"라며: a quotation that closes inside the word, before what tells it was said. */
+const CLOSES_INSIDE = /[가-힣?!.~]["'”’」』](?:이?라|하|고|며|는|란)/;
+
+/** 선배(로하)한테: a cut the spacing model would make inside brackets, or right at them, which belong to the word. */
+function withinBrackets(word: string, cut: number): boolean {
+  const open = word.lastIndexOf("(", cut - 1);
+  if (open < 0) return false;
+  const close = word.indexOf(")", open);
+  return close < 0 || close >= cut - 1;
+}
+
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
   const word = /\S+/g;
@@ -272,13 +288,18 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const { text: bare, lead } = bareWord(piece.text);
       if (!bare) continue;
       const at = offset + match.index + piece.at + lead;
+      const opens = OPENING_QUOTE.test(piece.text.slice(0, lead));
+      const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
-      const starts = [0, ...wordStarts(bare, context), bare.length];
+      const starts = [0, ...wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut)), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);
         const start = at + starts[k];
         const { stem, josa, role } = splitJosa(text);
-        out.push({ start, end: start + text.length, text, stem, josa, role });
+        const token: Eojeol = { start, end: start + text.length, text, stem, josa, role };
+        if (opens && k === 0) token.opensQuote = true;
+        if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text)) token.closesQuote = true;
+        out.push(token);
       }
     }
   }
