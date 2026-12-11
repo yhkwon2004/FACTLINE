@@ -6,19 +6,24 @@
  *   node --import tsx scripts/check-names.ts --list     dev split, with the sentences it got wrong
  *   node --import tsx scripts/check-names.ts --test     test split, totals only
  *   node --import tsx scripts/check-names.ts --record   also write the totals to ai/training/names-run.json
- *   node --import tsx scripts/check-names.ts --listed   let the engine use its list of known given names
+ *   node --import tsx scripts/check-names.ts --listed   let the engine use its learned lists as shipped
  *
- * A name counts as read when a person mention that is not a pronoun or a role noun covers it, or when the name is
- * offered for masking. Anything else read as a named person is a wrong reading.
+ * A name counts as read when a person mention that is not a pronoun or a role noun covers one of the places it stands,
+ * or when the name is offered for masking. It counts as read with a role when the mention is the person of that name
+ * (채율, 박서하, 유나 대리), not someone it is related to (예솔이 엄마). A name given twice is read where either place is;
+ * a given name inside a full name the row also lists (서하 in 박서하) is that full name's place. Anything else read as
+ * a named person is a wrong reading, counted once per place in the sentence however many ways it was read.
  *
- * The names of the evaluation are read as if no list had them, which is what the evaluation is about: a name the
- * engine has never seen. Some of them are in the public dictionary the list of known names comes from; --listed
- * scores the engine as it ships, list included.
+ * The names of the evaluation are withheld from the lists the engine learned (given-names.json, words.json), which is
+ * what the evaluation is about: a name the engine has never seen. The hand lists in vocabulary.ts are not withheld;
+ * a few names of the evaluation stand on WORD_LIKE_GIVEN_NAMES, and a few rows give a surname. --listed scores the
+ * engine as it ships, learned lists included.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { findMentions, suggestNames, type MentionContext } from "../src/domain/ai/mentions";
+import { COMPOUND_SURNAMES, HONORIFICS, SURNAMES } from "../src/domain/ai/lexicon";
+import { findMentions, suggestNames, type Mention, type MentionContext } from "../src/domain/ai/mentions";
 
 type Row = { text: string; people: string[]; kind: string };
 type Reading = { read: string[]; asParticipant: string[]; wrong: string[] };
@@ -28,18 +33,38 @@ const data = JSON.parse(readFileSync(path.join(root, "ai/data/name-eval.json"), 
 
 const unlisted: MentionContext = { unlistedNames: new Set<string>([...data.names.dev, ...data.names.test]) };
 
+/** Where `name` stands in `text`, every time. */
+function occurrences(text: string, name: string) {
+  const at: number[] = [];
+  for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) at.push(i);
+  return at;
+}
+
+/** The mention reads the person of the name itself: with a surname or a title, not as someone's relative. */
+function ownReading(mention: Mention, name: string, at: number) {
+  const before = mention.text.slice(0, at - mention.start), after = mention.text.slice(at - mention.start + name.length).trim();
+  return (!before || SURNAMES.has(before) || COMPOUND_SURNAMES.has(before)) && (!after || HONORIFICS.includes(after));
+}
+
 export function readNames(row: Row, context: MentionContext = unlisted): Reading {
   const named = findMentions(row.text, undefined, context).filter((mention) => mention.kind === "person" && !mention.ambiguous);
   const offered = suggestNames(row.text, 40, context);
-  const places = row.people.map((name) => ({ name, at: row.text.indexOf(name) }));
-  const covers = (name: string, at: number) => named.some((mention) => mention.start <= at && at + name.length <= mention.end);
-  const asParticipant = places.filter(({ name, at }) => covers(name, at)).map(({ name }) => name);
-  const read = places.filter(({ name, at }) => covers(name, at) || offered.includes(name)).map(({ name }) => name);
-  const wrong = new Set<string>();
-  for (const mention of named)
-    if (!places.some(({ name, at }) => mention.start <= at && at + name.length <= mention.end)) wrong.add(mention.text);
-  for (const name of offered) if (!row.people.some((person) => name.includes(person) || person.includes(name))) wrong.add(name);
-  return { read, asParticipant, wrong: [...wrong] };
+  const all = row.people.flatMap((name) => occurrences(row.text, name).map((at) => ({ name, at, end: at + name.length })));
+  // 서하 in 박서하 is the full name's place when the row lists both.
+  const places = all.filter((p) => !all.some((q) => q.name.length > p.name.length && q.at <= p.at && p.end <= q.end));
+  const covering = (p: { at: number; end: number }) => named.filter((mention) => mention.start <= p.at && p.end <= mention.end);
+  const names = (found: typeof places) => [...new Set(found.map(({ name }) => name))];
+  const asParticipant = names(places.filter((p) => covering(p).some((mention) => ownReading(mention, p.name, p.at))));
+  const read = names(places.filter((p) => covering(p).length || offered.includes(p.name)));
+  // One wrong place is one wrong reading: 준기 형 read as a participant and 준기 offered for masking are one word misread.
+  const wrongPlaces = named.filter((mention) => !all.some((p) => mention.start <= p.at && p.end <= mention.end));
+  const wrong = wrongPlaces.map((mention) => mention.text);
+  for (const name of offered) {
+    if (row.people.some((person) => name.includes(person) || person.includes(name))) continue;
+    const at = occurrences(row.text, name);
+    if (!at.some((start) => wrongPlaces.some((mention) => mention.start < start + name.length && start < mention.end))) wrong.push(name);
+  }
+  return { read, asParticipant, wrong };
 }
 
 export function score(rows: Row[], context: MentionContext = unlisted) {
@@ -74,7 +99,7 @@ if (main) {
   const result = score(data[name] as Row[], listed ? {} : unlisted);
   const percent = (value: number | null) => (value === null ? "—" : (value * 100).toFixed(1) + "%");
   const t = result.totals;
-  console.log(`${name} · ${t.sentences} sentences · ${listed ? "with the list of known names" : "names read as if no list had them"}`);
+  console.log(`${name} · ${t.sentences} sentences · ${listed ? "with the learned lists as shipped" : "evaluation names withheld from the learned lists"}`);
   console.log(`names read: ${t.read}/${t.names} (${percent(t.recall)}) · as a participant with a role: ${t.asParticipant}/${t.names} (${percent(t.participantRecall)})`);
   console.log(`wrong readings: ${t.wrongReadings} · of the readings, right: ${percent(t.precision)}`);
   console.log(`sentences without a name left alone: ${t.wordSentences - t.wordSentencesWrong}/${t.wordSentences} (${percent(t.wordSentencesClean)})`);

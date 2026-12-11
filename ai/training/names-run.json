@@ -238,5 +238,137 @@
   "wordSentences": 108,
   "wordSentencesWrong": 2,
   "wordSentencesClean": 0.981
+ },
+ "dev:now": {
+  "scoredAt": "2026-12-11T09:46:24.669Z",
+  "sentences": 173,
+  "names": 96,
+  "read": 83,
+  "recall": 0.865,
+  "asParticipant": 69,
+  "participantRecall": 0.719,
+  "wrongReadings": 0,
+  "precision": 1,
+  "wordSentences": 85,
+  "wordSentencesWrong": 0,
+  "wordSentencesClean": 1,
+  "kinds": {
+   "link": {
+    "names": 15,
+    "read": 15,
+    "asParticipant": 15
+   },
+   "open": {
+    "names": 15,
+    "read": 11,
+    "asParticipant": 10
+   },
+   "plain": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 7
+   },
+   "aux": {
+    "names": 8,
+    "read": 8,
+    "asParticipant": 8
+   },
+   "kin": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 0
+   },
+   "apposition": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 5
+   },
+   "called": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 2
+   },
+   "pair": {
+    "names": 16,
+    "read": 16,
+    "asParticipant": 15
+   },
+   "wordlike": {
+    "names": 10,
+    "read": 9,
+    "asParticipant": 7
+   },
+   "word": {
+    "names": 0,
+    "read": 0,
+    "asParticipant": 0
+   }
+  }
+ },
+ "dev:now:listed": {
+  "scoredAt": "2026-12-11T09:46:25.117Z",
+  "sentences": 173,
+  "names": 96,
+  "read": 82,
+  "recall": 0.854,
+  "asParticipant": 68,
+  "participantRecall": 0.708,
+  "wrongReadings": 0,
+  "precision": 1,
+  "wordSentences": 85,
+  "wordSentencesWrong": 0,
+  "wordSentencesClean": 1,
+  "kinds": {
+   "link": {
+    "names": 15,
+    "read": 15,
+    "asParticipant": 15
+   },
+   "open": {
+    "names": 15,
+    "read": 10,
+    "asParticipant": 9
+   },
+   "plain": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 7
+   },
+   "aux": {
+    "names": 8,
+    "read": 8,
+    "asParticipant": 8
+   },
+   "kin": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 0
+   },
+   "apposition": {
+    "names": 8,
+    "read": 5,
+    "asParticipant": 5
+   },
+   "called": {
+    "names": 8,
+    "read": 7,
+    "asParticipant": 2
+   },
+   "pair": {
+    "names": 16,
+    "read": 16,
+    "asParticipant": 15
+   },
+   "wordlike": {
+    "names": 10,
+    "read": 9,
+    "asParticipant": 7
+   },
+   "word": {
+    "names": 0,
+    "read": 0,
+    "asParticipant": 0
+   }
+  }
  }
 }
