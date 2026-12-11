@@ -803,6 +803,94 @@ describe("answers and statements while a question is open", () => {
     for (const message of ["네그렇게 해 주세요", "네기록 해주세요", "응응 기록해 줘", "예예 해 주세요", "네 연결해 주세요", "네네 남겨 주세요", "응 그렇게 해", "네가 해 주세요"])
       assert.equal(replyAct(message), "affirm", message);
   });
+  it("takes what follows the material an answer names as what the material holds", async () => {
+    for (const message of ["쪽지가 있어요. 채율이가 저한테 욕을 썼어요", "톡이 있어요. 로하가 저한테 욕을 보냈어요", "CCTV가 있어요. 태이가 제 자전거를 가져갔어요", "반성문이 있어요. 해솔이가 저를 때린 걸 인정했어요"]) {
+      assert.deepEqual((await turn(message, ask.evidence)).action, { type: "attach", turnId: "s1" }, message);
+      for (const pending of [ask.record, ask.link]) assert.notEqual((await turn(message, pending)).ask?.turnId, "t2", message + " / " + pending.type);
+    }
+    // Something new after the answer, or after a turn away from it, is a statement of its own.
+    for (const message of ["사진이 있어요. 근데 라온이가 어제 또 때렸어요", "없어요 근데 채율이가 어제 또 때렸어요", "있어요 로하가 저를 때렸어요", "아니에요, 태이가 저를 때렸어요"])
+      for (const pending of RECORD_LINK_EVIDENCE) assert.equal((await turn(message, pending)).ask?.turnId, "t2", message + " / " + pending.type);
+    // Keeping something is no incident: it says where the material is.
+    assert.deepEqual(await outcome("나중에 올릴게요. 해솔이가 제 폰을 갖고 있어요", ask.evidence), LATER);
+  });
+  it("reads what was filmed or recorded as material, whoever is in it", async () => {
+    for (const message of ["언니가 채율이를 찍은 게 있어요", "삼촌이 영상을 찍은 게 있어요", "언니가 저를 몰래 찍은 게 있어요", "이모가 로하를 녹음한 게 있어요", "친구가 태이를 찍어 둔 게 있어요"])
+      assert.deepEqual((await turn(message, ask.evidence)).action, { type: "attach", turnId: "s1" }, message);
+  });
+  it("takes what someone else says they have, lack or will send as an answer about the material", async () => {
+    for (const message of ["언니는 찍은 거 없대요", "언니는 없대요", "삼촌은 원본이 없다고 했어요", "엄마는 찍은 게 없어요", "동생은 녹음한 파일이 없어요"])
+      assert.deepEqual((await turn(message, ask.evidence)).action, { type: "text-only", turnId: "s1" }, message);
+    for (const message of ["언니는 찍은 사진이 있대요", "이모는 사진이 있대요", "언니는 찍은 게 있어요"])
+      assert.deepEqual((await turn(message, ask.evidence)).action, { type: "attach", turnId: "s1" }, message);
+    for (const message of ["친구가 보내 준다고 했어요", "언니가 원본을 보내 준대요", "언니가 찾아 본대요"])
+      assert.deepEqual(await outcome(message, ask.evidence), LATER, message);
+    // Something other than the material, or more than whether there is any, is what the person did or said.
+    for (const message of ["채율이는 돈이 없대요", "로하는 사과가 없대요", "태이가 돈을 보내 준대요", "라온이가 칼이 있다고 했어요"])
+      assert.deepEqual(await outcome(message, ask.evidence), STATEMENT, message);
+  });
+  it("takes harm that is more than the reason for the answer, and keeping a thing that is no material, as statements", async () => {
+    for (const message of ["채율이가 때려서 지금 병원에 있어요", "로하가 밀어서 다리에 멍이 있어요", "태이가 협박해서 학교에 갈 수 없어요", "해솔이가 돈을 뺏어서 돈이 없어요", "라온이가 괴롭혀서 정신과 치료를 받고 있어요"])
+      for (const pending of RECORD_LINK_EVIDENCE) assert.deepEqual(await outcome(message, pending), STATEMENT, message + " / " + pending.type);
+    for (const message of ["채율이가 칼을 갖고 있어요", "로하가 우리 집 주소를 갖고 있어요", "태이가 제 동생 번호를 갖고 있어요", "해솔이가 우리 집 주소를 알고 있어요"])
+      assert.deepEqual(await outcome(message, ask.evidence), STATEMENT, message);
+  });
+  it("hears what someone told the speaker after calling them, and reads no place in what someone did", async () => {
+    for (const message of ["선생님이 저를 불러서 말해 줬어요", "언니가 저를 깨워서 알려 줬어요", "친구가 저를 찾아와서 얘기해 줬어요"])
+      assert.deepEqual((await turn(message, ask.경위)).action, { type: "detail", turnId: "s1", basis: "전해 들음" }, message);
+    for (const message of ["채율이가 한 행동이었어요", "로하가 때린 이유였어요", "태이가 보낸 문자였어요"]) {
+      const action = (await turn(message, ask.장소)).action;
+      assert.ok(!(action && "location" in action), message);
+    }
+    for (const message of ["해솔이가 사는 곳이었어요", "라온이가 일하는 데였어요"])
+      assert.deepEqual((await turn(message, ask.장소)).action, { type: "detail", turnId: "s1", location: message.replace(/였어요$/, "").replace(/이었어요$/, "") }, message);
+  });
+  it("reads a yes run together with what follows it, or followed by thanks", async () => {
+    for (const message of ["네알겠어요 해 주세요", "네당연하죠 기록해주세요", "네엡 해주세요", "네기록 남겨 주세요", "응그럼요 해 주세요", "네 감사합니다", "기록 ㄱㄱ"])
+      assert.equal(replyAct(message), "affirm", message);
+    assert.notEqual(replyAct("감사합니다"), "affirm");
+  });
+  it("reads an answer about material that has some, puts it off or says it was there", async () => {
+    for (const message of ["사진은 있는데 영상은 없어요", "카톡은 지웠는데 캡처해 둔 게 있어요", "없어요 근데 사진은 있어요", "백업해 둔 게 있을 거예요"])
+      assert.deepEqual((await turn(message, ask.evidence)).action, { type: "attach", turnId: "s1" }, message);
+    for (const message of ["찾으면 올릴게요", "내일 올릴게요", "있는지 확인해 볼게요", "있긴 한데 지금은 못 올려요", "아니요 나중에 할게요", "없어요 나중에 찾아볼게요"])
+      assert.deepEqual(await outcome(message, ask.evidence), LATER, message);
+    for (const message of ["사진은 있었는데 지금은 없어요", "있었는데 지웠어요", "나중에 보니까 다 지워졌어요"])
+      assert.deepEqual((await turn(message, ask.evidence)).action, { type: "text-only", turnId: "s1" }, message);
+  });
+  it("reads a date with a slash, counted days and the hour of a part of the day as when", async () => {
+    const when = async (message: string) => {
+      const action = (await turn(message, ask.시점)).action;
+      return action && "datetime" in action ? action.datetime : null;
+    };
+    // DATE is 2026-11-30.
+    assert.equal(await when("12/3"), "2026-12-03T00:00:00+09:00");
+    assert.equal(await when("어제 저녁 7시쯤이요"), "2026-11-29T19:00:00+09:00");
+    assert.equal(await when("이틀 전이요"), "2026-11-28T00:00:00+09:00");
+    assert.equal(await when("일주일 전쯤이요"), "2026-11-23T00:00:00+09:00");
+  });
+  it("reads a place of one syllable, on the way somewhere or the channel used as where", async () => {
+    const where = async (message: string) => {
+      const action = (await turn(message, ask.장소)).action;
+      return action && "location" in action ? action.location : null;
+    };
+    for (const [message, place] of [["집이요", "집"], ["길에서요", "길"], ["학교 가는 길에요", "학교 가는 길"], ["학원 끝나고 집에 가는 길이요", "집에 가는 길"],
+      ["인스타 디엠으로요", "인스타 디엠"], ["카톡으로 보냈어요", "카톡"], ["준서가 다니던 학원이었습니다", "준서가 다니던 학원"]])
+      assert.equal(await where(message), place, message);
+    // Someone else's sentence about how they sent it is not where it happened.
+    assert.deepEqual(await outcome("준서가 카톡으로 보냈어요", ask.장소), STATEMENT);
+  });
+  it("reads being there, witnessing or seeing a post as how the speaker knows", async () => {
+    const basis = async (message: string) => {
+      const action = (await turn(message, ask.경위)).action;
+      return action && "basis" in action ? action.basis : null;
+    };
+    for (const message of ["현장에 있었어요", "제가 그 자리에 있었어요", "목격했어요", "저도 같이 있었어요"]) assert.equal(await basis(message), "직접 경험", message);
+    for (const message of ["다른 애가 말해줬어요", "나중에 들었어요"]) assert.equal(await basis(message), "전해 들음", message);
+    assert.equal(await basis("인스타에 올라온 걸 보고 알았어요"), "자료에서 확인");
+    // Someone else being there is what they did, not how the speaker knows.
+    assert.deepEqual(await outcome("준서가 옆에 있었어요", ask.경위), STATEMENT);
+  });
   it("reads odd input without failing", async () => {
     for (const message of [".", "😀", "ㅋㅋㅋ", "는 은 을 던 ".repeat(20).trim(), "준서가 사는 ".repeat(15) + "빌라요"])
       for (const pending of Object.values(ask)) await turn(message, pending);
