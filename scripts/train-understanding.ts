@@ -12,8 +12,9 @@
  * classifier (hashed features, trained by scripts/train-engine.ts).
  *
  * Protocol
- * - Training sentences: the same sets the built-in engine learns from. A generated
- *   phrasing that is repeated with different names counts a few times, not dozens.
+ * - Training sentences: the same sets the built-in engine learns from, messenger
+ *   messages included. A generated phrasing that is repeated with different names
+ *   counts a few times, not dozens.
  * - The head's regularisation is chosen by grouped five-fold cross-validation on
  *   the training sentences. A group is one phrasing, so a fold is tested on wording
  *   it was not trained on.
@@ -51,18 +52,18 @@ function capped(rows: Row[], limit = 4) {
 }
 const byLabel = (source: Record<string, string[]>, prefix: string): Row[] =>
   Object.entries(source).flatMap(([label, texts]) => texts.map((text, i) => ({ text, label, group: `${prefix}:${label}:${i}` })));
-const chat = read("ai/data/chat-supervision.json"), wider = read("ai/data/understanding-supervision.json");
+const chat = read("ai/data/chat-supervision.json"), wider = read("ai/data/understanding-supervision.json"), messages = read("ai/data/message-supervision.json");
 const phrasing = (text: string) => text.replace(/[.!?]+$/, "").split(/\s+/).slice(-1)[0];
 const training: Record<Task, Row[]> = {
   relation: [
     ...capped(read("ai/data/relation-supervision.json").filter((r: { split: string }) => r.split === "train")
       .map((r: { text: string; label: string }) => ({ text: r.text, label: r.label, group: r.label + ":" + phrasing(r.text) }))),
-    ...byLabel(chat.relation, "chat"), ...byLabel(wider.relation, "wider"),
+    ...byLabel(chat.relation, "chat"), ...byLabel(wider.relation, "wider"), ...byLabel(messages.relation, "message"),
   ],
   event: [
     ...capped(read("ai/data/supervision.json").filter((r: { split: string }) => r.split === "train")
       .map((r: { text: string; label: string; family: string }) => ({ text: r.text, label: r.label, group: r.family }))),
-    ...byLabel(chat.event, "chat"), ...byLabel(wider.event, "wider"),
+    ...byLabel(chat.event, "chat"), ...byLabel(wider.event, "wider"), ...byLabel(messages.event, "message"),
   ],
   intent: [...byLabel(read("ai/data/interview-intents.json").train, "first"), ...byLabel(chat.intent, "chat"), ...byLabel(wider.intent, "wider")],
   reply: [...byLabel(read("ai/data/reply-acts.json").train, "first"), ...byLabel(wider.reply, "wider")],
@@ -248,7 +249,7 @@ const run = {
   description: "오픈소스 문장 인코더(multilingual-e5-small, 8비트 ONNX)의 문장 벡터 위에 분류 헤드를 학습하고, 내장 엔진의 분류기와 결합한 결과.",
   encoder: { ...ENCODER, note: "인코더 가중치는 바꾸지 않았다. 브라우저와 같은 파일을 transformers.js로 실행해 학습 벡터를 만들었다." },
   data: {
-    training: ["ai/data/relation-supervision.json", "ai/data/supervision.json", "ai/data/interview-intents.json", "ai/data/reply-acts.json", "ai/data/chat-supervision.json", "ai/data/understanding-supervision.json"],
+    training: ["ai/data/relation-supervision.json", "ai/data/supervision.json", "ai/data/interview-intents.json", "ai/data/reply-acts.json", "ai/data/chat-supervision.json", "ai/data/understanding-supervision.json", "ai/data/message-supervision.json"],
     evaluation: "ai/data/understanding-eval.json",
     evaluationSha256: sha(readFileSync(path.join(root, "ai/data/understanding-eval.json"))),
     builtInBefore: BEFORE,

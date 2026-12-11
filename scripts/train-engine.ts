@@ -41,9 +41,11 @@ writeFileSync(
 //
 //    Protocol
 //    - Training data: the generated supervision sets, conversational
-//      sentences (chat-supervision.json) and the wider hand-written sentences
-//      (understanding-supervision.json). Event and relation sentences may
-//      also be added in the other speech levels; cross-validation decides.
+//      sentences (chat-supervision.json), the wider hand-written sentences
+//      (understanding-supervision.json) and messenger messages
+//      (message-supervision.json). Event and relation sentences other than
+//      the messages may also be added in the other speech levels;
+//      cross-validation decides.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
 //      a fold is always tested on wording it was not trained on.
@@ -273,24 +275,37 @@ const withStyles = (rows: Row[], copulaLabels: string[] = []): Row[] =>
   );
 // Generated sentences repeat one phrasing with different names; the phrasing is the group.
 const phrasing = (text: string) => text.replace(/[.!?]+$/, "").split(/\s+/).slice(-1)[0];
+// Messages as people send them in a messenger, written after ai/data/message-eval.json was fixed. A message keeps
+// its own way of speaking, so it is not converted to the other speech levels; each is its own group.
+const messages = read("ai/data/message-supervision.json");
+const messageRows = (task: "event" | "relation"): Row[] =>
+  Object.entries(messages[task] as Record<string, string[]>).flatMap(([label, texts]) =>
+    texts.map((text, i) => ({ text, label, split: "train" as const, group: `message:${label}:${i}` })),
+  );
 
-const eventRows = withStyles([
-  ...read("ai/data/supervision.json").map((r: { text: string; label: string; split: "train" | "test"; family: string }) => ({
-    text: r.text, label: r.label, split: r.split, group: r.family,
-  })),
-  ...chatRows("event"),
-  ...widerRows("event"),
-]);
-const relationRows = withStyles(
-  [
-    ...read("ai/data/relation-supervision.json").map((r: { text: string; label: string; split: "train" | "test" }) => ({
-      text: r.text, label: r.label, split: r.split, group: r.label + ":" + phrasing(r.text),
+const eventRows = [
+  ...withStyles([
+    ...read("ai/data/supervision.json").map((r: { text: string; label: string; split: "train" | "test"; family: string }) => ({
+      text: r.text, label: r.label, split: r.split, group: r.family,
     })),
-    ...chatRows("relation"),
-    ...widerRows("relation"),
-  ],
-  ["family", "work"],
-);
+    ...chatRows("event"),
+    ...widerRows("event"),
+  ]),
+  ...messageRows("event"),
+];
+const relationRows = [
+  ...withStyles(
+    [
+      ...read("ai/data/relation-supervision.json").map((r: { text: string; label: string; split: "train" | "test" }) => ({
+        text: r.text, label: r.label, split: r.split, group: r.label + ":" + phrasing(r.text),
+      })),
+      ...chatRows("relation"),
+      ...widerRows("relation"),
+    ],
+    ["family", "work"],
+  ),
+  ...messageRows("relation"),
+];
 const intents = read("ai/data/interview-intents.json");
 // Endings are what tells a question from a statement, so intent sentences are not converted.
 const intentRows: Row[] = [
@@ -364,7 +379,7 @@ const report = {
   description:
     "Hashed n-gram, lexicon-concept and grammatical-role features with a softmax classifier implemented in TypeScript. No pretrained weights. Settings chosen by grouped cross-validation; probabilities calibrated by a temperature.",
   data: Object.fromEntries(
-    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/understanding-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
+    ["ai/data/supervision.json", "ai/data/relation-supervision.json", "ai/data/interview-intents.json", "ai/data/chat-supervision.json", "ai/data/understanding-supervision.json", "ai/data/message-supervision.json", "ai/data/chat-eval.json", "ai/data/reply-acts.json", "ai/data/corpus.json"]
       .map((file) => [file, sha(readFileSync(path.join(root, file)))]),
   ),
   commonStems: stems.length,
