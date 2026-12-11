@@ -166,6 +166,28 @@ describe("given names without a surname or a title", () => {
     // A guess is not carried to the rest of the text.
     assert.deepEqual([...namesInText(["다래가 저를 밀쳤어요."])], []);
   });
+  it("reads a name no list has along with someone, before a title or a relative, in a list, and as a guess when it comes or goes", () => {
+    // As if no list had these names, the way scripts/check-names.ts holds back the names it scores.
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    const carried = (text: string) => [...namesInText([text], unlisted)];
+    // 같이 after 과 is an adverb, not 같 with a particle.
+    assert.deepEqual(tokenize("채율과 같이 갔어요.").slice(0, 2).map((token) => [token.stem, token.josa]), [["채율", "과"], ["같이", ""]]);
+    assert.deepEqual(read("채율과 같이 집에 갔어요."), ["채율/comitative"]);
+    assert.deepEqual(read("로하랑 함께 숙제를 했어요."), ["로하/comitative"]);
+    assert.deepEqual(read("해솔 선배가 저를 불렀어요."), ["해솔 선배/subject"]);
+    assert.deepEqual(read("해솔 엄마가 전화했어요."), ["해솔 엄마/subject"]);
+    assert.deepEqual(read("라온 친구가 저를 때렸어요."), ["라온 친구/subject"]);
+    assert.deepEqual(read("태이 씨가 회의에서 소리를 질렀어요."), ["태이/subject"]);
+    assert.deepEqual(read("태이, 민수, 지훈이가 같이 있었어요.").map((mention) => mention.split("/")[0]), ["태이", "민수", "지훈"]);
+    assert.deepEqual(read("라온이가 또 시비 걸었어 ㅠㅠ"), ["라온/subject"]);
+    for (const text of ["채율과 같이 집에 갔어요.", "해솔 선배가 저를 불렀어요.", "태이 씨가 회의에서 소리를 질렀어요."]) assert.equal(carried(text).length, 1, text);
+    // Coming and going is what things do too, so the one who comes stays a guess and is not carried over.
+    assert.deepEqual(read("로하는 그날 학교에 안 왔어요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하가 내일 온다고 했어요."), ["로하/subject?"]);
+    assert.deepEqual(carried("로하는 그날 학교에 안 왔어요."), []);
+  });
 });
 
 describe("words that stay words", () => {
@@ -180,6 +202,9 @@ describe("words that stay words", () => {
     for (const text of [
       "제 친구 부채를 대신 갚았어요.", "후배 부채가 저를 힘들게 했어요.", "부채가 저를 괴롭혔어요.", "사태가 저를 힘들게 했어요.",
       "통지가 저한테 왔어요.", "동생 숙제가 많았어요.", "친구 결혼식에 갔어요.",
+      // 같이 and 함께 after a thing, and a thing that comes or goes.
+      "작년과 같이 올해도 갔어요.", "서류와 함께 제출했어요.", "협진과 함께 치료했어요.", "친구들과 함께 놀았어요.",
+      "택배가 왔어요.", "돈이 어디 갔어요?", "전기가 나갔어요.", "월급이 들어왔어요.",
     ]) {
       assert.deepEqual(people(text), [], text);
       assert.deepEqual(named(text), [], text);

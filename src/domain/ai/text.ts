@@ -139,7 +139,11 @@ const RULES: JosaRule[] = [
 const LEADING = /^[\s"'“”‘’([{<「『·\-–—]+/;
 const TRAILING = /[\s"'“”‘’)\]}>」』.,!?…:;~·]+$/;
 
+/** Adverbs that end like a noun with 이 but are whole words: 같이 is "together", not 같 + 이. */
+const ADVERBS = new Set("같이 다같이 똑같이 많이 없이 굳이 깨끗이 가까이 일일이 틈틈이 곰곰이 번번이 낱낱이 버젓이 반듯이 지긋이 일찍이 새로이 고이 헛되이".split(" "));
+
 export function splitJosa(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
+  if (ADVERBS.has(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;

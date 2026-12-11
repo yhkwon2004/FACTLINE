@@ -108,6 +108,10 @@ const WHO = new Set(
 );
 
 /** Things two people do with each other: 수안이랑 다퉜어요, 루아하고 사귀었어요. */
+/** 로하는 그날 학교에 안 왔어요, 로하가 내일 온다고 했어요, 로하는 어디 갔어요: coming and going, as a person comes and goes. */
+const MOTION = /^(?:들어|나|돌아|다녀|찾아|따라|놀러|데리러)?(?:왔|갔)(?:어요|어|다|습니다|대요?|냐|니|고|는데|지만|더라고?요?|어서|다고|다며|다면서|던데)?$|^(?:들어|나|돌아|다녀|놀러)?(?:온|간)(?:다|대요?|다고|다며|다면서|대서)$/;
+/** 채율과 같이 집에 갔어요, 로하랑 함께 왔어요: along with someone. After 와/과, 같이 may also be "like" (작년과 같이). */
+const ALONG = new Set(["같이", "함께", "다같이"]);
 const WITH_SOMEONE = "싸우 다투 사귀 헤어지 화해하 만나 놀 어울리 통화하 연락하 얘기하 이야기하 대화하 약속하 말다툼하 절교하 결혼하 이혼하 동거하".split(" ");
 /** 저를, 나한테, 저희에게는, 저보고: the speaker as the one something is done or said to. */
 const ME = /^(?:저|나|우리|저희)(를|한테서?|에게서?|께|보고|더러)(?:는|도|만)?$/;
@@ -143,7 +147,7 @@ export const NAME_THRESHOLDS = {
   act: 0.5,
   /** A word no list has, with someone else in the sentence, and alone. */
   cue: 0.85, plain: 0.95,
-  /** 준하 친구가: a bare word before a family word. */
+  /** 해솔 엄마가, 채율 선배가: a bare word before family or someone the named person has. */
   beforeKin: 0.5,
   /** 한울아, / 범인은 서하였습니다 / 이름이 하율이라고 했어요: called, said to be, or given as a name. */
   called: 0.3,
@@ -276,7 +280,7 @@ const SEQUEL = /(?:서|고|며|다가|더니)$/;
 /** 때린, 숨긴, 괴롭히던, 때리는: a verb in front of the noun it describes. */
 const describes = (text: string) => /[는던]$/.test(text) || decompose(text[text.length - 1])?.final === "ㄴ";
 
-type Act = { did: boolean; said: boolean; to: boolean };
+type Act = { did: boolean; said: boolean; to: boolean; moved: boolean };
 /** How the speaker stands in a clause as the one something is done to: 저를 · 저한테 · 제 (가방을). */
 type Target = "object" | "dative" | "mine" | null;
 type Facts = {
@@ -301,6 +305,7 @@ function sentenceFacts(tokens: Eojeol[]): Facts {
       PERSON_VERB.some((stem) => matchVerb(token.text, stem)) ||
       [...conceptCounts([token.text], [token.stem]).keys()].some((concept) => PERSON_ACT.has(concept)),
     said: QUOTING.test(token.text),
+    moved: MOTION.test(token.text),
     to: VERB_ON_PERSON.some((stem) => matchVerb(token.text, stem)) || verbConcepts(token.text).some((concept) => ACT_ON_PERSON.has(concept)),
   }));
   const closes = tokens.map((token, index) => acts[index].said || closesClause(token));
@@ -351,6 +356,8 @@ type Told = {
   didDirectly: boolean;
   /** …and it is something only a person does (밀쳤어요, 험담을 해요), not only something done to a person (괴롭혀요). */
   personDirectly: boolean;
+  /** Coming or going is told in the word's own clause: 로하는 그날 안 왔어요. */
+  movedDirectly: boolean;
   /** The first thing told after the word is something done to a person. */
   toFirst: boolean;
   /** The speaker is the one something is done to, after the word. */
@@ -368,12 +375,12 @@ type Told = {
  * there with no subject of its own (저한테 욕을 했어요, not 저한테 연락이 왔어요).
  */
 function toldAfter(tokens: Eojeol[], at: number, facts: Facts, isPerson: (index: number) => boolean, acting: boolean): Told {
-  const out: Told = { did: false, said: false, didDirectly: false, personDirectly: false, toFirst: false, toSpeaker: false, toSpeakerDirectly: false };
+  const out: Told = { did: false, said: false, didDirectly: false, personDirectly: false, movedDirectly: false, toFirst: false, toSpeaker: false, toSpeakerDirectly: false };
   const end = Math.min(tokens.length, at + 1 + REACH);
   // The clause being read: how many came before it, whether they only went on, and what it holds so far.
-  let clause = 0, sequel = true, act = false, person = false, rival = false, aim: Target = null, first = true;
+  let clause = 0, sequel = true, act = false, person = false, moved = false, rival = false, aim: Target = null, first = true;
   const close = (closer: number) => {
-    if (clause === 0) { out.didDirectly = act; out.personDirectly = person; }
+    if (clause === 0) { out.didDirectly = act; out.personDirectly = person; out.movedDirectly = moved && !rival; }
     if (!aim) return;
     const asked = closer >= 0 && (REQUEST.test(tokens[closer].text) || (closer + 1 < tokens.length && REQUEST.test(tokens[closer + 1].text)));
     if (asked) return;
@@ -387,6 +394,7 @@ function toldAfter(tokens: Eojeol[], at: number, facts: Facts, isPerson: (index:
     // 화가 나서, 연락이 왔어요: a subject of its own. What such a noun names is not the word's doing.
     if (subject && /^[이가]/.test(token.josa)) rival = true;
     else if (told.did || told.to) { act = true; if (told.did) person = true; }
+    if (told.moved) moved = true;
     if (told.did) out.did = true;
     if (told.said) out.said = true;
     if (first && (facts.closes[index] || told.to)) { out.toFirst = told.to; first = false; }
@@ -395,7 +403,7 @@ function toldAfter(tokens: Eojeol[], at: number, facts: Facts, isPerson: (index:
     close(index);
     sequel = sequel && !told.said && SEQUEL.test(token.text);
     clause++;
-    act = person = rival = false;
+    act = person = moved = rival = false;
     aim = null;
   }
   close(-1);
@@ -437,6 +445,8 @@ export type NameEvidence = {
   owned: boolean;
   /** 수안이랑 다퉜어요: joined to an act two people do. */
   together: boolean;
+  /** 채율과 같이 집에 갔어요: along with someone, right before 같이 or 함께. */
+  along: boolean;
   /** 채율이랑 한울이가, 저랑 채율은: joined to a person. */
   joined: boolean;
   /** Subject, object, receiver, source, companion or owner. */
@@ -455,6 +465,8 @@ export type NameEvidence = {
   actsDirectly: boolean;
   /** …and only a person does it: 다래가 저를 밀쳤어요, not 부채가 저를 괴롭혔어요. */
   personActsDirectly: boolean;
+  /** 로하는 그날 학교에 안 왔어요: the one who comes or goes. */
+  moves: boolean;
   /** 제가 유하를 말렸어요: the one the speaker or another person does to what is done to a person. */
   actedOn: boolean;
   /** The speaker or someone else is in the sentence. */
@@ -495,6 +507,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
   const kind = wordClass(name, context.unlistedNames);
   return {
     name, kind, shape: nameShape(name), linked, worded, initials, foreign: !initials && foreignLooking(name),
+    along: role === "comitative" && !!next && ALONG.has(next.text),
     animate: ANIMATE.test(token.josa), apposed, owned: related && !!before && (before.text === "제" || before.text === "내"), together, joined,
     core: !!role && CORE_ROLE.has(role), auxiliary,
     toSpeaker: subject && (told.toSpeaker || !!earlier.target),
@@ -503,6 +516,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
     acts: (subject || role === "comitative") && (told.did || (told.said && !nominative)),
     actsDirectly: (subject || auxiliary || role === "comitative") && told.didDirectly,
     personActsDirectly: (subject || auxiliary || role === "comitative") && told.personDirectly,
+    moves: (subject || auxiliary) && told.movedDirectly,
     actedOn: ((role === "object" && told.toFirst) || (role === "dative" && told.didDirectly)) && others.subjects - others.subject[at] > 0,
     cue: others.someones - others.someone[at] > 0,
     verbal:
@@ -572,6 +586,12 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   // A name that is also an entry of the dictionary (의석, 상원), which has to act itself, or a word no list has.
   const shared = kind === "shared";
   if (grammar && (shared || shape >= T.evidence)) return strong(grammar);
+  // 채율과 같이 집에 갔어요, 로하랑 함께 왔어요: along with someone, for a word no list has that looks like a name. Not 협진과
+  // 함께 치료했다 or 살자와 같이 평점을 믿지 않는 영화, where 같이 is "like".
+  if (!shared && e.along && shape >= T.act) return strong("together");
+  // 로하는 그날 학교에 안 왔어요, 로하가 내일 온다고 했어요: the one who comes or goes, as a guess. Not 택배가 왔어요 or
+  // 전기가 나갔어요, which no name reads.
+  if (!shared && e.moves && shape >= T.act) return weak("act");
   // 수안이 저를 밀쳤어요. Not 다음 날 원청이 공문을 보냈어요: the speaker has to be the one it is done to.
   if (shared && e.toSpeakerDirectly) return strong("speaker");
   if (e.toSpeaker && (shared || shape >= T.linkedUnknown)) return weak("speaker");
@@ -652,7 +672,8 @@ function nameBeforeNoun(text: string, by: NameReason, context: NameContext, fami
   const shape = nameShape(name);
   if (kind === "dictionary") return marked && shape >= NAME_THRESHOLDS.dictionaryEvidence ? { name, strong: true, by } : null;
   if (nominalised(name)) return null;
-  return shape >= (marked ? NAME_THRESHOLDS.evidence : NAME_THRESHOLDS.beforeKin) && (marked || family || shape >= NAME_THRESHOLDS.cue) ? { name, strong: true, by } : null;
+  // 채율 선배가, 해솔 후배가, 로하 친구가: a word no list has, before someone the named person has or is to another.
+  return shape >= (marked ? NAME_THRESHOLDS.evidence : NAME_THRESHOLDS.beforeKin) ? { name, strong: true, by } : null;
 }
 
 /** May a word be taken for a given name when the sentence says outright that it is one? Not a word of the dictionary. */

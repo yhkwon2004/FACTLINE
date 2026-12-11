@@ -14,7 +14,7 @@ import {
 } from "./lexicon";
 import {
   AUXILIARY, calledNames, clauseAround, givenNameAfterSurname, givenNameBefore, introducedGivenName, isDictionaryWord, isFullNameWord, isPredicateStem,
-  isRelationWord, readGivenName, wordClass,
+  isRelationWord, NAME_THRESHOLDS, nameShape, readGivenName, wordClass,
 } from "./names";
 import { looksVerbal, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord } from "./vocabulary";
@@ -238,6 +238,8 @@ function splitName(token: Eojeol, context: MentionContext, title = "") {
   if (!token.josa || token.stem.length !== 1 || token.text.length !== 2 || PRONOUNS.has(token.stem) || FIRST_PERSON.has(token.stem)) return null;
   const kind = wordClass(token.text, context.unlistedNames);
   if (kind === "listed" || kind === "known" || kind === "widely" || kind === "wordlike") return token.text;
+  // 태이 씨가: a word no list has, before its title, as "<word> 씨" reads it.
+  if (kind === "unknown" && title && titledApart(token.text, title, context)) return token.text;
   return kind === "dictionary" && namedBeforeTitle(token.text, title, context) ? token.text : null;
 }
 
@@ -445,15 +447,19 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       const given = readGivenName(tokens, i, isPerson, context);
       if (given) entity = { surface: given.name, kind: "person", ambiguous: false, tentative: !given.strong };
     }
-    // 채율이, 루아, 하엘이가: a name of the name lists that is no hand list's, in a list with someone already read
-    // as a person. Not a word of the dictionary that only looks like one (의한, 중순).
-    const item = token.josa ? token.stem : token.text;
-    if (!entity && listed && isPerson(last) && /^(?:known|widely|shared)$/.test(wordClass(item, context.unlistedNames)))
+    // 채율이, 루아, 하엘이가: a name of the name lists that is no hand list's, or a word no list has that looks much like
+    // a name, in a list with someone already read as a person. Not a word of the dictionary that only looks like one
+    // (의한, 중순). 태이, is the name 태이, not 태 with the spoken 이.
+    const item = token.josa && !(token.josa === "이" && token.stem.length < 2) ? token.stem : token.text;
+    const itemClass = wordClass(item, context.unlistedNames);
+    if (!entity && listed && isPerson(last) && (/^(?:known|widely|shared)$/.test(itemClass) || (itemClass === "unknown" && nameShape(item) >= NAME_THRESHOLDS.act)))
       entity = { surface: item, kind: "person", ambiguous: false };
     if (!entity) continue;
     if ((auxiliary || owner || listed) && (entity.kind !== "person" || entity.ambiguous)) continue;
     if ((owner || (listed && !isPerson(last))) && !firmOwner(token, entity, start, context)) continue;
-    const offset = start === token.start ? token.stem.indexOf(entity.surface) : 0;
+    // 태이, in a list: the 이 the stem was cut from is the name's own.
+    const whole = start === token.start && !token.stem.includes(entity.surface) && token.text === entity.surface;
+    const offset = start === token.start ? (whole ? 0 : token.stem.indexOf(entity.surface)) : 0;
     if (offset < 0) continue;
     const begin = start + offset;
     found.push({
@@ -461,7 +467,7 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       text: entity.surface,
       start: begin,
       end: begin + entity.surface.length,
-      particle: baseParticle(token.josa),
+      particle: whole ? "" : baseParticle(token.josa),
       // 도, 만, 까지 hide the case; who acts is settled once the whole sentence is read (settleRoles).
       // 민수, 지훈이가 is 민수와 지훈이가: each name before the last is with the last one.
       role: owner ? "genitive" : listed ? "comitative" : token.role ?? "subject",
