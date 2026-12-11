@@ -293,10 +293,15 @@ function introducedName(tokens: Eojeol[], at: number, context: MentionContext) {
 const OWNED = /^(?:때문|덕분|탓)/;
 /** 채율이 말로는, 채율이 부탁으로, 채율이 말에 따르면: what someone said or asked, as the way or the source of it. */
 const SAID = /^(?:말|얘기|이야기|생각|의견|주장|증언|진술|부탁|소개|권유|지시|명령|요청|제안|허락|심부름|연락)(?:으?로(?:는|도)?|에(?:는)?|대로)$/;
-const owning = (next: Eojeol | undefined) => !!next && (OWNED.test(next.text) || SAID.test(next.text));
+/** 채율이 말고 루아가, 채율이 빼고 다 왔어요, 채율이 아니라: someone left out of what is said. */
+const LEFT_OUT = /^(?:말고|말구|빼고|빼면|빼놓고|제외하고|아니라|아니고|아닌)$/;
+/** 저는 채율이 편이에요, 채율이 잘못이에요, 그건 채율이 거예요: whose side, fault, turn or thing it is. */
+const WHOSE = /^(?:잘못|책임|편|차례|몫|짓|소행|거|것)(?:이에요|예요|이야|야|이었어요|였어요|입니다|이죠|죠|이지|지|인데요?|이래요|래요|이다|다)$/;
+const owning = (next: Eojeol | undefined) =>
+  !!next && (OWNED.test(next.text) || SAID.test(next.text) || LEFT_OUT.test(next.text) || WHOSE.test(next.text) || next.text === "같은");
 /** 민수 대신, 채율이 옆에서, 루아 휴대폰을: a place or a thing that is someone's, said right after their name. */
 const POSSESSED =
-  /^(?:대신|옆|앞|뒤|곁|편|쪽|자리|집|방|교실|책상|사물함|가방|물건|휴대폰|핸드폰|폰|지갑|돈|옷|신발|책|공책|필통|노트북|자전거|차)(?:에|에서|에게|으로|로|을|를|은|는|도|만|까지|에는|에서는|으로는|에도|에서도)?$/;
+  /^(?:대신|옆|앞|뒤|곁|편|쪽|자리|집|방|반|교실|책상|사물함|가방|물건|휴대폰|핸드폰|폰|지갑|돈|옷|신발|책|공책|필통|노트북|자전거|차)(?:에|에서|에게|으로|로|을|를|은|는|도|만|까지|에는|에서는|으로는|에도|에서도)?$/;
 const possessing = (next: Eojeol | undefined) => !!next && POSSESSED.test(next.text);
 /** 방문한 뒤, 금지한 뒤, 조사한 자리에서: a verb that says what comes after, not 방 + 문한. */
 const ADNOMINAL = /^(.{2,})[한된던할]$/;
@@ -342,7 +347,30 @@ function spokenParticles(tokens: Eojeol[], context: MentionContext): Eojeol[] {
   });
 }
 
-type Read = Mention & { at: number };
+/** 채율 걔가, 민수 얘가: the words that point at someone just named. */
+const POINTING = new Set(["걔", "얘", "쟤"]);
+const pointedName = (word: string, context: MentionContext) =>
+  MASKED.test(word) || isKnownName(word, context) || looksLikeName(word) || (word.length === 2 && !!introducedGivenName(word, context));
+
+/**
+ * 민수, 지훈, 루아가 같이 왔어요: names listed with commas take what the last of them takes. The index of the word
+ * that ends the list, or -1.
+ */
+function listEnd(sentence: string, tokens: Eojeol[], at: number): number {
+  for (let index = at; index < tokens.length - 1; index++) {
+    if (!/^\s*[,、]\s*$/.test(sentence.slice(tokens[index].end, tokens[index + 1].start))) return -1;
+    const next = tokens[index + 1];
+    // 이달 중순, 이유비씨의 핸드폰을: before 의 or 에 a comma ends a phrase, not a list of people.
+    if (next.josa) return (next.role && next.role !== "genitive" && next.role !== "locative") || AUXILIARY.test(next.josa) ? index + 1 : -1;
+  }
+  return -1;
+}
+/** Someone a sentence makes act without naming them: 애들이, 사람들이, 친구가. */
+const someoneActs = (token: Eojeol | undefined) =>
+  !!token && /^(?:이|가|께서)$/.test(token.josa) && (GENERIC_PERSON.has(token.stem.replace(/들$/, "")) || ROLE_NOUNS.has(token.stem));
+
+/** `settled`: the role is the one read, whatever else the clause has (민수, 지훈이가: 민수 is with 지훈). */
+type Read = Mention & { at: number; settled?: boolean };
 
 function readMentions(sentence: string, tokens: Eojeol[], context: MentionContext, isPerson: (index: number) => boolean): Read[] {
   const found: Read[] = [];
@@ -352,7 +380,10 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
     const auxiliary = !token.role && AUXILIARY.test(token.josa);
     // 루아 때문에: a name with no particle before a noun that says whose it is. Only a name already known is read.
     const owner = !token.josa && (owning(tokens[i + 1]) || possessing(tokens[i + 1]));
-    if (!token.role && !auxiliary && !owner) continue;
+    // 민수, 지훈, 루아가: a name in a list, with no particle of its own or only the 이 a spoken name takes (채율이,).
+    const last = (!token.josa || token.josa === "이") && !owner ? listEnd(sentence, tokens, i) : -1;
+    const listed = last >= 0;
+    if (!token.role && !auxiliary && !owner && !listed) continue;
     const previous = tokens[i - 1];
     // 표현하는, 사라지는: a verb before its ending, not a name before 는.
     if (/^는/.test(token.josa) && /[하되지]$/.test(token.stem) && token.stem.length >= 3 && isWord(token.stem.slice(0, -1))) continue;
@@ -401,15 +432,26 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       // "그 사람이", "이 분이".
       start = previous.start;
       entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
+    } else if (previous && !previous.josa && POINTING.has(token.stem) && pointedName(previous.text, context)) {
+      // "채율 걔가", "민수 얘가": a name and the word that points at its bearer.
+      start = previous.start;
+      entity = { surface: previous.text, kind: "person", ambiguous: false };
+      const last = found.at(-1);
+      if (last && last.start >= previous.start && last.end <= previous.end) found.pop();
     }
-    if (!entity && !owner) {
+    if (!entity && !owner && !(listed && !token.josa)) {
       // A given name no list has: read with the sentence around it.
       const given = readGivenName(tokens, i, isPerson, context);
       if (given) entity = { surface: given.name, kind: "person", ambiguous: false, tentative: !given.strong };
     }
+    // 채율이, 루아, 하엘이가: a name of the name lists that is no hand list's, in a list with someone already read
+    // as a person. Not a word of the dictionary that only looks like one (의한, 중순).
+    const item = token.josa ? token.stem : token.text;
+    if (!entity && listed && isPerson(last) && /^(?:known|widely|shared)$/.test(wordClass(item, context.unlistedNames)))
+      entity = { surface: item, kind: "person", ambiguous: false };
     if (!entity) continue;
-    if ((auxiliary || owner) && (entity.kind !== "person" || entity.ambiguous)) continue;
-    if (owner && !firmOwner(token, entity, start, context)) continue;
+    if ((auxiliary || owner || listed) && (entity.kind !== "person" || entity.ambiguous)) continue;
+    if ((owner || (listed && !isPerson(last))) && !firmOwner(token, entity, start, context)) continue;
     const offset = start === token.start ? token.stem.indexOf(entity.surface) : 0;
     if (offset < 0) continue;
     const begin = start + offset;
@@ -420,11 +462,13 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       end: begin + entity.surface.length,
       particle: baseParticle(token.josa),
       // 도, 만, 까지 hide the case; who acts is settled once the whole sentence is read (settleRoles).
-      role: owner ? "genitive" : token.role ?? "subject",
+      // 민수, 지훈이가 is 민수와 지훈이가: each name before the last is with the last one.
+      role: owner ? "genitive" : listed ? "comitative" : token.role ?? "subject",
       kind: entity.kind,
       ambiguous: entity.ambiguous,
       firstPerson: entity.firstPerson ?? false,
       ...(entity.tentative ? { tentative: true } : {}),
+      ...(listed ? { settled: true } : {}),
     });
   }
   return settleRoles(tokens, found);
@@ -444,6 +488,7 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
 function settleRoles(tokens: Eojeol[], found: Read[]) {
   const byToken = new Map(found.map((mention) => [mention.at, mention]));
   for (const mention of found) {
+    if (mention.settled) continue;
     const token = tokens[mention.at];
     if (mention.kind === "person" && !mention.ambiguous) {
       const next = tokens[mention.at + 1];
@@ -458,7 +503,7 @@ function settleRoles(tokens: Eojeol[], found: Read[]) {
       const actor = byToken.get(mention.at + 2);
       if (
         token.josa === "이" && mention.role === "subject" && possessing(next) &&
-        actor && actor.kind === "person" && /^(?:이|가|께서|은|는)$/.test(tokens[actor.at].josa)
+        ((actor && actor.kind === "person" && /^(?:이|가|께서|은|는)$/.test(tokens[actor.at].josa)) || someoneActs(tokens[mention.at + 2]))
       ) {
         mention.role = "genitive";
         continue;
@@ -497,7 +542,7 @@ export function findMentions(
     if (sure.size === people.size) break;
     people = sure;
   }
-  return found.map(({ at: _at, ...mention }) => mention);
+  return found.map(({ at: _at, settled: _settled, ...mention }) => mention);
 }
 
 export type FoundName = { text: string; start: number; end: number; tentative?: boolean };

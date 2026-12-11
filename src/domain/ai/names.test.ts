@@ -119,6 +119,18 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("채율쌤이 저를 불렀어요."), ["채율/subject"]);
     assert.deepEqual(people("채율인가 하는 애가 저를 때렸어요."), ["채율/subject"]);
   });
+  it("reads names in a list, a name with the word that points at its bearer, and who someone is said to be", () => {
+    assert.deepEqual(people("민수, 지훈, 루아가 같이 왔어요."), ["민수/comitative", "지훈/comitative", "루아/subject"]);
+    assert.deepEqual(people("채율이, 하엘이, 루아가 저를 때렸어요."), ["채율/comitative", "하엘/comitative", "루아/subject"]);
+    assert.deepEqual(people("민수, 지훈이가 저를 때렸어요."), ["민수/comitative", "지훈/subject"]);
+    for (const text of ["사과, 배, 포도를 샀어요.", "서울, 부산, 대구에 갔어요.", "김치, 김밥, 라면을 먹었어요.", "이달 중순, 김민수 씨의 휴대폰을 주웠어요."])
+      assert.deepEqual(named(text).filter((name) => name !== "김민수"), [], text);
+    assert.deepEqual(people("채율 걔가 그랬어요."), ["채율/subject"]);
+    assert.deepEqual(people("민수 얘가 그랬어요."), ["민수/subject"]);
+    for (const text of ["어제 걔가 그랬어요.", "근데 걔가 그랬어요.", "진짜 걔가 그랬어요."]) assert.deepEqual(named(text), [], text);
+    for (const text of ["범인은 채율이예요.", "범인은 채율이였어요.", "때린 건 채율이에요."]) assert.deepEqual(named(text), ["채율"], text);
+    for (const text of ["그런 건 사과예요.", "중요한 건 진심이에요."]) assert.deepEqual(named(text), [], text);
+  });
   it("reads whose doing, word, place or thing it is apart from who acts", () => {
     assert.deepEqual(people("채율이 때문에 다쳤어요."), ["채율/genitive"]);
     assert.deepEqual(people("채율이 부탁으로 갔어요."), ["채율/genitive"]);
@@ -129,6 +141,16 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("채율이 휴대폰을 제가 가져갔어요."), ["채율/genitive"]);
     // With no one else who acts, 채율 may well be the one who went.
     assert.deepEqual(people("채율이 대신 갔어요."), ["채율/subject"]);
+    assert.deepEqual(people("채율이 반 애들이 놀렸어요."), ["채율/genitive"]);
+    // Someone left out, likened to, or whose side, fault or thing it is.
+    assert.deepEqual(people("채율이 말고 루아가 그랬어요."), ["채율/genitive", "루아/subject"]);
+    assert.deepEqual(people("민수 말고 지훈이가 그랬어요."), ["민수/genitive", "지훈/subject"]);
+    assert.deepEqual(people("채율이 아니라 루아가 때렸어요."), ["채율/genitive", "루아/subject"]);
+    assert.deepEqual(people("채율이 빼고 다 왔어요."), ["채율/genitive"]);
+    assert.deepEqual(people("채율이 같은 애는 처음이에요."), ["채율/genitive"]);
+    assert.deepEqual(people("저는 채율이 편이에요."), ["채율/genitive"]);
+    assert.deepEqual(people("그건 채율이 거예요."), ["채율/genitive"]);
+    assert.deepEqual(people("채율이 할 거예요."), ["채율/subject"]);
     const actors = (text: string) => inspectText(text, { referenceDate: "2026-12-07" }).relations.map((relation) => relation.actor);
     assert.deepEqual(actors("채율이 말로는 루아가 먼저 때렸대요."), ["루아"]);
     assert.deepEqual(actors("채율이 대신 제가 혼났어요."), ["제"]);

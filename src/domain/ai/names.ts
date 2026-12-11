@@ -653,7 +653,10 @@ function callable(name: string, context: NameContext, wordlike = false): boolean
 
 export type CalledName = GivenName & { start: number; end: number };
 
-const IS = /^(?:이었|였|이에요|예요|이야|야|입니다|이래|래|이라고|라고|이라는|라는|이란|란|이죠|죠|이거든|거든|이잖아|잖아)/;
+// 채율이예요 and 채율이였어요 are 채율이 + 예요 and 였어요, as people write a name with the linking 이.
+const IS = /^(?:이었|이였|였|이에요|이예요|예요|이야|야|입니다|이래|래|이라고|라고|이라는|라는|이란|란|이죠|죠|이거든|거든|이잖아|잖아)/;
+/** 때린 건 채율이에요, 그런 게 민수였어요: the one something is said of, after a verb that describes it. */
+const CLEFT = /^(?:건|게|거는|것은|거|것)$/;
 const NAMING = /^(?:하|해|했|한다|합니다|부르|불러|불렀|불리|불린|소개|말했|말해|적혀|쓰여|알려)/;
 
 /**
@@ -662,7 +665,11 @@ const NAMING = /^(?:하|해|했|한다|합니다|부르|불러|불렀|불리|불
  */
 export function calledNames(sentence: string, tokens: Eojeol[], context: NameContext = {}): CalledName[] {
   const out: CalledName[] = [];
-  const about = tokens.some((token) => !!token.role && WHO.has(token.stem));
+  const about = tokens.some((token, index) => {
+    if (token.role && WHO.has(token.stem)) return true;
+    const before = tokens[index - 1];
+    return CLEFT.test(token.text) && !!before && !before.josa && before.text.length >= 2 && describes(before.text);
+  });
   const add = (token: Eojeol, name: string, by: NameReason, strong = true) => out.push({ name, strong, by, start: token.start, end: token.start + name.length });
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i], next = tokens[i + 1];
