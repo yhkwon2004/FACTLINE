@@ -22,7 +22,7 @@ import { parseDate } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { decompose, finalOf, hasTenseFinal } from "./hangul";
-import { conceptCounts, ENDS_IN_PLACE, FIRST_PERSON, LOCATION_SUFFIX, PRONOUNS, ROLE_NOUNS, verbConcepts } from "./lexicon";
+import { conceptCounts, ENDS_IN_PLACE, FIRST_PERSON, LOCATION_SUFFIX, PRONOUNS, ROLE_NOUNS, verbConcepts, type Concept } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import type { Act } from "./nn/utterances";
 import { tokenize, type Eojeol } from "./text";
@@ -50,9 +50,13 @@ const YES = new RegExp(
   `^(?:${YES_WORD}[,\\s]*)?(?:${YES_WORD}|어|ㅇㅇ|ㅇㅋ|ㄱㄱ+|오케이|ok(?:ay)?|그래요?|그럼요?|좋아요?|좋습니다|맞아요?|물론이죠|당연하죠|부탁해요?|부탁드려요|부탁드립니다|` +
     `${YES_WORD}[,\\s]*(?:감사합니다|감사해요|고마워요|고맙습니다)|(?:기록|연결|저장)\\s*ㄱㄱ+|` +
     `그렇게\\s*해\\s*(?:요|주세요|줘요?)?|${YES_WORD}[,\\s]*.{0,14}(?:주세요|할게요|해요|줘요?|드려요|드립니다|드릴게요)|` +
-    `(?:기록|연결|저장)(?:을|를)?\\s*(?:해|남겨)?\\s*(?:주세요|줘요?)|남겨\\s*(?:주세요|줘요?))[.!~\\s]*$`,
+    `(?:(?:그렇게|그대로|이대로|그걸로|기록|연결|저장)\\s*)?(?:(?:기록|연결|저장)(?:을|를)?\\s*(?:해|남겨)?|남겨)\\s*(?:주세요|줘요?))[.!~\\s]*$`,
   "i",
 );
+/** A word of yes and what sets it apart from the rest: "네, ", "응 ". */
+const YES_LEAD = new RegExp(`^${YES_WORD}(?:[,.!~]+\\s*|\\s+)`);
+/** What goes on with a yes: "그렇게", "그대로", "기록", "연결해", "좋아요", "부탁해요". */
+const AFTER_YES = /^(?:그렇게|그대로|이대로|그걸로|그럼|좋아|맞아|기록|연결|저장|부탁|확인|알겠|물론|당연)(?:요|해|해요|해줘|합니다|하세요|드려요)?(?:[\s.,!~]|$)/;
 /**
  * "예준이가 … 욕해요", "응급실 실려 갔다고 해요", "예약 취소해 주세요": a yes is a word of its own. A first word that only
  * begins like 네, 예 or 응 is another word: a name or a noun with a particle, or, when more words follow it, any word but a
@@ -91,12 +95,19 @@ const LATER = new RegExp(
 const THERE_NOW = /(?<!수\s?|수도\s?)있(?!었)/;
 /**
  * "사진은 있는데 영상은 없어요", "카톡은 지웠는데 캡처해 둔 게 있어요", "없어요 근데 사진은 있어요": one clause says some
- * material is there, whatever another says is gone. "있었는데 지웠어요" says it was.
+ * material is there, whatever another says is gone. "있었는데 지웠어요" says it was. -고 before 있 is part of the verb
+ * ("갖고 있어요"), and what someone else keeps is not there for the speaker ("없어요 준서가 갖고 있어요").
  */
 const someThere = (text: string) => {
-  const clauses = text.split(/(?<=는데|지만|으나|고|요|다)[\s.,!~]+/);
-  return clauses.length > 1 && clauses.some((clause) => THERE_NOW.test(clause) && !NO_MATERIAL.test(clause));
+  const clauses = text.split(/(?<=는데|지만|으나|요|다)[\s.,!~]+|(?<=고)[\s.,!~]+(?!있|계시)/);
+  return clauses.length > 1 && clauses.some((clause) => THERE_NOW.test(clause) && !NO_MATERIAL.test(clause) && !keptBySomeoneElse(clause));
 };
+/** "준서가 갖고 있어요", "엄마가 보관하고 있어요": someone other than the speaker keeps it, whatever they are called. */
+const keptBySomeoneElse = (clause: string) =>
+  (KEEPS.test(clause) || STORES.test(clause)) &&
+  tokenize(clause).some(
+    (word) => word.role === "subject" && !FIRST_PERSON.has(word.stem) && !namesMaterial(word) && !NOTHING_ELSE.test(word.stem) && !POINTED_AT.test(word.text),
+  );
 /** "없어요, 나중에 찾아볼게요", "아니요, 다음에 올릴게요": the answer is to come later, after what is not there now. */
 const laterAfter = (text: string, before: RegExp) => {
   const no = text.search(before);
@@ -449,6 +460,19 @@ function namesAnAct(words: Eojeol[], people: string[], from: number, to: number)
   return clause.some((word) => word.role === "dative" && namesPerson(word, people)) && !clause.some((word) => asVerb(word) && HANDS_OVER.test(word.text));
 }
 
+/** Nouns for an act or for words said: what the clause before them describes is something the person did. */
+const ACT_NOUN = /^(?:짓|짓거리|행동|행위|만행|폭력|폭행|괴롭힘|잘못|말|막말|욕|얘기|이야기)$/;
+/**
+ * The noun at `at` is the object of the verb after it: with 을 or 를, as 걸 (것을), or bare before a verb other than "there
+ * is (none)" ("때리는 거 봤어요", but "찍은 거 있어요").
+ */
+const objectOfVerb = (words: Eojeol[], at: number) => {
+  const noun = words[at];
+  if (noun.role === "object" || noun.text === "걸") return true;
+  const next = words[at + 1];
+  return !noun.josa && !!next && isVerbalWord(next.text) && !EXISTS.test(next.text);
+};
+
 /** A verb before a noun that quotes what was said: "미안하다는 말", "사과한다는 연락", "때리겠다는 톡". */
 const QUOTES = /(?:다는|라는|냐는|자는)$/;
 
@@ -464,6 +488,7 @@ function inDescribingClause(relation: Relation) {
   const words = tokenize(relation.quote);
   const people = namedPeople(relation);
   const at = actorAt(words, relation);
+  const topic = at >= 0 && words[at].role === "subject" && /^[은는]$/.test(words[at].josa);
   const person = (word: Eojeol) => word.role === "subject" && namesPerson(word, people);
   for (let j = at < 0 ? words.length : at + 1; j < words.length - 1; j++) {
     const word = words[j];
@@ -471,6 +496,11 @@ function inDescribingClause(relation: Relation) {
     if (describesNoun(word, people, words[j - 1])) {
       const noun = describedNoun(words, j + 1);
       if (noun < 0) continue;
+      // With the topic marker the person is the subject of the sentence's own verb when the noun is that verb's object
+      // ("도하는 때리는 걸 봤어요": 도하 saw it); only a noun that is there or not takes them in ("언니는 찍은 게 있어요").
+      if (topic && objectOfVerb(words, noun)) return false;
+      // A noun for what was done or said is the person's own act ("준서가 한 짓이 있어요", "준서는 한 말이 있어요").
+      if (ACT_NOUN.test(words[noun].stem)) return false;
       if (QUOTES.test(word.text) && !namesMaterial(words[noun])) return false;
       if (namesPerson(words[noun], people) || (BOUND_NOUN.test(words[noun].text) && namesAnAct(words, people, at + 1, j))) return false;
       const later = words.slice(noun + 1).find(person);
@@ -695,7 +725,7 @@ function ownStatement(message: string, act: ReplyAct, analysis: Inspection, aske
   // 지운 것도 있어요").
   if (act === "have" && tokenize(message).some((word) => word.role !== "object" && namesMaterial(word))) return false;
   // Who keeps or looks for the material answers a question about it, and is talk of material whatever was asked.
-  return done.some((relation) => !((asked === "evidence" || act === "have") && keepsOrSeeksIt(relation)));
+  return done.some((relation) => !((asked === "evidence" || act === "have" || act === "lack") && keepsOrSeeksIt(relation)));
 }
 
 /** Topics the scene has not covered yet, in the order they are worth asking. */
@@ -774,7 +804,8 @@ function contextDocuments(input: InterviewInput): AnswerDocument[] {
 }
 
 /** Telling someone, or reporting what someone said ("…봤다고 했어요"): whoever is told hears of it from the teller. */
-const TELLING = /말(?:해|했|하더|하셨|씀)|알려|얘기해|이야기해|전해/;
+/** Telling: "말해 줬어요", "말씀하셨어요", "알려 줬어요". Not 말씀 as a noun ("드릴 말씀이 있어요"). */
+const TELLING = /말(?:해|했|하더|하셨|씀(?:하|해))|알려|얘기해|이야기해|전해/;
 const REPORTS = /다고\s*(?:했|하더|하셨|그랬)/;
 /** Ways of coming to know it: seeing (봤, 보았, the honorific 보셨, or a verb of witnessing in the lexicon) and going through it. */
 const SEEING = /봤|보았|보셨/;
@@ -837,6 +868,74 @@ function knowingVerbs(words: Eojeol[]) {
   });
 }
 
+/** Material by which the speaker may have come to know it. */
+const MATERIAL_BASIS =
+  /자료|캡처|캡쳐|스샷|문자|카톡|녹음|녹취|사진|영상|내역|기록에서|게시물|게시글|올라온|SNS|스토리|단톡|디엠|DM|CCTV|씨씨티비|블랙박스|진단서|서류|문서|각서|쪽지|편지|메모|톡|메시지|메세지|메일|파일/i;
+/** Seeing, checking, hearing or being sent it: "보고 알았어요", "확인했어요", "녹음을 들었어요", "캡처를 받았어요". */
+const KNOWS_FROM = /보고|봤|보니|보다가|보았|보셨|확인|알았|알게|들었|들어\s*보|읽|받았|받고|받아서|왔어|왔대|보내\s*줬|보내줬|전달/;
+/**
+ * "경비 아저씨가 목격하셨어요", "옆집 아저씨가 봤대요", "다른 사람이 봤어요": someone the sentence calls by a role or a
+ * word for people, not by name, is the subject of the sentence. Not nobody ("아무도 못 봤어요"), nor one who only does
+ * what a clause before a noun says ("선생님이 때리는 걸 직접 봤어요", "경비 아저씨가 찍은 영상이 있어요"), unless the
+ * topic marker keeps them the sentence's own.
+ */
+function seenBySomeoneElse(words: Eojeol[]) {
+  return words.some((word, at) => {
+    if (word.role !== "subject" || FIRST_PERSON.has(word.stem) || /^(?:아무|누구)/.test(word.stem) || !namesPerson(word, [])) return false;
+    if (/^[은는]$/.test(word.josa)) return true;
+    return !words.slice(at + 1).some((next, k) => describesNoun(next, [], words[at + k]) && describedNoun(words, at + k + 2) >= 0);
+  });
+}
+
+/** Acts that do harm: taking, forcing, hitting, threatening, insulting, spreading word, leaving out. */
+const HARMS = new Set<Concept>(["take", "coerce", "physical", "threat", "insult", "rumor", "exclude"]);
+/** Doing away with material or putting it about: "지웠어요", "부숴서", "찢었어요", "유포했어요", "도용했어요". */
+const UNDOES = /^(?:지우|지워|지웠|지운|삭제|부수|부숴|부쉈|부순|찢|버렸|버린|버려|없애|없앴|없앤|날렸|날린|날려|유포|도용|사칭|박제|합성)/;
+/** What was sent, called offensive: "이상한 사진을 보냈어요", "야한 영상을". */
+const OFFENSIVE = /^(?:이상한|야한|음란한|불쾌한|역겨운|징그러운|끔찍한|모욕적인|성적인|선정적인)$/;
+/** Giving or showing it to the speaker: "보내 줬어요", "보여 줬어요", "전달해 줬어요". */
+const GIVES = /(?:보내|보여|전해|전달해|넘겨|건네)\s*(?:줬|주셨|줌|준)/;
+/** "협박한 적이 있어요", "욕한 적도 있어요": what someone has done before, told as something that happened. */
+/** 말, 글, 문자, 댓글: words someone writes or sends, which can be the harm themselves. */
+const WORDS_SENT = /^(?:말|글|문자|메시지|메세지|댓글|내용|얘기|이야기|소리|톡|디엠|DM)$/i;
+/** Writing, sending or saying them: "썼어요", "보냈어요", "올렸어요", "남겼어요", "했어요", "퍼뜨렸어요". */
+const SENDS_WORDS = /^(?:썼|써|쓰|적었|적어|보냈|보내|올렸|올려|올리|남겼|남겨|남기|했|해|하|퍼뜨|퍼트|뿌렸|뿌려|달았|달아|날렸|날려)/;
+const hasDone = (words: Eojeol[]) =>
+  words.some(
+    (word, at) =>
+      at > 0 && /^적(?:이|도|은)?$/.test(word.text) && (finalOf(words[at - 1].text) === "ㄴ" || /던$/.test(words[at - 1].text)) &&
+      THERE_NOW.test(words[at + 1]?.text ?? ""),
+  );
+/**
+ * Someone else does harm with the material or to what is the speaker's: they destroy or spread it ("민수가 지워서 사진이
+ * 없어요", "도하가 제 사진을 퍼뜨렸어요"), threaten or insult through it ("김도하가 문자로 협박한 적이 있어요"), send
+ * something offensive ("준서가 이상한 사진을 보냈어요"), take, hold or look at what is the speaker's ("서연이가 제 사진을
+ * 갖고 있어요", "준서가 제 카톡을 봤어요"), or are said to have done it before ("도하가 제 사진을 찍은 적이 있어요").
+ */
+function harmWithMaterial(words: Eojeol[], text: string) {
+  // Not what a clause before a noun says ("준서가 욕한 캡처가 있어요", "준서가 저를 때린 날 사진을 찍었어요"), unless
+  // the noun is words that were then written or sent: "준서가 저한테 협박하는 말을 썼어요" is the threat itself.
+  // Words kept rather than sent ("준서가 욕하는 말을 녹음했어요", "협박하는 문자를 캡처해 뒀어요") are material.
+  const sentWords = (at: number) => {
+    const noun = words[at + 1];
+    if (noun?.role !== "object" || !WORDS_SENT.test(noun.stem)) return false;
+    const k = words.findIndex((word, j) => j > at + 1 && isVerbalWord(word.text));
+    return k > 0 && SENDS_WORDS.test(words[k].text) && !describesNoun(words[k], [], words[k - 1]);
+  };
+  const harms = (word: Eojeol, at: number) =>
+    (UNDOES.test(word.text) || (isVerbalWord(word.text) && verbConcepts(word.text).some((concept) => HARMS.has(concept)))) &&
+    !(describesNoun(word, [], words[at - 1]) && at < words.length - 1 && !sentWords(at));
+  if (words.some(harms)) return true;
+  // A word for harm as the object of the sentence's own verb: "준서가 저한테 욕을 썼어요", "협박을 했어요".
+  const harmNoun = (word: Eojeol, at: number) =>
+    word.role === "object" && [...conceptCounts([word.text], [word.stem]).keys()].some((concept) => HARMS.has(concept)) &&
+    !words.slice(at + 1).some((next, k) => describesNoun(next, [], words[at + k]) && at + k + 1 < words.length - 1);
+  if (words.some(harmNoun)) return true;
+  if (words.some((word) => OFFENSIVE.test(word.text))) return true;
+  const speakers = words.some((word, at) => word.role === "object" && ownedBySpeaker(words, at));
+  return (speakers && !GIVES.test(text)) || hasDone(words);
+}
+
 /**
  * What a short answer to "when / where / how do you know" puts on the record. `told` says the answer is a sentence
  * in which someone else does something.
@@ -851,10 +950,16 @@ export function readDetail(topic: string, message: string, referenceDate: string
     return { datetime: parsed.datetime, approximate: parsed.isApproximateTime, label: timeLabel(parsed) };
   }
   if (topic === "장소") {
-    const named = LOCATION_SUFFIX.exec(text)?.[1]?.trim();
-    const bare = text.replace(/[.!~\s]+$/, "").replace(/(?:에서 있었던 일이에요|에서였어요|에서요?|이었어요|였어요|이었습니다|였습니다|이었죠|였죠|이에요|예요|에요|이요|이죠|요|입니다|죠)$/, "").trim();
-    // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word. So is a
-    // sentence about what someone did ("민수가 웃었어요"), unless it ends by naming a place ("민수가 다니는 학원이요").
+    // A yes is no place ("네 당연하죠"); before a place it only leads the answer in ("네, 학교에서요").
+    if (YES.test(text)) return null;
+    const answer = text.replace(YES_LEAD, "");
+    // After a yes, what goes on with the yes is no place either ("네 그렇게", "응 기록", "예 연결해").
+    if (answer !== text && AFTER_YES.test(answer)) return null;
+    const named = LOCATION_SUFFIX.exec(answer)?.[1]?.trim();
+    const bare = answer.replace(/[.!~\s]+$/, "").replace(/(?:에서 있었던 일이에요|에서였어요|에서요?|이었어요|였어요|이었습니다|였습니다|이었죠|였죠|이에요|예요|에요|이요|이죠|요|입니다|죠)$/, "").trim();
+    // A short answer is the place itself ("회사 사무실에서요"), and so is one of up to five words that ends by naming a
+    // place ("엄마가 일하는 식당 주방이요"); a longer one is searched for a place word. So is a sentence about what
+    // someone did ("민수가 웃었어요"), unless it ends by naming a place ("민수가 다니는 학원이요").
     // After a clause that describes it, the noun is no place when it names material or what was done ("준서가 보낸
     // 문자였어요", "준서가 한 행동이었어요").
     // On the way somewhere ("학원 끝나고 집에 가는 길이요"), and the channel something was said through ("인스타 디엠으로요",
@@ -866,10 +971,11 @@ export function readDetail(topic: string, message: string, referenceDate: string
     const parts = bare.split(/\s+/);
     const head = parts.length > 1 ? tokenize(parts[parts.length - 1])[0] : undefined;
     const notPlace = !!head && (namesMaterial(head) || WHAT_WAS_DONE.test(head.stem));
-    // A short answer that ends in a verb ("문자로 왔어요") is no place.
-    const endsInVerb = parts.length > 1 && isVerbalWord(parts[parts.length - 1]) && !ENDS_IN_PLACE.test(bare);
+    // A short answer that ends in a verb ("문자로 왔어요", "알겠어요") is no place.
+    const endsInVerb = isVerbalWord(parts[parts.length - 1]) && !ENDS_IN_PLACE.test(bare);
     const whole =
-      (bare.length >= 2 || ONE_SYLLABLE_PLACE.test(bare)) && bare.length <= 24 && parts.length <= 3 && (!told || ENDS_IN_PLACE.test(bare)) &&
+      (bare.length >= 2 || ONE_SYLLABLE_PLACE.test(bare)) && bare.length <= 24 && (parts.length <= 3 || (parts.length <= 5 && ENDS_IN_PLACE.test(bare))) &&
+      (!told || ENDS_IN_PLACE.test(bare)) &&
       !notPlace && !endsInVerb;
     const location = whole ? bare : (named ?? null);
     return location ? { location, label: location } : null;
@@ -877,19 +983,34 @@ export function readDetail(topic: string, message: string, referenceDate: string
   if (topic === "알게 된 경위") {
     // The speaker saw or went through it ("직접 봤어요", "제가 당했어요", "목격했어요", "보고 알았어요"), or was there
     // ("현장에 있었어요", "같이 있었어요"), unless someone else is the one said to be there ("준서가 옆에 있었어요").
-    const direct = /직접|제가\s*(?:봤|겪|당)|내가\s*(?:봤|겪|당)|겪었|당했|봤어요|보았|목격|보고\s*알(?:았|게)/;
+    // 목격 is the verb, not a witness ("목격자가 있어요").
+    const direct = /직접|제가\s*(?:봤|겪|당)|내가\s*(?:봤|겪|당)|겪었|당했|봤어요|보았|목격(?:하|했|한|함|해)|보고\s*알(?:았|게)/;
     const present = /현장에\s*있|그\s*자리에\s*있|(?:옆|곁)에\s*있|(?:같이|함께)\s*있/;
-    const verbs = knowingVerbs(tokenize(text));
-    // Someone else saw, went through or told it ("이모가 봤어요", "언니가 말해 줬어요"): the speaker knows it from them,
-    // unless the speaker was there too ("저랑 언니가 같이 봤어요", "준서가 저를 때리는 걸 이모가 봤어요"). When none of
-    // their seeing or telling counts ("준서가 안 봤대요", "준서가 제 일기를 봤어요"), it is no way of knowing but a
-    // statement of its own.
-    const through = told && !withSpeaker(text) && verbs.length > 0;
+    const words = tokenize(text);
+    const verbs = knowingVerbs(words);
+    // Someone else saw, went through or told it ("이모가 봤어요", "언니가 말해 줬어요", "경비 아저씨가 목격하셨어요"):
+    // the speaker knows it from them, unless the speaker was there too ("저랑 언니가 같이 봤어요", "준서가 저를 때리는
+    // 걸 이모가 봤어요"). When none of their seeing or telling counts ("준서가 안 봤대요", "준서가 제 일기를 봤어요"), it
+    // is no way of knowing but a statement of its own.
+    const someoneElse = told || seenBySomeoneElse(words);
+    const through = someoneElse && !withSpeaker(text) && verbs.length > 0;
+    // Material is how the speaker knows when they saw, checked or were sent it ("인스타에 올라온 걸 보고 알았어요",
+    // "언니가 캡처해서 보내 줬어요"), unless someone else saw what is the speaker's ("준서가 제 카톡을 봤어요"); and when
+    // it is there, whoever made or keeps it ("카톡이요", "친구가 녹음했어요", "녹음 파일이 있는데 민수가 갖고 있어요").
+    // Not when it is gone ("CCTV는 없어요", "민수가 지워서 사진이 없어요"), nor when someone else did harm with it or to
+    // what is the speaker's: that is a statement of its own ("김도하가 문자로 협박한 적이 있어요").
+    const gone = NO_MATERIAL.test(text) && !someThere(text);
+    const material =
+      MATERIAL_BASIS.test(text) &&
+      (KNOWS_FROM.test(text)
+        ? !(someoneElse && verbs.some((verb) => verb.kind === "saw" && !verb.counts))
+        : !gone && !(someoneElse && harmWithMaterial(words, text)));
     const basis =
-      /전해|소문|(?:한테|에게|께)\s*들|들었|라고\s*하더|다른\s*(?:사람|애|친구|분)/.test(text) ? ("전해 들음" as const) :
-      /자료|캡처|문자|카톡|녹음|사진|영상|내역|기록에서|게시물|게시글|올라온|SNS|스토리/i.test(text) ? ("자료에서 확인" as const) :
+      /전해|소문|(?:한테|에게|께)\s*들|들었|라고\s*하더|다른\s*(?:사람|애|친구|분)[^.?!]*(?:들었|들어|들은|들음|말해|말했|말씀|알려|얘기|이야기|전해)/.test(text)
+        ? ("전해 들음" as const)
+        : material ? ("자료에서 확인" as const) :
       through ? (verbs.some((verb) => verb.counts) ? ("전해 들음" as const) : null) :
-      direct.test(text) || (!told && present.test(text)) ? ("직접 경험" as const) : null;
+      direct.test(text) || (!someoneElse && present.test(text)) ? ("직접 경험" as const) : null;
     return basis ? { basis, label: basis } : null;
   }
   return null;
@@ -1061,8 +1182,9 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "detail", turnId: pending.turnId, ...patch } });
       }
-      // An answer that cannot be put on the record is not thrown away or guessed at.
-      if (answersOnly && !said.relations?.length) {
+      // An answer that cannot be put on the record is not thrown away or guessed at, nor filed as a statement when
+      // whoever is in it only stands in a clause about something else ("언니가 찍은 영상은 없어요", "준서가 때린 날이요").
+      if (answersOnly && !(said.relations ?? []).some((relation) => !inDescribingClause(relation))) {
         flow.say("DETAIL_KEPT");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next });

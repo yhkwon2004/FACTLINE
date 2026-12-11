@@ -209,6 +209,10 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(read("근데 민수 왜 저래"), ["민수/subject"]);
     assert.deepEqual(read("채율 나한테 욕함"), ["채율/subject?"]);
     assert.deepEqual(read("민수 내가 때렸어"), ["민수/object"]);
+    // Before what is theirs and the copula, the name is whose it is; before a word for a person, who they are.
+    assert.deepEqual(read("민수 생일날이었어요"), ["민수/genitive"]);
+    assert.deepEqual(read("민수 거예요"), ["민수/genitive"]);
+    assert.deepEqual(read("민수 범인이에요"), ["민수/subject"]);
   });
   it("reads as a guess a name that is blocked, reported, told on or asked after, and one the speaker, left unsaid, does something to", () => {
     const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };

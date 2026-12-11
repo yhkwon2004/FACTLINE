@@ -13,7 +13,7 @@ import {
   COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
 import {
-  AUXILIARY, calledNames, clauseAround, givenNameAfterSurname, givenNameBefore, givenNameOwning, introducedGivenName, isBelonging, isDictionaryWord,
+  AUXILIARY, belongingIs, calledNames, clauseAround, givenNameAfterSurname, givenNameBefore, givenNameOwning, introducedGivenName, isBelonging, isDictionaryWord,
   isFullNameWord, isPredicateStem, isRelationWord, linkedGivenName, NAME_THRESHOLDS, nameShape, readGivenName, wordClass, type GivenName,
 } from "./names";
 import { looksVerbal, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
@@ -619,6 +619,7 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
     const belongsTo = !token.josa && !owner && isBelonging(tokens[i + 1]);
     // 민수 오늘 학교 안 옴: a bare word that opens a chat message, read as if 이/가 followed it.
     const opening = !token.josa && !owner && !belongsTo && opensMessage(tokens, i);
+    const ownsWhatIs = opening && belongingIs(tokens[i + 1]?.text);
     // 민수, 지훈, 루아가: a name in a list, with no particle of its own or only the 이 a spoken name takes (채율이,).
     const last = (!token.josa || token.josa === "이") && !owner ? listEnd(sentence, tokens, i) : -1;
     const listed = last >= 0;
@@ -743,8 +744,9 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       particle: whole ? "" : baseParticle(token.josa),
       // 도, 만, 까지 hide the case; who acts is settled once the whole sentence is read (settleRoles).
       // 민수, 지훈이가 is 민수와 지훈이가: each name before the last is with the last one.
+      // 민수 생일날이었어요: a bare name before what is theirs and the copula is whose it is.
       role:
-        owner || ((belongsTo || bareOwner) && !listed) || likened ? "genitive"
+        owner || ((belongsTo || bareOwner) && !listed) || likened || ownsWhatIs ? "genitive"
         : listed ? "comitative"
         : either ? tokens[i + 1].role ?? "subject"
         : token.role ?? "subject",
@@ -752,7 +754,7 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       ambiguous: entity.ambiguous,
       firstPerson: entity.firstPerson ?? false,
       ...(entity.tentative ? { tentative: true } : {}),
-      ...(listed || belongsTo || bareOwner || likened || either ? { settled: true } : {}),
+      ...(listed || belongsTo || bareOwner || likened || either || ownsWhatIs ? { settled: true } : {}),
     });
   }
   return settleRoles(tokens, found);

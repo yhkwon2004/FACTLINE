@@ -137,6 +137,20 @@ const BELONGING = new Set(
 /** 채율이 휴대폰을, 로하 손을: a word for what a person has. Of one syllable only with its particle (손을, not 손). */
 export const isBelonging = (token: Eojeol | undefined) =>
   !!token && BELONGING.has(token.stem) && (token.stem.length > 1 || !!token.josa || token.stem === "폰");
+/** 생일날, 차례, 탓, 거: what is someone's or falls to them, said with the copula (민수 차례였어요, 민수 거예요). */
+const ONES_OWN = new Set("생일날 생신 차례 순서 잘못 탓 책임 몫 거 것 짓 편 쪽 담당".split(" "));
+/**
+ * 생일날이었어요, 집이에요, 거예요: what a person has or what falls to them, and then the copula. After a bare name it is
+ * the name's (민수 생일날이었어요), not something the name is (민수 범인이에요).
+ */
+export function belongingIs(text: string | undefined): boolean {
+  if (!text) return false;
+  for (let cut = Math.min(text.length - 1, 5); cut >= 1; cut--) {
+    const noun = text.slice(0, cut), rest = text.slice(cut);
+    if ((BELONGING.has(noun) || ONES_OWN.has(noun)) && COPULA.test(rest) && (!hasFinal(noun) || /^[이입인]/.test(rest))) return true;
+  }
+  return false;
+}
 /** Who a sentence can be about when it then gives a name: 범인은 서하였습니다, 이름이 하율이라고 했어요. */
 const WHO = new Set(
   "사람 애 분 친구 학생 아이 남자 여자 범인 주동자 가해자 피해자 목격자 상대 상대방 이름 본명 그 걔 쟤 얘 그분 이분 저분 그사람 그애 선배 후배 동생 언니 오빠 누나 형 반장 담임".split(" "),
