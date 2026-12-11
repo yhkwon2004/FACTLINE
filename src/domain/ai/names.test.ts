@@ -188,6 +188,28 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(read("로하가 내일 온다고 했어요."), ["로하/subject?"]);
     assert.deepEqual(carried("로하는 그날 학교에 안 왔어요."), []);
   });
+  it("reads whose phone, face or word it is, a teacher or a group named after someone, and a name that opens a chat message", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    // With the linking 이 or 의 the word is someone's; bare only as a guess, since a brand stands there too (리복 신발).
+    assert.deepEqual(read("채율이 휴대폰을 몰래 봤어요."), ["채율/subject"]);
+    assert.deepEqual(read("해솔의 지갑을 가져갔어요."), ["해솔/genitive"]);
+    assert.deepEqual(read("로하 가방에 물을 부었어요."), ["로하/genitive?"]);
+    assert.deepEqual(read("로하 머리를 잡아당겼어요."), ["로하/genitive?"]);
+    assert.deepEqual(read("태이 카톡을 캡처했어요."), ["태이/genitive?"]);
+    // Someone else already acts in the clause, so the one named before the face is whose face it is.
+    assert.deepEqual(read("민수가 채율이 얼굴을 때렸어요."), ["민수/subject", "채율/genitive"]);
+    assert.deepEqual(read("채율이 때문에 혼났어요."), ["채율/genitive"]);
+    assert.deepEqual(read("라온 쌤이 저만 혼냈어요."), ["라온 쌤/subject"]);
+    assert.deepEqual(read("채율이랑 집에 같이 걸어갔어요."), ["채율/comitative"]);
+    assert.deepEqual(named("채율이네 무리가 저를 둘러쌌어요."), ["채율"]);
+    // A chat message that opens with a name and leaves out its particle.
+    assert.deepEqual(read("민수 오늘 학교 안 옴"), ["민수/subject"]);
+    assert.deepEqual(read("근데 민수 왜 저래"), ["민수/subject"]);
+    assert.deepEqual(read("채율 나한테 욕함"), ["채율/subject?"]);
+    assert.deepEqual(read("민수 내가 때렸어"), ["민수/object"]);
+  });
 });
 
 describe("words that stay words", () => {
@@ -205,6 +227,11 @@ describe("words that stay words", () => {
       // 같이 and 함께 after a thing, and a thing that comes or goes.
       "작년과 같이 올해도 갔어요.", "서류와 함께 제출했어요.", "협진과 함께 치료했어요.", "친구들과 함께 놀았어요.",
       "택배가 왔어요.", "돈이 어디 갔어요?", "전기가 나갔어요.", "월급이 들어왔어요.",
+      // Before what a person has, a word of the dictionary is the one who acts or what the thing is of.
+      "사진 속 남성이 발을 올렸어요.", "하나의 이야기가 남았어요.", "이름이 같은 사람이 있어요.", "남성이 옆에 앉았어요.",
+      "학교 가방을 메고 갔어요.", "회사 휴대폰을 반납했어요.", "소금이랑 설탕을 같이 넣었어요.",
+      // A word that opens a message bare: an adjective, or a word that makes one noun with the next.
+      "사소한 일에 화를 냈어요.", "정부 관계자가 말했어요.",
     ]) {
       assert.deepEqual(people(text), [], text);
       assert.deepEqual(named(text), [], text);

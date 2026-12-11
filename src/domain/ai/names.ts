@@ -93,15 +93,31 @@ const GROUP = new Set("반 팀 과 조 학교 학원 부서 동아리 회사 모
 
 /** Family alone: after a bare word that is also a word, only these make it a name (수영 엄마, not 수영 선생님 or 삼성 선배). */
 const FAMILY_AFTER = new Set("엄마 아빠 어머니 아버지 어머님 아버님 부모님 부모 할머니 할아버지 형 누나 언니 오빠 동생 남동생 여동생 삼촌 이모 고모".split(" "));
-/** Family, people and posts a named person has or holds: 채율이 엄마, 루아 친구, 채율 선배. */
+/** Family, people and posts a named person has or holds: 채율이 엄마, 루아 친구, 채율 선배, 하린 쌤. */
 const KIN_AFTER = new Set(
   (
     "엄마 아빠 어머니 아버지 어머님 아버님 부모님 부모 할머니 할아버지 형 누나 언니 오빠 동생 남동생 여동생 삼촌 이모 고모 숙모 사촌 조카 가족 " +
-    "친구 남친 여친 남자친구 여자친구 애인 남편 아내 담임 선생님 보호자 학부모 선배 후배"
+    "친구 남친 여친 남자친구 여자친구 애인 남편 아내 담임 선생님 쌤 보호자 학부모 선배 후배"
   ).split(" "),
 );
-/** What a household is called after 네: 하율이네 집, 수정이네 가게. */
-const HOUSEHOLD = new Set("집 가족 식구 식구들 집안 부모님 엄마 아빠 어머니 아버지 할머니 할아버지 가게 회사 학교 반 동네 아파트 차".split(" "));
+/** What a household or a group is called after 네: 하율이네 집, 수정이네 가게, 채율이네 무리. */
+const HOUSEHOLD = new Set(
+  "집 가족 식구 식구들 집안 부모님 엄마 아빠 어머니 아버지 할머니 할아버지 가게 회사 학교 반 동네 아파트 차 무리 패거리 일당 일행 애들 친구들".split(" "),
+);
+/**
+ * What a person has, and a company or a town hardly does: 채율이 휴대폰을, 로하 가방에, 해솔의 얼굴을, 태이 카톡을.
+ * Before one of these a word is whose it is.
+ */
+const BELONGING = new Set(
+  (
+    "휴대폰 핸드폰 폰 스마트폰 휴대전화 가방 책가방 지갑 필통 사물함 책상 신발 실내화 운동화 옷 교복 체육복 패딩 점퍼 모자 안경 우산 " +
+    "공책 교과서 일기장 노트북 태블릿 자전거 킥보드 도시락 소지품 숙제 " +
+    "카톡 문자 메시지 메세지 번호 전화번호 연락처 계정 인스타 프사 프로필 사진 셀카 얘기 이야기 말 부탁 소문 " +
+    "얼굴 머리 머리카락 뺨 어깨 팔 다리 손 손목 발 발목 생일 별명 이름 집 방"
+  ).split(" "),
+);
+/** 채율이 휴대폰을, 로하 손을: a word for what a person has. Of one syllable only with its particle (손을, not 손). */
+export const isBelonging = (token: Eojeol | undefined) => !!token && BELONGING.has(token.stem) && (token.stem.length > 1 || !!token.josa);
 /** Who a sentence can be about when it then gives a name: 범인은 서하였습니다, 이름이 하율이라고 했어요. */
 const WHO = new Set(
   "사람 애 분 친구 학생 아이 남자 여자 범인 주동자 가해자 피해자 목격자 상대 상대방 이름 본명 그 걔 쟤 얘 그분 이분 저분 그사람 그애 선배 후배 동생 언니 오빠 누나 형 반장 담임".split(" "),
@@ -156,7 +172,7 @@ export const NAME_THRESHOLDS = {
 /** What makes a word a name here. */
 export type NameReason =
   | "link" | "particle" | "relation" | "together" | "joined" | "kin" | "list" | "known" | "speaker" | "act" | "cue" | "shape"
-  | "called" | "is" | "named" | "introduced" | "household" | "compared";
+  | "called" | "is" | "named" | "introduced" | "household" | "compared" | "owner";
 export type GivenName = {
   name: string;
   /** Read from a list, the grammar or the words around it, not from its shape. Such a name is safe to carry over to the rest of a text. */
@@ -424,6 +440,19 @@ function speakerBefore(tokens: Eojeol[], at: number, facts: Facts): { target: Ta
   return { target: null, described: false };
 }
 
+/**
+ * 채율과 같이 집에 갔어요, 채율이랑 집에 같이 걸어갔어요: 같이 or 함께 right after the word, or a few words on in the
+ * same clause with nobody and nothing else taken in between. Not 소금과 설탕을 같이 넣었어요: there both are what is put in.
+ */
+function alongLater(tokens: Eojeol[], at: number, facts: Facts): boolean {
+  for (let index = at + 1; index < Math.min(tokens.length, at + 5); index++) {
+    const token = tokens[index];
+    if (ALONG.has(token.text)) return true;
+    if (facts.closes[index] || (token.role && token.role !== "locative") || AUXILIARY.test(token.josa)) return false;
+  }
+  return false;
+}
+
 /** Everything the sentence and the lists say about the given name a token may carry. */
 export type NameEvidence = {
   name: string;
@@ -507,7 +536,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
   const kind = wordClass(name, context.unlistedNames);
   return {
     name, kind, shape: nameShape(name), linked, worded, initials, foreign: !initials && foreignLooking(name),
-    along: role === "comitative" && !!next && ALONG.has(next.text),
+    along: role === "comitative" && alongLater(tokens, at, facts),
     animate: ANIMATE.test(token.josa), apposed, owned: related && !!before && (before.text === "제" || before.text === "내"), together, joined,
     core: !!role && CORE_ROLE.has(role), auxiliary,
     toSpeaker: subject && (told.toSpeaker || !!earlier.target),
@@ -655,6 +684,48 @@ function markedName(text: string): { name: string; marked: boolean } | null {
 export function givenNameBefore(token: Eojeol, next: Eojeol | undefined, context: NameContext = {}): GivenName | null {
   if (!next || !KIN_AFTER.has(next.stem)) return null;
   return nameBeforeNoun(token.text, "kin", context, FAMILY_AFTER.has(next.stem));
+}
+
+/**
+ * The given name in "<name>이 휴대폰을", "<name>의 가방을", "<name> 얼굴을": whose phone, bag or face it is. Only a
+ * word that is not otherwise a word: before such a noun a word of the dictionary is as often the one who acts (사진 속
+ * 남성이 발을 올린) or what the thing is of (하나의 이야기, 사랑의 메시지). Bare (로하 가방을) the word is someone's
+ * only as a guess, since a brand or a thing stands there too (리복 신발, 차명 휴대전화).
+ */
+export function givenNameOwning(token: Eojeol, next: Eojeol | undefined, context: NameContext = {}): GivenName | null {
+  if (!isBelonging(next) || !isHangul(token.stem)) return null;
+  const { stem, josa } = token;
+  // 채율이 휴대폰, 태이 휴대폰 (cut as 태 + 이), 채율의 휴대폰, 로하 휴대폰. Not 로하가 휴대폰을: with 가 the word is the
+  // one who acts, and reads as such.
+  const text =
+    !josa ? stem
+    : josa === "이" && stem.length === 1 && !hasFinal(stem) ? stem + josa
+    : (josa === "이" && hasFinal(stem)) || josa === "의" ? (stem.length === 2 ? stem + josa : null)
+    : null;
+  const found = text ? markedName(text) : null;
+  if (!found || foreignLooking(found.name)) return null;
+  const kind = wordClass(found.name, context.unlistedNames);
+  if (kind !== "listed" && kind !== "known" && kind !== "widely" && kind !== "unknown") return null;
+  const read = nameBeforeNoun(text!, "owner", context, false);
+  // 성우 얼굴을, 유진 머리를: a name of the lists that is also a word stays a guess when bare.
+  if (!read || found.marked || (kind !== "unknown" && !isDictionaryWord(found.name) && !isCommonWord(found.name))) return read;
+  return { ...read, strong: false };
+}
+
+/**
+ * The given name in "<name>이 때문에", "<name>이 말로는", "<name>이 편만": before a word that says whose doing, word or
+ * side it is, 이 can only be the linking 이 a spoken name takes (채율이), never the subject's. Not before 아닌 or 같은:
+ * 연민이 아닌, 이름이 같은 are the subject's 이.
+ */
+export function linkedGivenName(token: Eojeol, context: NameContext = {}, place = false): GivenName | null {
+  if (token.josa !== "이" || !hasFinal(token.stem) || token.stem.length !== 2) return null;
+  const text = token.stem + token.josa;
+  if (!markedName(text)?.marked) return null;
+  // 채율이 옆에서, 채율이 대신: before a place or a stand-in the 이 may also be the subject's (남성이 옆에 앉았다), so
+  // a word of the dictionary stays a word.
+  const kind = wordClass(token.stem, context.unlistedNames);
+  if (place && (kind === "dictionary" || kind === "wordlike")) return null;
+  return nameBeforeNoun(text, "link", context, true);
 }
 
 /** `family`: the noun is family, which a bare word that is also a word needs before it counts as a name. */
