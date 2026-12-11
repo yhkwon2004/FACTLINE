@@ -4,6 +4,7 @@
  * Every unit keeps its UTF-16 position in the source so that anything the
  * engine reports can be highlighted in, and verified against, the original.
  */
+import { isSavedChatLine } from "./chat";
 import { decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
 
 export type Span = { start: number; end: number };
@@ -70,6 +71,17 @@ export function splitSentences(text: string, limit = Infinity): Sentence[] {
   const out: Sentence[] = [];
   let start = 0;
   for (let i = 0; i < text.length && out.length < limit; i++) {
+    // [채율] [오후 3:15] 야. 너 죽을래?: a line a messenger saved is one message of one person, kept whole.
+    if (i === start && (i === 0 || text[i - 1] === "\n" || text[i - 1] === "\r")) {
+      const stop = text.slice(i).search(/[\r\n]/);
+      const end = stop < 0 ? text.length : i + stop;
+      if (isSavedChatLine(text.slice(i, end))) {
+        pushTrimmed(out, text, i, end);
+        start = end;
+        i = end - 1;
+        continue;
+      }
+    }
     const char = text[i];
     if (char === "\n" || char === "\r") {
       splitSpoken(out, text, start, i);

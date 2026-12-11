@@ -7,6 +7,7 @@
  * organisation. Common nouns are rejected with a stop list plus the frequent
  * vocabulary of the bundled legal corpus, where real names never occur.
  */
+import { chatLine, type ChatLine } from "./chat";
 import { hasFinal, isHangul } from "./hangul";
 import {
   COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
@@ -527,11 +528,56 @@ function settleRoles(tokens: Eojeol[], found: Read[]) {
   return found;
 }
 
+/**
+ * The one who wrote a line of a saved conversation (chat.ts), as the sentence's person and where that person's name
+ * stands in the line. A messenger names whoever wrote, so any label is someone; a conversation typed out by hand
+ * only when the word before the colon is a person (채율:, 엄마:, 나:), not 참고: or 장소:.
+ */
+function speakerOf(line: ChatLine, context: MentionContext): (Found & { start: number; named: boolean }) | null {
+  // 채율♥, ★민수★: the name in a nickname, where there is one.
+  const label = /[가-힣A-Za-z](?:[가-힣A-Za-z0-9 ]*[가-힣A-Za-z0-9])?/.exec(line.speaker.text)?.[0] ?? line.speaker.text;
+  const found = classify(label, context);
+  const named: Found | null =
+    found?.kind === "person" ? found
+    : (isHangul(label) && (looksLikeName(label) || (label.length === 2 && !!introducedGivenName(label, context)))) || /^[A-Z][a-z]/.test(label)
+      ? { surface: label, kind: "person", ambiguous: false }
+      : null;
+  if (line.typed && !(named && (label.length >= 2 || FIRST_PERSON.has(label)))) return null;
+  const read: Found = named ?? (found?.kind === "organization" ? found : { surface: line.speaker.text, kind: "person", ambiguous: false });
+  const at = line.speaker.text.indexOf(read.surface);
+  return at < 0 ? null : { ...read, start: line.speaker.start + at, named: !!named };
+}
+
 export function findMentions(
   sentence: string,
   tokens: Eojeol[] = tokenize(sentence),
   context: MentionContext = {},
 ): Mention[] {
+  const line = chatLine(sentence);
+  const speaker = line && speakerOf(line, context);
+  if (!line || !speaker) return mentionsIn(sentence, tokens, context);
+  // [채율] [오후 3:15] 내가 너 죽일 거야: what is said is read on its own, and its I is the one who wrote it.
+  const said = mentionsIn(sentence, tokens.filter((token) => token.start >= line.message.start), context);
+  const others = said.filter((mention) => !mention.firstPerson);
+  const self = said.find((mention) => mention.firstPerson);
+  // 민수가 너 때렸다며?: when someone else acts in the message, the one who wrote it only tells of it.
+  const role = self?.role ?? (others.some((mention) => mention.role === "subject") ? null : "subject");
+  if (!role) return others;
+  const writer: Mention = {
+    text: speaker.surface,
+    start: speaker.start,
+    end: speaker.start + speaker.surface.length,
+    particle: "",
+    role,
+    kind: speaker.kind,
+    // ★★: someone wrote it, but no name says who.
+    ambiguous: speaker.ambiguous || !speaker.named,
+    firstPerson: speaker.firstPerson ?? false,
+  };
+  return [writer, ...others];
+}
+
+function mentionsIn(sentence: string, tokens: Eojeol[], context: MentionContext): Mention[] {
   // A person read once vouches for a neighbour the next time round: 채율이랑 한울이가, 저랑 채율은.
   let people = new Set<number>();
   let found: Read[] = [];
@@ -554,7 +600,14 @@ export type FoundName = { text: string; start: number; end: number; tentative?: 
  */
 export function findNames(sentence: string, tokens: Eojeol[] = tokenize(sentence), context: MentionContext = {}): FoundName[] {
   const names: FoundName[] = [];
-  for (const mention of findMentions(sentence, tokens, context)) {
+  const mentions = findMentions(sentence, tokens, context);
+  // The one who wrote a saved message, even when someone else acts in it; a name only when it reads as one, not a
+  // nickname such as 채율♥.
+  const line = chatLine(sentence);
+  const speaker = line && speakerOf(line, context);
+  if (speaker?.named && !mentions.some((mention) => mention.start === speaker.start))
+    mentions.unshift({ text: speaker.surface, start: speaker.start, end: speaker.start + speaker.surface.length, particle: "", role: "subject", kind: speaker.kind, ambiguous: speaker.ambiguous, firstPerson: false });
+  for (const mention of mentions) {
     if (mention.kind !== "person" || mention.ambiguous || MASKED.test(mention.text)) continue;
     for (const { text, at } of namesOfMention(mention.text))
       names.push({ text, start: mention.start + at, end: mention.start + at + text.length, ...(mention.tentative ? { tentative: true } : {}) });
