@@ -32,6 +32,15 @@ const YEAR_WORD = /(재작년|작년|지난해|올해|금년|내년)\s*(\d{1,2})
 const MONTH_WORD = /(지난|저번|이번|다음)\s*달\s*(\d{1,2})일/;
 const RELATIVE_DAY = /그끄저께|그저께|엊그제|그제|어제|오늘|내일|모레|글피/;
 const DAYS_AGO = /(\d{1,3})\s*(일|주|주일)\s*(전|뒤|후)(?!\s*부터)/;
+/** Days, weeks and months counted in words: "이틀 전", "사흘 뒤", "열흘 전", "일주일 전", "두 주 전", "한 달 전", "3개월 전". */
+const COUNTED_AGO =
+  /(?<![가-힣])(하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|일주일|한\s*주|두\s*주|세\s*주|네\s*주|한\s*달|두\s*달|세\s*달|석\s*달|네\s*달|넉\s*달|\d{1,2}\s*(?:달|개월))\s*(전|뒤|후)(?!\s*부터)/;
+const COUNTED_DAYS: Record<string, number> = {
+  하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5, 엿새: 6, 이레: 7, 여드레: 8, 아흐레: 9, 열흘: 10, 일주일: 7, 한주: 7, 두주: 14, 세주: 21, 네주: 28,
+};
+const COUNTED_MONTHS: Record<string, number> = { 한달: 1, 두달: 2, 세달: 3, 석달: 3, 네달: 4, 넉달: 4 };
+/** A part of the day said instead of 오전 or 오후, right before the hour: "저녁 7시", "밤 11시", "새벽 2시", "낮 2시". */
+const PART_OF_DAY = /(새벽|아침|낮|점심|저녁|밤)\s*(?:에\s*)?$/;
 const WEEKDAY = /(지지난|지난|저번|이번|다음)\s*주\s*([월화수목금토일])요일/;
 
 const DAY_OFFSETS: Record<string, number> = {
@@ -103,6 +112,7 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     const week = WEEKDAY.exec(text);
     const month = MONTH_WORD.exec(text);
     const ago = DAYS_AGO.exec(text);
+    const counted = COUNTED_AGO.exec(text);
     if (relative) {
       day = shift(ref, DAY_OFFSETS[relative[0]]);
       raw = relative[0];
@@ -118,6 +128,17 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
       const unit = ago[2] === "일" ? 1 : 7;
       day = shift(ref, +ago[1] * unit * (ago[3] === "전" ? -1 : 1));
       raw = ago[0];
+    } else if (counted) {
+      const word = counted[1].replace(/\s+/g, "");
+      const sign = counted[2] === "전" ? -1 : 1;
+      const months = COUNTED_MONTHS[word] ?? (/^\d+(?:달|개월)$/.test(word) ? parseInt(word, 10) : 0);
+      if (months) {
+        // The same day of the month, or the month's last day when it has no such day ("3월 31일" less a month).
+        const first = new Date(Date.UTC(ref.year, ref.month - 1 + sign * months, 1));
+        const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+        day = validDay(first.getUTCFullYear(), first.getUTCMonth() + 1, Math.min(ref.day, last));
+      } else day = shift(ref, sign * COUNTED_DAYS[word]);
+      raw = counted[0];
     }
     if (day) source = "relative-to-user-date";
   }
@@ -126,6 +147,7 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
   let hour = 0;
   let minute = 0;
   let precise = false;
+  const part = clock && !clock[1] ? PART_OF_DAY.exec(text.slice(0, clock.index))?.[1] : undefined;
   if (clock) {
     const word = clock[2].replace(/\s+/g, "");
     hour = /^\d+$/.test(word) ? +word : HOURS[word];
@@ -133,6 +155,11 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     if (clock[1] && !(hour >= 1 && hour <= 12)) return result;
     if (clock[1] === "오후" && hour < 12) hour += 12;
     if (clock[1] === "오전" && hour === 12) hour = 0;
+    // "저녁 7시" is 19:00, "밤 11시" 23:00 but "밤 1시" 1:00, "낮 2시" 14:00, "새벽 12시" midnight.
+    if (part && hour >= 1 && hour <= 12) {
+      if ((part === "저녁" && hour < 12) || (part === "밤" && hour >= 6 && hour < 12) || ((part === "낮" || part === "점심") && hour <= 6)) hour += 12;
+      else if ((part === "새벽" || part === "밤") && hour === 12) hour = 0;
+    }
     if (hour > 23 || minute > 59) return result;
     precise = Boolean(clock[3] || clock[4] || clock[5]);
   }
@@ -142,7 +169,7 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     isApproximateTime: !precise || inferredYear,
     dateSource: source,
     approximateTimeText:
-      raw + (clock ? " " + clock[0] : "") + (inferredYear ? " · 기준일/문맥으로 연도 확인 필요" : ""),
+      raw + (clock ? " " + (part ? part + " " : "") + clock[0] : "") + (inferredYear ? " · 기준일/문맥으로 연도 확인 필요" : ""),
     year: day.year,
   };
 }

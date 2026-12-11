@@ -98,6 +98,23 @@ describe("dates", () => {
     assert.ok(d("지난달 28일에 보냈어요", "2026-11-19").datetime!.startsWith("2026-10-28"));
     assert.ok(d("작년 12월 31일이었어요", "2026-01-05").datetime!.startsWith("2025-12-31"));
     assert.equal(d("3일 전부터 연락이 없다", "2026-11-19").datetime, null);
+    // Days, weeks and months counted in words.
+    assert.ok(d("이틀 전에 만났어요", "2026-11-19").datetime!.startsWith("2026-11-17"));
+    assert.ok(d("열흘 전쯤이었어요", "2026-11-19").datetime!.startsWith("2026-11-09"));
+    assert.ok(d("일주일 전에 보냈어요", "2026-11-19").datetime!.startsWith("2026-11-12"));
+    assert.ok(d("두 주 전이요", "2026-11-19").datetime!.startsWith("2026-11-05"));
+    assert.ok(d("한 달 전쯤이요", "2026-03-31").datetime!.startsWith("2026-02-28"));
+    assert.ok(d("3개월 전에 빌려 갔어요", "2026-11-19").datetime!.startsWith("2026-08-19"));
+    assert.equal(d("두 달 전부터 연락이 없다", "2026-11-19").datetime, null);
+  });
+  it("reads the hour after a part of the day", () => {
+    assert.equal(d("어제 저녁 7시쯤", "2026-11-19").datetime, "2026-11-18T19:00:00+09:00");
+    assert.equal(d("어제 밤 11시에 전화가 왔어요", "2026-11-19").datetime, "2026-11-18T23:00:00+09:00");
+    assert.equal(d("어제 밤 1시", "2026-11-19").datetime, "2026-11-18T01:00:00+09:00");
+    assert.equal(d("어제 낮 2시", "2026-11-19").datetime, "2026-11-18T14:00:00+09:00");
+    assert.equal(d("어제 새벽 3시", "2026-11-19").datetime, "2026-11-18T03:00:00+09:00");
+    assert.equal(d("어제 아침 8시", "2026-11-19").datetime, "2026-11-18T08:00:00+09:00");
+    assert.equal(d("어제 저녁 7시쯤", "2026-11-19").approximateTimeText, "어제 저녁 7시");
   });
 });
 
