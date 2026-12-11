@@ -12,16 +12,19 @@
  * places a name takes, and the official statutes and court decisions in ai/data (public works).
  *
  * Examples. Each sentence is cut into runs of words written together, the way a person leaves spaces out: with no
- * space at all, with every space kept or dropped at even odds, with a fifth of them dropped, and as written. Each
- * place between two syllables of a run is an example: a word starts there, or it does not. How the whole sentence
- * is then spaced is part of every example of it (spacing.ts spacingContext).
+ * space at all, with every space kept or dropped at even odds, with a fifth of them dropped, and as written; and one
+ * of its words is written alone, as a message of one word is (채율이요), so that text with no space is not always
+ * taken to be many words. Each place between two syllables of a run is an example: a word starts there, or it does
+ * not. How the whole sentence is then spaced is part of every example of it (spacing.ts spacingContext).
  *
  * Model. Logistic regression over the features of spacing.ts boundaryFeatures, trained with FTRL-Proximal: the L1
  * term leaves most of the million features at zero, so the model keeps the ones that carry over to new text. A
  * tenth of the sentences of each source is held out by a hash of the sentence; the held-out text gives the scores
- * in the report. The log-odds a split must reach is chosen so that almost no word written correctly is cut, which
- * matters more than finding every missing space: on the dev half of ai/data/spacing-eval.json when that file is
- * there (its test half is never read here), otherwise on the casual held-out text.
+ * in the report. The log-odds a split must reach in text spaced as people space is chosen so that almost no word
+ * written correctly is cut, which matters more there than finding every missing space; text with no space or few gets
+ * its own, lower one (spacing.ts splitOf). Both are chosen on the dev half of
+ * ai/data/spacing-eval.json when that file is there (its test half is never read here, but for its names, which are
+ * left out of the sentences made up below), and on the held-out text.
  *
  * Outputs src/domain/ai/models/spacing.json and ai/training/spacing-run.json. Deterministic.
  */
@@ -31,9 +34,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasFinal } from "../src/domain/ai/hangul";
 import { expand } from "../src/domain/ai/llm/pattern";
-import { boundaryFeatures, boundaryPlace, spacingContext, startsOf, type SpacingContext } from "../src/domain/ai/spacing";
+import { boundaryFeatures, boundaryPlace, spacingContext, splitOf, startsOf, type SpacingContext } from "../src/domain/ai/spacing";
 import { SURNAMES } from "../src/domain/ai/lexicon";
-import { bareWord, splitSentences } from "../src/domain/ai/text";
+import { bareWord, piecesOf, splitSentences } from "../src/domain/ai/text";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -83,7 +86,15 @@ const written: string[] = [
 ];
 
 const random = mulberry32(20261211);
-const names: string[] = readData("ai/data/names.json").given;
+// The names of ai/data/spacing-eval.json, both halves (the names only, not the sentences), are left out of the names
+// put in sentences below, as scripts/train-names.ts leaves out those of name-eval.json: the evaluation then reads names
+// this model never saw in a sentence.
+const evalFile = path.join(root, "ai/data/spacing-eval.json");
+const evalData = existsSync(evalFile) ? JSON.parse(readFileSync(evalFile, "utf8")) : undefined;
+const evalNames = new Set<string>(
+  ["dev", "test"].flatMap((half) => (evalData?.[half] ?? []).flatMap((item: { names: string[] }) => item.names)).flatMap((name: string) => [name, name.slice(-2)]),
+);
+const names: string[] = readData("ai/data/names.json").given.filter((name: string) => !evalNames.has(name));
 const pick = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
 
 // The conversation patterns, each expanded a few times. A $value other than a name is filled with a plain one.
@@ -132,10 +143,43 @@ const FRAMES: Array<(n: string) => string> = [
   (n) => `${n}의 휴대폰에 사진이 남아 있어요.`, (n) => `${n} 쌤이 저만 혼냈어요.`, (n) => `${linked(n)}한테만 말했어요.`,
   (n) => `${linked(n)}랑은 이제 연락 안 해요.`, (n) => `${linked(n)}도 그 자리에 있었어요.`, (n) => `${linked(n)}가 보낸 메시지를 캡처했어요.`,
 ];
-// Each name four times alone and twice after a surname: a full name is one word, though 이 and 한 are words too.
+// The words a name is written next to: a kinship or job word before it (동생 채율이가), a title or kinship word after
+// it (로하 선배가, 다온 팀장님이), the end of a clause before it (…했더니 해솔이가) and other names (채율이랑 로하가).
+const BEFORE = [
+  "동생", "남동생", "여동생", "언니", "오빠", "누나", "형", "사촌", "사촌 언니", "사촌 동생", "남편", "아내", "우리 딸", "우리 아들",
+  "시누이", "조카", "친구", "제 친구", "같은 반", "옆 반", "회사 동기", "입사 동기", "후배", "신입", "알바생", "점장", "판매자",
+  "집주인", "옆집", "윗집", "전 남자 친구", "전 여자 친구", "남자 친구", "여자 친구", "반장", "학원 친구", "룸메이트",
+];
+const AFTER = ["씨", "님", "선배", "선배님", "언니", "오빠", "누나", "형", "쌤", "선생님", "팀장님", "과장님", "부장님", "대리님", "주임님", "매니저님", "사장님", "실장님", "엄마", "아빠"];
+const OPENINGS = [
+  "제가 그만하라고 했더니", "가만히 있었는데", "점심시간에", "쉬는 시간마다", "학원 끝나고", "어제 퇴근하는데", "지난 금요일에", "회의가 끝나자마자",
+  "모르는 척하니까", "그날 밤에", "버스에서 내리는데", "제가 없을 때", "아무 말도 안 했는데", "4월 2일에", "단톡방에서",
+];
+const DOES = [
+  "제 물건을 가져갔어요.", "저한테 욕을 했어요.", "제 사진을 단톡방에 올렸어요.", "돈을 빌려 가고 안 갚아요.", "문을 발로 찼어요.", "소리를 질렀어요.",
+  "거짓말을 퍼뜨렸어요.", "저를 따돌렸어요.", "제 휴대폰을 던졌어요.", "모른 척했어요.", "밤마다 연락해요.", "저만 빼고 밥을 먹었어요.",
+  "그런 적 없다고 했어요.", "제 가방을 뒤졌어요.", "다 봤대요.", "먼저 시비를 걸었어요ㅡㅡ", "나 때렸어 ㅠㅠ", "자꾸 놀려",
+  "빌려 간 책을 안 돌려줘요.", "제 물건을 돌려줬어요.", "동생을 데려다줬어요.", "제 일을 떠넘겼어요.", "저를 몰아붙였어요.",
+];
+const TOLD = ["돈을 빌려줬어요.", "사과를 받고 싶어요.", "그만하라고 말했어요.", "문자를 보냈는데 답이 없어요.", "다 얘기했어요.", "돈을 돌려달라고 했어요."];
+const WITH = ["싸웠어요.", "같이 집에 갔어요.", "연락을 끊었어요.", "같은 반이에요.", "같이 저를 놀렸어요."];
+const subject = (n: string) => pick([linked(n) + "가", josa(n, "이", "가"), linked(n) + "는", linked(n) + "도", linked(n) + "만"]);
+const PLACED: Array<(n: string) => string> = [
+  (n) => `${pick(BEFORE)} ${subject(n)} ${pick(DOES)}`,
+  (n) => `${pick(BEFORE)} ${linked(n)}${pick(["한테", "에게"])} ${pick(TOLD)}`,
+  (n) => `${pick(BEFORE)} ${linked(n)}${pick(["랑", "하고"])} ${pick(WITH)}`,
+  (n) => { const title = pick(AFTER); return `${n} ${title}${pick([josa(title, "이", "가"), josa(title, "은", "는"), "한테", "도"])} ${pick(DOES)}`; },
+  (n) => `${pick(OPENINGS)} ${subject(n)} ${pick(DOES)}`,
+  (n) => `${linked(n)}랑 ${linked(pick(names))}가 ${pick(DOES)}`,
+  (n) => `${linked(pick(names))}하고 ${subject(n)} ${pick(DOES)}`,
+  (n) => `${n}, ${pick(names)}, ${linked(pick(names))}가 ${pick(DOES)}`,
+];
+// Each name four times alone, twice after a surname (a full name is one word, though 이 and 한 are words too) and
+// three times next to the words above.
 const surnames = [...SURNAMES];
 const nameText = names.flatMap((name) => [
   pick(FRAMES)(name), pick(FRAMES)(name), pick(FRAMES)(name), pick(FRAMES)(name), pick(FRAMES)(pick(surnames) + name), pick(FRAMES)(pick(surnames) + name),
+  pick(PLACED)(name), pick(PLACED)(name), pick(PLACED)(name),
 ]);
 
 // The official texts in ai/data, cut into sentences; a heading or a list of numbers is not a sentence.
@@ -166,18 +210,22 @@ function writtenAs(sentence: string, keep: number, chance: () => number): Writte
   let current: string[] = [];
   const flush = () => {
     if (!current.length) return;
-    // The quotes and marks around a run are cut before the model sees it, as the tokenizer does.
     const joined = current.join("");
     chunks.push(joined);
-    const { text, lead } = bareWord(joined);
-    const chars = Array.from(text);
-    const starts = new Set<number>();
-    let at = -lead;
-    for (const word of current.slice(0, -1)) {
-      at += Array.from(word).length;
-      if (at > 0 && at < chars.length) starts.add(at);
+    // Where the words of the run meet, in UTF-16 units.
+    const meets: number[] = [];
+    let unit = 0;
+    for (const word of current.slice(0, -1)) meets.push((unit += word.length));
+    // The quotes and marks around a run, and the quotes, commas, ㅋㅋ and emoji that part the words of one, are cut
+    // before the model sees it, as the tokenizer does.
+    for (const piece of piecesOf(joined)) {
+      const { text, lead } = bareWord(piece.text);
+      if (!text) continue;
+      const from = piece.at + lead, to = from + text.length;
+      const starts = new Set<number>();
+      for (const meet of meets) if (meet > from && meet < to) starts.add(Array.from(joined.slice(from, meet)).length);
+      runs.push({ chars: Array.from(text), starts });
     }
-    if (chars.length) runs.push({ chars, starts });
     current = [];
   };
   words.forEach((word, i) => {
@@ -219,8 +267,12 @@ for (const source of sources) {
       count.heldOut++;
       continue;
     }
-    for (const keep of KEEPS) {
-      const { runs, context } = writtenAs(sentence, keep, chance);
+    // The sentence spaced four ways, and one of its words alone, as a message of one word is written (알겠습니다,
+    // 채율이요): text with no space that is still one word.
+    const words = sentence.split(" ").filter((word) => (word.match(/[가-힣]/g)?.length ?? 0) >= 2);
+    const variants = KEEPS.map((keep) => writtenAs(sentence, keep, chance));
+    if (words.length > 1) variants.push(writtenAs(words[Math.floor(chance() * words.length)], 1, chance));
+    for (const { runs, context } of variants) {
       for (const run of runs)
         for (let at = 1; at < run.chars.length; at++) {
           if (!boundaryPlace(run.chars, at)) continue;
@@ -243,7 +295,7 @@ const option = (name: string, fallback: number) => {
   const at = process.argv.indexOf(`--${name}`);
   return at > 0 ? Number(process.argv[at + 1]) : fallback;
 };
-const ALPHA = option("alpha", 0.1), BETA = 1, L1 = option("l1", 1), L2 = option("l2", 1), EPOCHS = option("epochs", 3);
+const ALPHA = option("alpha", 0.1), BETA = 1, L1 = option("l1", 20), L2 = option("l2", 1), EPOCHS = option("epochs", 3);
 const z = new Float64Array(featureIds.size), n2 = new Float64Array(featureIds.size);
 let zBias = 0, nBias = 0;
 const weightOf = (id: number) => {
@@ -298,7 +350,10 @@ const score = (chars: string[], at: number, context: SpacingContext) => {
 
 // ---- scores and the split threshold ------------------------------------------------------------------------------
 type Tally = { tp: number; fp: number; fn: number; words: number; cutWords: number; loss: number; examples: number };
-function tally(split: number, sentences: string[], keep: number, seed: number): Tally {
+/** The splits: for text spaced as people space, and for text with no space or few (spacing.ts splitOf). */
+type Splits = { split: number; glued: number };
+const splitIn = (splits: Splits, context: SpacingContext) => splitOf(context, splits);
+function tally(splits: Splits, sentences: string[], keep: number, seed: number): Tally {
   const t: Tally = { tp: 0, fp: 0, fn: 0, words: 0, cutWords: 0, loss: 0, examples: 0 };
   const draw = mulberry32(seed);
   for (const sentence of sentences) {
@@ -306,7 +361,7 @@ function tally(split: number, sentences: string[], keep: number, seed: number): 
     for (const run of runs) {
       let cut = false;
       const scores = run.chars.map((_, at) => (boundaryPlace(run.chars, at) ? score(run.chars, at, context) : -Infinity));
-      const found = new Set(startsOf(run.chars, (at) => scores[at], split));
+      const found = new Set(startsOf(run.chars, (at) => scores[at], splitIn(splits, context)));
       for (let at = 1; at < run.chars.length; at++) {
         if (!boundaryPlace(run.chars, at)) continue;
         const predicted = found.has(at);
@@ -339,61 +394,105 @@ const casual = [...heldOutSentences.written, ...heldOutSentences.conversation, .
 
 // The dev half of the spacing evaluation, when it is there: correctly spaced sentences written apart from all the
 // text above. The test half is not read.
-const evalFile = path.join(root, "ai/data/spacing-eval.json");
-const dev: string[] = existsSync(evalFile) ? JSON.parse(readFileSync(evalFile, "utf8")).dev.map((item: { text: string }) => clean(item.text)) : [];
+const dev: string[] = evalData ? evalData.dev.map((item: { text: string }) => clean(item.text)) : [];
 if (dev.length) used.set("ai/data/spacing-eval.json#dev", sha(JSON.stringify(dev)));
 
-// The split: the lowest log-odds at which at most one correctly written word in 1,000 is cut, on the dev text when
-// there is one and on the casual held-out text either way. Words people write correctly are far more common than runs
-// they write together.
-const CANDIDATES = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5];
-const sweep = CANDIDATES.map((split) => {
+// The split for text with spaces: the lowest log-odds at which at most one correctly written word in 1,000 is cut, on
+// the dev text when there is one and on the casual and the official held-out text either way: the official text has
+// the long words of news and notices (신용평가사, 전국철도노동조합) that casual text lacks. Words people write
+// correctly are far more common than runs they write together.
+const CANDIDATES = Array.from({ length: 33 }, (_, i) => i * 0.25 - 3);
+const both = (split: number): Splits => ({ split, glued: split });
+const sweep = CANDIDATES.filter((split) => split >= 0).map((split) => {
   const row: Record<string, unknown> = {
     split,
-    heldOutCut: cutRate(tally(split, casual, 1, 1)),
-    heldOutGlued: rates(tally(split, casual, 0, 2)),
-    heldOutHalf: rates(tally(split, casual, 0.5, 3)),
+    heldOutCut: cutRate(tally(both(split), casual, 1, 1)),
+    officialCut: cutRate(tally(both(split), heldOutSentences.official, 1, 8)),
+    heldOutHalf: rates(tally(both(split), casual, 0.5, 3)),
   };
   if (dev.length) {
-    row.devCut = cutRate(tally(split, dev, 1, 4));
-    row.devGlued = rates(tally(split, dev, 0, 5));
-    row.devHalf = rates(tally(split, dev, 0.5, 6));
+    row.devCut = cutRate(tally(both(split), dev, 1, 4));
+    row.devHalf = rates(tally(both(split), dev, 0.5, 6));
   }
   return row;
 });
-const chosen =
-  sweep.find((row) => (row.heldOutCut as number) <= 0.001 && (!dev.length || (row.devCut as number) <= 0.001)) ?? sweep[sweep.length - 1];
+const split = (sweep.find((row) => (row.heldOutCut as number) <= 0.001 && (row.officialCut as number) <= 0.001 && (!dev.length || (row.devCut as number) <= 0.001)) ?? sweep[sweep.length - 1]).split as number;
 console.log(sweep.map((row) => JSON.stringify(row)).join("\n"));
+
+// The split for text with no space at all, or with five or more syllables a word (spacing.ts splitOf): there every
+// place is the model's to decide, so the one that gets most places right (F1, the highest within half a point of the
+// best) on the dev text with its spaces taken out, or on the casual held-out text when there is no dev text. Never
+// above the split for spaced text, and only where at most one word in 50 of the casual held-out text that stands
+// alone (a message of one word, 알겠습니다) is cut: some of those are cuts the standard spacing makes, since the text
+// was not all written to it (음성메시지 for 음성 메시지), so the bound cannot be that of spaced text.
+const ALONE_CUT = 0.02;
+const alone = [...new Set(casual.flatMap((sentence) => sentence.split(" ")).map((word) => bareWord(word).text).filter((word) => (word.match(/[가-힣]/g)?.length ?? 0) >= 3))];
+const gluedSweep = CANDIDATES.filter((glued) => glued <= split).map((glued) => {
+  const row: Record<string, unknown> = {
+    glued,
+    aloneCut: cutRate(tally({ split, glued }, alone, 1, 7)),
+    heldOutGlued: rates(tally({ split, glued }, casual, 0, 2)),
+    heldOutHalf: rates(tally({ split, glued }, casual, 0.5, 3)),
+  };
+  if (dev.length) {
+    row.devGlued = rates(tally({ split, glued }, dev, 0, 5));
+    row.devHalf = rates(tally({ split, glued }, dev, 0.5, 6));
+  }
+  return row;
+});
+/**
+ * Of `rows` (from the highest split down), the highest one whose F1 is within half a point of the best: where F1 is
+ * about the same, fewer cuts.
+ */
+const NEAR_BEST = 0.005;
+function nearBest(rows: Array<Record<string, unknown>>, f1: (row: Record<string, unknown>) => number) {
+  const best = Math.max(...rows.map(f1));
+  return rows.find((row) => f1(row) >= best - NEAR_BEST);
+}
+const f1Of = (row: Record<string, unknown>) => ((dev.length ? row.devGlued : row.heldOutGlued) as { f1: number }).f1;
+const glued = (nearBest([...gluedSweep].reverse().filter((row) => (row.aloneCut as number) <= ALONE_CUT), f1Of) ?? gluedSweep[gluedSweep.length - 1]).glued as number;
+console.log(gluedSweep.map((row) => JSON.stringify(row)).join("\n"));
+
+const chosen: Splits = { split, glued };
 
 const evaluation = Object.fromEntries(
   sources.map((source) => {
     const sentences = heldOutSentences[source.name];
     return [source.name, {
       sentences: sentences.length,
-      correctlyWrittenWordsCut: cutRate(tally(chosen.split as number, sentences, 1, 3)),
-      noSpaces: rates(tally(chosen.split as number, sentences, 0, 4)),
-      halfTheSpaces: rates(tally(chosen.split as number, sentences, 0.5, 5)),
+      correctlyWrittenWordsCut: cutRate(tally(chosen, sentences, 1, 3)),
+      noSpaces: rates(tally(chosen, sentences, 0, 4)),
+      halfTheSpaces: rates(tally(chosen, sentences, 0.5, 5)),
     }];
   }),
 );
 
 // ---- output ----------------------------------------------------------------------------------------------------
-const body = JSON.stringify({ bias: roundedBias, split: chosen.split, weights: Object.fromEntries(pruned) }) + "\n";
+const body = JSON.stringify({ bias: roundedBias, split: chosen.split, glued: chosen.glued, weights: Object.fromEntries(pruned) }) + "\n";
 const report = {
   model: "spacing",
   description:
     "Logistic regression over the characters around each place between two Hangul syllables, the ordinary words of words.json around it and how the text is spaced, trained with FTRL-Proximal on correctly spaced text with spaces taken out. No pretrained weights.",
   data: Object.fromEntries([...used].sort()),
   sources: Object.fromEntries(sources.map((source) => [source.name, { weight: source.weight, ...counts[source.name] }])),
+  namesLeftOut: { file: "ai/data/spacing-eval.json", names: evalNames.size, from: "ai/data/names.json", given: readData("ai/data/names.json").given.length - names.length },
   examples: { places, features: featureIds.size, keptSpaces: KEEPS },
   training: { method: "FTRL-Proximal", epochs: EPOCHS, alpha: ALPHA, beta: BETA, l1: L1, l2: L2 },
   weights: { kept: pruned.size },
   split: {
     chosen: chosen.split,
     rule: dev.length
-      ? "lowest log-odds at which at most 0.1% of correctly written words are cut, both on the dev half of ai/data/spacing-eval.json and on the casual held-out text"
-      : "lowest log-odds at which at most 0.1% of correctly written words of the casual held-out text are cut",
+      ? "lowest log-odds at which at most 0.1% of correctly written words are cut on the dev half of ai/data/spacing-eval.json, on the casual held-out text and on the official held-out text"
+      : "lowest log-odds at which at most 0.1% of correctly written words of the casual and of the official held-out text are cut",
     sweep,
+  },
+  glued: {
+    chosen: chosen.glued,
+    rule: dev.length
+      ? `for text with no space at all or five or more syllables a word: the log-odds, at most the split above, with the best F1 (the highest within ${NEAR_BEST * 100} points of the best) on the dev half of ai/data/spacing-eval.json with its spaces taken out, among those that cut at most ${ALONE_CUT * 100}% of the words of 3+ syllables of the casual held-out text written alone`
+      : `for text with no space at all or five or more syllables a word: the log-odds, at most the split above, with the best F1 (the highest within ${NEAR_BEST * 100} points of the best) on the casual held-out text with its spaces taken out, among those that cut at most ${ALONE_CUT * 100}% of its words of 3+ syllables written alone`,
+    alone: alone.length,
+    sweep: gluedSweep,
   },
   heldOut: evaluation,
   output: { file: "src/domain/ai/models/spacing.json", bytes: Buffer.byteLength(body), sha256: sha(body) },

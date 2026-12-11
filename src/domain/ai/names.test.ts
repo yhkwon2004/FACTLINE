@@ -210,6 +210,48 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(read("채율 나한테 욕함"), ["채율/subject?"]);
     assert.deepEqual(read("민수 내가 때렸어"), ["민수/object"]);
   });
+  it("reads as a guess a name that is blocked, reported, told on or asked after, and one the speaker, left unsaid, does something to", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    const carried = (text: string) => [...namesInText([text], unlisted)];
+    assert.deepEqual(read("로하를 차단했어요."), ["로하/object?"]);
+    assert.deepEqual(read("로하를 신고하고 싶어요."), ["로하/object?"]);
+    assert.deepEqual(read("로하를 고소할 수 있나요?"), ["로하/object?"]);
+    assert.deepEqual(read("로하가 선생님한테 일렀어요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하가 그랬대요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하는 뭐래?"), ["로하/subject?"]);
+    // The speaker, left unsaid, is the one who stops them.
+    assert.deepEqual(read("로하를 말렸어요."), ["로하/object?"]);
+    assert.deepEqual(read("제가 로하를 말렸어요."), ["로하/object?"]);
+    // Things are blocked, reported and dried too.
+    assert.deepEqual(read("번호를 차단했어요."), []);
+    assert.deepEqual(read("글을 신고했어요."), []);
+    assert.deepEqual(read("빨래를 말렸어요."), []);
+    assert.deepEqual(read("물건이 없어졌대요."), []);
+    // Each is a guess and stays in its own sentence.
+    assert.deepEqual(carried("로하를 차단했어요."), []);
+  });
+  it("reads as a guess a name the sentence says is a person: a kid, a friend, the one who did it", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    assert.deepEqual(read("로하는 착한 애예요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하가 범인이에요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하는 우리 반 반장이에요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하는 회사 선배입니다."), ["로하/subject?"]);
+    assert.deepEqual(read("로하는 제 친구가 아니에요."), ["로하/subject?"]);
+    // What describes the person may have a subject of its own.
+    assert.deepEqual(read("로하는 제가 좋아하는 애예요."), ["로하/subject?"]);
+    assert.deepEqual(read("로하는 키가 큰 애예요."), ["로하/subject?"]);
+    // Someone else is said to be the class president; a cat, a name and the house next door are no one.
+    assert.deepEqual(read("로하는 동생이 반장이에요."), []);
+    assert.deepEqual(read("로하는 고양이예요."), []);
+    assert.deepEqual(read("로하는 우리 동네 이름이에요."), []);
+    assert.deepEqual(read("로하는 옆집이에요."), []);
+    // An everyday word is a friend only as a figure of speech.
+    assert.deepEqual(read("운동은 좋은 친구예요."), []);
+  });
 });
 
 describe("words that stay words", () => {
@@ -247,6 +289,16 @@ describe("words that stay words", () => {
       assert.deepEqual(people(text), [], text);
       assert.deepEqual(named(text), [], text);
     }
+  });
+  it("does not read a word that takes the 에 of a place as a person, but for 에 대해, 에 이어 and 에 for 의", () => {
+    for (const text of ["합동분향소가 유원지에 마련됐다.", "임진각에 사람들이 모였어요.", "주말마다 신대동에 가요."]) {
+      assert.deepEqual(people(text), [], text);
+      assert.deepEqual(named(text), [], text);
+    }
+    assert.deepEqual(people("김민수에 대해 알아봤어요."), ["김민수/locative"]);
+    assert.deepEqual(people("박서준에 의해 제 사진이 퍼졌어요."), ["박서준/locative"]);
+    assert.deepEqual(people("김민수에 가방을 숨겼어요."), ["김민수/locative"]);
+    assert.deepEqual(people("정하람에 이어 지훈이도 왔어요."), ["정하람/locative", "지훈/subject"]);
   });
   it("does not read what is left of a verb, a count or an ending", () => {
     for (const text of [

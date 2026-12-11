@@ -69,37 +69,37 @@
      {
       "alpha": 0,
       "accuracy": 0.9714,
-      "loss": 0.0553
+      "loss": 0.0551
      },
      {
       "alpha": 0.1,
       "accuracy": 0.9857,
-      "loss": 0.0495
+      "loss": 0.0493
      },
      {
       "alpha": 0.2,
       "accuracy": 0.9857,
-      "loss": 0.0463
+      "loss": 0.046
      },
      {
       "alpha": 0.3,
       "accuracy": 0.9857,
-      "loss": 0.0449
+      "loss": 0.0447
      },
      {
       "alpha": 0.4,
       "accuracy": 0.9857,
-      "loss": 0.0456
+      "loss": 0.0453
      },
      {
       "alpha": 0.5,
       "accuracy": 0.9857,
-      "loss": 0.0481
+      "loss": 0.0479
      },
      {
       "alpha": 0.6,
       "accuracy": 0.9857,
-      "loss": 0.0532
+      "loss": 0.053
      },
      {
       "alpha": 0.7,
@@ -109,7 +109,7 @@
      {
       "alpha": 0.8,
       "accuracy": 0.9857,
-      "loss": 0.0751
+      "loss": 0.075
      },
      {
       "alpha": 0.9,
@@ -483,22 +483,22 @@
      {
       "alpha": 0,
       "accuracy": 0.9167,
-      "loss": 0.1639
+      "loss": 0.1641
      },
      {
       "alpha": 0.1,
       "accuracy": 0.95,
-      "loss": 0.13
+      "loss": 0.1302
      },
      {
       "alpha": 0.2,
       "accuracy": 0.9833,
-      "loss": 0.1039
+      "loss": 0.104
      },
      {
       "alpha": 0.3,
       "accuracy": 1,
-      "loss": 0.0857
+      "loss": 0.0858
      },
      {
       "alpha": 0.4,
@@ -513,7 +513,7 @@
      {
       "alpha": 0.6,
       "accuracy": 0.9833,
-      "loss": 0.076
+      "loss": 0.0761
      },
      {
       "alpha": 0.7,
@@ -523,7 +523,7 @@
      {
       "alpha": 0.8,
       "accuracy": 0.9667,
-      "loss": 0.1032
+      "loss": 0.1033
      },
      {
       "alpha": 0.9,
@@ -863,52 +863,52 @@
      {
       "alpha": 0,
       "accuracy": 1,
-      "loss": 0.0446
+      "loss": 0.0451
      },
      {
       "alpha": 0.1,
       "accuracy": 1,
-      "loss": 0.0372
+      "loss": 0.0375
      },
      {
       "alpha": 0.2,
       "accuracy": 1,
-      "loss": 0.0319
+      "loss": 0.0322
      },
      {
       "alpha": 0.3,
       "accuracy": 1,
-      "loss": 0.0282
+      "loss": 0.0285
      },
      {
       "alpha": 0.4,
       "accuracy": 1,
-      "loss": 0.0258
+      "loss": 0.0261
      },
      {
       "alpha": 0.5,
       "accuracy": 1,
-      "loss": 0.0245
+      "loss": 0.0248
      },
      {
       "alpha": 0.6,
       "accuracy": 1,
-      "loss": 0.024
+      "loss": 0.0243
      },
      {
       "alpha": 0.7,
       "accuracy": 1,
-      "loss": 0.0245
+      "loss": 0.0247
      },
      {
       "alpha": 0.8,
       "accuracy": 1,
-      "loss": 0.026
+      "loss": 0.0262
      },
      {
       "alpha": 0.9,
       "accuracy": 1,
-      "loss": 0.0293
+      "loss": 0.0294
      },
      {
       "alpha": 1,
@@ -1552,5 +1552,5 @@
  "testScoredAt": "2026-12-06T14:02:04.397Z",
  "testNote": "test totals below are from that run",
  "limitation": "평가 문장은 모델 작업 전에 써서 고정했지만 학습 문장과 같은 사람이 썼으므로 완전히 독립된 평가는 아니다. 합성 문장에서의 정확도이며 실제 상담 문장에서의 정확도나 법적 판단 성능을 뜻하지 않는다.",
- "seconds": 46.2
+ "seconds": 44.6
 }

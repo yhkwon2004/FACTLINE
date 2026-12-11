@@ -70,6 +70,8 @@ const NOT_A_NAME_ENDING = new Set(Array.from("실소증표점청부과장료법�
 const INSTITUTION = new Set(
   "국정원 감사원 금감원 선관위 공정위 방통위 방심위 인권위 권익위 금융위 인수위 국방위 법사위 정무위 교육위 안보리 전교조 민노총 한노총 노동부 고용부 교육부 법무부 복지부 여가부 국토부 국세청 경찰청 검찰청 교육청 노동청 구청".split(" "),
 );
+/** What follows 에 after a person: 민수에 대해, 민수에 의해, 민수에 따르면, 민수에 비해, 민수에 이어. */
+const ABOUT = /^(?:대해|대한|대하여|대해서|의해|의한|의하면|의해서|관해|관한|관하여|관해서|따르면|따라|비해|비하면|비해서|이어|이은|이어서)/;
 /** What is left of a particle or an ending inside a word: 하루만(에), 연인임(을), 친구들. */
 const PARTICLE_LIKE = new Set(Array.from("만도들임함됨뿐씩쯤째"));
 /** Endings that make a new noun of a noun: 민주화, 진정성, 예산안. */
@@ -443,6 +445,14 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       if (!given || wordClass(given, context.unlistedNames) !== "listed") continue;
     }
     let entity = (belongsTo && !listed) || (opening && !firmBare(token.stem, context)) ? null : classify(token.stem, context);
+    // 유원지에 마련된, 임진각에 모인: a person does not take the 에 of a place (민수에게, 민수한테), but for 민수에 대해,
+    // 민수에 이어 and their like, and the 에 written for 의 before what a person has (김민수에 가방을). A word read as a
+    // name by its shape alone is then a place or a thing.
+    if (
+      entity?.kind === "person" && token.josa === "에" && entity.surface === token.stem && !isKnownName(token.stem, context) &&
+      !GIVEN_NAMES.has(token.stem) && !ABOUT.test(tokens[i + 1]?.text ?? "") && !isBelonging(tokens[i + 1])
+    )
+      entity = null;
     let start = token.start;
 
     const introduced = ROLE_NOUNS.has(token.stem) || GENERIC_PERSON.has(token.stem) ? introducedName(tokens, i, context) : null;

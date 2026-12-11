@@ -68,6 +68,17 @@ function splitSpoken(out: Sentence[], text: string, start: number, end: number) 
   pushTrimmed(out, text, from, end);
 }
 
+/**
+ * 했어요.안나가면가만안둔대요: in text typed without spaces one sentence ends and the next starts with no space between.
+ * The mark stands between two syllables and after a word of two syllables or more, so 초.중.고 is not cut.
+ */
+function gluedEnd(text: string, at: number, end: number) {
+  if (CLOSERS.has(text[end - 1]) || !isHangulSyllable(text[end] ?? "")) return false;
+  let syllables = 0;
+  for (let k = at - 1; k >= 0 && isHangulSyllable(text[k]); k--) syllables++;
+  return syllables >= 2;
+}
+
 export function splitSentences(text: string, limit = Infinity): Sentence[] {
   const out: Sentence[] = [];
   let start = 0;
@@ -93,7 +104,7 @@ export function splitSentences(text: string, limit = Infinity): Sentence[] {
     let end = i + 1;
     while (end < text.length && TERMINATORS.has(text[end])) end++;
     while (end < text.length && CLOSERS.has(text[end])) end++;
-    if (end < text.length && !/\s/.test(text[end])) continue;
+    if (end < text.length && !/\s/.test(text[end]) && !gluedEnd(text, i, end)) continue;
     if (char === "." && end === i + 1 && digitsBefore(text, i) && end < text.length) continue;
     pushTrimmed(out, text, start, end);
     start = end;
@@ -127,7 +138,7 @@ const BASE_RULES: JosaRule[] = [
   ...rule("하고", "comitative"),
   ...rule("의", "genitive"),
   ...rule("에", "locative"),
-  ...rule("에서 에서는 에서도 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라 도 만 뿐 이야 야 요", null),
+  ...rule("에서 에서는 에서도 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라도 라도 이라 도 만 뿐 이야 야 요", null),
 ];
 
 const RULES: JosaRule[] = [
@@ -171,21 +182,78 @@ export function splitJosa(word: string): { stem: string; josa: string; role: Rol
   return fallback ?? { stem: word, josa: "", role: null, agrees: true };
 }
 
+const OPENERS = new Set(Array.from("“‘「『"));
+const BREAKS = new Set(Array.from(",.!?…~"));
+const isJamo = (code: number) => code >= 0x3131 && code <= 0x318e;
+/** An emoji or a symbol drawn as one (with its variation selector, joiner or skin tone), not a letter or a mark. */
+const isPicture = (code: number) =>
+  (code >= 0x1f000 && code <= 0x1faff) || (code >= 0x2600 && code <= 0x27bf) || (code >= 0x2b00 && code <= 0x2bff) ||
+  code === 0xfe0f || code === 0x200d || code === 0x20e3;
+
+/**
+ * The pieces of what is written between two spaces that are read as words apart: 저한테“넌왜, 했어ㅋㅋ일부러, 강민선배,
+ * 태윤선배가, 뺐어요😡. Where spaces are left out, a quote that opens, a comma or an end mark before a syllable still
+ * parts two words, and a run of jamo (ㅋㅋ, ㅠㅠ) or of emoji is a piece of its own. A closing quote does not part
+ * the words around it (“…냐”라고 is one word as written). Offsets are in UTF-16 units from the start of `chunk`.
+ */
+export function piecesOf(chunk: string): Array<{ text: string; at: number }> {
+  const out: Array<{ text: string; at: number }> = [];
+  let from = 0;
+  const cut = (to: number) => {
+    if (to > from) out.push({ text: chunk.slice(from, to), at: from });
+    from = to;
+  };
+  const kindAt = (at: number) => {
+    const code = chunk.codePointAt(at) ?? 0;
+    return isJamo(code) ? "jamo" : isPicture(code) ? "picture" : "";
+  };
+  for (let i = 0; i < chunk.length; ) {
+    const kind = kindAt(i);
+    if (kind) {
+      cut(i);
+      let end = i;
+      while (end < chunk.length && kindAt(end) === kind) end += (chunk.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
+      cut(end);
+      i = end;
+      continue;
+    }
+    if (OPENERS.has(chunk[i]) && i > from && isHangulSyllable(chunk[i - 1])) {
+      cut(i);
+      i++;
+      continue;
+    }
+    if (BREAKS.has(chunk[i]) && i > from && isHangulSyllable(chunk[i - 1])) {
+      let end = i + 1;
+      while (end < chunk.length && BREAKS.has(chunk[end])) end++;
+      // 초.중.고: a period after one syllable joins letters of one word, as gluedEnd has it.
+      const joins = chunk.slice(i, end) === "." && !(i - 2 >= from && isHangulSyllable(chunk[i - 2]));
+      if (end < chunk.length && isHangulSyllable(chunk[end]) && !joins) cut(end);
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  cut(chunk.length);
+  return out;
+}
+
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
   const word = /\S+/g;
   const context = spacingContext(sentence);
   for (let match = word.exec(sentence); match; match = word.exec(sentence)) {
-    const { text: bare, lead } = bareWord(match[0]);
-    if (!bare) continue;
-    const at = offset + match.index + lead;
-    // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
-    const starts = [0, ...wordStarts(bare, context), bare.length];
-    for (let k = 0; k + 1 < starts.length; k++) {
-      const text = bare.slice(starts[k], starts[k + 1]);
-      const start = at + starts[k];
-      const { stem, josa, role } = splitJosa(text);
-      out.push({ start, end: start + text.length, text, stem, josa, role });
+    for (const piece of piecesOf(match[0])) {
+      const { text: bare, lead } = bareWord(piece.text);
+      if (!bare) continue;
+      const at = offset + match.index + piece.at + lead;
+      // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
+      const starts = [0, ...wordStarts(bare, context), bare.length];
+      for (let k = 0; k + 1 < starts.length; k++) {
+        const text = bare.slice(starts[k], starts[k + 1]);
+        const start = at + starts[k];
+        const { stem, josa, role } = splitJosa(text);
+        out.push({ start, end: start + text.length, text, stem, josa, role });
+      }
     }
   }
   return out;

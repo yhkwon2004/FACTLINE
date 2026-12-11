@@ -18,9 +18,21 @@ import shapeModel from "./models/name-shape.json";
 import model from "./models/spacing.json";
 import words from "./models/words.json";
 
-type SpacingModel = { bias: number; split: number; weights: Record<string, number> };
+/**
+ * `split`: the log-odds a place must reach to start a word in text spaced as people space, where most words are written
+ * correctly and cutting one is worse than missing a space. `glued`: the same for text with no space at all, or with
+ * so few that words must have run together (five or more syllables a word, density 6 and 7): there every place is the
+ * model's to decide.
+ */
+type SpacingModel = { bias: number; split: number; glued?: number; weights: Record<string, number> };
 
 const SPACING = model as SpacingModel;
+const GLUED = new Set(["s", "6", "7"]);
+/** Which split holds for text spaced as `context` says; shared by training and the engine. */
+export const splitOf = (context: SpacingContext, splits: Pick<SpacingModel, "split" | "glued">) =>
+  GLUED.has(context.density) ? splits.glued ?? splits.split : splits.split;
+/** The split for text spaced as `context` says. */
+export const splitFor = (context: SpacingContext) => splitOf(context, SPACING);
 const WEIGHTS = new Map(Object.entries(SPACING.weights));
 
 /** Outside the run: a known boundary. */
@@ -208,7 +220,7 @@ const cache = new Map<string, number[]>();
  * run stands in is spaced (spacingContext of that text); without it the run is taken to be the whole text. A run of
  * two syllables is not split: no word is that short on both sides of a slip of the thumb.
  */
-export function wordStarts(run: string, context: SpacingContext = spacingContext(run), split = SPACING.split): number[] {
+export function wordStarts(run: string, context: SpacingContext = spacingContext(run), split = splitFor(context)): number[] {
   if (run.length < 3 || (run.match(/[가-힣]/g)?.length ?? 0) < 3) return [];
   const key = `${context.density}\u0000${split}\u0000${run}`;
   const known = cache.get(key);

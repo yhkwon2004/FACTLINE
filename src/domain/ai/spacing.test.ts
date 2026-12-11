@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { findMentions, type MentionContext } from "./mentions";
 import { spacingContext, wordStarts } from "./spacing";
-import { tokenize } from "./text";
+import { piecesOf, splitSentences, tokenize } from "./text";
 
 const words = (text: string) => tokenize(text).map((token) => token.text);
 const unlisted: MentionContext = { unlistedNames: new Set(["채율", "로하", "해솔"]) };
@@ -48,6 +48,28 @@ describe("spacing", () => {
     assert.equal(spacingContext("민수가 저를 밀쳤어요").density, "3");
     // A run of five syllables in a sentence spaced as people space is most often one word.
     assert.deepEqual(wordStarts("학교에서는", spacingContext("학교에서는 선생님한테 혼났어요.")), []);
+  });
+
+  it("parts words at a quote that opens, a comma, an end mark, ㅋㅋ and emoji when spaces are left out", () => {
+    assert.deepEqual(piecesOf("저한테“너왜그래”라고했어요").map((piece) => piece.text), ["저한테", "“너왜그래”라고했어요"]);
+    assert.deepEqual(piecesOf("했어ㅋㅋ일부러").map((piece) => piece.text), ["했어", "ㅋㅋ", "일부러"]);
+    assert.deepEqual(piecesOf("뺐어요😡").map((piece) => piece.text), ["뺐어요", "😡"]);
+    assert.deepEqual(words("민수,지훈,서연이가 왔어요"), ["민수", "지훈", "서연이가", "왔어요"]);
+    assert.deepEqual(words("민수가 때렸어요ㅠㅠ 진짜 아팠어"), ["민수가", "때렸어요", "ㅠㅠ", "진짜", "아팠어"]);
+    assert.deepEqual(splitSentences("하더라고요.윤슬이가 그랬대요").map((sentence) => sentence.text), ["하더라고요.", "윤슬이가 그랬대요"]);
+    // A closing quote, a number, a period between letters and a word written whole stay as they are.
+    assert.deepEqual(words("“너 뭐냐?”라고 했어요."), ["너", "뭐냐?”라고", "했어요"]);
+    assert.deepEqual(words("3.5점이랑 1,000원"), ["3.5점이랑", "1,000원"]);
+    assert.deepEqual(splitSentences("초.중.고 다 다녔어요").length, 1);
+    assert.deepEqual(words("초.중.고 다 다녔어요"), ["초.중.고", "다", "다녔어요"]);
+    // Every token is still a piece of what was written.
+    const text = "바다가“선생님한테이르면더맞는다”라고했어요ㅋㅋ😡";
+    for (const token of tokenize(text)) assert.equal(text.slice(token.start, token.end), token.text);
+  });
+
+  it("reads 라도 as a particle, not as part of a name", () => {
+    assert.deepEqual(people("이제라도 제발 사과해."), []);
+    assert.deepEqual(tokenize("지금이라도 사과해").map((token) => `${token.stem}+${token.josa}`), ["지금+이라도", "사과해+"]);
   });
 
   it("reads names in a sentence typed without spaces", () => {
