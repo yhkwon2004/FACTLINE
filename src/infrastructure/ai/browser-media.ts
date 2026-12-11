@@ -1,5 +1,14 @@
 import type {AudioSegment} from '../../presentation/components/AudioTranscript';
+/**
+ * The text of a file, read on this device. Hangul is stored composed (NFC): a PDF, a scan or a text written on
+ * some systems spells 김도하 as separate letters (ㄱ ㅣ ㅁ …), which no rule of the engine reads as a name. The text
+ * is composed here, where it enters the case, so that every offset into it stays one offset.
+ */
 export async function readDeviceFile(file:File,progress:(s:string)=>void,speechModel:'tiny'|'small'='tiny'):Promise<{text:string;segments?:AudioSegment[]}>{
+ const read=await readText(file,progress,speechModel);
+ return {...read,text:read.text.normalize('NFC'),...(read.segments?{segments:read.segments.map(s=>({...s,text:s.text.normalize('NFC')}))}:{})};
+}
+async function readText(file:File,progress:(s:string)=>void,speechModel:'tiny'|'small'):Promise<{text:string;segments?:AudioSegment[]}>{
  if(file.size>20*1024*1024)throw Error('파일은 20MB 이하여야 합니다.');
  if(/\.(txt|csv|json|md|log)$/i.test(file.name)||file.type.startsWith('text/')){const bytes=await file.arrayBuffer();try{return {text:new TextDecoder('utf-8',{fatal:true}).decode(bytes).slice(0,60000)};}catch{return {text:new TextDecoder('euc-kr').decode(bytes).slice(0,60000)};}}
  if(/\.docx$/i.test(file.name)){const mammoth=await import('mammoth');return {text:(await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value.slice(0,60000)};}

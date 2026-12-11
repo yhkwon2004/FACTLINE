@@ -31,13 +31,16 @@ export function LiveAnalysis() {
     setError("");
     try {
       const engine = await deviceEngine();
+      // Pasted text may spell Hangul as separate letters; it is read, and shown, composed.
+      const source = text.normalize("NFC");
+      if (source !== text) setText(source);
       const started = performance.now();
-      const result = engine.inspectText(text, { referenceDate: today, vectors: await vectorsFor([text]) });
+      const result = engine.inspectText(source, { referenceDate: today, vectors: await vectorsFor([source]) });
       setElapsed(Math.max(1, Math.round(performance.now() - started)));
       setAnalysis(result);
       const reply = engine.isLegalQuestion(question)
-        ? (await engine.legalAnswer(question, text)).answer
-        : engine.answerQuestion(question, [{ id: "live", name: "입력한 글", text, date: today, analysis: result }], { referenceDate: today }).answer;
+        ? (await engine.legalAnswer(question, source)).answer
+        : engine.answerQuestion(question, [{ id: "live", name: "입력한 글", text: source, date: today, analysis: result }], { referenceDate: today }).answer;
       setAnswer(reply);
     } catch (e) {
       setError(e instanceof Error ? e.message : "분석하지 못했어요.");

@@ -1293,9 +1293,10 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                     className="device-form"
                     onSubmit={async (ev) => {
                       ev.preventDefault();
+                      // Composed Hangul, as files are read (browser-media.ts).
                       const text = String(
                         new FormData(ev.currentTarget).get("text") ?? "",
-                      );
+                      ).normalize("NFC");
                       try {
                         await commit((s) => {
                           const c = s.cases.find((c) => c.id === item.id)!;

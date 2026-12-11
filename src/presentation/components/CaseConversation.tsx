@@ -141,7 +141,8 @@ export function CaseConversation({ item, vault, commit }: {
 
   /** One turn of the conversation: the assistant answers, and what it decided is carried out with it. */
   function submit(text: string) {
-    const value = text.trim().slice(0, 1000);
+    // Pasted text may spell Hangul as separate letters; the turn is kept composed, as the engine reads it.
+    const value = text.normalize("NFC").trim().slice(0, 1000);
     if (!value) return;
     void run("기기에서 정리하고 있어요…", async () => {
       const id = crypto.randomUUID();
@@ -184,7 +185,7 @@ export function CaseConversation({ item, vault, commit }: {
         else if (action?.type === "unrecord") unrecordTurn(c, action.turnId);
       });
       if (action?.type === "unrecord") await vault.removeFile(action.turnId).catch(() => { /* The record is already off the timeline. */ });
-      if (draft.trim().slice(0, 1000) === value) setDraft("");
+      if (draft.normalize("NFC").trim().slice(0, 1000) === value) setDraft("");
       setScene(sceneId);
       if (action?.type === "attach") { setNudge(true); attachButton.current?.focus(); }
     }, "답변을 만들지 못했어요.");
