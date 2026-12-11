@@ -429,7 +429,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 9.36
+      "seconds": 9.14
     },
     {
       "name": "relation",
@@ -771,12 +771,12 @@
       "calibration": {
         "temperature": 0.728,
         "errorBefore": 0.0491,
-        "errorAfter": 0.0158,
+        "errorAfter": 0.0162,
         "measuredOn": "out-of-fold predictions"
       },
       "activeFeatures": 8038,
       "bytes": 118119,
-      "sha256": "20c79945116c9f06d7d67dbafc0b825d201d87d26d3134fc0ef9c13432ef8836",
+      "sha256": "9ece5a25f266a0c664d30b273ff04aced245205df319c94de0bc4419ba50eecf",
       "optimizer": {
         "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
         "epochs": 30,
@@ -789,7 +789,7 @@
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.27897,
+          "loss": 0.27895,
           "trainAccuracy": 0.9223
         },
         {
@@ -808,7 +808,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 14.52
+      "seconds": 14.03
     },
     {
       "name": "intent",
@@ -1028,7 +1028,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 1.27
+      "seconds": 1.15
     },
     {
       "name": "reply",
@@ -1369,7 +1369,7 @@
           "trainAccuracy": 0.9946
         }
       ],
-      "seconds": 1.84,
+      "seconds": 1.76,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",
