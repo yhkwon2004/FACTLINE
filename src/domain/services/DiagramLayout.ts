@@ -72,16 +72,19 @@ export function proposeLayouts(nodes:Array<{id:string}>,edges:Array<{source:stri
  return layouts.sort((a,b)=>Number(a.features[0]>0)-Number(b.features[0]>0)||b.score-a.score);
 }
 export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
- const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,self:n.self,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,self:false,manual:true}))];
+ const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,tentative:n.tentative,aliases:n.aliases,self:n.self,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,tentative:false,aliases:undefined,self:false,manual:true}))];
+ // A card saved before the case gave its person one name (김도하 대리 → 김도하) keeps what the user set on it.
+ const patchOf=(n:{id:string;aliases?:string[]})=>document.nodes[n.id]??n.aliases?.map(alias=>document.nodes[alias]).find(Boolean);
  const rawEdges=[...graph.edges,...document.manualEdges.map(e=>({id:e.id,source:e.source,target:e.target,action:e.label,kind:"manual",amount:null,polarity:"reported" as const,directed:e.directed,confirmed:false,quote:"",evidenceId:null,candidateId:null,score:0}))];
- const visible=rawNodes.filter(n=>!document.nodes[n.id]?.hidden),visibleIds=new Set(visible.map(n=>n.id)),rawLinks=rawEdges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target)&&!document.edges[e.id]?.hidden);
- const suggested=visible.some(n=>!document.nodes[n.id])?proposeLayouts(visible,rawLinks)[0]?.positions??{}:{};
- const nodes:BoardNode[]=visible.map(n=>{const patch=document.nodes[n.id],kind=patch?.shape??n.kind;
+ const visible=rawNodes.filter(n=>!patchOf(n)?.hidden),visibleIds=new Set(visible.map(n=>n.id)),rawLinks=rawEdges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target)&&!document.edges[e.id]?.hidden);
+ const suggested=visible.some(n=>!patchOf(n))?proposeLayouts(visible,rawLinks)[0]?.positions??{}:{};
+ const nodes:BoardNode[]=visible.map(n=>{const patch=patchOf(n),kind=patch?.shape??n.kind;
   // The first person of the user's own records is "나"; every other role is the user's to choose.
   const role=patch?.role??(n.self?"me" as const:undefined),info=role?roleInfo[role]:undefined;
-  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":""),kind,color:patch?.color??info?.color??(n.kind==="organization"?"blue":n.kind==="note"?"amber":"mint"),manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
+  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??(n.kind==="organization"?"blue":n.kind==="note"?"amber":"mint"),manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
  // Keep saved positions fixed while new evidence nodes find an unoccupied nearby slot.
- const placed=nodes.filter(n=>document.nodes[n.id]);for(const n of nodes.filter(n=>!document.nodes[n.id])){let tries=0;while(placed.some(p=>Math.abs(p.x-n.x)<210&&Math.abs(p.y-n.y)<230)&&tries++<180){n.x+=260;if(tries%4===0){n.x-=1040;n.y+=260;}}placed.push(n);}
+ const saved=new Set(visible.filter(n=>patchOf(n)).map(n=>n.id));
+ const placed=nodes.filter(n=>saved.has(n.id));for(const n of nodes.filter(n=>!saved.has(n.id))){let tries=0;while(placed.some(p=>Math.abs(p.x-n.x)<210&&Math.abs(p.y-n.y)<230)&&tries++<180){n.x+=260;if(tries%4===0){n.x-=1040;n.y+=260;}}placed.push(n);}
  const roles=new Map(nodes.map(n=>[n.id,n.role]));
  const edges:BoardEdge[]=rawLinks.map(e=>{const p=document.edges[e.id],manual=e.kind==="manual";
   // A line drawn by hand from "나" to a card with a role takes that role's colour until a kind is chosen for it.

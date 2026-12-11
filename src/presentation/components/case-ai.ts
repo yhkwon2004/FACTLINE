@@ -1,4 +1,4 @@
-import { participantName } from "../../domain/ai/mentions";
+import { namesOfMention, participantName } from "../../domain/ai/mentions";
 import { sixW, type SixW } from "../../domain/ai/sixw";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
@@ -21,8 +21,10 @@ export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation
   };
   const fromRelations = (relations?: Array<{ mentions: Array<{ text: string; kind: string; ambiguous: boolean; tentative?: boolean }> }>) => {
     // A name read only from how the word looks is read again each time; it does not teach the rest of the case.
+    // 김도하 대리, 채율이 엄마: the names in the wording, without the post or the family word.
     for (const relation of relations ?? [])
-      for (const mention of relation.mentions) if (mention.kind === "person" && !mention.ambiguous && !mention.tentative) add(mention.text);
+      for (const mention of relation.mentions)
+        if (mention.kind === "person" && !mention.ambiguous && !mention.tentative) for (const part of namesOfMention(mention.text)) add(part.text);
   };
   for (const evidence of item.evidence) fromRelations(evidence.analysis?.relations);
   for (const turn of item.conversation ?? []) {

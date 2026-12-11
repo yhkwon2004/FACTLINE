@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import {relationshipGraph,repairRelation,type SourceRelation} from "./RelationshipGraph";
+import {casePeople,relationshipGraph,repairRelation,type SourceRelation} from "./RelationshipGraph";
+import {composeBoard} from "./DiagramLayout";
+import {emptyDiagram} from "./DiagramDocument";
+import {inspectText} from "../ai/inspect";
 const relation:SourceRelation={id:"0",candidateId:"0",actor:"김민수",target:"이서연",actorKind:"person",targetKind:"person",action:"송금했다",kind:"payment",typeLabel:"금전",score:.8,polarity:"reported",directed:true,amount:"5만원",quote:"김민수가 이서연에게 5만원을 송금했다.",sourceSpan:{start:0,end:26},mentions:[],model:"E5 + Ridge"};
 const file={id:"f1",name:"record",analysis:{relations:[relation],candidates:[{id:"0",quote:relation.quote,audioRange:{start:2,end:7}}]}};
 const result=relationshipGraph([file],[]);
@@ -50,4 +53,61 @@ assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
   assert.equal(other.nodes.some(node=>node.self),false);
   assert.equal(other.nodes.filter(node=>["저","제","나"].includes(node.label)).length,3);
   console.log("PASS the user's own first person is one card; another writer's is not taken for the user");
+}
+
+// One person of a case is one card, whatever post or form of the name a sentence uses; a name read only as a guess says so.
+{
+  const read=(id:string,text:string,knownNames:string[]=[],own=false)=>({id,name:id,own,analysis:{relations:inspectText(text,{referenceDate:"2026-12-07",knownNames}).relations as SourceRelation[]}});
+  const people=(map:ReturnType<typeof relationshipGraph>)=>map.nodes.filter(node=>node.kind==="person"&&!node.ambiguous&&!node.self);
+  const files=[read("f1","김도하 대리가 저를 불렀어요."),read("f2","김도하씨가 제 가방을 던졌어요."),read("f3","도하는 사과도 안 했어요.",["김도하"])];
+  const one=people(relationshipGraph(files,[]));
+  assert.deepEqual(one.map(node=>node.label),["김도하"]);
+  assert.deepEqual([...one[0].aliases??[]].sort(),["person:김도하 대리","person:도하"]);
+  assert.deepEqual([...one[0].evidenceIds].sort(),["f1","f2","f3"]);
+  // Two full names with the given name 도하: a bare 도하 could be either, and stays apart.
+  const two=people(relationshipGraph([...files,read("f4","박도하가 저를 밀쳤어요.")],[]));
+  assert.deepEqual(two.map(node=>node.label).sort(),["김도하","도하","박도하"]);
+  // 채율이 엄마 is someone else than 채율.
+  const kin=people(relationshipGraph([read("k1","채율이 엄마가 저를 때렸어요."),read("k2","채율이가 저를 밀쳤어요.")],[]));
+  assert.deepEqual(kin.map(node=>node.label).sort(),["채율","채율이 엄마"]);
+  // A guess stays marked until a sentence gives reason enough.
+  const guess=people(relationshipGraph([read("g1","노아는 못 봤다고 했어요.")],[]));
+  assert.deepEqual(guess.map(node=>[node.label,node.tentative]),[["노아",true]]);
+  const sure=people(relationshipGraph([read("g1","노아는 못 봤다고 했어요."),read("g2","노아가 저를 밀쳤어요.")],[]));
+  assert.deepEqual(sure.map(node=>[node.label,node.tentative]),[["노아",undefined]]);
+  console.log("PASS one card for one person of the case; a guessed name is marked as one");
+}
+
+// A name that is also an everyday word stays a person where the engine reads one now, or where a full name of the case vouches for it.
+{
+  const read=(id:string,text:string,knownNames:string[]=[])=>({id,name:id,analysis:{relations:inspectText(text,{referenceDate:"2026-12-07",knownNames}).relations as SourceRelation[]}});
+  const labels=(map:ReturnType<typeof relationshipGraph>)=>map.nodes.filter(node=>node.kind==="person"&&!node.ambiguous).map(node=>node.label).sort();
+  assert.deepEqual(labels(relationshipGraph([read("s1","여름이가 저를 밀쳤어요.")],[])),["여름"]);
+  const stored:SourceRelation={...relation,id:"7",actor:"하늘",target:null,targetKind:null,action:"챙겼어요",quote:"하늘이 흐려서 우산을 챙겼어요.",sourceSpan:{start:0,end:17},mentions:[{text:"하늘",kind:"person",ambiguous:false}]};
+  assert.equal(repairRelation(stored),null);
+  const vouched=relationshipGraph([read("v1","김하루 씨가 저를 불렀어요."),read("v2","하루는 그날 저를 또 불렀어요.",["김하루"])],[]);
+  assert.deepEqual(labels(vouched),["김하루"]);
+  assert.equal(vouched.edges.length,2);
+  // A sentence that shows 노아 vouches for the name where another sentence alone would leave it a guess.
+  const alone=[read("n2","노아는 그때 웃었어요.",["노아"])];
+  const tentative=(map:ReturnType<typeof relationshipGraph>)=>map.nodes.filter(node=>node.kind==="person"&&!node.ambiguous).map(node=>[node.label,!!node.tentative]);
+  assert.notDeepEqual(tentative(relationshipGraph(alone,[])),[["노아",false]]);
+  assert.deepEqual(tentative(relationshipGraph([read("n1","노아가 저를 밀쳤어요."),...alone],[])),[["노아",false]]);
+  // A name the user masked is a name in every record of the case.
+  const masked=[read("m1","은결은 그날 제 휴대폰을 가져갔어요.",["은결"])];
+  assert.deepEqual(labels(relationshipGraph(masked,[])),[]);
+  assert.deepEqual(labels(relationshipGraph(masked,[],casePeople(masked.flatMap(file=>file.analysis.relations),["은결"]))),["은결"]);
+  console.log("PASS everyday words the engine reads as names are kept, things are not");
+}
+
+// A card saved under the name a sentence used (김도하 대리) keeps its place and role once the case gives it one name.
+{
+  const read=(id:string,text:string,knownNames:string[]=[])=>({id,name:id,analysis:{relations:inspectText(text,{referenceDate:"2026-12-07",knownNames}).relations as SourceRelation[]}});
+  const graph=relationshipGraph([read("f1","김도하 대리가 저를 불렀어요."),read("f2","김도하씨가 제 가방을 던졌어요.")],[]);
+  const document={...emptyDiagram(),nodes:{"person:김도하 대리":{x:640,y:480,role:"perpetrator" as const}}};
+  const card=composeBoard(graph,document).nodes.find(node=>node.label==="김도하")!;
+  assert.deepEqual([card.x,card.y,card.role],[640,480,"perpetrator"]);
+  const guessed=composeBoard(relationshipGraph([read("g1","노아는 못 봤다고 했어요.")],[]),emptyDiagram()).nodes.find(node=>node.label==="노아")!;
+  assert.equal(guessed.subtitle,"이름 추정 · 확인 필요");
+  console.log("PASS saved cards follow the person; a guessed name is shown as a guess");
 }

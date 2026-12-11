@@ -70,6 +70,7 @@ export function CaseIndexInspector({
               {index.people.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
+                  {p.tentative ? " (이름 추정)" : ""}
                   {p.ambiguous ? " · " + p.fileName : ""}
                 </option>
               ))}

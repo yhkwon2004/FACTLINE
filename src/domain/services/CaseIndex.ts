@@ -2,6 +2,7 @@ import type { Candidate } from "../../infrastructure/ai/local-worker";
 import type { DeviceEvent, DeviceEvidence } from "./DeviceWorkspaceState";
 import { orderedEvents } from "./DeviceWorkspaceState";
 import {
+  casePeople,
   participantId,
   relationshipGraph,
   repairRelation,
@@ -17,6 +18,8 @@ type Person = {
   id: string;
   name: string;
   ambiguous: boolean;
+  /** Read as a name only as a guess, wherever the case gives it. */
+  tentative: boolean;
   fileName: string;
 };
 type CaseRow = {
@@ -71,8 +74,8 @@ export function indexCase(item: {
   id: string;
   evidence: File[];
   events: DeviceEvent[];
-  /** Turns of the conversation; a file with a turn's id is that turn's text record. */
-  conversation?: Array<{ id: string }>;
+  /** Turns of the conversation; a file with a turn's id is that turn's text record. Masked terms are names. */
+  conversation?: Array<{ id: string; hiddenTerms?: string[] }>;
 }) {
   const people: Person[] = [],
     times: Array<string | null> = [],
@@ -88,6 +91,14 @@ export function indexCase(item: {
   );
   const projected = new Set<string>();
   const filesById = new Map(item.evidence.map((f) => [f.id, f]));
+  // What the whole case says of its people: 김하루 vouches for 하루, and 김도하 대리, 도하 are one 김도하.
+  const known = casePeople(
+    item.evidence.flatMap((f) => [
+      ...(f.analysis?.relations ?? []),
+      ...(f.versions ?? []).flatMap((v) => v.analysis?.relations ?? []),
+    ]),
+    (item.conversation ?? []).flatMap((turn) => turn.hiddenTerms ?? []),
+  );
   const graphFiles: Parameters<typeof relationshipGraph>[0] = [];
   const graphFacts: Parameters<typeof relationshipGraph>[1] = [];
   const rangesByFile = new Map(item.evidence.map(file => {
@@ -121,35 +132,42 @@ export function indexCase(item: {
       name: string,
       kind: "person" | "organization",
       ambiguous = false,
+      tentative = false,
     ) {
-      const id = name ? participantId(name, kind, fileId, ambiguous) : unknown;
+      const label = name && kind === "person" && !ambiguous ? known.identity(name) : name;
+      const id = label ? participantId(label, kind, fileId, ambiguous) : unknown;
       let index = personIndices.get(id);
       if (index === undefined) {
         index = people.length;
         personIndices.set(id, index);
         people.push({
           id,
-          name: name || "인물 미상",
+          name: label || "인물 미상",
           ambiguous,
+          tentative,
           fileName: file?.name ?? "",
         });
-      }
+      } else if (!tentative) people[index].tentative = false;
       participants.add(index);
     }
+    const guess = (relation: SourceRelation, label: string) =>
+      !!relation.mentions?.some((m) => m.kind === "person" && m.tentative && m.text === label) &&
+      !relation.mentions.some((m) => m.kind === "person" && !m.tentative && m.text === label);
     for (const relation of relations) {
-      participant(relation.actor, relation.actorKind, relation.actorAmbiguous);
+      participant(relation.actor, relation.actorKind, relation.actorAmbiguous, guess(relation, relation.actor));
       if (relation.target)
         participant(
           relation.target,
           relation.targetKind ?? "person",
           relation.targetAmbiguous,
+          guess(relation, relation.target),
         );
       for (const m of relation.mentions ?? []) {
         if (
           matches(m.text) &&
           (m.kind === "person" || m.kind === "organization")
         )
-          participant(m.text, m.kind, m.ambiguous);
+          participant(m.text, m.kind as "person" | "organization", m.ambiguous, !!m.tentative);
       }
     }
     if (!participants.size) participant(matches(actor) ? actor! : "", "person");
@@ -241,7 +259,7 @@ export function indexCase(item: {
     const relationsByCandidate = new Map<string, SourceRelation[]>();
     for (const stored of analysis.relations ?? []) {
       // Names an earlier analysis got wrong are repaired here, where every view reads them.
-      const r = repairRelation(stored);
+      const r = repairRelation(stored, known.vouched);
       if (
         !r ||
         !r.actor ||
@@ -313,7 +331,7 @@ export function indexCase(item: {
       (c) => c.id === reviewed.candidateId && c.quote === reviewed.quote,
     );
     const oldRelations = (version?.analysis?.relations ?? [])
-      .flatMap((stored) => repairRelation(stored) ?? [])
+      .flatMap((stored) => repairRelation(stored, known.vouched) ?? [])
       .filter(
       (r) =>
         r.candidateId === reviewed.candidateId &&
@@ -348,7 +366,7 @@ export function indexCase(item: {
     times,
     rows,
     cells,
-    graph: relationshipGraph(graphFiles, graphFacts),
+    graph: relationshipGraph(graphFiles, graphFacts, known),
     timeline: orderedEvents(item),
     pendingFiles: item.evidence.filter((f) => !f.analysis).length,
   };

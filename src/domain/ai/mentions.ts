@@ -480,7 +480,47 @@ export function vouchedGivenNames(people: Iterable<string>): Set<string> {
   return out;
 }
 
+/**
+ * One name for one person across a case: 김도하 대리 and 김도하 씨 are 김도하, and 도하 is 김도하 when no other full
+ * name of the case has that given name. A word for family or friends after a name is someone else (채율이 엄마,
+ * 루아 친구) and stays as it is.
+ */
+export function personIdentity(labels: Iterable<string>): (label: string) => string {
+  const owners = new Map<string, Set<string>>();
+  for (const label of labels) {
+    const name = withoutTitle(label);
+    const given = givenPart(name);
+    if (given && fullName(name)) owners.set(given, (owners.get(given) ?? new Set()).add(name));
+  }
+  return (label) => {
+    const name = withoutTitle(label);
+    const full = owners.get(name);
+    return full?.size === 1 ? [...full][0] : name;
+  };
+}
+
+/** 김도하 대리, 유나 씨, 도하 대리님: a post or a title after a name is the same person. */
+function withoutTitle(label: string) {
+  const name = label.normalize("NFC").trim().replace(/\s+/g, " ");
+  const space = name.lastIndexOf(" ");
+  if (space < 0) return name;
+  const head = name.slice(0, space), title = name.slice(space + 1);
+  if (/\s/.test(head) || !HONORIFICS.includes(title)) return name;
+  const full = !!givenPart(head) && fullName(head);
+  // 채율 선생님 is read as the teacher of 채율 (names.ts); 김도하 선생님 is the teacher 김도하.
+  if (title === "선생님" && !full) return name;
+  return full || /^[가-힣]{2}$/.test(head) || /^[A-Za-z][A-Za-z0-9]{1,24}$/.test(head) ? head : name;
+}
+
+/**
+ * A label the engine read as one person, written as a surname and a given name: 김도하, and also 김하루 or 김여름,
+ * whose given name is an everyday word that a sentence alone would not read as a name. 선생님, 어머니: a word is no name.
+ */
+const fullName = (label: string) =>
+  looksLikeName(label) || isFullNameWord(label) || !(isWord(label) || ROLE_NOUNS.has(label) || PRONOUNS.has(label));
+
 /** The given name inside a full name: 김도하 → 도하, 남궁민수 → 민수. */
+export const givenNameOf = (name: string) => givenPart(name);
 function givenPart(name: string) {
   if (!isHangul(name)) return null;
   if (name.length === 3 && SURNAMES.has(name[0])) return name.slice(1);

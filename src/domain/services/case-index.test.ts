@@ -5,6 +5,7 @@ import { fictionalCase, type FictionalScenario } from "./DeviceWorkspaceState";
 import { consultationRecord, indexCase, selectCaseRows } from "./CaseIndex";
 import { anonymize, restoreInspection } from "./PrivateData";
 import { arrangeDiagram, composeBoard } from "./DiagramLayout";
+import { inspectText } from "../ai/inspect";
 
 const demo: FictionalScenario = JSON.parse(
   readFileSync(
@@ -182,4 +183,31 @@ test("masked UTF-16 candidate offsets are checked and restored before indexing",
   );
   result.candidates[0].sourceSpan.start++;
   assert.equal(restoreInspection(result, text, masked).candidates.length, 0);
+});
+
+test("one person of the case is one entry; a guessed name says so, and an old reading of a thing is no person", () => {
+  const sample = fictionalCase(demo);
+  const base = sample.evidence[0];
+  const file = (id: string, text: string, knownNames: string[] = []) => ({
+    ...structuredClone(base), id, name: id, text, segments: undefined, versions: undefined,
+    analysis: inspectText(text, { referenceDate: "2026-12-07", knownNames }) as unknown as typeof base.analysis,
+  });
+  sample.evidence = [
+    file("f1", "김도하 대리가 저를 불렀어요."),
+    file("f2", "도하는 그날 제 가방을 던졌어요.", ["김도하"]),
+    file("f3", "노아는 못 봤다고 했어요."),
+  ];
+  sample.events = [];
+  const named = (index: ReturnType<typeof indexCase>) =>
+    index.people.filter((p) => !p.ambiguous).map((p) => [p.name, p.tentative]).sort();
+  assert.deepEqual(named(indexCase(sample)), [["김도하", false], ["노아", true]]);
+  // A sentence that shows a person settles the guess for the whole case.
+  sample.evidence.push(file("f4", "노아가 저를 밀쳤어요."));
+  assert.deepEqual(named(indexCase(sample)), [["김도하", false], ["노아", false]]);
+  // An earlier engine read 하늘 in this sentence as a person; it is read again and dropped.
+  const old = file("f5", "민수가 하늘이 흐려서 우산을 챙겼어요.");
+  const relation = old.analysis!.relations![0];
+  relation.mentions = [...relation.mentions, { text: "하늘", kind: "person", ambiguous: false }];
+  sample.evidence = [old];
+  assert.deepEqual(named(indexCase(sample)), [["민수", false]]);
 });
