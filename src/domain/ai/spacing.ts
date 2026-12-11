@@ -71,6 +71,9 @@ function isWord(chars: readonly string[], from: number, to: number) {
   return false;
 }
 
+/** Is the word an ordinary word of two to four syllables (사랑, 친구랑 is not)? For the tokenizer. */
+export const isOrdinaryWord = (word: string) => isWord(Array.from(word), 0, word.length);
+
 // ---- names ------------------------------------------------------------------------------------------------------
 const SHAPE = shapeModel as { bias: number; weights: Record<string, number> };
 const shapes = new Map<string, number>();
@@ -117,9 +120,9 @@ const lengthClass = (length: number) => (length <= 8 ? String(length) : length <
 /**
  * The features of the place before `chars[at]`: the characters to the left (a, b, c), to the right (d, e, f) and the
  * windows across the place (g … l); an ordinary word ending at the place (xL2–4), starting there (xR2–4) or running
- * across it (xI2–4, the longest); two syllables that look like a name starting (y) or ending (z) at the place; the
- * length of the run (m), how the text is spaced (n) and both (q); how far the place is from the start (p) and the
- * end (r) of the run. Shared by training and the engine.
+ * across it (xI2–4, the longest); two syllables that look like a name starting (y), ending (z) or running across (w)
+ * the place; the length of the run (m), how the text is spaced (n) and both (q); how far the place is from the start
+ * (p) and the end (r) of the run. Shared by training and the engine.
  */
 export function boundaryFeatures(chars: readonly string[], at: number, context: SpacingContext): string[] {
   const l1 = seen(chars[at - 1]), l2 = seen(chars[at - 2]) + l1, l3 = seen(chars[at - 3]) + l2;
@@ -140,6 +143,11 @@ export function boundaryFeatures(chars: readonly string[], at: number, context: 
   if (right) features.push("y" + right + (after === undefined ? "e" : PARTICLE_START.has(after) ? "p" : "o"));
   const left = shapeClass(nameLike(chars, at - 2));
   if (left) features.push("z" + left + (PARTICLE_START.has(chars[at]) ? "p" : "o"));
+  // 로하님이저한테: two syllables that look like a name run across the place (w), with a particle, the end or something
+  // else after them, and at the start of the run or not.
+  const inside = shapeClass(nameLike(chars, at - 1));
+  const next = chars[at + 1];
+  if (inside) features.push("w" + inside + (next === undefined ? "e" : PARTICLE_START.has(next) ? "p" : "o") + (syllable(chars[at - 2]) ? "" : "s"));
   const length = lengthClass(chars.length);
   features.push("m" + length, "n" + context.density, "q" + context.density + length, "p" + Math.min(at, 5), "r" + Math.min(chars.length - at, 5));
   return features;

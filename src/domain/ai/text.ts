@@ -6,7 +6,7 @@
  */
 import { isSavedChatLine } from "./chat";
 import { decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
-import { spacingContext, wordStarts } from "./spacing";
+import { isOrdinaryWord, spacingContext, wordStarts } from "./spacing";
 
 export type Span = { start: number; end: number };
 export type Sentence = Span & { text: string };
@@ -79,6 +79,10 @@ function gluedEnd(text: string, at: number, end: number) {
   return syllables >= 2;
 }
 
+/** “꺼져!” 하고 소리쳤어요, "왜?" 물었어요: after a quotation, words that go on with the sentence it stands in. */
+const AFTER_QUOTATION =
+  /^\s+(?:이?라고|하고|하며|하면서|이?라며|하는|하던|하더니|하자|하길래|하니까|소리|외치|외쳤|물었|물어|말했|말하|했|욕|중얼|속삭|대답|답했|따졌|쏘아)/;
+
 export function splitSentences(text: string, limit = Infinity): Sentence[] {
   const out: Sentence[] = [];
   let start = 0;
@@ -105,6 +109,8 @@ export function splitSentences(text: string, limit = Infinity): Sentence[] {
     while (end < text.length && TERMINATORS.has(text[end])) end++;
     while (end < text.length && CLOSERS.has(text[end])) end++;
     if (end < text.length && !/\s/.test(text[end]) && !gluedEnd(text, i, end)) continue;
+    // 로하가 “꺼져!” 하고 소리쳤어요: the quotation stays in the sentence that says who said it.
+    if (/["”'’」』]/.test(text.slice(i, end)) && /["“'‘「『]/.test(text.slice(start, i)) && AFTER_QUOTATION.test(text.slice(end))) continue;
     if (char === "." && end === i + 1 && digitsBefore(text, i) && end < text.length) continue;
     pushTrimmed(out, text, start, end);
     start = end;
@@ -161,7 +167,27 @@ export function bareWord(raw: string): { text: string; lead: number } {
 /** Adverbs that end like a noun with 이 but are whole words: 같이 is "together", not 같 + 이. */
 const ADVERBS = new Set("같이 다같이 똑같이 많이 없이 굳이 깨끗이 가까이 일일이 틈틈이 곰곰이 번번이 낱낱이 버젓이 반듯이 지긋이 일찍이 새로이 고이 헛되이".split(" "));
 
+/** 애, 걔, 너: words of one syllable people put 랑 after (애랑은, 걔랑도). */
+const ONE_SYLLABLE_WITH = new Set(Array.from("애걔얘쟤너나저"));
+
+/**
+ * 친구랑은, 로하랑도, 애랑은, 엄마와는: 랑 or 와 and an auxiliary particle, which the rules take for a word that ends in
+ * 랑 or 와 and its 은. Not 사랑은, 화랑도 or 신랑은, where the word is a word or 랑 stands after a single syllable.
+ */
+function withAuxiliary(found: { stem: string; josa: string; role: Role | null; agrees: boolean }) {
+  const { stem, josa } = found;
+  const last = stem.slice(-1), word = stem.slice(0, -1);
+  if (!TRAILERS.includes(josa) || (last !== "랑" && last !== "와") || !word || !isHangulSyllable(word.slice(-1)) || hasFinal(word)) return found;
+  if (isOrdinaryWord(stem) || (word.length < 2 && !ONE_SYLLABLE_WITH.has(word))) return found;
+  return { stem: word, josa: last + josa, role: "comitative" as Role, agrees: true };
+}
+
 export function splitJosa(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
+  const found = splitOnce(word);
+  return found.josa ? withAuxiliary(found) : found;
+}
+
+function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
   if (ADVERBS.has(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {

@@ -1552,5 +1552,5 @@
  "testScoredAt": "2026-12-06T14:02:04.397Z",
  "testNote": "test totals below are from that run",
  "limitation": "평가 문장은 모델 작업 전에 써서 고정했지만 학습 문장과 같은 사람이 썼으므로 완전히 독립된 평가는 아니다. 합성 문장에서의 정확도이며 실제 상담 문장에서의 정확도나 법적 판단 성능을 뜻하지 않는다.",
- "seconds": 44.6
+ "seconds": 46.4
 }

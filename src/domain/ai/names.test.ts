@@ -232,6 +232,41 @@ describe("given names without a surname or a title", () => {
     // Each is a guess and stays in its own sentence.
     assert.deepEqual(carried("로하를 차단했어요."), []);
   });
+  it("reads a name before the honorific 께서, along with someone met, and as a guess before their own quoted words or a wrong they did", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    assert.deepEqual(read("로하께서 말씀하셨어요."), ["로하/subject"]);
+    assert.deepEqual(read("로하랑 마주쳤어요."), ["로하/comitative"]);
+    assert.deepEqual(read("로하와 친해졌어요."), ["로하/comitative"]);
+    assert.deepEqual(read("로하가 “너 죽을래?”라고 했어요."), ["로하/subject?"]);
+    assert.deepEqual(read('로하가 "꺼져!" 하고 소리쳤어요.'), ["로하/subject?"]);
+    assert.deepEqual(read("로하가 잘못했어요."), ["로하/subject?"]);
+    // Quoted words are said of a tip or written in a message too: what stands before them has to be the one who speaks.
+    assert.deepEqual(read("제보가 “들어왔다”라고 했어요."), []);
+    assert.deepEqual(read("문자에 “입금 완료”라고 적혀 있었어요."), []);
+  });
+  it("reads a name before a title with 님, and before a post at work only as a guess", () => {
+    const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
+    const read = (text: string) =>
+      findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+    const carried = (text: string) => [...namesInText([text], unlisted)];
+    assert.deepEqual(read("로하 선배님이 저를 불렀어요."), ["로하 선배님/subject"]);
+    assert.deepEqual(carried("로하 선배님이 저를 불렀어요."), ["로하"]);
+    // A team or a firm stands before a post as often: 영업 팀장님, 토스 매니저님.
+    assert.deepEqual(read("라온 팀장님이 저를 불렀어요."), ["라온 팀장님/subject?"]);
+    assert.deepEqual(read("라온 매니저님이 소리를 질렀어요."), ["라온 매니저님/subject?"]);
+    assert.deepEqual(carried("라온 팀장님이 저를 불렀어요."), []);
+    assert.deepEqual(read("영업 팀장님이 소리를 질렀어요."), []);
+  });
+  it("does not take 애 and 랑 for a name in what someone is quoted to say", () => {
+    assert.deepEqual(tokenize("너 같은 애랑은 안 놀아").map((token) => [token.stem, token.josa]).slice(2, 3), [["애", "랑은"]]);
+    assert.deepEqual(tokenize("친구랑은 안 놀아요").map((token) => [token.stem, token.josa])[0], ["친구", "랑은"]);
+    // 사랑은 and 신랑은 are words with 은.
+    assert.deepEqual(tokenize("사랑은 끝났어요").map((token) => [token.stem, token.josa])[0], ["사랑", "은"]);
+    assert.deepEqual(tokenize("신랑은 몰라요").map((token) => [token.stem, token.josa])[0], ["신랑", "은"]);
+    assert.deepEqual(people("온유가 저한테 “너 같은 애랑은 안 놀아”라고 했어요.").filter((reading) => reading.startsWith("애")), []);
+  });
   it("reads as a guess a name the sentence says is a person: a kid, a friend, the one who did it", () => {
     const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온"]) };
     const read = (text: string) =>

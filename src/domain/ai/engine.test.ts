@@ -52,6 +52,13 @@ describe("segmentation", () => {
     for (const s of sentences) assert.equal(text.slice(s.start, s.end), s.text);
     assert.equal(sentences[0].text, "2026. 11. 18. 오후 3시에 만났다.");
   });
+  it("keeps a quotation in the sentence that says who said it", () => {
+    const texts = (text: string) => splitSentences(text).map((sentence) => sentence.text);
+    assert.deepEqual(texts('로하가 "꺼져!" 하고 소리쳤어요.'), ['로하가 "꺼져!" 하고 소리쳤어요.']);
+    assert.deepEqual(texts("로하가 “너 죽을래?”라고 했어요. 그래서 울었어요."), ["로하가 “너 죽을래?”라고 했어요.", "그래서 울었어요."]);
+    // With no quotation marks, an exclamation still ends its sentence.
+    assert.deepEqual(texts("그만해! 내가 말했잖아."), ["그만해!", "내가 말했잖아."]);
+  });
   it("splits an unpunctuated transcript at spoken endings", () => {
     const text = "어제 민수가 저한테 돈을 빌려달라고 했어요 그래서 제가 계좌로 보냈습니다 그런데 아직도 갚지 않았어요 연락도 받지 않아요";
     assert.ok(splitSentences(text).length >= 3);

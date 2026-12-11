@@ -14,7 +14,7 @@ import {
 } from "./lexicon";
 import {
   AUXILIARY, calledNames, clauseAround, givenNameAfterSurname, givenNameBefore, givenNameOwning, introducedGivenName, isBelonging, isDictionaryWord,
-  isFullNameWord, isPredicateStem, isRelationWord, linkedGivenName, NAME_THRESHOLDS, nameShape, readGivenName, wordClass,
+  isFullNameWord, isPredicateStem, isRelationWord, linkedGivenName, NAME_THRESHOLDS, nameShape, readGivenName, wordClass, type GivenName,
 } from "./names";
 import { looksVerbal, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord, isVerbalWord } from "./vocabulary";
@@ -445,6 +445,7 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       if (!given || wordClass(given, context.unlistedNames) !== "listed") continue;
     }
     let entity = (belongsTo && !listed) || (opening && !firmBare(token.stem, context)) ? null : classify(token.stem, context);
+    let before: GivenName | null = null;
     // 유원지에 마련된, 임진각에 모인: a person does not take the 에 of a place (민수에게, 민수한테), but for 민수에 대해,
     // 민수에 이어 and their like, and the 에 written for 의 before what a person has (김민수에 가방을). A word read as a
     // name by its shape alone is then a place or a thing.
@@ -459,7 +460,7 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
     if (introduced) {
       start = introduced.token.start;
       entity = { surface: introduced.name, kind: "person", ambiguous: false };
-    } else if (previous && ROLE_NOUNS.has(token.stem)) {
+    } else if (previous && (ROLE_NOUNS.has(token.stem) || (token.stem.length > 1 && token.stem.endsWith("님") && ROLE_NOUNS.has(token.stem.slice(0, -1))))) {
       const lead = previous.text;
       if (!previous.josa && DEMONSTRATIVE.has(lead) && GENERIC_PERSON.has(token.stem)) {
         // "그 친구가": a demonstrative plus a generic person noun.
@@ -469,10 +470,10 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
         // "김 팀장이": a surname with a title.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
-      } else if (isNameToken(previous, context) || givenNameBefore(previous, token, context)) {
-        // "박서준 대리가", "지훈이 엄마가", "민수의 누나가": the role belongs to the named person.
+      } else if (isNameToken(previous, context) || (before = givenNameBefore(previous, token, context))) {
+        // "박서준 대리가", "지훈이 엄마가", "민수의 누나가": the role belongs to the named person. 라온 팀장님 stays a guess.
         start = previous.start;
-        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false };
+        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false, tentative: before ? !before.strong : undefined };
         const last = found.at(-1);
         if (last && last.start >= previous.start && last.end <= previous.end) found.pop();
       }
@@ -500,13 +501,13 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
     }
     if (!entity && !owner && !belongsTo && !(listed && !token.josa)) {
       // A given name no list has: read with the sentence around it.
-      const given = readGivenName(tokens, i, isPerson, context);
+      const given = readGivenName(tokens, i, isPerson, { ...context, sentence });
       if (given) entity = { surface: given.name, kind: "person", ambiguous: false, tentative: !given.strong };
     }
     if (!entity && opening && !listed && isHangul(token.stem) && token.stem.length === 2) {
       // As if 이/가 followed: the same evidence a subject needs, and a shape like a name for any guess.
       const subject: Eojeol = { ...token, josa: hasFinal(token.stem) ? "이" : "가", role: "subject" };
-      const read = readGivenName([...tokens.slice(0, i), subject, ...tokens.slice(i + 1)], i, isPerson, context);
+      const read = readGivenName([...tokens.slice(0, i), subject, ...tokens.slice(i + 1)], i, isPerson, { ...context, sentence });
       if (read && (read.strong || nameShape(read.name) >= NAME_THRESHOLDS.act))
         entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong };
     }
@@ -739,7 +740,9 @@ export function namesOfMention(text: string): Array<{ text: string; at: number }
   const parts = text.split(/(\s+)/);
   let at = 0;
   parts.forEach((part, index) => {
-    if (part.trim() && !ROLE_NOUNS.has(part) && part.length >= 2) out.push({ text: bareName(part, index < parts.length - 1), at });
+    // 선배님, 언니님: a title or a word for family with 님 is no name either.
+    const role = ROLE_NOUNS.has(part) || HONORIFICS.includes(part) || (part.length > 1 && part.endsWith("님") && ROLE_NOUNS.has(part.slice(0, -1)));
+    if (part.trim() && !role && part.length >= 2) out.push({ text: bareName(part, index < parts.length - 1), at });
     at += part.length;
   });
   return out;

@@ -429,7 +429,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 8.74
+      "seconds": 9.36
     },
     {
       "name": "relation",
@@ -719,16 +719,16 @@
             "augment": true,
             "accuracy": 0.9298,
             "deviation": 0.0421,
-            "loss": 0.2023
+            "loss": 0.202
           },
           {
             "epochs": 60,
             "learningRate": 0.5,
             "l2": 0.0001,
             "augment": true,
-            "accuracy": 0.9298,
-            "deviation": 0.0421,
-            "loss": 0.2065
+            "accuracy": 0.9291,
+            "deviation": 0.0419,
+            "loss": 0.2063
           },
           {
             "epochs": 30,
@@ -737,7 +737,7 @@
             "augment": true,
             "accuracy": 0.9303,
             "deviation": 0.041,
-            "loss": 0.2229
+            "loss": 0.2228
           },
           {
             "epochs": 60,
@@ -755,7 +755,7 @@
             "augment": true,
             "accuracy": 0.9264,
             "deviation": 0.0407,
-            "loss": 0.2564
+            "loss": 0.2563
           },
           {
             "epochs": 60,
@@ -764,7 +764,7 @@
             "augment": true,
             "accuracy": 0.9213,
             "deviation": 0.0427,
-            "loss": 0.2626
+            "loss": 0.2625
           }
         ]
       },
@@ -808,7 +808,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 13.45
+      "seconds": 14.52
     },
     {
       "name": "intent",
@@ -1028,7 +1028,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 1.11
+      "seconds": 1.27
     },
     {
       "name": "reply",
@@ -1369,7 +1369,7 @@
           "trainAccuracy": 0.9946
         }
       ],
-      "seconds": 1.68,
+      "seconds": 1.84,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",
