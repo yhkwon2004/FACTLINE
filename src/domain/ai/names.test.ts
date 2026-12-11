@@ -156,6 +156,16 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(actors("채율이 대신 제가 혼났어요."), ["제"]);
     assert.deepEqual(actors("채율이 때문에 다쳤어요."), []);
   });
+  it("reads a word of the dictionary after a relationship word, and as a guess when it does to the speaker what only a person does", () => {
+    assert.deepEqual(people("동료 은하가 회의록을 대신 썼어요."), ["은하/subject"]);
+    assert.deepEqual(people("같은 반 이나가 저를 놀렸어요."), ["이나/subject"]);
+    assert.deepEqual(people("팀장님이 후배 다래를 불렀어요."), ["다래/object"]);
+    const guessed = (text: string) => findMentions(text).filter((m) => m.kind === "person" && m.tentative).map((m) => `${m.text}/${m.role}`);
+    assert.deepEqual(guessed("도하가 제 뒷담을 하고 다녀요."), ["도하/subject"]);
+    assert.deepEqual(guessed("다래가 저를 밀쳤어요."), ["다래/subject"]);
+    // A guess is not carried to the rest of the text.
+    assert.deepEqual([...namesInText(["다래가 저를 밀쳤어요."])], []);
+  });
 });
 
 describe("words that stay words", () => {
@@ -166,6 +176,14 @@ describe("words that stay words", () => {
       "연구진이 발표했어요.", "예비비가 부족했어요.", "유리도 같이 있었어요.", "유리가 깨졌어요.", "수정이 필요해요.",
       "소리치는 사람이 있었어요.", "가르치는 선생님이 화를 냈어요.", "상대는 원청이었어요.", "제가 먼저 사과했어요.",
     ]) assert.deepEqual(people(text), [], text);
+    // A word of the dictionary that is what someone has, or that does to the speaker what a thing can do too.
+    for (const text of [
+      "제 친구 부채를 대신 갚았어요.", "후배 부채가 저를 힘들게 했어요.", "부채가 저를 괴롭혔어요.", "사태가 저를 힘들게 했어요.",
+      "통지가 저한테 왔어요.", "동생 숙제가 많았어요.", "친구 결혼식에 갔어요.",
+    ]) {
+      assert.deepEqual(people(text), [], text);
+      assert.deepEqual(named(text), [], text);
+    }
   });
   it("does not read a word before 보다, 처럼, a spoken 요 or 때문에 as a person", () => {
     for (const text of [
@@ -205,8 +223,11 @@ describe("words that stay words", () => {
     const evidence = givenNameEvidence(tokens, 0, () => false);
     assert.ok(evidence && evidence.linked && evidence.toSpeaker && evidence.core);
     assert.deepEqual(decideGivenName(evidence!), { name: "채율", strong: true, by: "link" });
-    // Without the linking 이, the particle and the act, the same word of the dictionary is not read.
-    assert.equal(decideGivenName({ ...evidence!, name: "도하", kind: "dictionary", linked: false, toSpeaker: false }), null);
+    // Without the linking 이 the same word of the dictionary is only a guess, though it does to the speaker what only a person does…
+    const dictionary = { ...evidence!, name: "도하", kind: "dictionary" as const, shape: nameShape("도하"), linked: false };
+    assert.deepEqual(decideGivenName(dictionary), { name: "도하", strong: false, by: "speaker" });
+    // …and without the act it is not read.
+    assert.equal(decideGivenName({ ...dictionary, toSpeaker: false, toSpeakerDirectly: false, acts: false, actsDirectly: false, personActsDirectly: false, act: false }), null);
   });
 });
 

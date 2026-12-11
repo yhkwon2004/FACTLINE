@@ -349,6 +349,8 @@ type Told = {
   said: boolean;
   /** …in the word's own clause. */
   didDirectly: boolean;
+  /** …and it is something only a person does (밀쳤어요, 험담을 해요), not only something done to a person (괴롭혀요). */
+  personDirectly: boolean;
   /** The first thing told after the word is something done to a person. */
   toFirst: boolean;
   /** The speaker is the one something is done to, after the word. */
@@ -366,12 +368,12 @@ type Told = {
  * there with no subject of its own (저한테 욕을 했어요, not 저한테 연락이 왔어요).
  */
 function toldAfter(tokens: Eojeol[], at: number, facts: Facts, isPerson: (index: number) => boolean, acting: boolean): Told {
-  const out: Told = { did: false, said: false, didDirectly: false, toFirst: false, toSpeaker: false, toSpeakerDirectly: false };
+  const out: Told = { did: false, said: false, didDirectly: false, personDirectly: false, toFirst: false, toSpeaker: false, toSpeakerDirectly: false };
   const end = Math.min(tokens.length, at + 1 + REACH);
   // The clause being read: how many came before it, whether they only went on, and what it holds so far.
-  let clause = 0, sequel = true, act = false, rival = false, aim: Target = null, first = true;
+  let clause = 0, sequel = true, act = false, person = false, rival = false, aim: Target = null, first = true;
   const close = (closer: number) => {
-    if (clause === 0) out.didDirectly = act;
+    if (clause === 0) { out.didDirectly = act; out.personDirectly = person; }
     if (!aim) return;
     const asked = closer >= 0 && (REQUEST.test(tokens[closer].text) || (closer + 1 < tokens.length && REQUEST.test(tokens[closer + 1].text)));
     if (asked) return;
@@ -384,7 +386,7 @@ function toldAfter(tokens: Eojeol[], at: number, facts: Facts, isPerson: (index:
     if (acting && subject && (facts.first[index] || isPerson(index))) break;
     // 화가 나서, 연락이 왔어요: a subject of its own. What such a noun names is not the word's doing.
     if (subject && /^[이가]/.test(token.josa)) rival = true;
-    else if (told.did || told.to) act = true;
+    else if (told.did || told.to) { act = true; if (told.did) person = true; }
     if (told.did) out.did = true;
     if (told.said) out.said = true;
     if (first && (facts.closes[index] || told.to)) { out.toFirst = told.to; first = false; }
@@ -393,7 +395,7 @@ function toldAfter(tokens: Eojeol[], at: number, facts: Facts, isPerson: (index:
     close(index);
     sequel = sequel && !told.said && SEQUEL.test(token.text);
     clause++;
-    act = rival = false;
+    act = person = rival = false;
     aim = null;
   }
   close(-1);
@@ -451,6 +453,8 @@ export type NameEvidence = {
   acts: boolean;
   /** …in the word's own clause: 지원은 그날 결근했어요, not 보람이 없다고 말했어요 or 지원이 끊겨서 연락했어요. */
   actsDirectly: boolean;
+  /** …and only a person does it: 다래가 저를 밀쳤어요, not 부채가 저를 괴롭혔어요. */
+  personActsDirectly: boolean;
   /** 제가 유하를 말렸어요: the one the speaker or another person does to what is done to a person. */
   actedOn: boolean;
   /** The speaker or someone else is in the sentence. */
@@ -498,6 +502,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
     act: told.did || told.said,
     acts: (subject || role === "comitative") && (told.did || (told.said && !nominative)),
     actsDirectly: (subject || auxiliary || role === "comitative") && told.didDirectly,
+    personActsDirectly: (subject || auxiliary || role === "comitative") && told.personDirectly,
     actedOn: ((role === "object" && told.toFirst) || (role === "dative" && told.didDirectly)) && others.subjects - others.subject[at] > 0,
     cue: others.someones - others.someone[at] > 0,
     verbal:
@@ -533,6 +538,14 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   if (e.expected && !e.verbal && (grammar || e.toSpeakerDirectly || toldDirectly)) return strong("known");
   // 준하라는 애가 … 준하가 약속을 안 지켰어요: a word of the dictionary people do not use every day, already given as a name.
   if (e.expected && !e.verbal && kind === "dictionary" && (e.core || e.auxiliary)) return strong("known");
+  // 동료 은하가 회의록을 대신 썼어요, 같은 반 이나가 저를 놀렸어요: a word of the dictionary right after a word for who someone is
+  // to another, that does what only a person does or has it done to them. Not 제 친구 부채를 대신 갚았어요, 후배 부채가 저를 힘들게
+  // 했어요 or 동생 숙제가 많았어요: there the word is what the person has.
+  if (kind === "dictionary" && !e.verbal && e.apposed && (e.core || e.auxiliary) && (e.personActsDirectly || (!e.auxiliary && e.actedOn)) && shape >= T.evidence)
+    return strong("relation");
+  // 도하가 제 뒷담을 하고 다녀요, 다래가 저를 밀쳤어요: a word of the dictionary that looks like a name, doing to the speaker or to
+  // what is theirs what only a person does, stays a guess. Not 통지가 저한테 왔어요, 부채가 저를 괴롭혔어요 or 사태가 저를 힘들게 했어요.
+  if (kind === "dictionary" && !e.verbal && e.toSpeakerDirectly && e.personActsDirectly && shape >= T.act) return weak("speaker");
   if (kind === "everyday" || kind === "listed" || kind === "dictionary" || e.verbal) return null;
   // 테드한테 맞았어요, 미르랑 싸웠어요, 친구 테드가 저를 불렀어요: of a word written as a foreign word is, only what a thing
   // cannot take or do makes a person. Not 친구 보드를 빌렸어요, 보드가 부러졌어요. 테드가 저를 때렸어요 alone stays a guess.
