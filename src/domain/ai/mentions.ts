@@ -12,9 +12,10 @@ import {
   COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
 import {
-  AUXILIARY, calledNames, givenNameAfterSurname, givenNameBefore, introducedGivenName, isDictionaryWord, isPredicateStem, readGivenName, wordClass,
+  AUXILIARY, calledNames, clauseAround, givenNameAfterSurname, givenNameBefore, introducedGivenName, isDictionaryWord, isFullNameWord, isPredicateStem,
+  isRelationWord, readGivenName, wordClass,
 } from "./names";
-import { looksVerbal, tokenize, type Eojeol, type Role } from "./text";
+import { looksVerbal, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord } from "./vocabulary";
 
 export type Mention = {
@@ -43,7 +44,8 @@ export type MentionContext = {
 
 const MASKED = /^인물Q*[A-Z]\d*$/;
 const LATIN = /^[A-Za-z][A-Za-z0-9·._-]{0,24}$/;
-// Capitals of two letters or more are an abbreviation (SNS, CCTV, LG, PD), as are a few lower-case ones.
+// Capitals of two letters or more are an abbreviation (SNS, CCTV, LG, PD), as are a few lower-case ones. Two capitals
+// may also be someone's initials (JH가 저를 밀쳤어요); those are read with the sentence, in names.ts.
 const ABBREVIATION = /^(?:[A-Z]{2,}|app|cctv|sns|pdf|url|usb|sms|atm|gps|pc|tv|dm|id|ost)$/;
 const DEMONSTRATIVE = new Set(["그", "이", "저", "그런", "어떤", "한"]);
 const GENERIC_PERSON = new Set(
@@ -89,7 +91,8 @@ const AFTER_STEM = new Set(Array.from("다지기게고자니며면서던든러�
 export function looksLikeName(word: string) {
   if (!isHangul(word) || word.length < 2 || word.length > 4) return false;
   if (GIVEN_NAMES.has(word)) return true;
-  if (word.length === 2 || isWord(word) || INSTITUTION.has(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
+  // 소리치(는), 가르치(는): the stem of a verb is not 소 + 리치.
+  if (word.length === 2 || isWord(word) || isPredicateStem(word) || INSTITUTION.has(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
   const chars = Array.from(word);
   const surname = word.length === 4 ? 2 : 1;
   if (surname === 2 ? !COMPOUND_SURNAMES.has(word.slice(0, 2)) : !SURNAMES.has(chars[0])) return false;
@@ -142,12 +145,13 @@ const namedBeforeTitle = (word: string, title: string, context: MentionContext) 
  * one. Records analysed earlier may carry "성윤서라" or a thing such as 성적표
  * as a participant; they are repaired or dropped where they are read.
  */
-export function participantName(text: string, kind: "person" | "organization" = "person"): string | null {
+export function participantName(text: string, kind: "person" | "organization" = "person", vouched?: ReadonlySet<string>): string | null {
   const name = text.normalize("NFC").trim();
   if (!name) return null;
   if (kind !== "person" || !isHangul(name)) return name;
   // 지원, 이나: a given name that is also a word stays; the sentence it stands in still has to show a person (names.ts).
-  const nameToo = GIVEN_NAMES.has(name) || WORD_LIKE_GIVEN_NAMES.has(name) || !!introducedGivenName(name);
+  // 하루, 여름: so does an everyday word the case gives as someone's name (김하루), where the engine read a person.
+  const nameToo = GIVEN_NAMES.has(name) || WORD_LIKE_GIVEN_NAMES.has(name) || !!introducedGivenName(name) || !!vouched?.has(name);
   if (isCommonWord(name) && !ROLE_NOUNS.has(name) && !PRONOUNS.has(name) && !nameToo) return null;
   if (name.length >= 4 && !looksLikeName(name)) return quotedName(name, {}) ?? name;
   return name;
@@ -244,6 +248,8 @@ function isNameToken(token: Eojeol, context: MentionContext) {
     MASKED.test(word) ||
     isKnownName(word, context) ||
     looksLikeName(word) ||
+    // 배수진 대리가: a full name that is also a word of the dictionary, before the post its bearer holds.
+    isFullNameWord(word) ||
     (word.length === 3 && word.endsWith("이") && looksLikeName(word.slice(0, 2)))
   );
 }
@@ -252,7 +258,9 @@ const SPACED_TITLE = new Set(["씨", "님"]);
 /** Can this word be the name in "<word> 씨"? A name, or a word of name syllables that is not an everyday word. */
 function titledApart(word: string, title: string, context: MentionContext) {
   if (!isHangul(word) || word.length < 2 || word.length > 4 || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
-  if (isKnownName(word, context) || looksLikeName(word) || WORD_LIKE_GIVEN_NAMES.has(word) || namedBeforeTitle(word, title, context)) return true;
+  if (isKnownName(word, context) || looksLikeName(word) || isFullNameWord(word) || WORD_LIKE_GIVEN_NAMES.has(word) || namedBeforeTitle(word, title, context)) return true;
+  // 김연주 씨, 김하루 씨: a surname and two syllables of a name, though the two are also a word. 지난주 and 한동안 are words themselves.
+  if (word.length === 3 && SURNAMES.has(word[0]) && !isWord(word) && Array.from(word.slice(1)).every((c) => NAME_SYLLABLES.has(c))) return true;
   return !isCommonWord(word) && Array.from(word).every((c) => NAME_SYLLABLES.has(c));
 }
 
@@ -316,7 +324,10 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       }
     } else if (
       previous && SPACED_TITLE.has(token.stem) && !NOT_HONORIFIC.has(previous.text + token.stem) &&
-      (previous.josa ? !!splitName(previous, context, token.stem) : titledApart(previous.text, token.stem, context))
+      // 하나 씨, 김하나 씨: a name that ends like a particle (하 + 나) is put back together before its title.
+      (previous.josa
+        ? !!splitName(previous, context, token.stem) || (previous.text.length === 3 && looksLikeName(previous.text))
+        : titledApart(previous.text, token.stem, context))
     ) {
       // "지원 씨가", "하람 님이": a name and its title written apart. The title is the evidence, so the name
       // need not be a listed one.
@@ -343,13 +354,46 @@ function readMentions(sentence: string, tokens: Eojeol[], context: MentionContex
       start: begin,
       end: begin + entity.surface.length,
       particle: baseParticle(token.josa),
-      // 도, 만, 까지 hide the case: the first such person is the one who acts, a later one the one acted on.
-      role: token.role ?? (found.some((mention) => mention.role === "subject") ? "object" : "subject"),
+      // 도, 만, 까지 hide the case; who acts is settled once the whole sentence is read (settleRoles).
+      role: token.role ?? "subject",
       kind: entity.kind,
       ambiguous: entity.ambiguous,
       firstPerson: entity.firstPerson ?? false,
       ...(entity.tentative ? { tentative: true } : {}),
     });
+  }
+  return settleRoles(tokens, found);
+}
+
+/**
+ * Roles the particle alone does not give.
+ *
+ * 도, 만, 까지 hide the case. A person marked with one is the one who acts (민수도 지훈이도 저를 때렸어요), unless the
+ * clause already has someone who does: 지훈이도 민수가 불렀어요, 민수가 지훈이도 때렸어요. A word with 이/가 that names
+ * no one the engine reads counts as that someone only where something is done to a person (지훈이도 뽀삐가 때렸어요),
+ * not in 루아도 화가 났어요.
+ *
+ * 지훈이 친구 민수가: before a word for who someone is to another and that person's name, the first person is
+ * whose friend it is, not a second one who acts.
+ */
+function settleRoles(tokens: Eojeol[], found: Read[]) {
+  const byToken = new Map(found.map((mention) => [mention.at, mention]));
+  for (const mention of found) {
+    const token = tokens[mention.at];
+    if (!token.role) {
+      const { start, end, onPerson } = clauseAround(tokens, mention.at);
+      for (let index = start; index <= end; index++) {
+        if (index === mention.at || tokens[index].role !== "subject") continue;
+        if (byToken.has(index) || (onPerson && /^(?:이|가|께서)/.test(tokens[index].josa))) { mention.role = "object"; break; }
+      }
+    } else if (token.josa === "이" && mention.role === "subject" && mention.kind === "person" && !mention.ambiguous) {
+      const between = tokens[mention.at + 1], named = byToken.get(mention.at + 2);
+      if (
+        between && !between.josa && isRelationWord(between.text) &&
+        named && named.kind === "person" && !named.ambiguous && tokens[named.at].role === "subject" && named.start === tokens[named.at].start
+      )
+        mention.role = "genitive";
+    }
   }
   return found;
 }
@@ -382,19 +426,58 @@ export function findNames(sentence: string, tokens: Eojeol[] = tokenize(sentence
   const names: FoundName[] = [];
   for (const mention of findMentions(sentence, tokens, context)) {
     if (mention.kind !== "person" || mention.ambiguous || MASKED.test(mention.text)) continue;
-    let at = mention.start;
-    for (const part of mention.text.split(/(\s+)/)) {
-      if (part.trim() && !ROLE_NOUNS.has(part) && part.length >= 2) {
-        // 지훈이 엄마, 민수의 누나: the linking 이 and 의 are not part of the name. 태이 and 채이 end in 이 themselves.
-        const text = part.length >= 3 && !looksLikeName(part) ? part.replace(/[이의]$/, "") : part;
-        names.push({ text, start: at, end: at + text.length, ...(mention.tentative ? { tentative: true } : {}) });
-      }
-      at += part.length;
-    }
+    for (const { text, at } of namesOfMention(mention.text))
+      names.push({ text, start: mention.start + at, end: mention.start + at + text.length, ...(mention.tentative ? { tentative: true } : {}) });
   }
-  for (const called of calledNames(sentence, tokens, context))
-    if (!names.some((name) => name.start < called.end && called.start < name.end)) names.push({ text: called.name, start: called.start, end: called.end });
-  return names.sort((a, b) => a.start - b.start);
+  // Names the sentence only gives, where no participant stands already. Both lists run from left to right.
+  const given: FoundName[] = [];
+  let next = 0;
+  for (const called of calledNames(sentence, tokens, context)) {
+    while (next < names.length && names[next].end <= called.start) next++;
+    if (next < names.length && names[next].start < called.end) continue;
+    given.push({ text: called.name, start: called.start, end: called.end, ...(called.strong ? {} : { tentative: true }) });
+  }
+  return [...names, ...given].sort((a, b) => a.start - b.start);
+}
+
+/** 지훈이 (엄마) → 지훈, 민수의 (누나) → 민수, 채율이네 (엄마) → 채율, 민수네 (엄마) → 민수. 태이 and 채이 end in 이 themselves. */
+function bareName(part: string, followed: boolean) {
+  if (part.length < 3) return part;
+  if (followed) {
+    // A household is called after one of its people: 이네 after a closed syllable, 네 after an open one.
+    const household = /^(.{2,}?)(이?)네$/.exec(part);
+    if (household && (household[2] === "이") === hasFinal(household[1])) return household[1];
+  }
+  return looksLikeName(part) ? part : part.replace(/[이의]$/, "");
+}
+
+/**
+ * The names in the wording of a person, and where each begins: 박서준 대리 → 박서준, 지훈이 엄마 → 지훈, 채율이네 엄마 → 채율.
+ * Posts and family words are left out, as are the linking 이, 의 and 네.
+ */
+export function namesOfMention(text: string): Array<{ text: string; at: number }> {
+  const out: Array<{ text: string; at: number }> = [];
+  const parts = text.split(/(\s+)/);
+  let at = 0;
+  parts.forEach((part, index) => {
+    if (part.trim() && !ROLE_NOUNS.has(part) && part.length >= 2) out.push({ text: bareName(part, index < parts.length - 1), at });
+    at += part.length;
+  });
+  return out;
+}
+
+/**
+ * Given names a full name vouches for: 김하루 among the people of a case makes 하루 a person where the engine read
+ * one, though it is an everyday word (participantName).
+ */
+export function vouchedGivenNames(people: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  for (const person of people)
+    for (const { text } of namesOfMention(person)) {
+      const given = givenPart(text);
+      if (given) out.add(given);
+    }
+  return out;
 }
 
 /** The given name inside a full name: 김도하 → 도하, 남궁민수 → 민수. */
@@ -423,7 +506,8 @@ export function namesInText(sentences: string[], context: MentionContext = {}): 
 
 /** Names worth offering for masking before text leaves the device. */
 export function suggestNames(text: string, limit = 40, context: MentionContext = {}) {
-  const lines = text.split(/\n/);
+  // A sentence at a time, as the analysis reads: what a later sentence says is no reason to read a name in this one.
+  const lines = splitSentences(text).map((sentence) => sentence.text);
   const whole = { ...context, knownNames: namesInText(lines, context) };
   const names = new Set<string>();
   for (const line of lines) {

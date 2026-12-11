@@ -114,7 +114,7 @@ const BASE_RULES: JosaRule[] = [
   ...rule("하고", "comitative"),
   ...rule("의", "genitive"),
   ...rule("에", "locative"),
-  ...rule("에서 에서는 에서도 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 마다 조차 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라 도 만 뿐 이야 야 요", null),
+  ...rule("에서 에서는 에서도 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라 도 만 뿐 이야 야 요", null),
 ];
 
 const RULES: JosaRule[] = [

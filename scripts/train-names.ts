@@ -6,7 +6,8 @@
  * 1. Ordinary words, from two open dictionaries (open-korean-text and mecab-ko-dic, both Apache-2.0). A candidate
  *    that is one of them is a word, not a name, unless the sentence gives evidence of a person. An entry the
  *    dictionary did not count is a word when open-korean-text's frequency list has seen it written and no list
- *    of people has it; the stems of verbs and adjectives are kept apart (나오, 준하, and the one-syllable ones).
+ *    of people has it; the stems of verbs and adjectives are kept apart (나오, 준하, the one-syllable ones, and
+ *    those of three syllables that could be cut into a surname and a given name: 소리치, 가르치).
  * 2. A name-shape model: logistic regression over the syllables and jamo of a two-syllable word, trained to tell
  *    given names from words. It generalises from names it saw to names it did not.
  * 3. Given names people are known to bear: the given-name part of the full names in mecab-ko-dic's list of
@@ -25,7 +26,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, inflateRawSync } from "node:zlib";
-import { hasFinal } from "../src/domain/ai/hangul";
+import { decompose, hasFinal } from "../src/domain/ai/hangul";
 import { COMPOUND_SURNAMES, NAME_SYLLABLES, PRONOUNS, ROLE_NOUNS, SURNAMES } from "../src/domain/ai/lexicon";
 import { shapeFeatures } from "../src/domain/ai/name-shape";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord } from "../src/domain/ai/vocabulary";
@@ -45,7 +46,7 @@ const JAR = {
   prefix: "org/openkoreantext/processor/util/",
 };
 
-/** mecab-ko-dic 2.1.1 as packaged for Python: the compiled system dictionary inside the source archive. */
+/** mecab-ko-dic as packaged for Python (PyPI mecab-ko-dic 1.0.0): the compiled system dictionary inside the source archive. */
 const DIC = {
   url: "https://files.pythonhosted.org/packages/db/86/b88d823b0c912bb8e86584d697d51c866df567bd328f9196efab7835b8ab/mecab-ko-dic-1.0.0.tar.gz",
   sha256: "3ba22858736e02e8a0e92f2a7f099528c733ae47701b29d12c75e982a85d1f11",
@@ -383,16 +384,21 @@ const byFirst = (words: Iterable<string>) => {
 // A given name people bear: listed with two surnames, or listed once and shaped like a name.
 const NAME_LIKE = 0.5;
 const handWord = (word: string) => isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || GIVEN_NAMES.has(word) || WORD_LIKE_GIVEN_NAMES.has(word);
-const borne = [...new Set([...bearers.keys(), ...people])].filter((name) => name.length === 2 && !common.has(name) && !stems.has(name) && !handWord(name))
+/**
+ * 보드, 락스, 르치: a consonant before ㅡ with nothing under it is how a foreign word is written. The list of people
+ * has such pieces of foreign names by the hundred, and the engine reads none of them as a given name (names.ts).
+ */
+const foreign = (name: string) => Array.from(name).some((syllable) => { const parts = decompose(syllable); return !!parts && parts.vowel === "ㅡ" && !parts.final && parts.initial !== "ㅇ"; });
+const borne = [...new Set([...bearers.keys(), ...people])].filter((name) => name.length === 2 && !common.has(name) && !stems.has(name) && !handWord(name) && !foreign(name))
   .filter((name) => borneBy(name) >= 2 || shape(name) >= NAME_LIKE).sort();
 const known = borne.filter((name) => !uncounted.has(name));
 const widely = borne.filter((name) => uncounted.has(name) && borneBy(name) >= WIDELY_BORNE);
 const shared = borne.filter((name) => uncounted.has(name) && borneBy(name) < WIDELY_BORNE);
 // 영웅, 상식, 연주: an ordinary word that many people are also called.
-const wordlike = [...bearers.keys()].filter((name) => name.length === 2 && common.has(name) && borneBy(name) >= WIDELY_BORNE && !handWord(name)).sort();
+const wordlike = [...bearers.keys()].filter((name) => name.length === 2 && common.has(name) && borneBy(name) >= WIDELY_BORNE && !handWord(name) && !foreign(name)).sort();
 const namesBody = JSON.stringify({
   source:
-    "mecab-ko-dic 2.1.1 (Apache-2.0): given names of the people it lists. known: nothing else in the dictionary; widely: also an entry without a count, " +
+    "mecab-ko-dic (PyPI package 1.0.0, Apache-2.0): given names of the people it lists. known: nothing else in the dictionary; widely: also an entry without a count, " +
     `but listed with ${WIDELY_BORNE} surnames or more; shared: such an entry with fewer; wordlike: an ordinary word listed with ${WIDELY_BORNE} surnames or more`,
   known: byFirst(known), widely: byFirst(widely), shared: byFirst(shared), wordlike: byFirst(wordlike),
 });
@@ -411,11 +417,13 @@ const cuttable = [...longNouns].filter((word) => SURNAMES.has(word[0]) && !fullN
 const three = [...new Set([...longer.filter((word) => word.length === 3), ...withI, ...cuttable])].sort();
 const four = longer.filter((word) => word.length === 4 && (COMPOUND_SURNAMES.has(word.slice(0, 2)) || /[라란래이]$/.test(word))).sort();
 const shortStems = [...stems].filter((word) => word.length === 2).sort();
+// 소리치(는), 가르치(는), 지나가(는): a stem of three syllables that could be cut into a surname and a given name.
+const longStems = [...stems].filter((word) => word.length === 3 && SURNAMES.has(word[0]) && nameable(word.slice(1))).sort();
 const wordsBody = JSON.stringify({
   source:
-    "open-korean-text 2.1.0 and mecab-ko-dic 2.1.1 (both Apache-2.0), with the places of ai/data/places.json. two: ordinary words; three, four: words that could be cut into a name; " +
-    "stems: verb and adjective stems of two syllables; stem: of one",
-  two: byFirst(common), three: three.join(""), four: four.join(""), stems: byFirst(shortStems), stem: [...oneSyllableStems].sort().join(""),
+    "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0, with the places of ai/data/places.json. two: ordinary words; three, four: words that could be cut into a name; " +
+    "stems: verb and adjective stems of two syllables; stem: of one; longStems: of three, where they could be cut into a surname and a given name",
+  two: byFirst(common), three: three.join(""), four: four.join(""), stems: byFirst(shortStems), stem: [...oneSyllableStems].sort().join(""), longStems: longStems.join(""),
 });
 writeFileSync(path.join(models, "words.json"), wordsBody);
 
@@ -443,7 +451,7 @@ const report = {
     "name-shape.json": { bytes: Buffer.byteLength(shapeBody), sha256: sha(shapeBody), weights: Object.keys(weights).length },
     "words.json": {
       bytes: Buffer.byteLength(wordsBody), sha256: sha(wordsBody), two: twoSyllables(common), three: three.length, threeUncountedNouns: cuttable.length,
-      four: four.length, stems: shortStems.length, stem: oneSyllableStems.size,
+      four: four.length, stems: shortStems.length, stem: oneSyllableStems.size, longStems: longStems.length,
     },
     "given-names.json": { bytes: Buffer.byteLength(namesBody), sha256: sha(namesBody) },
   },

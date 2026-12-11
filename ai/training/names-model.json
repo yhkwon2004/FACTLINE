@@ -107,13 +107,13 @@
  "givenNames": {
   "nameLikeAbove": 0.5,
   "widelyBorneFrom": 20,
-  "known": 9643,
+  "known": 8745,
   "widely": 427,
-  "shared": 7299,
-  "wordlike": 243,
+  "shared": 7056,
+  "wordlike": 242,
   "heldOutAmongKnown": 24,
   "heldOutAmongWidely": 2,
-  "heldOutAmongShared": 31,
+  "heldOutAmongShared": 30,
   "heldOutAmongWordlike": 0
  },
  "files": {
@@ -123,18 +123,19 @@
    "weights": 5066
   },
   "words.json": {
-   "bytes": 297252,
-   "sha256": "3c6092ef307ac8fb80537b1e35661fc9dce11e85e1de27cddd5d0f6ac37e5c14",
+   "bytes": 302237,
+   "sha256": "07c854df9b27e212726c4dfa7911ee79215494f86c4e6c5ec4b29b44044034a4",
    "two": 29516,
    "three": 19408,
    "threeUncountedNouns": 13174,
    "four": 259,
    "stems": 2966,
-   "stem": 510
+   "stem": 510,
+   "longStems": 542
   },
   "given-names.json": {
-   "bytes": 60946,
-   "sha256": "f19237b1b2fba577d9eaaa5a4cd547761a84feee3d3dbb012023f2c5acb6664e"
+   "bytes": 56868,
+   "sha256": "7e34fbc7bd6e2866cdf22f6f5f9f97d5c4e57d80e1575e8405c7b8f1bad4caeb"
   }
  }
 }
