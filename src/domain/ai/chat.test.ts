@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { chatLine } from "./chat";
+import { inspectText } from "./inspect";
 import { findMentions, findNames } from "./mentions";
 import { splitSentences } from "./text";
 
@@ -43,6 +44,26 @@ describe("lines of a saved conversation", () => {
     // A nickname with no name in it is someone, but not a name to carry over.
     assert.deepEqual(people("[★★] [오후 3:15] 안녕"), ["★★/subject*"]);
     assert.deepEqual(named("[★★] [오후 3:15] 안녕"), []);
+  });
+  it("dates a message by when it was sent, not by the day it speaks of", () => {
+    const saved = [
+      "채율 님과 카카오톡 대화",
+      "--------------- 2026년 12월 7일 일요일 ---------------",
+      "[채율] [오후 3:15] 야 너 내일 학교 오면 죽을 줄 알아",
+      "[김하엘] [오후 3:16] 왜 그래",
+      "--------------- 2026년 12월 8일 월요일 ---------------",
+      "[채율] [오전 8:02] 돈 5만원 오늘까지 가져와",
+      "2026. 12. 9. 오후 9:40, 채율 : 어제 왜 안 왔어",
+    ].join("\n");
+    const sent = inspectText(saved, { referenceDate: "2026-12-11" }).candidates
+      .filter((candidate) => chatLine(candidate.quote))
+      .map((candidate) => [candidate.datetime, candidate.approximateTimeText]);
+    assert.deepEqual(sent, [
+      ["2026-12-07T15:15:00+09:00", "오후 3:15"],
+      ["2026-12-07T15:16:00+09:00", "오후 3:16"],
+      ["2026-12-08T08:02:00+09:00", "오전 8:02"],
+      ["2026-12-09T21:40:00+09:00", "2026. 12. 9 오후 9:40"],
+    ]);
   });
   it("reads a conversation typed out by hand only where the word before the colon is someone", () => {
     assert.deepEqual(people("채율: 너 죽을래?"), ["채율/subject"]);

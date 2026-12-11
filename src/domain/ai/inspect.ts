@@ -4,8 +4,9 @@
  * user's browser, so a record can be analysed without leaving the device.
  */
 import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
+import { chatLine } from "./chat";
 import { classifyEvent } from "./classifiers";
-import { parseDate } from "./dates";
+import { parseDate, type ParsedDate } from "./dates";
 import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName, namesInText } from "./mentions";
 import { extractRelations } from "./relations";
@@ -75,6 +76,22 @@ export function sentencesToEncode(source: string): string[] {
   return splitSentences(source.slice(0, MAX_TEXT)).slice(0, MAX_SENTENCES).map((sentence) => sentence.text);
 }
 
+/** --------------- 2026년 12월 7일 일요일 ---------------: the day a saved conversation goes on with. */
+const DAY_LINE = /^[-=─\s]*(\d{4}년\s*\d{1,2}월\s*\d{1,2}일)(?:\s*[월화수목금토일]요일)?[-=─\s]*$/;
+
+/**
+ * When a line of a saved conversation was sent: its own stamp, or the day the conversation is on and the time on
+ * the line. Not a day its message speaks of (내일 학교 오면): that is what was said, not when.
+ */
+function sentAt(text: string, day: string | null, reference: string | null | undefined, year: number | null): ParsedDate | null {
+  const line = chatLine(text);
+  if (!line || line.typed || !line.time) return null;
+  const own = parseDate(line.time.text, reference, year);
+  if (own.datetime || !day) return own;
+  const dated = parseDate(`${day} ${line.time.text}`, reference, year);
+  return dated.datetime ? { ...dated, approximateTimeText: own.approximateTimeText ?? line.time.text } : own;
+}
+
 export function inspectText(source: string, options: InspectOptions = {}): Inspection {
   if (!source.trim()) throw new Error("분석할 본문이 없습니다.");
   const text = source.slice(0, MAX_TEXT);
@@ -86,9 +103,11 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const bySentence = new Map(relations.map((r) => [r.candidateId, r]));
 
   let contextYear: number | null = null;
+  let chatDay: string | null = null;
   const candidates: Candidate[] = analysed.map((sentence, index) => {
-    const parsed = parseDate(sentence.text, options.referenceDate, contextYear);
+    const parsed = sentAt(sentence.text, chatDay, options.referenceDate, contextYear) ?? parseDate(sentence.text, options.referenceDate, contextYear);
     if (parsed.dateSource === "explicit") contextYear = parsed.year ?? contextYear;
+    chatDay = DAY_LINE.exec(sentence.text)?.[1] ?? chatDay;
     const relation = bySentence.get(String(index));
     const subject = relation ? null : findMentions(sentence.text, undefined, context).find((m) => m.role === "subject");
     return {
