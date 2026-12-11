@@ -46,7 +46,7 @@ const WHEN = new RegExp(
 );
 const DAY_PART_ALONE = new RegExp(`^${DAY_PART}$`);
 /** Whether a word tells the time, so it is not taken for part of a place or an object. */
-const tellsTime = (word: string) => WHEN.test(word) || DAY_PART_ALONE.test(word) || /^[월화수목금토일]요일$/.test(word);
+export const tellsTime = (word: string) => WHEN.test(word) || DAY_PART_ALONE.test(word) || /^[월화수목금토일]요일$/.test(word);
 
 /** Endings that mark a reason. -아서/-어서 is left out: it joins steps as often as it gives a cause. */
 const REASON_END =
@@ -147,18 +147,26 @@ export function sixW(
     whom = mentions.find((m) => m.start >= main.end && m.role !== "subject" && m.text !== who)?.text ?? null;
     how = null;
   }
-  if (!how || (why && sentence.indexOf(how) < why.end)) {
+  // The relation's action runs to the end of the sentence, so it stands at its last occurrence: in "처음에는 돈을 안
+  // 줬어요 나중에 박지훈이 저한테 줬어요" it is the second 줬어요, which nothing denies.
+  let at = how ? sentence.lastIndexOf(how) : -1;
+  if (!how || (why && at < why.end)) {
     // From the first predicate after the participants (and after the reason) to the end of the sentence.
     const from = Math.max(why?.end ?? 0, main?.end ?? 0, ...(main ? [] : mentions.map((mention) => mention.end)));
     const verb = tokens.find((token) => token.start >= from && !token.role && isVerbalWord(token.text));
-    how = verb ? trimmed(sentence.slice(verb.start)) : how;
+    if (verb) [how, at] = [trimmed(sentence.slice(verb.start)), verb.start];
   }
-  // "받지 못했어요", "갚지 않았다", "안 갚았어요": the verb and the word that denies it are written apart, and
-  // both are the act.
-  const at = how ? tokens.findIndex((token) => token.start === sentence.indexOf(how!)) : -1;
-  const before = at > 0 ? tokens[at - 1] : null;
-  if (how && before && ((/지$/.test(before.text) && /^(?:않|못|말|아니)/.test(how)) || /^(?:안|못)$/.test(before.text)))
-    how = trimmed(sentence.slice(before.start, sentence.indexOf(how) + how.length));
+  // "받지 못했어요", "갚지는 않았다", "안 갚았어요": the verb and the word that denies it are written apart, and
+  // both are the act. The 지 of 까지 ("어제까지 못 갚았어요") is a particle, not the ending of a long negation, and
+  // after 지는 the 못 of 못생겼다 is not its auxiliary.
+  const index = how ? tokens.findIndex((token) => token.start === at) : -1;
+  const before = index > 0 ? tokens[index - 1] : null;
+  const denying =
+    !!before &&
+    ((/(?<!까)지$/.test(before.text) && /^(?:않|못|말|아니)/.test(how)) ||
+      (/(?<!까)(?:지[는도]|진)$/.test(before.text) && /^(?:않|못(?:했|하|해|합|한|할|함))/.test(how)) ||
+      /^(?:안|못)$/.test(before.text));
+  if (how && before && denying) how = trimmed(sentence.slice(before.start, at + how.length));
   return {
     who, whom,
     when: has(given.timeText?.split(" · ")[0].trim()) ?? WHEN.exec(sentence)?.[0].trim() ?? null,

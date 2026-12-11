@@ -8,7 +8,7 @@
  * relationship word before it (친구 루아가), a family word after it (채율이 엄마), an act that takes two people
  * (수안이랑 다퉜어요). The less the word itself says, the more the sentence has to.
  */
-import { decompose, hasFinal, isHangul } from "./hangul";
+import { decompose, hasFinal, isHangul, stemSyllables } from "./hangul";
 import { FIRST_PERSON, PRONOUNS, ROLE_NOUNS, SURNAMES, conceptCounts, matchVerb, verbConcepts, type Concept } from "./lexicon";
 import { shapeFeatures } from "./name-shape";
 import { looksVerbal, type Eojeol } from "./text";
@@ -42,6 +42,20 @@ export const isDictionaryWord = (word: string) =>
  * into a surname and a given name: 소리치(다), 가르치(다).
  */
 export const isPredicateStem = (word: string) => (word.length === 3 ? LONG_STEMS.has(word) : paired(LISTS.stems, word));
+/** The stem of a verb or an adjective of one to three syllables: 갚(다), 많(다), 나오(다), 소리치(다). */
+export const isVerbStem = (word: string) => (word.length === 1 ? LISTS.stem.includes(word) : isPredicateStem(word));
+/**
+ * 갚았어요, 지켰어요, 보냈어요, 해서: a conjugated form of a verb or an adjective of the lists whose stem is at least
+ * `syllables` long. An open one-syllable stem needs an ending that only a verb takes (가서, 갔어요, not 가요).
+ */
+export function conjugatesStem(word: string, syllables = 1) {
+  for (let length = Math.min(3, word.length); length >= syllables; length--)
+    for (const last of stemSyllables(word[length - 1])) {
+      const stem = word.slice(0, length - 1) + last;
+      if (isVerbStem(stem) && matchVerb(word, stem)) return true;
+    }
+  return false;
+}
 
 /** How much a two-syllable word looks like a given name, from 0 to 1. */
 export function nameShape(word: string) {

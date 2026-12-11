@@ -106,6 +106,22 @@ export function matchStem(surface: string, stem: string) {
   return FUSED_FINALS.includes(got.final) ? stem.length : 0;
 }
 
+/**
+ * The stem syllables a conjugated syllable can stand for, undoing what matchStem accepts: 켰 → 키, 줘 → 주, 했 → 하,
+ * 냈 → 내, 갔 → 가, 갚 → 갚. A candidate is only a guess, to be checked against a list of stems.
+ */
+export function stemSyllables(syllable: string) {
+  const jamo = decompose(syllable);
+  if (!jamo) return [];
+  const vowels = new Set([jamo.vowel]);
+  for (const [vowel, surfaces] of Object.entries(CONTRACTED)) if (surfaces.includes(jamo.vowel)) vowels.add(vowel);
+  const finals = new Set([jamo.final]);
+  if (FUSED_FINALS.includes(jamo.final)) finals.add("");
+  const stems: string[] = [];
+  for (const vowel of vowels) for (const final of finals) stems.push(compose(jamo.initial, vowel, final));
+  return stems.filter(Boolean);
+}
+
 /** True when a syllable carries the past/future marker final ㅆ (했, 었, 겠, 갔 …). */
 export function hasTenseFinal(char: string) {
   return decompose(char)?.final === "ㅆ";

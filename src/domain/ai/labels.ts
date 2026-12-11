@@ -9,8 +9,8 @@
 import { isKnownNoun } from "./lexicon";
 
 const TRAILING = /[\s.!?…"'”’」』]+$/;
-/** One verb, with the word that denies it when there is one: 보냈어요, 안 갚았어요, 갚지 않았어요. */
-const BARE_VERB = /^(?:(?:안|못)\s+\S+|\S+지\s+(?:않|못)\S*|\S+)$/;
+/** One verb, with the word that denies it when there is one: 보냈어요, 안 갚았어요, 갚지 않았어요, 갚지는 않았어요. */
+const BARE_VERB = /^(?:(?:안|못)\s+\S+|\S+(?<!까)지\s+(?:않|못)\S*|\S+(?<!까)(?:지[는도]|진)\s+(?:않|못(?:했|하|해|합|한|할|함))\S*|\S+)$/;
 
 /** The wording of a relation's act: a piece of its sentence, unchanged. */
 export function relationLabel(relation: {
@@ -21,7 +21,9 @@ export function relationLabel(relation: {
   amount?: string | null;
 }): string {
   const action = relation.action.replace(TRAILING, "").trim();
-  const at = relation.quote.indexOf(action);
+  // The action runs to the end of its sentence, so it stands at its last occurrence: in "문자를 보냈어요 그 뒤에
+  // 박지훈이 저한테 사진을 보냈어요" it is the second 보냈어요, sent with 사진을.
+  const at = relation.quote.lastIndexOf(action);
   if (at <= 0 || !BARE_VERB.test(action)) return action;
   const words = [...relation.quote.slice(0, at).matchAll(/\S+/g)];
   const object = words.at(-1);
