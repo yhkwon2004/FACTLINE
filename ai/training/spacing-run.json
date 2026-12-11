@@ -1,0 +1,346 @@
+{
+ "model": "spacing",
+ "description": "Logistic regression over the characters around each place between two Hangul syllables, the ordinary words of words.json around it and how the text is spaced, trained with FTRL-Proximal on correctly spaced text with spaces taken out. No pretrained weights.",
+ "data": {
+  "ai/data/chat-supervision.json": "69849b94c43a44de32495cc1773fd9153fa0a1fd524c0078cd03e60a1b3de5b1",
+  "ai/data/civil-law.txt": "e38430c04c0d996abd6031a1088d78ebd5a8e5624f424fa4e6d5c102f8163ac3",
+  "ai/data/communications-law.txt": "0a5753f45424b35912f981318061c7c9b8cba9492a31464bad64ef1f02dc2f7b",
+  "ai/data/criminal-law.txt": "24af1b4317cc1c90f2689604acb51e917b6c32e32de8ce061759fb6ea424827a",
+  "ai/data/interview-intents.json": "48d833494e639bb6cd2c1f2b239b627748e179c08a52e146825641d0af0f6264",
+  "ai/data/labor-law.txt": "ccd10c74c4c67a5d2ad9444aadb31fd910ebd101f454998ebeb495d14fe4e219",
+  "ai/data/message-supervision.json": "01cc17bf05d13992acc12de15f64807f8677fa6474d5ae863d44156b254e32cb",
+  "ai/data/names.json": "1f0837dd72c2dff7dea5dd9ccf1388a4e280981c274efbd7a75a8815d44c9e5d",
+  "ai/data/network-law.txt": "bb6bbf77afd83336bd90b987e76d318106cc7d546aba8dfb5f0a56837f9b948e",
+  "ai/data/precedent-144855.txt": "adad53ee6b4f6dab8a2c6d8f7f21d1129903de186d1d235f325963c0ed5ec582",
+  "ai/data/precedent-158543.txt": "0082d04d8b38a43decd7968b853f337a8cdb2835b9cc27adf72bb040041cc351",
+  "ai/data/precedent-213305.txt": "11a5e34bb308902bcf3f007579d286976d2e7fc690eec240a2bdc8678f14fa3c",
+  "ai/data/precedent-214439.txt": "15d324e6ed238598aa4e43b92305a5cc62851fc923fe27c743cc68dae635745f",
+  "ai/data/precedent-226627.txt": "91a8b0ad0b9bfd1d2f064361e02650f8f880dbd1237b64eab21205e568683258",
+  "ai/data/precedent-609519.txt": "6beef487d1379c4cace41fd210b8a89e29510f4230c758ba1fa460160e60dfdc",
+  "ai/data/precedent-614371.txt": "b55196e2cf479f87045da3a3435720fedd7ada6a5694dde95af772357c59e988",
+  "ai/data/privacy-law.txt": "cf9d44753cd389378bca37ef8e1b9f4b47fe1d0e67f8fbb34a159a2f6f5c18c0",
+  "ai/data/relation-supervision.json": "20ff4baf143073b727b75fd57aafed0c941b47ba4bf21b81814028e2a02e70b5",
+  "ai/data/reply-acts.json": "0fc9460d6346cc0308acd7ab95605d3c7371943ec591f920dd11691bfcd35bba",
+  "ai/data/retirement-law.txt": "472ddb573e170d59908c7c881466a581ede42d023f0e4c8a8c0cca4c041a32fb",
+  "ai/data/school-decree.txt": "eb555e968af65a484ea703ce65e2b982ccb6bb0c44c0c406880357549b51fd4f",
+  "ai/data/school-law.txt": "7170adf94e275d591bed1fd09bd8bb5f7622f6abaf2e519c27857403b8e75605",
+  "ai/data/sexual-violence-law.txt": "7ad36189a201a18fb7ce514034ce2e45cd4d368039a63b0ace26d323f927542b",
+  "ai/data/stalking-law.txt": "ad2e630593a25c03024891893d4c6b1f3cc18029123335ec7abe120eafbdfe00",
+  "ai/data/supervision.json": "6926cdb5f94a68d2853431d304ba156803ad97684c23b9d2afbcbccf36ffb599",
+  "ai/data/understanding-supervision.json": "c23a7fc20c7b66145f272f3235379f4329c9c550400c2cfd0103b21c309fbfa5",
+  "ai/llm/dialogue.ts": "13c2f2711d87e0b4a724198661454f95199956ad89aaaf1821ae8997908c9325",
+  "public/demo/scenario.json": "bd40653a6a7324b6a23f4049f23f0aa925f2974bf32d919af3641e840a19473c",
+  "src/domain/ai/llm/knowledge.ts": "5d87568f4104de7e5e4a128ffd1f22fc961ff802c00c50dacd7bc5774e0412d6"
+ },
+ "sources": {
+  "written": {
+   "weight": 3,
+   "sentences": 3064,
+   "heldOut": 309,
+   "places": 132665,
+   "starts": 18685
+  },
+  "conversation": {
+   "weight": 1,
+   "sentences": 2293,
+   "heldOut": 204,
+   "places": 69261,
+   "starts": 10305
+  },
+  "knowledge": {
+   "weight": 1,
+   "sentences": 1977,
+   "heldOut": 193,
+   "places": 77229,
+   "starts": 12213
+  },
+  "names": {
+   "weight": 1,
+   "sentences": 5011,
+   "heldOut": 493,
+   "places": 167304,
+   "starts": 21692
+  },
+  "official": {
+   "weight": 0.3,
+   "sentences": 6966,
+   "heldOut": 706,
+   "places": 1304230,
+   "starts": 189198
+  }
+ },
+ "examples": {
+  "places": 1750689,
+  "features": 1088990,
+  "keptSpaces": [
+   0,
+   0.5,
+   0.8,
+   1
+  ]
+ },
+ "training": {
+  "method": "FTRL-Proximal",
+  "epochs": 3,
+  "alpha": 0.1,
+  "beta": 1,
+  "l1": 20,
+  "l2": 1
+ },
+ "weights": {
+  "kept": 11702
+ },
+ "split": {
+  "chosen": 1,
+  "rule": "lowest log-odds at which at most 0.1% of correctly written words of the casual held-out text are cut",
+  "sweep": [
+   {
+    "split": 0,
+    "heldOutCut": 0.00229,
+    "heldOutGlued": {
+     "precision": 0.9762,
+     "recall": 0.9402,
+     "f1": 0.9579,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 0.9732,
+     "recall": 0.8987,
+     "f1": 0.9345,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 0.5,
+    "heldOutCut": 0.00115,
+    "heldOutGlued": {
+     "precision": 0.9843,
+     "recall": 0.9188,
+     "f1": 0.9504,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 0.9826,
+     "recall": 0.8697,
+     "f1": 0.9227,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 1,
+    "heldOutCut": 0.00046,
+    "heldOutGlued": {
+     "precision": 0.9902,
+     "recall": 0.8904,
+     "f1": 0.9376,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 0.9941,
+     "recall": 0.8351,
+     "f1": 0.9077,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 1.5,
+    "heldOutCut": 0.00046,
+    "heldOutGlued": {
+     "precision": 0.9932,
+     "recall": 0.8523,
+     "f1": 0.9174,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 0.9954,
+     "recall": 0.8023,
+     "f1": 0.8885,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 2,
+    "heldOutCut": 0,
+    "heldOutGlued": {
+     "precision": 0.997,
+     "recall": 0.8178,
+     "f1": 0.8985,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 0.9976,
+     "recall": 0.7616,
+     "f1": 0.8637,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 2.5,
+    "heldOutCut": 0,
+    "heldOutGlued": {
+     "precision": 0.9984,
+     "recall": 0.7753,
+     "f1": 0.8729,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 1,
+     "recall": 0.7214,
+     "f1": 0.8382,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 3,
+    "heldOutCut": 0,
+    "heldOutGlued": {
+     "precision": 0.9992,
+     "recall": 0.7265,
+     "f1": 0.8413,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 1,
+     "recall": 0.6646,
+     "f1": 0.7985,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 3.5,
+    "heldOutCut": 0,
+    "heldOutGlued": {
+     "precision": 0.9995,
+     "recall": 0.6777,
+     "f1": 0.8077,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 1,
+     "recall": 0.5979,
+     "f1": 0.7484,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 4,
+    "heldOutCut": 0,
+    "heldOutGlued": {
+     "precision": 1,
+     "recall": 0.6236,
+     "f1": 0.7682,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 1,
+     "recall": 0.5114,
+     "f1": 0.6767,
+     "loss": 0.0489
+    }
+   },
+   {
+    "split": 5,
+    "heldOutCut": 0,
+    "heldOutGlued": {
+     "precision": 1,
+     "recall": 0.3999,
+     "f1": 0.5713,
+     "loss": 0.0611
+    },
+    "heldOutHalf": {
+     "precision": 1,
+     "recall": 0.302,
+     "f1": 0.4639,
+     "loss": 0.0489
+    }
+   }
+  ]
+ },
+ "heldOut": {
+  "written": {
+   "sentences": 309,
+   "correctlyWrittenWordsCut": 0.00061,
+   "noSpaces": {
+    "precision": 0.9875,
+    "recall": 0.8431,
+    "f1": 0.9096,
+    "loss": 0.0827
+   },
+   "halfTheSpaces": {
+    "precision": 0.9882,
+    "recall": 0.7823,
+    "f1": 0.8733,
+    "loss": 0.0663
+   }
+  },
+  "conversation": {
+   "sentences": 204,
+   "correctlyWrittenWordsCut": 0,
+   "noSpaces": {
+    "precision": 0.9872,
+    "recall": 0.8309,
+    "f1": 0.9023,
+    "loss": 0.0958
+   },
+   "halfTheSpaces": {
+    "precision": 0.9895,
+    "recall": 0.7159,
+    "f1": 0.8308,
+    "loss": 0.0817
+   }
+  },
+  "knowledge": {
+   "sentences": 193,
+   "correctlyWrittenWordsCut": 0.00305,
+   "noSpaces": {
+    "precision": 0.9835,
+    "recall": 0.841,
+    "f1": 0.9067,
+    "loss": 0.1113
+   },
+   "halfTheSpaces": {
+    "precision": 0.9825,
+    "recall": 0.7609,
+    "f1": 0.8576,
+    "loss": 0.084
+   }
+  },
+  "names": {
+   "sentences": 493,
+   "correctlyWrittenWordsCut": 0.00052,
+   "noSpaces": {
+    "precision": 0.9934,
+    "recall": 0.9581,
+    "f1": 0.9754,
+    "loss": 0.03
+   },
+   "halfTheSpaces": {
+    "precision": 0.9937,
+    "recall": 0.9172,
+    "f1": 0.9539,
+    "loss": 0.0242
+   }
+  },
+  "official": {
+   "sentences": 706,
+   "correctlyWrittenWordsCut": 0.00137,
+   "noSpaces": {
+    "precision": 0.99,
+    "recall": 0.8788,
+    "f1": 0.9311,
+    "loss": 0.0864
+   },
+   "halfTheSpaces": {
+    "precision": 0.9893,
+    "recall": 0.8383,
+    "f1": 0.9075,
+    "loss": 0.0661
+   }
+  }
+ },
+ "output": {
+  "file": "src/domain/ai/models/spacing.json",
+  "bytes": 209045,
+  "sha256": "602afb12c1890a549d34057a19ab091bcdd4c7f73bdd6baf9a56203861f792fb"
+ }
+}

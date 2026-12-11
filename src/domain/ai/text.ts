@@ -6,6 +6,7 @@
  */
 import { isSavedChatLine } from "./chat";
 import { decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
+import { spacingContext, wordStarts } from "./spacing";
 
 export type Span = { start: number; end: number };
 export type Sentence = Span & { text: string };
@@ -139,6 +140,13 @@ const RULES: JosaRule[] = [
 const LEADING = /^[\s"'“”‘’([{<「『·\-–—]+/;
 const TRAILING = /[\s"'“”‘’)\]}>」』.,!?…:;~·]+$/;
 
+/** A word as written between spaces, without the quotes, brackets and marks around it; `lead` is what was cut before. */
+export function bareWord(raw: string): { text: string; lead: number } {
+  const lead = raw.match(LEADING)?.[0].length ?? 0;
+  const trail = raw.slice(lead).match(TRAILING)?.[0].length ?? 0;
+  return { text: raw.slice(lead, raw.length - trail), lead };
+}
+
 /** Adverbs that end like a noun with 이 but are whole words: 같이 is "together", not 같 + 이. */
 const ADVERBS = new Set("같이 다같이 똑같이 많이 없이 굳이 깨끗이 가까이 일일이 틈틈이 곰곰이 번번이 낱낱이 버젓이 반듯이 지긋이 일찍이 새로이 고이 헛되이".split(" "));
 
@@ -166,15 +174,19 @@ export function splitJosa(word: string): { stem: string; josa: string; role: Rol
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
   const word = /\S+/g;
+  const context = spacingContext(sentence);
   for (let match = word.exec(sentence); match; match = word.exec(sentence)) {
-    const raw = match[0];
-    const lead = raw.match(LEADING)?.[0].length ?? 0;
-    const trail = raw.slice(lead).match(TRAILING)?.[0].length ?? 0;
-    const text = raw.slice(lead, raw.length - trail);
-    if (!text) continue;
-    const start = offset + match.index + lead;
-    const { stem, josa, role } = splitJosa(text);
-    out.push({ start, end: start + text.length, text, stem, josa, role });
+    const { text: bare, lead } = bareWord(match[0]);
+    if (!bare) continue;
+    const at = offset + match.index + lead;
+    // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
+    const starts = [0, ...wordStarts(bare, context), bare.length];
+    for (let k = 0; k + 1 < starts.length; k++) {
+      const text = bare.slice(starts[k], starts[k + 1]);
+      const start = at + starts[k];
+      const { stem, josa, role } = splitJosa(text);
+      out.push({ start, end: start + text.length, text, stem, josa, role });
+    }
   }
   return out;
 }
