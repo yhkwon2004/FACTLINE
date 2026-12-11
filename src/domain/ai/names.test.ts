@@ -67,6 +67,37 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("하나 님이 보고 계세요."), []);
     assert.deepEqual(people("수박 씨가 목에 걸렸어요."), []);
   });
+  it("reads every name that 도 or 만 makes a subject, and the one the verb is done to", () => {
+    assert.deepEqual(people("민수도 지훈이도 저를 때렸어요."), ["민수/subject", "지훈/subject"]);
+    assert.deepEqual(people("지훈이도 민수가 불렀어요."), ["지훈/object", "민수/subject"]);
+  });
+  it("reads the friend of a named person and the person whose friend it is, and a household after 네", () => {
+    assert.deepEqual(people("지훈이 친구 민수가 저를 때렸어요."), ["지훈/genitive", "민수/subject"]);
+    assert.deepEqual(people("채율이네 엄마가 왔어요."), ["채율이네 엄마/subject"]);
+    assert.deepEqual(named("채율이네 엄마가 왔어요."), ["채율"]);
+    assert.deepEqual(people("민수네 엄마가 전화했어요."), ["민수네 엄마/subject"]);
+  });
+  it("reads a name written in another language from what only a person takes or does", () => {
+    assert.deepEqual(people("테드한테 물어봤어요."), ["테드/dative"]);
+    assert.deepEqual(people("친구 테드가 도와줬어요."), ["테드/subject"]);
+    const [pushed] = findMentions("존스가 저를 밀쳤어요.");
+    assert.deepEqual([pushed.text, pushed.tentative], ["존스", true]);
+    // A word borrowed for a thing is no one: 페트, 보드, 락스.
+    assert.deepEqual(people("민수가 페트를 던졌어요."), ["민수/subject"]);
+    for (const text of ["보드를 들고 왔어요.", "락스를 뿌렸어요."]) assert.deepEqual(people(text), [], text);
+  });
+  it("reads initials where the sentence makes them someone, but not a company or a word", () => {
+    assert.deepEqual(people("JH가 저를 밀쳤어요."), ["JH/subject"]);
+    for (const text of ["LG가 신제품을 냈어요.", "IS가 문제를 냈어요."]) assert.deepEqual(people(text), [], text);
+  });
+  it("reads a full name that is also a word, and one with 씨, a post or 마저", () => {
+    assert.deepEqual(people("홍길동이 저를 불렀어요."), ["홍길동/subject"]);
+    assert.deepEqual(people("배수진 대리가 저를 불렀어요."), ["배수진 대리/subject"]);
+    assert.deepEqual(people("김하나 씨가 저를 불렀어요."), ["김하나/subject"]);
+    assert.deepEqual(people("김연주 씨가 저를 불렀어요."), ["김연주/subject"]);
+    assert.deepEqual(people("김민수마저 저를 외면했어요."), ["김민수/subject"]);
+    assert.deepEqual(named('"민수야, 그만해"라고 했어요.'), ["민수"]);
+  });
   it("reads a full name whose given name people are listed with, whatever its syllables", () => {
     for (const name of ["김태이", "박로하", "박한울", "김가온"]) assert.equal(looksLikeName(name), true, name);
     assert.deepEqual(people("김태이가 저를 밀쳤어요."), ["김태이/subject"]);
@@ -79,7 +110,8 @@ describe("words that stay words", () => {
     for (const text of [
       "제보가 들어왔다고 했어요.", "하늘이 흐려서 우산을 챙겼어요.", "지수가 떨어졌다고 뉴스에 나왔어요.", "수영을 배우다가 그만뒀어요.",
       "직원 지원을 받았어요.", "이웃 사랑이 넘쳐요.", "삼성이 전화를 계속 해요.", "알람이 계속 울렸어요.", "링거를 맞고 집에 왔어요.",
-      "연구진이 발표했어요.", "예비비가 부족했어요.", "유리도 같이 있었어요.",
+      "연구진이 발표했어요.", "예비비가 부족했어요.", "유리도 같이 있었어요.", "유리가 깨졌어요.", "수정이 필요해요.",
+      "소리치는 사람이 있었어요.", "가르치는 선생님이 화를 냈어요.", "상대는 원청이었어요.", "제가 먼저 사과했어요.",
     ]) assert.deepEqual(people(text), [], text);
   });
   it("does not read what is left of a verb, a count or an ending", () => {
@@ -138,6 +170,13 @@ describe("names carried through a text", () => {
     assert.deepEqual(relation.mentions, [{ text: "노아", kind: "person", ambiguous: false, tentative: true }]);
     assert.deepEqual([...namesInText(["노아는 못 봤다고 했어요."])], []);
     assert.deepEqual([...namesInText(["제보가 들어왔다고 했어요.", "제보는 익명이었어요."])], []);
+  });
+  it("reads a long text in time that grows with its length", () => {
+    const text = Array.from({ length: 2000 }, (_, i) => (i % 2 ? "채율이가 저를 밀쳤어요." : "그날 민수도 지훈이도 웃기만 했어요.")).join(" ");
+    const started = performance.now();
+    assert.deepEqual(suggestNames(text), ["민수", "지훈", "채율"]);
+    // Linear reading takes well under a second here; a reading that went back over the text for each name took minutes.
+    assert.ok(performance.now() - started < 8000);
   });
   it("offers the given name for masking next to the full name", () => {
     assert.deepEqual(suggestNames("김도하가 저를 밀쳤어요.\n도하는 사과도 안 했어요."), ["김도하", "도하"]);
