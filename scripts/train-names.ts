@@ -277,8 +277,25 @@ for (const [source, names] of Object.entries(sources)) {
   }
   counts[source] = { listed: names.length, added };
 }
+/**
+ * 율하, 서온, 도담, 별찬: an entry nobody counted, begun by a syllable that begins two or more of the names written
+ * for this model and ended by one that ends two or more. Such an entry is as likely a name (or a place named like one)
+ * as a word, so the model learns from neither side of it; it stays a word to the engine (words.json).
+ */
+const modernFirsts = new Map<string, number>(), modernSeconds = new Map<string, number>();
+for (const name of extra.given) {
+  modernFirsts.set(name[0], (modernFirsts.get(name[0]) ?? 0) + 1);
+  modernSeconds.set(name[1], (modernSeconds.get(name[1]) ?? 0) + 1);
+}
+const shapedLikeAName = (word: string) =>
+  uncounted.has(word) && !common.has(word) && !stems.has(word) && (modernFirsts.get(word[0]) ?? 0) >= 2 && (modernSeconds.get(word[1]) ?? 0) >= 2;
 const negatives = new Set<string>();
-for (const word of [...common, ...uncounted, ...stems]) if (word.length === 2 && !positives.has(word) && !held.has(word)) negatives.add(word);
+let leftOut = 0;
+for (const word of [...common, ...uncounted, ...stems]) {
+  if (word.length !== 2 || positives.has(word) || held.has(word) || negatives.has(word)) continue;
+  if (shapedLikeAName(word)) { leftOut++; continue; }
+  negatives.add(word);
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // 4. Logistic regression
@@ -287,9 +304,10 @@ type Example = { word: string; features: number[]; label: 0 | 1; weight: number 
 /**
  * The names written for this model are the given names now in use; the other lists lean to older names (members of
  * the National Assembly) and stage names. Each weighs this many times another name, so the shape of a name of now
- * (서후, 하람) is not drowned out.
+ * (서후, 하람, 솔아) is not drowned out. Ten against three: half of the second batch of written names, held out, scored
+ * above one half 85% of the time instead of 78%, and ordinary words 8.7% of the time instead of 10.1% (five-fold).
  */
-const MODERN_WEIGHT = 3;
+const MODERN_WEIGHT = 10;
 const modern = new Set(extra.given);
 const featureIndex = new Map<string, number>();
 const featureNames: string[] = [];
@@ -390,12 +408,17 @@ featureNames.forEach((name, id) => { const value = Math.round(model.weights[id] 
 const shipped = { bias: Math.round(model.bias * 1000) / 1000, weights };
 const shapeBody = JSON.stringify(shipped);
 writeFileSync(path.join(models, "name-shape.json"), shapeBody);
-/** The score the engine will compute, from the rounded weights. */
-const shape = (word: string) => {
-  let z = shipped.bias;
-  for (const name of shapeFeatures(word)) z += shipped.weights[name] ?? 0;
-  return sigmoid(z);
-};
+/**
+ * Whether a name the list of people has once is a name, and whether the last two syllables of a three-syllable word
+ * could be one, are asked of the same model with the names of now weighing three times another name, as when these
+ * lists were first drawn. Ten times would leave out older and foreign names the list has (카야, 존슨); the same
+ * weight for every name lets in pieces of the foreign words people write (텔레, 머니). The engine still scores words
+ * with the model above.
+ */
+const LIST_WEIGHT = 3;
+const listModel = train(examples.map((row) => ({ ...row, weight: row.weight > 1 ? LIST_WEIGHT : 1 })), best.l2, EPOCHS);
+const listShape = (word: string) =>
+  scoreWith(listModel, shapeFeatures(word).filter(kept).map((name) => index(name, false)).filter((id): id is number => id !== undefined));
 
 /** Two-syllable words by their first syllable: { 가: "게격결…" }. */
 const byFirst = (words: Iterable<string>) => {
@@ -416,7 +439,7 @@ const handWord = (word: string) =>
  */
 const foreign = (name: string) => Array.from(name).some((syllable) => { const parts = decompose(syllable); return !!parts && parts.vowel === "ㅡ" && !parts.final && parts.initial !== "ㅇ"; });
 const borne = [...new Set([...bearers.keys(), ...people])].filter((name) => name.length === 2 && !common.has(name) && !stems.has(name) && !handWord(name) && !foreign(name))
-  .filter((name) => borneBy(name) >= 2 || shape(name) >= NAME_LIKE).sort();
+  .filter((name) => borneBy(name) >= 2 || listShape(name) >= NAME_LIKE).sort();
 const known = borne.filter((name) => !uncounted.has(name));
 const widely = borne.filter((name) => uncounted.has(name) && borneBy(name) >= WIDELY_BORNE);
 const shared = borne.filter((name) => uncounted.has(name) && borneBy(name) < WIDELY_BORNE);
@@ -438,7 +461,7 @@ const withI = [...uncounted, ...stems].filter((word) => word.length === 3 && wor
 // 예비비, 추모비, 전자석: a noun of three syllables is not a full name, counted or not, unless the list of people
 // has it as well (강우진). Kept are those whose last two syllables the engine could take for a given name.
 const nameable = (given: string) =>
-  positives.has(given) || bearers.has(given) || people.has(given) || shape(given) >= NAME_LIKE || Array.from(given).every((c) => NAME_SYLLABLES.has(c));
+  positives.has(given) || bearers.has(given) || people.has(given) || listShape(given) >= NAME_LIKE || Array.from(given).every((c) => NAME_SYLLABLES.has(c));
 const cuttable = [...longNouns].filter((word) => SURNAMES.has(word[0]) && !fullNames.has(word) && !common.has(word) && nameable(word.slice(1)));
 const three = [...new Set([...longer.filter((word) => word.length === 3), ...withI, ...cuttable])].sort();
 const four = longer.filter((word) => word.length === 4 && (COMPOUND_SURNAMES.has(word.slice(0, 2)) || /[라란래이]$/.test(word))).sort();
@@ -472,11 +495,12 @@ const report = {
   heldOutNames: held.size,
   names: { total: positives.size, sources: counts },
   words: {
-    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted), adverbs: adverbs.length,
+    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted), uncountedShapedLikeANameLeftOut: leftOut, adverbs: adverbs.length,
     writtenInTweets: { list: "freq/entity-freq.txt.gz (open-korean-text)", confirmedAt: SEEN, confirmed: confirmed.filter((word) => word.length === 2).length, confirmedOfThreeSyllables: confirmed.filter((word) => word.length === 3).length, addedAt: OFTEN, added: written.length },
   },
   features: featureNames.length,
   optimizer: { method: "full-batch AdaGrad, balanced classes", epochs: EPOCHS, l2: best.l2, modernNameWeight: MODERN_WEIGHT, minSyllableFeature: MIN_SYLLABLE_FEATURE },
+  listsDecidedBy: { modernNameWeight: LIST_WEIGHT, decides: "names the list of people has once, and three-syllable words that could be cut into a name" },
   crossValidation: { folds: 5, by: "word", compared, selected: best },
   givenNames: {
     nameLikeAbove: NAME_LIKE, widelyBorneFrom: WIDELY_BORNE, known: known.length, widely: widely.length, shared: shared.length, wordlike: wordlike.length,

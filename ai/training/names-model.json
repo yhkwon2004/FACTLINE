@@ -15,7 +15,7 @@
  },
  "heldOutNames": 112,
  "names": {
-  "total": 14637,
+  "total": 14773,
   "sources": {
    "engine name list": {
     "listed": 496,
@@ -34,8 +34,8 @@
     "added": 152
    },
    "names written for this model": {
-    "listed": 850,
-    "added": 424
+    "listed": 986,
+    "added": 560
    },
    "given names borne with two or more surnames in the list of people (mecab-ko-dic)": {
     "listed": 14441,
@@ -44,26 +44,31 @@
   }
  },
  "words": {
-  "total": 76080,
-  "ordinary": 29516,
-  "uncounted": 54172,
+  "total": 75338,
+  "ordinary": 29526,
+  "uncounted": 54171,
+  "uncountedShapedLikeANameLeftOut": 710,
   "adverbs": 1174,
   "writtenInTweets": {
    "list": "freq/entity-freq.txt.gz (open-korean-text)",
    "confirmedAt": 0.1,
    "confirmed": 1054,
-   "confirmedOfThreeSyllables": 981,
+   "confirmedOfThreeSyllables": 980,
    "addedAt": 0.2,
-   "added": 1269
+   "added": 1266
   }
  },
- "features": 11401,
+ "features": 11387,
  "optimizer": {
   "method": "full-batch AdaGrad, balanced classes",
   "epochs": 400,
-  "l2": 0.00003,
-  "modernNameWeight": 3,
+  "l2": 0.00001,
+  "modernNameWeight": 10,
   "minSyllableFeature": 10
+ },
+ "listsDecidedBy": {
+  "modernNameWeight": 3,
+  "decides": "names the list of people has once, and three-syllable words that could be cut into a name"
  },
  "crossValidation": {
   "folds": 5,
@@ -73,50 +78,50 @@
     "l2": 0.00001,
     "auc": 0.963,
     "namesAboveWords99": 0.516,
-    "namesAboveWords95": 0.805,
-    "modernNamesAboveWords95": 0.889,
-    "wordsAboveHalf": 0.097
+    "namesAboveWords95": 0.808,
+    "modernNamesAboveWords95": 0.925,
+    "wordsAboveHalf": 0.083
    },
    {
     "l2": 0.00003,
-    "auc": 0.964,
-    "namesAboveWords99": 0.525,
-    "namesAboveWords95": 0.81,
-    "modernNamesAboveWords95": 0.899,
-    "wordsAboveHalf": 0.103
+    "auc": 0.963,
+    "namesAboveWords99": 0.519,
+    "namesAboveWords95": 0.808,
+    "modernNamesAboveWords95": 0.932,
+    "wordsAboveHalf": 0.087
    },
    {
     "l2": 0.0001,
-    "auc": 0.961,
-    "namesAboveWords99": 0.509,
-    "namesAboveWords95": 0.797,
-    "modernNamesAboveWords95": 0.895,
-    "wordsAboveHalf": 0.114
+    "auc": 0.959,
+    "namesAboveWords99": 0.492,
+    "namesAboveWords95": 0.788,
+    "modernNamesAboveWords95": 0.94,
+    "wordsAboveHalf": 0.095
    },
    {
     "l2": 0.0003,
-    "auc": 0.953,
-    "namesAboveWords99": 0.464,
-    "namesAboveWords95": 0.759,
-    "modernNamesAboveWords95": 0.886,
-    "wordsAboveHalf": 0.131
+    "auc": 0.949,
+    "namesAboveWords99": 0.435,
+    "namesAboveWords95": 0.733,
+    "modernNamesAboveWords95": 0.938,
+    "wordsAboveHalf": 0.109
    },
    {
     "l2": 0.001,
-    "auc": 0.934,
-    "namesAboveWords99": 0.379,
-    "namesAboveWords95": 0.669,
-    "modernNamesAboveWords95": 0.865,
-    "wordsAboveHalf": 0.159
+    "auc": 0.925,
+    "namesAboveWords99": 0.343,
+    "namesAboveWords95": 0.627,
+    "modernNamesAboveWords95": 0.928,
+    "wordsAboveHalf": 0.133
    }
   ],
   "selected": {
-   "l2": 0.00003,
-   "auc": 0.964,
-   "namesAboveWords99": 0.525,
-   "namesAboveWords95": 0.81,
-   "modernNamesAboveWords95": 0.899,
-   "wordsAboveHalf": 0.103
+   "l2": 0.00001,
+   "auc": 0.963,
+   "namesAboveWords99": 0.516,
+   "namesAboveWords95": 0.808,
+   "modernNamesAboveWords95": 0.925,
+   "wordsAboveHalf": 0.083
   }
  },
  "givenNames": {
@@ -124,33 +129,33 @@
   "widelyBorneFrom": 20,
   "known": 8510,
   "widely": 427,
-  "shared": 6776,
+  "shared": 6751,
   "wordlike": 241,
   "heldOutAmongKnown": 23,
   "heldOutAmongWidely": 2,
-  "heldOutAmongShared": 30,
+  "heldOutAmongShared": 32,
   "heldOutAmongWordlike": 0
  },
  "files": {
   "name-shape.json": {
-   "bytes": 180425,
-   "sha256": "ec1e938424daf728fca8e8af01b9356b79e339887f72a995e8dd7cd8f289dd53",
-   "weights": 10937
+   "bytes": 179521,
+   "sha256": "b3a7d26405425b2a2de609f4e88472479d1f873fdff72250571b30793417bd4e",
+   "weights": 10883
   },
   "words.json": {
-   "bytes": 306410,
-   "sha256": "33e8b0cb82f277a0d312d1c5b018fac009f87a27c780a7f429de27a810e811e4",
-   "two": 29516,
-   "three": 19076,
-   "threeUncountedNouns": 12830,
-   "four": 259,
+   "bytes": 305858,
+   "sha256": "8f5084ee6de745aaf70b1227760810347b4fce79cab3ae07b4b2dee684b9da4f",
+   "two": 29526,
+   "three": 19017,
+   "threeUncountedNouns": 12769,
+   "four": 260,
    "stems": 2966,
    "stem": 510,
-   "longStems": 532
+   "longStems": 524
   },
   "given-names.json": {
-   "bytes": 55716,
-   "sha256": "884a9a4395aeef40a00619cd50c721aa5af7f5313a0959575df8e185bfd6e345"
+   "bytes": 55578,
+   "sha256": "9f3c9c669ccaca42e99cc167a3b98d1fa834b05613191257b0c02e16adf1c87d"
   }
  }
 }

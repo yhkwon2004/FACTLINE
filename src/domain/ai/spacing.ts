@@ -278,12 +278,16 @@ const fullNameAt = (chars: readonly string[], at: number) => SURNAMES.has(chars[
 const leadThenName = (chars: readonly string[], from: number, at: number) =>
   leadsName(chars, from, at) && (givenNameAt(chars, at) || (fullNameAt(chars, at) && !particleOfWord(chars[at - 1], chars[at])));
 
-/** The places of `chars` where a word starts, from the log-odds of each place; shared by training and the engine. */
 /**
- * 인스타그램, 에브리타임: names of five syllables or more where evidence is kept or posted, which people write whole
- * and the word lists (two to four syllables) cannot hold.
+ * 인스타그램, 카카오톡, 디스코드, 제페토: names of the apps and sites where evidence is kept, posted or traded, which
+ * people write whole and the word lists (dictionary words) do not hold. Cut, a piece of one reads as a name
+ * (카카오톡으로협박했어 → 카카, 텔레그램방에서 → 텔레).
  */
-const LONG_WORDS = "인스타그램 에브리타임 카카오페이 카카오뱅크 카카오스토리 카카오택시 오픈채팅방 단체채팅방 단체카톡방".split(" ").map((word) => Array.from(word));
+const LONG_WORDS = (
+  "인스타그램 에브리타임 카카오페이 카카오뱅크 카카오스토리 카카오택시 오픈채팅방 단체채팅방 단체카톡방 " +
+  "카카오톡 페이스북 텔레그램 디스코드 네이버밴드 당근마켓 번개장터 중고나라 로블록스 마인크래프트 메이플스토리 메이플 제페토"
+).split(" ").map((word) => Array.from(word));
+const SHORTEST_LONG_WORD = Math.min(...LONG_WORDS.map((word) => word.length));
 /** The places inside one of the long words in `chars`, where no word starts. */
 function insideLongWords(chars: readonly string[]): Set<number> {
   const inside = new Set<number>();
@@ -301,12 +305,13 @@ const afterNounOnly = (chars: readonly string[], at: number) =>
   at >= 2 && /[가-힣]/.test(chars[at - 1]) &&
   (/^(?:때문|덕분)$/.test(chars[at] + (chars[at + 1] ?? "")) || (at === chars.length - 2 && chars[at] === "땜" && chars[at + 1] === "에"));
 
+/** The places of `chars` where a word starts, from the log-odds of each place; shared by training and the engine. */
 export function startsOf(chars: readonly string[], score: (at: number) => number, split: number): number[] {
   const starts: number[] = [];
   if (chars.length < 3) return starts;
   const scores = chars.map((_, at) => (boundaryPlace(chars, at) ? score(at) : -Infinity));
   const reaches = (at: number) => scores[at] >= split;
-  const inside = chars.length >= 5 ? insideLongWords(chars) : new Set<number>();
+  const inside = chars.length >= SHORTEST_LONG_WORD ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
     if (inside.has(at) || insideLastOfTwo(chars, at)) continue;
     if (afterNounOnly(chars, at)) {

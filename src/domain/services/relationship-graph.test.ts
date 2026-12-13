@@ -94,9 +94,9 @@ assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
   assert.notDeepEqual(tentative(relationshipGraph(alone,[])),[["노아",false]]);
   assert.deepEqual(tentative(relationshipGraph([read("n1","노아가 저를 밀쳤어요."),...alone],[])),[["노아",false]]);
   // A name the user masked is a name in every record of the case.
-  const masked=[read("m1","은결은 그날 제 휴대폰을 가져갔어요.",["은결"])];
+  const masked=[read("m1","기쁨은 그날 제 휴대폰을 가져갔어요.",["기쁨"])];
   assert.deepEqual(labels(relationshipGraph(masked,[])),[]);
-  assert.deepEqual(labels(relationshipGraph(masked,[],casePeople(masked.flatMap(file=>file.analysis.relations),["은결"]))),["은결"]);
+  assert.deepEqual(labels(relationshipGraph(masked,[],casePeople(masked.flatMap(file=>file.analysis.relations),["기쁨"]))),["기쁨"]);
   console.log("PASS everyday words the engine reads as names are kept, things are not");
 }
 
