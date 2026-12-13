@@ -823,6 +823,11 @@ describe("concept words inside longer words", () => {
       ["가슴을 움켜잡았어요.", "physical"], ["저를 때려버렸어요.", "physical"], ["저를 모함했어요.", "rumor"],
     ]) assert.ok(concepts(text).includes(concept), `${text} → ${concept}`);
   });
+  it("reads taking a thing off with 가다 or 오다 written onto the verb", () => {
+    for (const [text, concept] of [
+      ["제 지갑을 훔쳐갔어요.", "take"], ["로하가 지갑 훔쳐감", "take"], ["돈을 뺏어갔어요.", "take"], ["제 발을 밟아버렸어요.", "physical"],
+    ]) assert.ok(concepts(text).includes(concept), `${text} → ${concept}`);
+  });
 });
 
 describe("unwanted touching", () => {

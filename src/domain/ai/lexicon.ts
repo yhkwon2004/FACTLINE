@@ -157,13 +157,16 @@ const ENDING_HEADS = new Set(
 /** Endings that are unambiguous even on a one-syllable stem without a tense marker. */
 const SAFE_SHORT_TAILS = /^(?:고|며|면|서|지|려|자|기|다(?:가|고|는|며|면)?$|다$)/;
 /**
- * Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까), and the 음 a chat
- * message ends on (뺏음, 갚음, 밟음).
+ * Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까), the 음 a chat
+ * message ends on (뺏음, 갚음, 밟음), and 가다, 오다, 버리다, 놓다 or 두다 written onto its 아/어 (뺏어갔어, 밟아버렸어).
  */
-const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니|을(?:까|지|게|래)|음$)/;
+const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니|을(?:까|지|게|래)|음$|[아어](?=가|갔|감|간|갈|와|왔|옴|온|올|버리|버려|버렸|버림|버린|놓|놨|놔|둬|뒀|두))/;
 
-/** 챙겨줬어요, 감싸줬어요, 때려버렸어요, 숨겨놨어요: 주다, 드리다, 버리다, 놓다 or 두다 written onto the 아/어 of a verb. */
-const AUXILIARY = /^(?:주|줘|줬|준|줄|줌|줍|드리|드려|드렸|드린|드릴|드림|버리|버려|버렸|버린|버릴|버림|놓|놔|놨|둬|뒀|두)/;
+/**
+ * 챙겨줬어요, 감싸줬어요, 때려버렸어요, 숨겨놨어요, 훔쳐갔어요, 뺏어감: 주다, 드리다, 버리다, 놓다, 두다, and 가다 or 오다
+ * of taking a thing off or bringing it, written onto the 아/어 of a verb.
+ */
+const AUXILIARY = /^(?:주|줘|줬|준|줄|줌|줍|드리|드려|드렸|드린|드릴|드림|버리|버려|버렸|버린|버릴|버림|놓|놔|놨|둬|뒀|두|가|갔|감|간|갈|와|왔|옴|온|올)/;
 const auxiliaryAfter = (last: string, rest: string) => {
   const jamo = decompose(last);
   return !!jamo && !jamo.final && "ㅏㅓㅕㅐㅘㅝㅙ".includes(jamo.vowel) && AUXILIARY.test(rest);

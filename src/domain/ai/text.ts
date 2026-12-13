@@ -153,6 +153,8 @@ const BASE_RULES: JosaRule[] = [
   ...rule("에", "locative"),
   // 김민수까지도, 로하조차도, 해솔마저도: 도 or 는 after a particle that already stands in for the case.
   ...rule("까지도 조차도 마저도 부터도 까지는 부터는 까지만", null),
+  // 헤어진 뒤로는, 사람으로는, 김민수로도: 는, 도 or 만 after 로, not a word that ends in 로 (도로는, 과로도).
+  ...rule("로는 으로는 로도 으로도 로만 으로만 로선 으로선 로서는 으로서는", null),
   ...rule("에서 에서는 에서도 에선 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 보단 만큼 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라도 라도 이야말로 야말로 이나마 나마 이라 도 만 뿐 이야 야 요 는커녕 은커녕 커녕", null),
 ];
 
@@ -226,6 +228,8 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;
     const stem = word.slice(0, -candidate.form.length);
+    // 도로는, 경로도, 과로만: the 로 belongs to the word when the dictionary has the word with it.
+    if (/^으?로./.test(candidate.form) && isOrdinaryWord(stem + candidate.form.slice(0, candidate.form.indexOf("로") + 1))) continue;
     const lastChar = stem.slice(-1);
     // Particles attach to words, not to punctuation or the middle of a number.
     if (!/[가-힣A-Za-z0-9)]/.test(lastChar)) continue;

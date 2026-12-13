@@ -94,6 +94,8 @@ const LIGHT_VERB = /^(?:맺|체결|했|하였|한|해|합|하고(?:서)?$|하며
 const CAUSED = /^(?:시키|시켜|시켰|시킴|시킨|시킬)/;
 /** 사과도, 연락조차: the noun a light verb goes with, marked with a particle other than 을/를. */
 const LIGHT_NOUN_PARTICLE = /^(?:도|만|조차|마저)$/;
+/** 서면으로도, 문자로만: a means marked with 도 or 만, which says how the act was not done, not what it was. */
+const MEANS_PARTICLE = /^으?로(?:도|만|조차|마저)$/;
 /**
  * 한, 두세, 열두, 스무, 서너, 수십, 이백, 3: a number, which counts the word after it (한 번도, 한두 마디만), written as Korean
  * writes numbers. A native number is a ten and units (열두, 스물한) or neighbouring units for an approximate count (한두,
@@ -511,7 +513,7 @@ function actionStart(tokens: Eojeol[], boundary: number) {
     if (after[noun].role === "object" || namesAct(after, noun)) return fits(after[noun]) ? after[noun].start : after[first].start;
     // "연락을 한 번도 안 했어요": the denial covers the counted or adverbial phrase, and the act's noun stands before it
     // in the same clause ("소리를 질러서 말도 못 했어요" tells two acts).
-    if (denied && !after[noun].role && LIGHT_NOUN_PARTICLE.test(after[noun].josa))
+    if (denied && !after[noun].role && (LIGHT_NOUN_PARTICLE.test(after[noun].josa) || MEANS_PARTICLE.test(after[noun].josa)))
       for (let k = noun - 1; k >= 0 && fits(after[k]) && !endsClause(after[k]); k--) {
         if (after[k].role === "object" || namesAct(after, k)) return after[k].start;
         if (after[k].role) break;

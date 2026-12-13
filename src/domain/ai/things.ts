@@ -45,11 +45,24 @@ const IDIOMS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/^트집$/, /^(?:잡|잡아|잡았|잡음|잡는)/],
   // 소문 퍼뜨림, 헛소문을 냈어요, 루머 돌림: spreading a rumour. Not 소문이 났어요, which spread by itself.
   [/^(?:소문|헛소문|뜬소문|뒷소문|악소문|루머|유언비어|지라시)$/, /^(?:퍼뜨리|퍼뜨려|퍼뜨렸|퍼뜨림|퍼뜨린|퍼트리|퍼트려|퍼트렸|퍼트림|퍼트린|내|냈|냄$|낸$|낼$|돌리|돌려|돌렸|돌림|돌린)/],
+  // 등 돌림, 등을 돌렸어요: turning one's back on someone. Not 등이 아파요.
+  [/^등$/, /^(?:돌리|돌렸|돌림|돌린|돌릴|돌려(?!받))/],
+  // 연락 끊음, 인연을 끊었어요: cutting someone off. Not 연락이 끊겼어요, which happened to the speaker.
+  [/^(?:연락|인연|연)$/, /^끊(?!기|겼|김|긴|길)/],
 ];
 /** 잠수 탐, 담배 피움: the noun (without 을, 를, 도, 은, 는 or 만) and the verb of such a doing. */
 export const idiomApart = (noun: string, done: string) => {
   const word = noun.replace(/(?<=[가-힣])(?:을|를|도|은|는|만)$/, "");
   return IDIOMS.some(([what, how]) => what.test(word) && how.test(done));
+};
+/**
+ * 잠수탐, 사고침, 시비걺, 고집부림: the same written as one word, a noun of two syllables or more and its verb. Not 방파제
+ * or 주정부: a noun of one syllable, or what does not go on as the verb, makes a word of its own.
+ */
+export const idiomJoined = (text: string) => {
+  for (let cut = 2; cut <= Math.min(4, text.length - 1); cut++)
+    if (IDIOMS.some(([what, how]) => what.test(text.slice(0, cut)) && how.test(text.slice(cut)))) return true;
+  return false;
 };
 
 /** 두, 세, 열, 스무, 몇, 여러, 3: a number that counts the word after it. */
