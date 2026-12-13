@@ -443,13 +443,23 @@ const cuttable = [...longNouns].filter((word) => SURNAMES.has(word[0]) && !fullN
 const three = [...new Set([...longer.filter((word) => word.length === 3), ...withI, ...cuttable])].sort();
 const four = longer.filter((word) => word.length === 4 && (COMPOUND_SURNAMES.has(word.slice(0, 2)) || /[라란래이]$/.test(word))).sort();
 const shortStems = [...stems].filter((word) => word.length === 2).sort();
+// 대충, 그래, 하긴, 종일: what open-korean-text lists as an adverb, an interjection, a conjunction or a determiner, and no
+// list of given names has. Written bare at the start of a message (대충 나 무시함, 그래 나 무시해라), such a word
+// says how or when, not who. The list of people is left out of this: it has 아니 and 대충 under two surnames.
+const named = new Set(
+  Object.entries(sources).filter(([source]) => !source.includes("mecab-ko-dic")).flatMap(([, names]) => names).filter((name) => !held.has(name)),
+);
+const adverbs = [...new Set(hangul([...list("adverb/adverb.txt"), ...list("auxiliary/exclamation.txt"), ...list("auxiliary/conjunctions.txt"), ...list("auxiliary/determiner.txt")], 2, 2))]
+  .filter((word) => !named.has(word) && !GIVEN_NAMES.has(word) && !WORD_LIKE_GIVEN_NAMES.has(word));
 // 소리치(는), 가르치(는), 지나가(는): a stem of three syllables that could be cut into a surname and a given name.
 const longStems = [...stems].filter((word) => word.length === 3 && SURNAMES.has(word[0]) && nameable(word.slice(1))).sort();
 const wordsBody = JSON.stringify({
   source:
     "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0, with the places of ai/data/places.json. two: ordinary words; three, four: words that could be cut into a name; " +
-    "stems: verb and adjective stems of two syllables; stem: of one; longStems: of three, where they could be cut into a surname and a given name",
+    "stems: verb and adjective stems of two syllables; stem: of one; longStems: of three, where they could be cut into a surname and a given name; " +
+    "adverbs: two-syllable adverbs, interjections, conjunctions and determiners that no list of given names has",
   two: byFirst(common), three: three.join(""), four: four.join(""), stems: byFirst(shortStems), stem: [...oneSyllableStems].sort().join(""), longStems: longStems.join(""),
+  adverbs: byFirst(adverbs),
 });
 writeFileSync(path.join(models, "words.json"), wordsBody);
 
@@ -462,7 +472,7 @@ const report = {
   heldOutNames: held.size,
   names: { total: positives.size, sources: counts },
   words: {
-    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted),
+    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted), adverbs: adverbs.length,
     writtenInTweets: { list: "freq/entity-freq.txt.gz (open-korean-text)", confirmedAt: SEEN, confirmed: confirmed.filter((word) => word.length === 2).length, confirmedOfThreeSyllables: confirmed.filter((word) => word.length === 3).length, addedAt: OFTEN, added: written.length },
   },
   features: featureNames.length,

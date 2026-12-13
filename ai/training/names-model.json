@@ -47,6 +47,7 @@
   "total": 76080,
   "ordinary": 29516,
   "uncounted": 54172,
+  "adverbs": 1174,
   "writtenInTweets": {
    "list": "freq/entity-freq.txt.gz (open-korean-text)",
    "confirmedAt": 0.1,
@@ -137,8 +138,8 @@
    "weights": 10937
   },
   "words.json": {
-   "bytes": 299159,
-   "sha256": "a0297b61a67d60872694e9d81d6d27b5dd11bd102c97b1473cf09d7e62e2d275",
+   "bytes": 306410,
+   "sha256": "33e8b0cb82f277a0d312d1c5b018fac009f87a27c780a7f429de27a810e811e4",
    "two": 29516,
    "three": 19076,
    "threeUncountedNouns": 12830,

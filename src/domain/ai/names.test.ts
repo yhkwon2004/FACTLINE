@@ -1003,3 +1003,42 @@ describe("names tagged, listed, paired and set down in chat records", () => {
     assert.deepEqual(given("범인은 원숭이고"), []);
   });
 });
+
+describe("names that are words too, written bare, and what only a person does", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const read = (text: string) =>
+    findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  const given = (text: string) => findNames(text, tokenize(text), unlisted).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads a name that is a word too, bare at the start or in the middle of a message, as a guess", () => {
+    assert.deepEqual(read("보람 왜 나 무시함?"), ["보람/subject?"]);
+    assert.deepEqual(read("슬기 요즘 나 피함"), ["슬기/subject?"]);
+    assert.deepEqual(read("어제 학원에서 슬기 나 째려봄"), ["슬기/subject?"]);
+    assert.deepEqual(read("친구 보람 오늘 또 지각"), ["보람/subject?"]);
+    assert.deepEqual(given("보람 슬기 사귄대"), ["보람?", "슬기?"]);
+  });
+  it("does not read an adverb or an interjection that opens a message, or a word before a verb still lacking its thing", () => {
+    for (const text of ["아니 왜 나 무시함?", "그래 나 무시해라", "대충 나 무시함", "종일 나 무시함", "수정 나한테 떠넘김", "지원 나 빼고 다 받음"])
+      assert.deepEqual(given(text), [], text);
+    assert.deepEqual(given("슬기 나한테 일 다 떠넘김"), ["슬기?"]);
+  });
+  it("reads the noun of what only a person does at the end of a message, but not right after the word", () => {
+    assert.deepEqual(given("보람 또 지각"), ["보람?"]);
+    assert.deepEqual(given("보람 오늘 결석"), ["보람?"]);
+    assert.deepEqual(given("오늘 수영 결석"), []);
+  });
+  it("reads a word of the dictionary that marries, quits or sulks, but not a firm, a quotation or a topic between", () => {
+    assert.deepEqual(given("보라가 퇴사하면서 인수인계도 안 했어"), ["보라?"]);
+    assert.deepEqual(given("바다가 결혼한대"), ["바다?"]);
+    assert.deepEqual(given("보라가 해솔이랑 결혼한대"), ["보라?", "해솔"]);
+    for (const text of ["회사가 사과했어요", "은행이 거짓말했다", "방송에서 가상 부부로 나온 두 사람은 지난주 '우리 결혼했어요'에서 촬영했다", "방송에서 가상 부부인 두 사람은 결국 결혼했다"])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("counts 하나 after a word for people, contrasts two names with 말고, and reads 이든 after 막내", () => {
+    assert.deepEqual(given("학생 하나가 저를 밀쳤어요"), []);
+    assert.deepEqual(given("친구 하나가 결혼했어요"), []);
+    assert.deepEqual(given("하나가 저를 밀쳤어요"), ["하나"]);
+    assert.deepEqual(given("그거 로하 말고 해솔"), ["로하?", "해솔?"]);
+    for (const text of ["커피 말고 녹차", "그거 말고 해솔", "엄마 말고 아빠"]) assert.deepEqual(given(text), [], text);
+    assert.deepEqual(given("막내 이든 작품이야"), ["이든?"]);
+  });
+});

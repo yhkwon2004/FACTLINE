@@ -14,7 +14,7 @@ import {
 } from "./lexicon";
 import {
   AUXILIARY, GROUP_AFTER_NAME, RANKS, actWrittenApart, belongingIs, calledNames, clauseAround, conjugatedWithNi, foreignLooking, givenNameAfterSurname, givenNameBefore, givenNameOwning, introducedGivenName,
-  actNoun, decideGivenName, doneByPerson, doneWithSomeone, givenNameEvidence, isBelonging, isDictionaryWord, isFullNameWord, isPredicateStem, isRelationWord, isVerbStem, linkedGivenName, NAME_THRESHOLDS, nameShape,
+  actNoun, decideGivenName, doneByPerson, doneWithSomeone, givenNameEvidence, isAdverbWord, isBelonging, isDictionaryWord, isFullNameWord, isPredicateStem, isRelationWord, isVerbStem, linkedGivenName, NAME_THRESHOLDS, nameShape,
   CARRYING, RAN_OFF, actsAsSubject, readGivenName, suffered, wordClass,
   type GivenName,
 } from "./names";
@@ -592,9 +592,10 @@ function wholeNames(sentence: string, tokens: Eojeol[], context: MentionContext)
       if (PRONOUN_SYLLABLE.has(stem)) return token;
       const kind = wordClass(text, context.unlistedNames);
       const named = kind === "listed" || kind === "known" || kind === "widely";
-      // 이든 은근 집착 심함: opening a message, a name of the lists is whole even after the stem of a verb (이다), but for
-      // 하든 말든, 이든 아니든.
-      if (at === 0 && named && !!next && !/^(?:말|안|못|아니)/.test(next.text) && !BOUND_AFTER_VERB.test(next.text)) return whole;
+      // 이든 은근 집착 심함, 막내 이든 작품이야: opening a message or right after who someone is, a name of the lists is whole
+      // even after the stem of a verb (이다), but for 하든 말든, 이든 아니든.
+      const opening = at === 0 || (!tokens[at - 1].josa && isRelationWord(tokens[at - 1].text));
+      if (opening && named && !!next && !/^(?:말|안|못|아니)/.test(next.text) && !BOUND_AFTER_VERB.test(next.text)) return whole;
       if (isVerbStem(stem) || !sure) return token;
       return named || (kind === "unknown" && nameShape(text) >= NAME_THRESHOLDS.evidence) ? whole : token;
     }
@@ -678,6 +679,15 @@ const timeLead = (token: Eojeol): boolean => {
   const word = token.text.replace(/(?:엔|에는|에도|에|은|는|도)$/, "");
   return TIME_LEAD.test(word) || (word !== token.text && OPENERS.has(word) && !/^(?:아니|야|아|헐|진짜|솔직히|혹시|또|계속|맨날|자꾸|갑자기|근데|그런데|그리고|그래서)$/.test(word));
 };
+/**
+ * The word at hand read as if a particle followed it: 보람 as 보람이, so that the whole is checked as a word the way a
+ * written 보람이 is, not 보람 alone (which a word list has). 이/을 become 가/를 after an open syllable.
+ */
+function asIf(token: Eojeol, josa: "이" | "을" | "이랑", role: Role): Eojeol {
+  const fitted = hasFinal(token.stem) ? josa : josa === "이" ? "가" : josa === "을" ? "를" : "랑";
+  return { ...token, text: token.stem + fitted, josa: fitted, role };
+}
+
 /**
  * 민수 오늘 학교 안 옴, 채율 나한테 욕함: in a chat the particle after the one a message is about is often left out.
  * Only a word that opens the message, after nothing but a time or a word that opens talk, and not before a word
@@ -1051,6 +1061,26 @@ function thingThenAct(tokens: Eojeol[], at: number): boolean {
       !!tokens[next + 1] &&
       (doneByPerson(tokens[next + 1].text) || RAN_OFF.test(tokens[next + 1].text) || idiomApart(tokens[next + 1].text, tokens[next + 2]?.text ?? "")))
   );
+}
+/** 떠넘김, 미룸, 맡김, 돌림: handing a thing on to someone. */
+const HANDED_ON = /^(?:떠넘기|떠넘겼|떠넘김|떠넘겨|넘기|넘겼|넘김|넘겨|맡기|맡겼|맡김|맡겨|떠맡기|떠맡겼|떠맡김|미루|미뤘|미룸|미뤄|돌리|돌렸|돌림|돌려(?!주|줬|줌|준|줄))/;
+/**
+ * 수정 나한테 떠넘김, 지원 나 빼고 다 받음: the message ends on a verb that takes a thing, and its clause has nothing taken
+ * in it, so a bare word of the dictionary before it is as likely that thing as someone. Not 로하 내 프사 캡처함, where 프사
+ * is taken.
+ */
+function thingLeftOpen(tokens: Eojeol[], at: number): boolean {
+  let end = tokens.length - 1;
+  while (end > at && !isHangul(tokens[end].text[0] ?? "")) end--;
+  const verb = tokens[end];
+  if (end <= at || (verb.josa && verb.josa !== "요") || !(THING_TAKEN.test(verb.text) || DONE_TO_THING.test(verb.text) || HANDED_ON.test(verb.text))) return false;
+  for (let index = Math.max(at + 1, clauseAround(tokens, end).start); index < end; index++) {
+    const word = tokens[index];
+    if (word.role === "object") return false;
+    if (!word.josa && (THINGS.has(word.text) || (isWord(word.text) && !isAdverbWord(word.text) && !OPENERS.has(word.text) && !BEFORE_ACT.test(word.text) && !PRONOUNS.has(word.text) && !FIRST_PERSON.has(word.text))))
+      return false;
+  }
+  return true;
 }
 /** 새 신발, 내 반찬통, 우리 집 게임기, 회사 노트북: what says whose or which a thing is, right before it. */
 const THING_OWNER = new Set("새 헌 내 제 니 네 우리 저희 걔 쟤 얘 남의 우리집 회사 학교 집 개인 공용 교실 반 동생 엄마 아빠".split(" "));
@@ -1975,23 +2005,24 @@ function readMentions(
     // 오늘도 해솔 지각, 팀장은 모른 척함: read only the clause that ends on the noun of what was done, at the comma.
     const actEnd = actEndAt(sentence, tokens, i + 1);
     const clauseOf = (list: Eojeol[]) => (actEnd >= 0 ? list.slice(0, actEnd + 1) : list);
-    if (!entity && opening && !listed && isHangul(token.stem) && token.stem.length === 2) {
+    // 수정 나한테 떠넘김: a word the dictionary has, bare before a verb that still lacks the thing it takes, is that thing.
+    const worded = /^(?:wordlike|dictionary)$/.test(wordClass(token.stem, context.unlistedNames)) && thingLeftOpen(tokens, i);
+    if (!entity && opening && !listed && isHangul(token.stem) && token.stem.length === 2 && !isAdverbWord(token.stem) && !worded) {
       // As if 이/가 followed: the same evidence a subject needs, and a shape like a name for any guess. As if 을/를
-      // followed before seeing or meeting (로하 보면 숨이 막혀요).
-      const subject: Eojeol = seen
-        ? { ...token, josa: hasFinal(token.stem) ? "을" : "를", role: "object" }
-        : { ...token, josa: hasFinal(token.stem) ? "이" : "가", role: "subject" };
+      // followed before seeing or meeting (로하 보면 숨이 막혀요). Not 대충 나 무시함 or 그래 나 무시해라: an adverb or an
+      // interjection says how, not who.
+      const subject: Eojeol = seen ? asIf(token, "을", "object") : asIf(token, "이", "subject");
       let read = readGivenName(clauseOf([...tokens.slice(0, i), subject, ...tokens.slice(i + 1)]), i, isPerson, { ...context, sentence });
       // 해솔 데리러 갔는데: before what is done to a person, with nothing read of the word as the one who does it, the one it
       // is done to.
       if (!read && !seen && DONE_TO_SOMEONE.test(tokens[i + 1]?.text ?? "")) {
-        const object: Eojeol = { ...token, josa: hasFinal(token.stem) ? "을" : "를", role: "object" };
-        read = readGivenName([...tokens.slice(0, i), object, ...tokens.slice(i + 1)], i, isPerson, { ...context, sentence });
+        read = readGivenName([...tokens.slice(0, i), asIf(token, "을", "object"), ...tokens.slice(i + 1)], i, isPerson, { ...context, sentence });
         doneTo = !!read;
       }
       // 초아 내 프사 캡처해 감: what only a person does to the speaker or what is theirs needs less of a name's look.
+      // 보람 왜 나 무시함, 수영 나 빼고 감: a word the dictionary has, bare, stays a guess (수영 may be where they went).
       if (read && (read.strong || nameShape(read.name) >= (read.by === "speaker" ? NAME_THRESHOLDS.evidence : NAME_THRESHOLDS.act)))
-        entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong };
+        entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong || /^(?:wordlike|dictionary)$/.test(wordClass(read.name, context.unlistedNames)) };
       else {
         doneTo = false;
         // ㅋㅋㅋㅋ 리온 진짜 미쳤나 봐: a word no list has that looks very much like a name, opening a message, as a guess.
@@ -2002,11 +2033,11 @@ function readMentions(
           entity = { surface: token.stem, kind: "person", ambiguous: false, tentative: true };
       }
     }
-    if (!entity && clauseOpening && !listed) {
+    if (!entity && clauseOpening && !listed && !isAdverbWord(token.stem) && !worded) {
       // As if 이/가 followed, or 을/를 before what the speaker saw or met: the evidence a subject or an object needs, and
       // a shape like a name. Nothing is read from the shape alone here.
-      const object: Eojeol = { ...token, josa: hasFinal(token.stem) ? "을" : "를", role: "object" };
-      const as: Eojeol = seen ? object : { ...token, josa: hasFinal(token.stem) ? "이" : "가", role: "subject" };
+      const object = asIf(token, "을", "object");
+      const as = seen ? object : asIf(token, "이", "subject");
       let read = readGivenName(clauseOf([...tokens.slice(0, i), as, ...tokens.slice(i + 1)]), i, isPerson, { ...context, sentence });
       // 갈 때 해솔 데리고 갔어요: before what is done to a person, with nothing read of the word as the one who does it,
       // the one it is done to.
@@ -2015,33 +2046,34 @@ function readMentions(
         doneTo = !!read;
       }
       if (read && (read.strong || nameShape(read.name) >= (read.by === "speaker" ? NAME_THRESHOLDS.evidence : NAME_THRESHOLDS.act)))
-        entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong };
+        entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong || /^(?:wordlike|dictionary)$/.test(wordClass(read.name, context.unlistedNames)) };
       else doneTo = false;
     }
-    if (!entity && relationBare && !listed) {
+    if (!entity && relationBare && !listed && !isAdverbWord(token.stem)) {
       // As if 이/가 followed: the evidence a subject needs, the relation word right before it, and something the clause
       // tells of it (친구 네일 진짜 예쁨 is the friend's nails). Bare, a word no hand list has stays a guess.
-      const as: Eojeol = { ...token, josa: hasFinal(token.stem) ? "이" : "가", role: "subject" };
+      const as = asIf(token, "이", "subject");
       const evidence = givenNameEvidence([...tokens.slice(0, i), as, ...tokens.slice(i + 1)], i, isPerson, { ...context, sentence });
       const told = !!evidence && (evidence.act || evidence.moves || evidence.felt || evidence.toSpeaker || evidence.aPerson || evidence.actedOn || evidence.actedOnByPerson);
       const read = told ? decideGivenName(evidence) : null;
       if (read && (read.strong || nameShape(read.name) >= NAME_THRESHOLDS.act))
         entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong || !/^(?:listed|known|widely)$/.test(wordClass(read.name, context.unlistedNames)) };
     }
-    if (!entity && (pairFirst || pairSecond) && !listed) {
+    const one = pairFirst ? i : i - 1;
+    if (!entity && (pairFirst || pairSecond) && !listed && !isAdverbWord(tokens[one].stem) && !isAdverbWord(tokens[one + 1].stem)) {
       // As if the first had 랑 and the second 이/가: the evidence of two who act together, and shapes like names.
-      const one = pairFirst ? i : i - 1;
-      const asWith: Eojeol = tokens[one].josa ? tokens[one] : { ...tokens[one], josa: hasFinal(tokens[one].stem) ? "이랑" : "랑", role: "comitative" };
-      const asSubject: Eojeol = { ...tokens[one + 1], josa: hasFinal(tokens[one + 1].stem) ? "이" : "가", role: "subject" };
+      const asWith = tokens[one].josa ? tokens[one] : asIf(tokens[one], "이랑", "comitative");
+      const asSubject = asIf(tokens[one + 1], "이", "subject");
       const as = [...tokens.slice(0, one), asWith, asSubject, ...tokens.slice(one + 2)];
       const read = readGivenName(as, i, isPerson, { ...context, sentence });
-      if (read && (read.strong || nameShape(read.name) >= NAME_THRESHOLDS.act)) entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong };
+      if (read && (read.strong || nameShape(read.name) >= NAME_THRESHOLDS.act))
+        entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong || /^(?:wordlike|dictionary)$/.test(wordClass(read.name, context.unlistedNames)) };
     }
-    if (!entity && bareObject) {
+    if (!entity && bareObject && !isAdverbWord(token.stem)) {
       // As if 을/를 followed: the same evidence the one something is done to needs, and a shape like a name.
-      const object: Eojeol = { ...token, josa: hasFinal(token.stem) ? "을" : "를", role: "object" };
-      const read = readGivenName([...tokens.slice(0, i), object, ...tokens.slice(i + 1)], i, isPerson, { ...context, sentence });
-      if (read && (read.strong || nameShape(read.name) >= NAME_THRESHOLDS.act)) entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong };
+      const read = readGivenName([...tokens.slice(0, i), asIf(token, "을", "object"), ...tokens.slice(i + 1)], i, isPerson, { ...context, sentence });
+      if (read && (read.strong || nameShape(read.name) >= NAME_THRESHOLDS.act))
+        entity = { surface: read.name, kind: "person", ambiguous: false, tentative: !read.strong || /^(?:wordlike|dictionary)$/.test(wordClass(read.name, context.unlistedNames)) };
     }
     // 채율이 휴대폰을, 로하 가방에, 채율이 때문에: whose thing, doing or word it is says that the word is someone.
     let vouched = false, bareOwner = false;
