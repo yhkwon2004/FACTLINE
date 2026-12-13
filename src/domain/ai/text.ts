@@ -162,7 +162,7 @@ const RULES: JosaRule[] = [
 ].sort((a, b) => b.form.length - a.form.length);
 
 const LEADING = /^[\s"'“”‘’([{<「『·\-–—]+/;
-const TRAILING = /[\s"'“”‘’)\]}>」』.,!?…:;~·]+$/;
+const TRAILING = /[\s"'“”‘’)\]}>」』.,!?…:;：；~·]+$/;
 
 /** A word as written between spaces, without the quotes, brackets and marks around it; `lead` is what was cut before. */
 export function bareWord(raw: string): { text: string; lead: number } {
@@ -240,7 +240,7 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
 }
 
 const OPENERS = new Set(Array.from("“‘「『"));
-const BREAKS = new Set(Array.from(",.!?…~"));
+const BREAKS = new Set(Array.from(",.!?…~:：;"));
 const isJamo = (code: number) => code >= 0x3131 && code <= 0x318e;
 /** An emoji or a symbol drawn as one (with its variation selector, joiner or skin tone), not a letter or a mark. */
 const isPicture = (code: number) =>
@@ -323,6 +323,12 @@ function joinParticles(word: string, cuts: number[]): number[] {
   return kept;
 }
 
+/** @로하님한테, @김로하님: a word tagged with @ that is only a handle, a title and a particle, which the spacing model would cut. */
+const TAGGED_WORD = /^@[가-힣]{2,4}(?:님|씨|쌤)?(?:은|는|이|가|을|를|아|야|도|만|한테|한텐|에게|께|께서|의|랑|이랑|이나|나|요|이요|까지|부터)?$/;
+
+/** @로|하님한테물어봐, @서은|님께서: a cut inside the handle of a word tagged with @, or right before its title. */
+const insideHandle = (word: string, cut: number) => word.startsWith("@") && (cut <= 2 || /^(?:님|씨|쌤)/.test(word.slice(cut)));
+
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
   const word = /\S+/g;
@@ -335,7 +341,8 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const opens = OPENING_QUOTE.test(piece.text.slice(0, lead));
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
-      const starts = [0, ...joinParticles(bare, wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut))), bare.length];
+      const cuts = TAGGED_WORD.test(bare) ? [] : wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut) && !insideHandle(bare, cut));
+      const starts = [0, ...joinParticles(bare, cuts), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);
         const start = at + starts[k];
