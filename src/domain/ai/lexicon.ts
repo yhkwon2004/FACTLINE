@@ -9,6 +9,7 @@
  * evaluation split.
  */
 import { decompose, hasTenseFinal, matchStem } from "./hangul";
+import wordLists from "./models/words.json";
 
 export type Concept =
   | "money" | "repay" | "borrow" | "take" | "coerce"
@@ -138,9 +139,9 @@ export const CONCEPT_GROUP: Record<Concept, string | null> = {
   question: "inquiry", correction: "revision", summary: "inquiry",
 };
 
-type Compiled = { concept: Concept; nouns: string[]; verbs: string[] };
+type Compiled = { concept: Concept; nouns: string[]; verbs: string[]; anywhere: boolean };
 const COMPILED: Compiled[] = (Object.entries(SOURCE) as [Concept, Entry][]).map(
-  ([concept, entry]) => ({ concept, nouns: words(entry.n), verbs: words(entry.v) }),
+  ([concept, entry]) => ({ concept, nouns: words(entry.n), verbs: words(entry.v), anywhere: concept === "question" || concept === "correction" }),
 );
 
 /** Syllables that can open a verbal ending after a stem. */
@@ -172,9 +173,60 @@ export function matchVerb(eojeol: string, stem: string) {
   return stemJamo.final !== "" && CLOSED_SHORT_TAILS.test(rest);
 }
 
-function matchNoun(stem: string, eojeol: string, noun: string) {
+const WORDS = wordLists as unknown as { two: Record<string, string>; three: string; stems: Record<string, string>; stem: string };
+/** Words of the bundled dictionaries: every two-syllable one, and three-syllable ones such as 주차장 and 제삿날. */
+const THREE_SYLLABLES = new Set(Array.from({ length: WORDS.three.length / 3 }, (_, i) => WORDS.three.slice(i * 3, i * 3 + 3)));
+const isTwoSyllableWord = (word: string) => word.length === 2 && !!WORDS.two[word[0]]?.includes(word[1]);
+const isDictionaryNoun = (word: string) => (word.length === 2 ? isTwoSyllableWord(word) : word.length === 3 && THREE_SYLLABLES.has(word));
+/** 까불(다), 알(다): the stem of a verb of one or two syllables. */
+const isShortVerbStem = (word: string) => (word.length === 1 ? WORDS.stem.includes(word) : word.length === 2 && !!WORDS.stems[word[0]]?.includes(word[1]));
+/** 시어머니, 헛소문, 대청소, 본부장, 남동생: one syllable that makes a noun of another kind of what follows it. */
+const NOUN_PREFIX = new Set("시 친 외 양 의 남 여 새 총 본 부 전 현 구 신 재 반 비 무 불 초 최 고 저 막 맨 생 왕 큰 쌍 헛 대 학 수 원 정".split(" "));
+/** The case particles a noun's last syllable may be mistaken for: 상처 + 가 is no 처가. */
+const CASE_PARTICLE = /^(?:가|이|의|를|을|는|은|와|과|에|도|로|만|랑)$/;
+/**
+ * 대화했어, 기록하지, 회의실에, 동업자예(요): what follows a noun in the same word, as a verb made of it, or a syllable
+ * of a longer noun and a particle or the copula.
+ */
+const RUNS_ON = /^(?:[하되했됐해돼시당받스적들님네이에의였]|.[에의을를이가은는도만로와과예였야지고요죠네냐니다라래인임])/;
+
+/**
+ * A noun of the lexicon inside a word: 학교폭력, 근로계약서, 시어머니, 김대리님, 5만원. Not where its letters only fall
+ * together across other words: 상처가 is 상처 + 가 (not 처가), 알아내 a verb (not 아내), 주차장 and 준비하면 begin with
+ * other words (주차, 준비), and 이모티콘 runs on into what is no word (not 이모). The questions and corrections of the
+ * lexicon are endings and phrases (까요, 틀렸), matched anywhere.
+ */
+function matchNoun(stem: string, eojeol: string, noun: string, anywhere: boolean) {
   if (noun.length === 1) return stem === noun || eojeol === noun;
-  return eojeol.includes(noun);
+  for (let at = eojeol.indexOf(noun); at >= 0; at = eojeol.indexOf(noun, at + 1))
+    if (anywhere || nounAt(stem, eojeol, noun, at)) return true;
+  return false;
+}
+
+function nounAt(stem: string, eojeol: string, noun: string, at: number) {
+  const end = at + noun.length;
+  const particle = eojeol.startsWith(stem) ? eojeol.slice(stem.length) : "";
+  // 상처가, 캡처가, 이상의: from inside the word into its particle. 구둣발로 is the lexicon's own 발로.
+  if (at > 0 && CASE_PARTICLE.test(particle) && at < stem.length && end > stem.length && !/[로에]$/.test(noun)) return false;
+  if (!isDictionaryNoun(noun)) return true;
+  if (at > 0) {
+    const before = eojeol.slice(0, at), last = before.at(-1)!;
+    // 5만원, 오천원: a number before the unit.
+    if (!/[가-힣]/.test(last) || (/^[만천백억]원/.test(noun) && /[일이삼사오육칠팔구십백천만억몇]/.test(last))) return true;
+    // 제삿날인: a word of three syllables that begins before the noun and ends inside it.
+    if (before.length >= 2) return !THREE_SYLLABLES.has(before.slice(-2) + noun[0]);
+    if (NOUN_PREFIX.has(before)) return true;
+    // 주차장, 준비하면, 택시비, 까불면, 첫날인데: the syllable before and the noun's first make a word; 알아내, 깎아내:
+    // a verb and its ending 아.
+    const joined = before + noun[0];
+    return !isTwoSyllableWord(joined) && !isShortVerbStem(joined) && !(isShortVerbStem(before) && /^[아어여]/.test(noun));
+  }
+  // 이모티콘: the noun opens a word whose rest is no word, no verb made of it and no particle.
+  if (stem.startsWith(noun) && stem.length === noun.length + 2) {
+    const rest = stem.slice(noun.length);
+    return !/^[가-힣]{2}$/.test(rest) || isTwoSyllableWord(rest) || RUNS_ON.test(rest);
+  }
+  return true;
 }
 
 /** Concept counts for a tokenised sentence. `stems[i]` is `eojeols[i]` without its particle. */
@@ -185,7 +237,7 @@ export function conceptCounts(eojeols: string[], stems: string[]) {
     const stem = stems[i] ?? eojeol;
     for (const entry of COMPILED) {
       const hit =
-        entry.nouns.some((noun) => matchNoun(stem, eojeol, noun)) ||
+        entry.nouns.some((noun) => matchNoun(stem, eojeol, noun, entry.anywhere)) ||
         entry.verbs.some((verb) => matchVerb(eojeol, verb));
       if (hit) counts.set(entry.concept, (counts.get(entry.concept) ?? 0) + 1);
     }

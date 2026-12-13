@@ -13,12 +13,12 @@ import { inspectText } from "./inspect";
 import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
 import { relationLabel } from "./labels";
 import { isLegalQuestion, legalAnswer, loadLegalCorpus, reviewLegal, searchLegal } from "./legal";
-import { matchVerb } from "./lexicon";
+import { conceptCounts, matchVerb } from "./lexicon";
 import { findMentions, looksLikeName, participantName, suggestNames } from "./mentions";
 import { sixW } from "./sixw";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
 import { createEventParser, encodeEvent } from "./sse";
-import { splitJosa, splitSentences } from "./text";
+import { splitJosa, splitSentences, tokenize } from "./text";
 import { rankSentences, summarize } from "./textrank";
 
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -716,5 +716,34 @@ describe("the wording of an act", () => {
       "김민수가 이서연과 계약도 지난주에도 맺었어요.", "김민수가 박지훈과 계약 체결을 안 했어요.",
     ]) assert.equal(read(text).directed, false, text);
     for (const text of ["김민수가 이서연에게 합의서를 보냈어요.", "김민수가 이서연과 싸웠어요."]) assert.equal(read(text).directed, true, text);
+  });
+});
+
+describe("concept words inside longer words", () => {
+  // The same stems the feature extractor passes: the word without its particle.
+  const concepts = (text: string) => {
+    const words = tokenize(text);
+    return [...conceptCounts(words.map((w) => w.text), words.map((w) => (w.josa && w.stem.length >= 1 ? w.stem : w.text))).keys()] as string[];
+  };
+  it("does not read a concept noun that only spells part of a longer word", () => {
+    for (const [text, concept] of [
+      ["넘어져서 상처가 났어요.", "family"], // 상처 + 가, not 처가
+      ["제가 먼저 알아내서 말했어요.", "family"], // 알아내다, not 아내
+      ["저를 깎아내렸어요.", "family"],
+      ["이모티콘을 보냈어요.", "family"],
+      ["주차장에서 기다렸어요.", "work"],
+      ["캡처가 안 돼요.", "family"],
+      ["택시비를 냈어요.", "insult"],
+      ["제삿날인데 못 갔어요.", "contract"],
+      ["까불면 혼난다.", "emotion"],
+    ]) assert.ok(!concepts(text).includes(concept), `${text} → ${concept}`);
+  });
+  it("still reads the noun on its own, after a prefix, a number or a name, and before a copula", () => {
+    for (const [text, concept] of [
+      ["아내가 화를 냈어요.", "family"], ["처가에 갔어요.", "family"], ["이모가 전화했어요.", "family"], ["남동생이 왔어요.", "family"],
+      ["차장님이 시켰어요.", "work"], ["김대리님이 불렀어요.", "work"], ["동업자예요.", "work"], ["거래처가 바뀌었어요.", "work"],
+      ["5만원을 보냈어요.", "money"], ["오만원을 줬어요.", "money"], ["택시비를 냈어요.", "money"],
+      ["시비를 걸었어요.", "insult"], ["계약서에 날인했어요.", "contract"], ["구둣발로 찼어요.", "physical"], ["넘어져서 상처가 났어요.", "injury"],
+    ]) assert.ok(concepts(text).includes(concept), `${text} → ${concept}`);
   });
 });
