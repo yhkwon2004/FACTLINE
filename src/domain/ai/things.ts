@@ -43,6 +43,8 @@ const IDIOMS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   // 시비 검, 트집 잡음: picking a fight and finding fault.
   [/^시비$/, /^(?:걸|걸어|걸었|검$|건$|걺)/],
   [/^트집$/, /^(?:잡|잡아|잡았|잡음|잡는)/],
+  // 소문 퍼뜨림, 헛소문을 냈어요, 루머 돌림: spreading a rumour. Not 소문이 났어요, which spread by itself.
+  [/^(?:소문|헛소문|뜬소문|뒷소문|악소문|루머|유언비어|지라시)$/, /^(?:퍼뜨리|퍼뜨려|퍼뜨렸|퍼뜨림|퍼뜨린|퍼트리|퍼트려|퍼트렸|퍼트림|퍼트린|내|냈|냄$|낸$|낼$|돌리|돌려|돌렸|돌림|돌린)/],
 ];
 /** 잠수 탐, 담배 피움: the noun (without 을, 를, 도, 은, 는 or 만) and the verb of such a doing. */
 export const idiomApart = (noun: string, done: string) => {

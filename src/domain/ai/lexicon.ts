@@ -333,8 +333,16 @@ export const ROLE_NOUNS = new Set(
     "절친 베프 찐친 단짝 소꿉친구 불알친구 짝지 " +
     // Who runs a group chat or a club: 방장이 로하 강퇴시킴, 부방장한테.
     "방장 부방장 동아리장 " +
+    // What chat calls a kind of person, which a list of names may have as well: 관종이 또 글 올림, 잼민이들이 몰려옴.
+    "관종 잼민 잼민이 틀딱 페미 메갈 한녀 짭새 싸패 소패 " +
     // In-laws as they are called: 제수씨는, 아주버님이, 동서가.
-    "제수 제수씨 계수 계수씨 형수님 동서 아주버님 아주버니 시아주버니 도련님 서방님 처형 매부 자형 형님 누님 오라버니 시숙 사돈어른"
+    "제수 제수씨 계수 계수씨 형수님 동서 아주버님 아주버니 시아주버니 도련님 서방님 처형 매부 자형 형님 누님 오라버니 시숙 사돈어른 " +
+    // Who a kindergarten, an academy, a school or a company has, and who has no home: 원생들을, 수강생한테, 임원진이, 노숙자가.
+    "원생 원아 수강생 교육생 실습생 연습생 재학생 졸업생 전학생 유치원생 초등학생 중학생 고등학생 대학생 대학원생 임원 임원진 노숙자 노숙인 " +
+    // Who did it, who helped, who was owed, and words for kinds of people that look like given names: 범인이, 치한이,
+    // 부하가, 셰프가, 보스가, 해커가.
+    "범인 진범 주범 종범 공범 용의자 치한 은인 부하 하인 졸병 졸개 아재 노인 일진 꼰대 빌런 찐따 양아치 교주 사모님 여사님 선장 군수 계장 " +
+    "오너 셰프 보스 래퍼 해커 스탭 스태프 유튜버 스트리머 인플루언서 크리에이터"
   ).split(/\s+/),
 );
 

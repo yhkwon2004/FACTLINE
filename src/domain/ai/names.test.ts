@@ -1295,3 +1295,177 @@ describe("names a complaint or a statement sets out: what is asked against someo
     for (const text of ["이름이 특이한 사람이 왔어요", "사건 (가해)", "회사 (본사)에서 연락이 왔어요", "가방 (검정색)을 잃어버렸어요"]) assert.deepEqual(given(text), [], text);
   });
 });
+
+describe("names with 들, before a couple or a clique, parted by marks, after a date, and pointed at by 걔", () => {
+  const given = (text: string) => findNames(text, tokenize(text), { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) }).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads a name with 들, the person and those with them, as a guess", () => {
+    assert.deepEqual(given("로하들이 몰려와서 나 둘러쌈"), ["로하?"]);
+    assert.deepEqual(given("해솔이들이랑 놀지 마"), ["해솔?"]);
+    assert.deepEqual(given("로하들한테 맞았어"), ["로하?"]);
+    for (const text of [
+      "친구들이 몰려왔어요", "학생들이 몰려와서 저를 둘러쌌어요", "관종들이 몰려옴", "잼민이들이 몰려와서 시비 걸었어", "손님들이 몰려왔어요", "어린이들이 놀아요", "원숭이들이 몰려와서",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name before a word for a couple, a pair of kin or the clique someone leads", () => {
+    assert.deepEqual(given("채율 부부가 이사 왔어요"), ["채율"]);
+    assert.deepEqual(given("로하 내외가 인사하러 왔어요"), ["로하"]);
+    assert.deepEqual(given("해솔 모녀가 찾아왔어요"), ["해솔"]);
+    assert.deepEqual(given("로하 커플이 또 싸웠어"), ["로하"]);
+    assert.deepEqual(given("해솔 남매가 저를 놀렸어요"), ["해솔"]);
+    assert.deepEqual(given("로하 라인 애들이 저를 따돌려요"), ["로하?"]);
+    for (const text of ["잉꼬 부부가 이사 왔어요", "주인 내외가 인사하러 왔어요", "사내 커플이 또 싸웠어", "세 모녀가 찾아왔어요", "데님 라인이 예뻐요", "턱 라인이 날렵해요", "2호선 라인에 살아요"])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads names a middle dot, a slash or & parts with no space", () => {
+    assert.deepEqual(given("로하·해솔·채율이 같이 때렸어요"), ["로하?", "해솔?", "채율?"]);
+    assert.deepEqual(given("로하/해솔/채율이 저를 따돌렸어요"), ["로하?", "해솔?", "채율?"]);
+    assert.deepEqual(given("로하&해솔 사귐"), ["로하", "해솔"]);
+    for (const text of ["초·중·고 모두 같은 학교예요", "남/여 구분 없이", "카톡/문자로 연락했어요"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name after a date or a time written in figures that opens a line of a record", () => {
+    assert.deepEqual(given("3/5 로하 폭언"), ["로하?"]);
+    assert.deepEqual(given("2024.3.5 해솔 협박"), ["해솔?"]);
+    assert.deepEqual(given("14:30 채율 결석"), ["채율?"]);
+    assert.deepEqual(given("3/5(화) 로하 폭언"), ["로하?"]);
+    for (const text of ["3/5 회의 취소", "2024.3.5 계약 체결", "14:30 버스 출발", "3/5(화) 회의"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads the one 걔, 얘 or 쟤 points at, and leaves what chat calls a kind of person", () => {
+    assert.deepEqual(given("걔 로하 진짜 이상해"), ["로하?"]);
+    assert.deepEqual(given("걔 로하가 먼저 그랬어"), ["로하?"]);
+    assert.deepEqual(given("얘 해솔 맞지?"), ["해솔?"]);
+    assert.deepEqual(given("쟤 채율 또 지각함"), ["채율?"]);
+    assert.deepEqual(given("걔 민수 진짜 이상해"), ["민수"]);
+    assert.deepEqual(given("로하 저번에도 그랬잖아"), ["로하?"]);
+    for (const text of [
+      "걔 프사 봤어?", "걔 성격이 이상해", "걔 학원 감", "걔 라면 좋아함", "걔 계정 터짐", "걔 진짜 이상해", "걔 나르임", "쟤 범생이야", "걔 훈남이야", "걔 공순이임",
+      "관종이 또 글 올림", "잼민이가 시비 걸었어",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+});
+
+describe("names in feelings, deeds, styles and gangs, and words a particle does not fit", () => {
+  const given = (text: string) => findNames(text, tokenize(text), { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) }).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads a bare name before what the speaker feels or thinks of them, as a guess", () => {
+    assert.deepEqual(given("해솔 짜증나"), ["해솔?"]);
+    assert.deepEqual(given("채율 진심 싫어"), ["채율?"]);
+    assert.deepEqual(given("태이 극혐"), ["태이?"]);
+    assert.deepEqual(given("해솔 꼴보기 싫어"), ["해솔?"]);
+    assert.deepEqual(given("라온 정떨어져"), ["라온?"]);
+    for (const text of ["날씨 진짜 짜증나", "수학 진심 싫어", "숙제 꼴보기 싫어", "알바 극혐", "카톡 짜증나", "디코 진심 싫어", "오늘 화나", "주식 정떨어져"])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads who behaves so with 굴다, and leaves what rolls", () => {
+    assert.deepEqual(given("로하가 짜증나게 굴어"), ["로하?"]);
+    assert.deepEqual(given("로하가 계속 귀찮게 굴어"), ["로하?"]);
+    for (const text of ["공이 굴러갔어", "굴 먹었어", "그렇게 굴지 마"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads whose apology or deed opens a message, and leaves what kind of deed it is", () => {
+    assert.deepEqual(given("로하 사과 안 받았어요"), ["로하?"]);
+    assert.deepEqual(given("해솔 반성문 받았어요"), ["해솔?"]);
+    assert.deepEqual(given("민수 사과 받았어요"), ["민수"]);
+    for (const text of ["정식 사과 받았어요", "공개 사과 받았어요", "회사 사과 받았어요", "청송 사과 맛있어요", "사과 받았어요"]) assert.deepEqual(given(text), [], text);
+  });
+  it("keeps a word whole whose last syllable is a particle that does not fit it", () => {
+    assert.deepEqual(tokenize("사과 받았어요")[0].stem, "사과");
+    assert.deepEqual(tokenize("작가 사인회")[0].stem, "작가");
+    assert.deepEqual(tokenize("마을 사람들")[0].stem, "마을");
+    assert.deepEqual(tokenize("민수을 때렸어요")[0].stem, "민수");
+    assert.deepEqual(tokenize("새로 지은 집")[1].stem, "지");
+  });
+  it("reads a spoken name and the copula's 인데 or 입니다, and leaves a word with 이", () => {
+    assert.deepEqual(given("가해자가 해솔이인데 계속 연락해요"), ["해솔?"]);
+    assert.deepEqual(given("때린 애가 채율이입니다"), ["채율?"]);
+    for (const text of ["범인은 원숭이인데", "걔 공순이임"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name with 들 opening a message bare, and a name of the hand list with 들", () => {
+    assert.deepEqual(given("로하들 모여서 저 욕했어요"), ["로하?"]);
+    assert.deepEqual(given("민수들이 또 몰려옴"), ["민수"]);
+    for (const text of ["친구들 모여서 욕했어요", "주민들이 반대했어요", "아이들 모여서 놀았어", "다들 모여서"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads whose a thing is held as, who it is said to be, whose style something has, and who does it on the sly", () => {
+    assert.deepEqual(given("그 집은 로하 소유로 되어 있어요"), ["로하?"]);
+    assert.deepEqual(given("범인이 로하라는 거예요"), ["로하?"]);
+    assert.deepEqual(given("말투가 딱 로하임"), ["로하?"]);
+    assert.deepEqual(given("글씨체가 딱 태이예요"), ["태이?"]);
+    assert.deepEqual(given("나래가 몰래 사진을 찍었어요"), ["나래?"]);
+    for (const text of [
+      "회사 소유예요", "공동 소유로 되어 있어요", "차명 계좌로 보냈어요", "문제는 거짓말이라는 거예요", "원인은 스트레스라는 거야", "말투가 딱 아저씨임", "말투가 완전 사투리야",
+      "고양이가 몰래 먹었어요", "회사가 몰래 바꿨어요",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a gang, a family or a side after a name, and leaves pupils, executives, counties and committees", () => {
+    assert.deepEqual(given("로하 일당이에요"), ["로하"]);
+    assert.deepEqual(given("로하 가족이 이사 왔어요"), ["로하"]);
+    assert.deepEqual(given("해솔 식구들이 왔어요"), ["해솔"]);
+    assert.deepEqual(given("로하파랑 해솔파로 갈렸어요"), ["로하?", "해솔?"]);
+    assert.deepEqual(given("민준군이 왔어요"), ["민준"]);
+    for (const text of [
+      "원생이 다쳤어요", "원생들을 데리고 갔어요", "노숙자가 잠을 자고 있었어요", "고성방가로 신고했어요", "임원진이 회의했어요", "강화군에서 열렸어요", "국방위원장이 말했어요",
+      "온건파와 강경파가 싸웠어요", "양파 썰었어요", "우리 가족이 이사 왔어요", "회사 식구들이 왔어요", "오늘 일행이었어요", "맘충들이 몰려옴",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+});
+
+describe("words for people, sides of a faith, armies, ranks and lists of posts", () => {
+  const given = (text: string) => findNames(text, tokenize(text), { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) }).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("leaves a word for who someone is, though it acts as a person does", () => {
+    for (const text of [
+      "범인이 저를 때렸어요", "치한이 따라왔어요", "부하가 저를 때렸어요", "셰프가 몰래 소스를 바꿨어요", "보스가 저를 때렸어요", "해커가 저를 협박했어요", "사모가 저를 때렸어요",
+      "경리가 몰래 돈을 빼돌렸어요", "교주가 저를 때렸어요",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("leaves the side of a faith, the army of a country and a rank, and keeps a side named after someone", () => {
+    for (const text of ["수니파 무장단체가 테러를 저질렀다", "시아파와 수니파가 충돌했어요", "이집트군의 한 관계자는 이렇게 말했다", "김 이병의 가족은 사고라고 했다", "상병의 가족이 왔다"])
+      assert.deepEqual(given(text), [], text);
+    assert.deepEqual(given("로하파랑 해솔파로 갈렸어요"), ["로하?", "해솔?"]);
+    assert.deepEqual(given("로하의 가족이 이사 왔어요"), ["로하"]);
+    assert.deepEqual(given("신인인 한그루양의 연기가 좋았어요"), ["한그루"]);
+    assert.deepEqual(given("이장일이 왔어요"), ["이장일"]);
+  });
+  it("reads names after their posts in a list", () => {
+    assert.deepEqual(given("담임 박선영, 교감 김철수 등이 참석했어요"), ["박선영", "김철수"]);
+    assert.deepEqual(given("팀장 로하, 대리 해솔 등이 회의에 들어왔어요"), ["로하?", "해솔?"]);
+    for (const text of ["사과, 배 등이 있었어요", "팀장, 대리 등이 왔어요"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads who spreads a rumour or asks someone into a chat, as a guess for a word of the dictionary", () => {
+    assert.deepEqual(given("마루가 퍼뜨린 소문 때문에 힘들어요"), ["마루?"]);
+    assert.deepEqual(given("마루가 저를 단톡에 초대했어요"), ["마루?"]);
+    for (const text of ["바람이 씨앗을 퍼뜨렸어요", "소문이 났어요", "누가 퍼뜨린 소문인지 몰라요", "회사가 저를 초대했어요", "언론이 퍼뜨린 소문이에요"])
+      assert.deepEqual(given(text), [], text);
+  });
+});
+
+describe("names with 로 or 으로: a cause, a title held, and who someone turned out to be", () => {
+  const given = (text: string) => findNames(text, tokenize(text), { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) }).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  const roles = (text: string) =>
+    findMentions(text, tokenize(text), { unlistedNames: new Set(["로하", "해솔"]) }).filter((m) => m.kind === "person").map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  it("reads the one a harm came from, with the role of where it came from", () => {
+    assert.deepEqual(roles("김민수로 인해 피해를 입었어요"), ["김민수/source"]);
+    assert.deepEqual(roles("가해학생 로하로 인해 저희 아이가 등교를 못 하고 있습니다"), ["로하/source"]);
+    assert.deepEqual(given("로하로 인해 큰 상처를 받았어요"), ["로하?"]);
+    assert.deepEqual(given("채율이로 말미암아 생긴 일이에요"), ["채율?"]);
+    for (const text of [
+      "태풍으로 인해 피해를 입었어요", "사고로 인해 다쳤어요", "코로나로 인해 연기됐어요", "오해로 인해 생긴 일이에요", "과로로 인해 쓰러졌어요", "그 사람으로 인해 힘들었어요",
+      "친구로 인해 힘들었어요", "갑질로 인해 힘들었어요", "악플로 인해 힘들었어요", "태풍 하이옌으로 인한 피해가 컸다",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads in whose name a title, an account or a lease stands", () => {
+    assert.deepEqual(roles("명의가 김민수로 돼 있어요"), ["김민수/genitive"]);
+    assert.deepEqual(given("예금주를 박지훈으로 바꿨어요"), ["박지훈"]);
+    assert.deepEqual(given("임차인이 전처 로하로 돼 있어서 보증금을 못 받아요"), ["로하"]);
+    for (const text of ["남편 명의로 돼 있어요", "닉네임을 로하로 바꿨어요", "서울로 바뀌었어요", "주소가 부산으로 돼 있어요", "유일한 가족으로 밝혀졌다"])
+      assert.deepEqual(given(text).filter((name) => name !== "남편"), [], text);
+  });
+  it("reads who the one done it turned out, or is taken, to be", () => {
+    assert.deepEqual(given("범인은 로하로 밝혀졌어요"), ["로하?"]);
+    assert.deepEqual(given("때린 애는 해솔로 확인됐어요"), ["해솔?"]);
+    assert.deepEqual(given("범인은 김민수로 밝혀졌어요"), ["김민수"]);
+    for (const text of ["원인은 과로로 밝혀졌어요", "범인은 이웃으로 밝혀졌어요", "사망 원인은 질식으로 확인됐어요", "범인은 그 사람으로 밝혀졌어요"]) assert.deepEqual(given(text), [], text);
+  });
+});

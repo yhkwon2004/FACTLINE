@@ -68,8 +68,9 @@ describe("segmentation", () => {
   it("separates particles with agreement", () => {
     assert.deepEqual(splitJosa("이서연에게는"), { stem: "이서연", josa: "에게는", role: "dative", agrees: true });
     assert.equal(splitJosa("김민수가").role, "subject");
-    // Without a dictionary 효+과 could be a split; the disagreeing final sound marks it as doubtful.
-    assert.equal(splitJosa("효과").agrees, false);
+    // 효+과 could be a split, but a dictionary word stays whole; a split whose particle disagrees with the final sound is marked as doubtful.
+    assert.deepEqual(splitJosa("효과"), { stem: "효과", josa: "", role: null, agrees: true });
+    assert.equal(splitJosa("로하과").agrees, false);
     assert.equal(splitJosa("학교").josa, "");
   });
 });

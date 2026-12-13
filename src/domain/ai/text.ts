@@ -151,6 +151,8 @@ const BASE_RULES: JosaRule[] = [
   ...rule("하고 하곤", "comitative"),
   ...rule("의", "genitive"),
   ...rule("에", "locative"),
+  // 김민수까지도, 로하조차도, 해솔마저도: 도 or 는 after a particle that already stands in for the case.
+  ...rule("까지도 조차도 마저도 부터도 까지는 부터는 까지만", null),
   ...rule("에서 에서는 에서도 에선 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 보단 만큼 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라도 라도 이야말로 야말로 이나마 나마 이라 도 만 뿐 이야 야 요 는커녕 은커녕 커녕", null),
 ];
 
@@ -234,6 +236,11 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
       (candidate.form.startsWith("로") && decompose(lastChar)?.final === "ㄹ");
     const found = { stem, josa: candidate.form, role: candidate.role, agrees };
     if (agrees) return found;
+    // 사과, 아이, 마을, 작가, 평가: a word whose last syllable is a particle that does not fit the syllable before it (과,
+    // 을 and 이 follow a closed syllable, 가 an open one) is the word itself when the dictionary has it, not a slip. Not
+    // 지은 or 나은, given names that are verbs before a noun as well (새로 지은 집), which the readers of names put
+    // back together where a name stands.
+    if (candidate.form !== "은" && isOrdinaryWord(word)) continue;
     fallback ??= found;
   }
   return fallback ?? { stem: word, josa: "", role: null, agrees: true };
@@ -241,6 +248,7 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
 
 const OPENERS = new Set(Array.from("“‘「『"));
 const BREAKS = new Set(Array.from(",.!?…~:：;"));
+const LIST_MARKS = new Set(Array.from("·ㆍ・/&+"));
 const isJamo = (code: number) => code >= 0x3131 && code <= 0x318e;
 /** An emoji or a symbol drawn as one (with its variation selector, joiner or skin tone), not a letter or a mark. */
 const isPicture = (code: number) =>
@@ -265,6 +273,12 @@ export function piecesOf(chunk: string): Array<{ text: string; at: number }> {
     return isJamo(code) ? "jamo" : isPicture(code) ? "picture" : "";
   };
   for (let i = 0; i < chunk.length; ) {
+    // 로하·해솔·채율이, 로하/해솔, 로하&해솔: a mark between two syllables with no space parts two words of a list.
+    if (LIST_MARKS.has(chunk[i]) && i > from && isHangulSyllable(chunk[i - 1]) && isHangulSyllable(chunk[i + 1] ?? "")) {
+      cut(i);
+      from = ++i;
+      continue;
+    }
     const kind = kindAt(i);
     if (kind) {
       cut(i);

@@ -48,6 +48,15 @@ const EVERYDAY_MORE = new Set(
     "애니 웹툰 알람 좀비 멜로 단톡 갠톡 반톡 톡방 디엠 페메 인강 학폭 일진 배민 쿠팡 당근 토스 삼성 애플 구글 네이버 카카오 남주 여주 케미 현타 멘붕 멘탈 인싸 아싸 꼰대 갑질 " +
     "셀카 프사 짤방 움짤 악플 맞팔 언팔 읽씹 잠수 강퇴 소확행 인스 페북 유튭 틱톡 넷플 디코 배그 피방 코노 헬스 필라 알바 편순 편돌 맥날 스벅 다이소 이정 요즘 저번 이따 아까 " +
     "얘들 걔들 쟤들 니들 너네 걔네 쟤네 얘네 누가 뭐가 어디 언제 왜케 진심 레알 실화 대박 헐 급식 수행 내신 수능 모고 야자 석식 조퇴 결석 벌점 상점 선도 생기부 담탱 학주 반티 " +
+    // What chat calls a kind of person, which a list of people has too or which looks like a name: 걔 나르임, 쟤 범생이야.
+    "나르 범생 범생이 훈남 훈녀 공순이 공돌이 만렙 쪼렙 백형 흑형 판새 의새 " +
+    // A name borrowed for an account, a phone or a deal: 차명 계좌로, 차명 휴대폰으로, 대포폰으로.
+    "차명 대포폰 대포통장 " +
+    // Words that a surname and a given name could be cut from, once the tokenizer takes off what they end like: 고성방가 등.
+    "고성방가 " +
+    // Words for people that mean something else as well, so no one by themselves: 사모 (yearning), 경리 (the books),
+    // 의장 (a design), 노예, 호구 (a pushover one becomes), 코디 (an outfit), 크루, 안티.
+    "사모 여사 경리 위원 의장 서기 비선 노예 호구 코디 크루 안티 " +
     // Words a list of people has under one or two surnames, read as people in a public corpus (scripts/audit-names.ts).
     "제보 버그 링거 로프 마진 만찬 운석 서한 상정 페이 대마 극중 루키 필모 일드 사드 헌재 창비 소니 두산 한은 한미"
   ).split(/\s+/),
