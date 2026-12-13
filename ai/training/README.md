@@ -8,7 +8,7 @@
 
 학습 절차
 
-1. **자료.** 생성한 합성 문장(`supervision.json`, `relation-supervision.json`, `interview-intents.json`)에 대화 말투 문장(`chat-supervision.json`)과 상황·말투를 넓혀 손으로 쓴 문장(`understanding-supervision.json`, 983문장)을 더합니다. 사건·관계 문장은 했다·했어요·했습니다 세 말투로 바꾼 변형을 같은 묶음으로 추가할 수 있습니다(`src/domain/ai/style.ts`). 발화 문장은 어미가 곧 단서라 바꾸지 않습니다.
+1. **자료.** 생성한 합성 문장(`supervision.json`, `relation-supervision.json`, `interview-intents.json`)에 대화 말투 문장(`chat-supervision.json`)과 상황·말투를 넓혀 손으로 쓴 문장(`understanding-supervision.json`, 1,020문장)을 더합니다. 사건·관계 문장은 했다·했어요·했습니다 세 말투로 바꾼 변형을 같은 묶음으로 추가할 수 있습니다(`src/domain/ai/style.ts`). 발화 문장은 어미가 곧 단서라 바꾸지 않습니다.
 2. **설정 선택.** L2 세기(1e-4, 3e-4, 1e-3), 반복 횟수(30, 60), 말투 변형 사용 여부를 학습 문장의 그룹 5겹 교차검증으로 고릅니다. 한 묶음은 한 표현과 그 변형 전부라서, 각 겹은 학습하지 않은 표현으로만 평가됩니다. 평가 문장은 선택에 쓰지 않습니다.
 3. **가중치 평균.** 예시 단위 갱신은 마지막에 본 예시에 결과가 흔들리므로 학습 후반 절반의 가중치를 평균해 씁니다.
 4. **확률 보정.** 교차검증의 예측(학습에 쓰지 않은 겹의 예측)으로 온도 하나를 맞춥니다. 순위는 바뀌지 않고, 보고하는 확률이 실제 맞는 비율에 가까워집니다.

@@ -13,7 +13,7 @@ import wordLists from "./models/words.json";
 
 export type Concept =
   | "money" | "repay" | "borrow" | "take" | "coerce"
-  | "physical" | "injury" | "threat" | "insult" | "rumor"
+  | "physical" | "touch" | "injury" | "threat" | "insult" | "rumor"
   | "exclude" | "cyber" | "contact" | "speech"
   | "family" | "work" | "contract"
   | "emotion" | "counsel" | "daily"
@@ -49,7 +49,13 @@ const SOURCE: Record<Concept, Entry> = {
   },
   physical: {
     n: "폭행 구타 주먹 뺨 따귀 발길질 멱살 폭력 몸싸움 손찌검 발로 팔꿈치 머리채 맞았 맞고 얻어맞",
-    v: "때리 치 차 밀 밀치 밀어 비틀 잡아당기 당기 꼬집 할퀴 던지 조르 걷어차 가격하 폭행하 구타하 넘어뜨리 쓰러뜨리 붙잡 움켜쥐 찌르 휘두르 내리치 짓밟 밟 꺾 누르 깨물 패 두들기 후려치 잡아끌 끌고가 내던지 흔들",
+    v: "때리 치 차 밀 밀치 밀어 비틀 잡아당기 당기 꼬집 할퀴 던지 조르 걷어차 가격하 폭행하 구타하 넘어뜨리 쓰러뜨리 붙잡 움켜쥐 찌르 휘두르 내리치 짓밟 밟 꺾 누르 깨물 패 두들기 후려치 잡아끌 끌고가 내던지 흔들 움켜잡",
+  },
+  // 만졌어요, 더듬었어요, 껴안았어요: hands on someone's body without a blow. A record tells it as unwanted; a hug from a
+  // parent is told the same way, so the classifiers learn which from the rest of the sentence.
+  touch: {
+    n: "추행 성추행 강제추행 성폭행 성폭력 성범죄 스킨십 신체접촉",
+    v: "만지 더듬 껴안 끌어안 쓰다듬 주무르 주물러 주물렀 추행하 성추행하 성폭행하 입맞추 입맞췄 뽀뽀하 핥 덮치",
   },
   injury: {
     n: "상해 상처 부상 진단서 진단 통증 멍 골절 타박상 치료비 입원 응급실 흉터 출혈",
@@ -63,7 +69,7 @@ const SOURCE: Record<Concept, Entry> = {
     n: "욕 욕설 모욕 비하 조롱 폭언 막말 험담 인신공격 성희롱 비난 비방 조리돌림 망신 쌍욕 반말 고함 소리를 시비",
     v: "욕하 모욕하 비하하 조롱하 놀리 비난하 비방하 헐뜯 깎아내리 비웃 무시하 소리지르 윽박지르 면박주 흉보 깔보 얕보",
   },
-  rumor: { n: "소문 루머 헛소문 뒷담화 뒷담 뒷말 유언비어 허위사실 거짓말", v: "퍼뜨리 퍼트리 소문내 떠벌리 지어내 꾸며내" },
+  rumor: { n: "소문 루머 헛소문 뒷담화 뒷담 뒷말 유언비어 허위사실 거짓말 모함 누명", v: "퍼뜨리 퍼트리 소문내 떠벌리 지어내 꾸며내 모함하 덮어씌우" },
   exclude: {
     n: "따돌림 왕따 은따 제외 배제 무시 소외 나만 혼자만 끼워 투명인간 외면",
     v: "따돌리 제외하 배제하 내보내 빼 피하 외면하 소외시키 끼워주 모른척하 쫓아내 내쫓 강퇴하",
@@ -128,7 +134,7 @@ const SOURCE: Record<Concept, Entry> = {
  */
 export const CONCEPT_GROUP: Record<Concept, string | null> = {
   money: "property", repay: "property", borrow: "property", take: "property", coerce: "property",
-  physical: "body", injury: "body",
+  physical: "body", touch: "body", injury: "body",
   threat: "verbal", insult: "verbal", rumor: "verbal",
   exclude: "social", cyber: "social",
   contact: "communication", speech: "communication",
@@ -153,6 +159,13 @@ const SAFE_SHORT_TAILS = /^(?:고|며|면|서|지|려|자|기|다(?:가|고|는|
 /** Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까). */
 const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니|을(?:까|지|게|래))/;
 
+/** 챙겨줬어요, 감싸줬어요, 때려버렸어요, 숨겨놨어요: 주다, 드리다, 버리다, 놓다 or 두다 written onto the 아/어 of a verb. */
+const AUXILIARY = /^(?:주|줘|줬|준|줄|줌|줍|드리|드려|드렸|드린|드릴|드림|버리|버려|버렸|버린|버릴|버림|놓|놔|놨|둬|뒀|두)/;
+const auxiliaryAfter = (last: string, rest: string) => {
+  const jamo = decompose(last);
+  return !!jamo && !jamo.final && "ㅏㅓㅕㅐㅘㅝㅙ".includes(jamo.vowel) && AUXILIARY.test(rest);
+};
+
 /**
  * Conjugation-tolerant verb match. One-syllable stems collide with nouns
  * (차 "car", 치료, 주말), so they need a tense marker or an unambiguous ending.
@@ -163,7 +176,7 @@ export function matchVerb(eojeol: string, stem: string) {
   const rest = eojeol.slice(consumed);
   const last = eojeol[consumed - 1];
   if (stem.length >= 2)
-    return !rest || ENDING_HEADS.has(rest[0]) || hasTenseFinal(last);
+    return !rest || ENDING_HEADS.has(rest[0]) || hasTenseFinal(last) || auxiliaryAfter(last, rest);
   if (hasTenseFinal(last)) return !rest || ENDING_HEADS.has(rest[0]);
   const jamo = decompose(last);
   const stemJamo = decompose(stem);

@@ -200,13 +200,16 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
     if (nll(a) < nll(b)) high = b;
     else low = a;
   }
-  const temperature = +((low + high) / 2).toFixed(3);
+  const fitted = +((low + high) / 2).toFixed(3);
   const calibration = (t: number) =>
     calibrationError(chosen.rows.map((r) => {
       const p = softmax(r.logits, t);
       const best = p.indexOf(Math.max(...p));
       return { confidence: p[best], correct: best === r.gold };
     }));
+  // The loss picks the temperature; it is kept only where it brings the reported probability closer to how often the
+  // prediction is right, which is what the calibration is for. Otherwise the probabilities stay as the model gives them.
+  const temperature = calibration(fitted) <= calibration(1) ? fitted : 1;
 
   const { model: raw, trace } = fitModel(pool(chosen.setting), chosen.setting);
   const model = withTemperature(raw, temperature);
@@ -240,7 +243,7 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
       accuracy: +chosen.mean.toFixed(4), deviation: +chosen.deviation.toFixed(4), loss: +chosen.loss.toFixed(4),
       tried: tried.map((t) => ({ ...t.setting, accuracy: +t.mean.toFixed(4), deviation: +t.deviation.toFixed(4), loss: +t.loss.toFixed(4) })),
     },
-    calibration: { temperature, errorBefore: +calibration(1).toFixed(4), errorAfter: +calibration(temperature).toFixed(4), measuredOn: "out-of-fold predictions" },
+    calibration: { temperature, fittedTemperature: fitted, errorBefore: +calibration(1).toFixed(4), errorAfter: +calibration(temperature).toFixed(4), measuredOn: "out-of-fold predictions" },
     activeFeatures: model.rows.length,
     bytes: Buffer.byteLength(body),
     sha256: sha(body),

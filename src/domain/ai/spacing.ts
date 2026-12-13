@@ -293,6 +293,14 @@ function insideLongWords(chars: readonly string[]): Set<number> {
   return inside;
 }
 
+/**
+ * 향자때문에, 그것덕분에, 걔땜에: 때문 and 덕분 (and 땜에 at the end) stand only after a noun or a verb made a noun, and
+ * no word has them inside, so a word starts there however the text is spaced.
+ */
+const afterNounOnly = (chars: readonly string[], at: number) =>
+  at >= 2 && /[가-힣]/.test(chars[at - 1]) &&
+  (/^(?:때문|덕분)$/.test(chars[at] + (chars[at + 1] ?? "")) || (at === chars.length - 2 && chars[at] === "땜" && chars[at + 1] === "에"));
+
 export function startsOf(chars: readonly string[], score: (at: number) => number, split: number): number[] {
   const starts: number[] = [];
   if (chars.length < 3) return starts;
@@ -301,6 +309,10 @@ export function startsOf(chars: readonly string[], score: (at: number) => number
   const inside = chars.length >= 5 ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
     if (inside.has(at) || insideLastOfTwo(chars, at)) continue;
+    if (afterNounOnly(chars, at)) {
+      starts.push(at);
+      continue;
+    }
     const from = starts.at(-1) ?? 0;
     if (boundaryPlace(chars, at) && leadThenName(chars, from, at)) {
       starts.push(at);

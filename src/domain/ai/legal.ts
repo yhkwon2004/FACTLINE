@@ -36,6 +36,7 @@ const LEGAL_TERMS: Partial<Record<Concept, string>> = {
   take: "절취 재물 강취 갈취 공갈 점유",
   coerce: "강요 의무 없는 일 협박 폭행 권리행사 방해",
   physical: "폭행 상해 신체 가해",
+  touch: "추행 강제추행 성폭력 성희롱 신체 접촉 성적 수치심",
   injury: "상해 치료 손해배상 불법행위",
   threat: "협박 해악 고지 공포심",
   insult: "모욕 공연히 명예 폭언",

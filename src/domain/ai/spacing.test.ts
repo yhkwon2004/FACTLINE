@@ -38,6 +38,14 @@ describe("spacing", () => {
     assert.deepEqual(words("그건 할 수 있어요"), ["그건", "할", "수", "있어요"]);
   });
 
+  it("starts a word at 때문, 덕분 and a final 땜에 written onto the word before", () => {
+    assert.deepEqual(words("채율이때문에 혼났어요"), ["채율이", "때문에", "혼났어요"]);
+    assert.deepEqual(words("로하덕분에 살았어요"), ["로하", "덕분에", "살았어요"]);
+    assert.deepEqual(words("솔하땜에 늦었잖아"), ["솔하", "땜에", "늦었잖아"]);
+    assert.deepEqual(words("비가 많이 오기때문에 못 가요"), ["비가", "많이", "오기", "때문에", "못", "가요"]);
+    assert.deepEqual(words("땜질을 했어요"), ["땜질을", "했어요"]);
+  });
+
   it("keeps a full name and the 씨 after it in one word", () => {
     assert.deepEqual(words("이영애씨가저를불렀어요"), ["이영애씨가", "저를", "불렀어요"]);
     assert.deepEqual(words("어제김민수가저를밀쳤어요"), ["어제", "김민수가", "저를", "밀쳤어요"]);

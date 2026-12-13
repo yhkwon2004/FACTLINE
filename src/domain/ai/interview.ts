@@ -670,7 +670,7 @@ function hasOrLacksIt(relation: Relation) {
 }
 
 /** Harm no material can be the reason for: someone hit, insulted, threatened, forced, shamed or shut out the speaker. */
-const HARM = new Set(["physical", "insult", "threat", "coerce", "rumor", "exclude"]);
+const HARM = new Set(["physical", "touch", "insult", "threat", "coerce", "rumor", "exclude"]);
 /**
  * Whether what follows an answer tells of something new rather than explaining the answer: something done to the speaker
  * or to something of theirs ("아니에요, 준서가 저를 때렸어요"), or harm no material explains ("없어요 근데 준서가 어제 또
@@ -888,7 +888,7 @@ function seenBySomeoneElse(words: Eojeol[]) {
 }
 
 /** Acts that do harm: taking, forcing, hitting, threatening, insulting, spreading word, leaving out. */
-const HARMS = new Set<Concept>(["take", "coerce", "physical", "threat", "insult", "rumor", "exclude"]);
+const HARMS = new Set<Concept>(["take", "coerce", "physical", "touch", "threat", "insult", "rumor", "exclude"]);
 /** Doing away with material or putting it about: "지웠어요", "부숴서", "찢었어요", "유포했어요", "도용했어요". */
 const UNDOES = /^(?:지우|지워|지웠|지운|삭제|부수|부숴|부쉈|부순|찢|버렸|버린|버려|없애|없앴|없앤|날렸|날린|날려|유포|도용|사칭|박제|합성)/;
 /** What was sent, called offensive: "이상한 사진을 보냈어요", "야한 영상을". */

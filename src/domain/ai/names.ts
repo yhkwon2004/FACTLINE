@@ -207,7 +207,7 @@ const SPAN_BEFORE = /(?:기한|기간|시간|시일|범위|한도|주일|개월|
 /** 알려 주세요, 연락 바랍니다: asked of the listener, so the one who would do it is not in the sentence. */
 const REQUEST = /(?:주세요|주십시오|줘요?|주실래요|줄래요?|주시겠어요|주시길|주시기|바랍니다|바라요|부탁(?:드려요|드립니다|해요|합니다))$/;
 /** Acts one person does to or with another, from the concept lexicon. */
-const PERSON_ACT: ReadonlySet<Concept> = new Set<Concept>(["physical", "threat", "insult", "rumor", "exclude", "coerce", "take", "borrow", "repay", "contact", "speech"]);
+const PERSON_ACT: ReadonlySet<Concept> = new Set<Concept>(["physical", "touch", "threat", "insult", "rumor", "exclude", "coerce", "take", "borrow", "repay", "contact", "speech"]);
 /** More that only a person does. */
 const PERSON_VERB = (
   "불러 불렀 알 모르 몰라 몰랐 웃 울 말리 사과하 거짓말하 결근하 지각하 조퇴하 귀가하 등교하 하교하 출근하 퇴근하 도망가 도망치 따라오 따라가 찾아오 나가 떠나 기다리 속이 숨기 엎 쏟 어기 우기 따지 화내 짜증내 삐지 토라지 째려보 노려보 쳐다보 " +
@@ -225,7 +225,9 @@ const PERSON_VERB = (
   // 로하가 제 스토리를 캡처해서 돌렸대요, 사진을 퍼뜨렸어요, 저를 저격했어요: what is done with what someone posted.
   "캡처하 캡쳐하 유포하 퍼뜨리 퍼트리 저격하 게시하 퍼나르 도용하 사칭하 태그하 박제하 합성하 " +
   // 로하가 제 비밀번호를 알아내서, 찾아내서: finding out what someone hid.
-  "알아내 알아냈 찾아내 찾아냈"
+  "알아내 알아냈 찾아내 찾아냈 " +
+  // 로하가 저를 그 일에 끌어들였어요, 싸우라고 부추겼어요, 저를 감시했어요: drawing in, egging on and watching someone.
+  "끌어들이 꼬드기 꼬시 부추기 선동하 감시하 부축하 업어주"
 ).split(" ");
 /** 단톡방에, 인스타에, 스토리에: where people post. */
 const POSTED_ON = new Set(
@@ -238,14 +240,16 @@ function posted(tokens: Eojeol[], at: number): boolean {
   return false;
 }
 /** Acts whose object is a person, not a thing: 유하를 말렸어요, 루아를 놀렸어요. Not 돈을 빼앗았어요 or 문자를 보냈어요. */
-const ACT_ON_PERSON: ReadonlySet<Concept> = new Set<Concept>(["physical", "threat", "insult", "exclude"]);
+const ACT_ON_PERSON: ReadonlySet<Concept> = new Set<Concept>(["physical", "touch", "threat", "insult", "exclude"]);
 const VERB_ON_PERSON = (
   "불러 불렀 말리 속이 기다리 따라가 따라오 따라다니 쫓아가 쫓아다니 찾아가 째려보 노려보 쳐다보 만나 괴롭히 달래 위로하 혼내 꾸짖 칭찬하 도와주 데려가 데려오 데리 설득하 초대하 미워하 " +
   // 로하를 차단했어요, 신고했어요, 고소했어요: what is done about someone who did harm. A thing is blocked or reported too
   // (번호를 차단했어요, 글을 신고했어요), but those are words; a word no list has that looks like a name is read as a guess.
   "차단하 신고하 고소하 고발하 감싸 무시하 스토킹하 미행하 배신하 편들 용서하 " +
   // 미르를 의심하는데, 가을이를 피해 다녀요, 로하를 따돌렸어요.
-  "의심하 의심했 피하 피해 피했 따돌리 따돌렸"
+  "의심하 의심했 피하 피해 피했 따돌리 따돌렸 " +
+  // 로하를 끌어들였어요, 부추겼어요, 감시했어요, 부축했어요.
+  "끌어들이 꼬드기 꼬시 부추기 감시하 부축하"
 ).split(" ");
 /**
  * 나오라고 했어요, 그만하라고 소리쳤어요, 같이 가자고 했어요: an order or a suggestion, then said. It has no subject of its

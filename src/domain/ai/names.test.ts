@@ -635,3 +635,21 @@ describe("names the lists share with rare words, and names a title gives with no
       assert.deepEqual(given(text), [], text);
   });
 });
+
+describe("names read from touching, drawing in and egging on", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const read = (text: string) =>
+    findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  it("reads who touched or hugged someone, even a name that is also a word, as a guess", () => {
+    assert.deepEqual(read("이레가 회식 자리에서 제 허벅지를 만졌어요."), ["이레/subject?"]);
+    assert.deepEqual(read("이레가 뒤에서 저를 껴안았어요."), ["이레/subject?"]);
+  });
+  it("reads who drew someone in or egged them on, and a verb written with 주다", () => {
+    assert.deepEqual(read("이레가 저를 그 일에 끌어들였어요."), ["이레/subject?"]);
+    assert.deepEqual(read("로하를 꼬드겨서 같이 갔대요."), ["로하/object?"]);
+    assert.deepEqual(read("이레가 저를 챙겨줬어요."), ["이레/subject?"]);
+  });
+  it("does not read seven days, a doll hugged or a cat that licks", () => {
+    for (const text of ["이레 동안 비가 왔어요.", "이레가 지나서 다시 왔어요.", "인형을 껴안고 잤어요.", "고양이가 제 손을 핥았어요."]) assert.deepEqual(read(text), [], text);
+  });
+});

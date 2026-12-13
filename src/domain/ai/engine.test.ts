@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { answerQuestion, particle, questionKind } from "./answer";
 import { buildIndex, searchIndex } from "./bm25";
 import { caseBrief } from "./brief";
-import { classifyIntent, classifyRelation } from "./classifiers";
+import { classifyEvent, classifyIntent, classifyRelation } from "./classifiers";
 import { parseDate } from "./dates";
 import { featurize } from "./features";
 import { amountsIn, guardAnswer, parseWon, verifyGrounding } from "./grounding";
@@ -745,5 +745,27 @@ describe("concept words inside longer words", () => {
       ["5만원을 보냈어요.", "money"], ["오만원을 줬어요.", "money"], ["택시비를 냈어요.", "money"],
       ["시비를 걸었어요.", "insult"], ["계약서에 날인했어요.", "contract"], ["구둣발로 찼어요.", "physical"], ["넘어져서 상처가 났어요.", "injury"],
     ]) assert.ok(concepts(text).includes(concept), `${text} → ${concept}`);
+  });
+  it("reads touching without a blow, and a verb with 주다, 버리다 or 놓다 written onto it", () => {
+    for (const [text, concept] of [
+      ["제 허벅지를 만졌어요.", "touch"], ["성추행을 당했어요.", "touch"], ["어깨를 주물렀어요.", "touch"], ["뒤에서 저를 껴안았어요.", "touch"],
+      ["가슴을 움켜잡았어요.", "physical"], ["저를 때려버렸어요.", "physical"], ["저를 모함했어요.", "rumor"],
+    ]) assert.ok(concepts(text).includes(concept), `${text} → ${concept}`);
+  });
+});
+
+describe("unwanted touching", () => {
+  // Sentences of this test only, not of the training or evaluation sets.
+  it("is read as harm to the body and as violence between the two", () => {
+    for (const text of [
+      "체육관 관장이 스트레칭을 도와준다며 제 다리 안쪽을 만졌어요.",
+      "삼촌이 명절에 술 마시고 제 몸을 더듬었어요.",
+      "점장이 창고에서 저를 뒤에서 껴안았어요.",
+      "클럽에서 모르는 사람이 제 가슴을 움켜잡았어요.",
+    ]) {
+      assert.equal(classifyEvent([text])[0].label, "신체 피해", text);
+      assert.equal(classifyRelation(text)[0].label, "violence", text);
+    }
+    assert.equal(classifyEvent(["아기를 안고 버스를 탔어요."])[0].label, "일반 기록");
   });
 });
