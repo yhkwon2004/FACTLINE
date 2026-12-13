@@ -196,12 +196,30 @@ export function splitJosa(word: string): { stem: string; josa: string; role: Rol
 
 /**
  * 누나, 그야말로, 그나마: words whose last syllables are also a particle (나, 야말로, 나마), never cut. 나가 is the verb (얼른
- * 나가, 옷 입고 나가): the speaker as a subject is 내가.
+ * 나가, 옷 입고 나가): the speaker as a subject is 내가. 하는 is the verb before a noun (하는 소리, 하는 말).
  */
-const WHOLE_WORDS = new Set(["누나", "그야말로", "그나마", "이나마", "나가"]);
+const WHOLE_WORDS = new Set(["누나", "그야말로", "그나마", "이나마", "나가", "하는", "같은"]);
+/** 공부하는, 운동하는: a noun of the dictionary and 하는, the verb before a noun, not a word and its 는. */
+const doingBeforeNoun = (word: string) => word.endsWith("하는") && word.length >= 4 && isOrdinaryWord(word.slice(0, -2));
+
+/** 먹, 놀, 보: verbs of one syllable people go on from with 다가 (먹다가, 보다가). */
+const ONE_SYLLABLE_VERBS = new Set(Array.from("하가오자먹놀보서울웃살타사주쓰읽듣찾걷뛰앉씻입벗열닫켜끄자졸쉬눕돕묻팔갚빌받치차밀잡들알모없나지쏘싸뺏때"));
+/**
+ * 들어왔다가, 했다가, 가려다가, 공부하다가, 보다가: a verb that goes on to something else (다가), not a word and its 가.
+ * Not 바다가 or 소다가: a word of the dictionary ending in 다 keeps its 가, unless a verb of one syllable comes before
+ * the 다 (보다가 is "while watching").
+ */
+function goesOnWithDaga(word: string): boolean {
+  const found = /^([가-힣]+)다가(?:는|도|요)?$/.exec(word);
+  if (!found) return false;
+  const verb = found[1], last = verb.slice(-1);
+  if (decompose(last)?.final === "ㅆ" || /(?:려|하)$/.test(verb)) return true;
+  if (verb.length === 1) return ONE_SYLLABLE_VERBS.has(verb);
+  return !isOrdinaryWord(verb + "다") && /(?:리|우|오|나|가|르|니|키|이|히|기|주|시|지|치|끼|꾸|수|추|두|무|쿠|어)$/.test(verb);
+}
 
 function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
-  if (ADVERBS.has(word) || WHOLE_WORDS.has(word)) return { stem: word, josa: "", role: null, agrees: true };
+  if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;

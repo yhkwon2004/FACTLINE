@@ -728,3 +728,156 @@ describe("names written bare as people chat, and whom something was said to", ()
     for (const text of ["웃음이 나왔어요", "이게 범인임"]) assert.deepEqual(read(text), [], text);
   });
 });
+
+describe("names written bare before a call, a sight, a going or a side", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const read = (text: string) =>
+    findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  it("reads whose call, reply, sight, gossip or doings it is", () => {
+    assert.deepEqual(read("로하 전화 와서 받았어"), ["로하/genitive?"]);
+    assert.deepEqual(read("해솔 답장 아직 안 옴"), ["해솔/genitive?"]);
+    assert.deepEqual(read("채율 꼴도 보기 싫어요"), ["채율/genitive?"]);
+    assert.deepEqual(read("로하 뒷담을 몰래 하더라"), ["로하/genitive?"]);
+    assert.deepEqual(read("해솔 장난이 너무 심해요"), ["해솔/genitive?"]);
+    assert.deepEqual(read("로하 근황 아는 사람?"), ["로하/genitive?"]);
+    for (const text of ["회사 전화 옴", "학교 연락 옴", "엄마 잔소리 또 시작", "세상 꼴 좀 봐", "공부 꼴도 보기 싫어"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads the one whose sight brings on fear, tears or anger, but not a needle or a report card", () => {
+    assert.deepEqual(read("로하 보면 숨이 턱 막혀요"), ["로하/object?"]);
+    assert.deepEqual(read("해솔 볼 때마다 무서워요"), ["해솔/object?"]);
+    assert.deepEqual(read("로하 보기만 해도 소름 돋아"), ["로하/object?"]);
+    assert.deepEqual(read("로하 봤을 때 눈물이 났어"), ["로하/object?"]);
+    assert.deepEqual(read("해솔 보니 화가 나요"), ["해솔/object?"]);
+    assert.deepEqual(read("학교에서 채율 마주치면 심장이 쿵 내려앉아"), ["채율/object?"]);
+    for (const text of ["주사 보면 무서워요", "바늘 볼 때마다 무서워", "성적표 보니 화가 나", "뉴스 보면 짜증 나", "통장 보기만 해도 눈물 나"])
+      assert.deepEqual(read(text), [], text);
+  });
+  it("reads whom someone ran into, but not eyes that met or a bear", () => {
+    assert.deepEqual(read("점심시간에 로하 마주쳤어"), ["로하/object?"]);
+    assert.deepEqual(read("복도에서 해솔을 마주쳤어요"), ["해솔/object?"]);
+    for (const text of ["눈이 마주쳤어요", "곰을 마주쳤어요"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads one put through what a person does to another with 당하다, but not an account hacked or a wallet stolen", () => {
+    assert.deepEqual(read("해솔 박제당함"), ["해솔/subject?"]);
+    assert.deepEqual(read("채율 차단당했대"), ["채율/subject?"]);
+    for (const text of ["계정 차단당함", "번호 신고당했대", "아이디 도용당함", "폰 해킹당했어요", "지갑 도난당했어요"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads who married, put someone out, left a group, or went off to school or the army", () => {
+    assert.deepEqual(read("해솔 결혼할 때 축의금 냈어"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하가 작년에 이혼했대요"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 나 단톡 강퇴시킴"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 시키는 대로 했어요"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 탈퇴함"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 전학 감"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 군대 갔어"), ["해솔/subject?"]);
+    assert.deepEqual(read("전남편 해솔이 연락했어요"), ["해솔/subject"]);
+    for (const text of ["휴가 감", "이사 감"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a chat message that ends on the noun of what someone did, its 하다 left out", () => {
+    assert.deepEqual(read("라온 오늘 결석"), ["라온/subject?"]);
+    assert.deepEqual(read("해솔 또 지각"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 엄청 째려봄"), ["로하/subject?"]);
+    for (const text of ["오늘 결석", "내일 또 지각"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a bare name after when, as the one who acts or the one taken along", () => {
+    assert.deepEqual(read("회의 때 해솔 제 의견 무시함"), ["해솔/subject?"]);
+    assert.deepEqual(read("갈 때 해솔 데리고 갔어요"), ["해솔/object?"]);
+    assert.deepEqual(read("수업 끝난 뒤 로하 만났어"), ["로하/object?"]);
+    for (const text of ["회의 끝난 뒤 보고서 씀", "점심 때 김밥 먹음", "방학 동안 알바", "졸업 후 취업"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads whose mother or brother someone turned out to be, but not a baby's or the neighbourhood's", () => {
+    assert.deepEqual(read("알고 보니 해솔 엄마였어요"), ["해솔/genitive?"]);
+    assert.deepEqual(read("그 사람 로하 아빠래"), ["로하/genitive?"]);
+    assert.deepEqual(read("범인은 채율 동생이었어요"), ["채율/genitive?"]);
+    for (const text of ["아기 엄마였어요", "동네 엄마였어요", "고딩 동생이었어요"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads whose side, whose word and who is counted in, but not a firm's side or a mother's word", () => {
+    assert.deepEqual(read("해솔 측 변호사가 연락 옴"), ["해솔/genitive?"]);
+    assert.deepEqual(read("로하 말 듣고 갔어"), ["로하/genitive?"]);
+    assert.deepEqual(read("로하 포함 세 명이 왔어"), ["로하/genitive?"]);
+    for (const text of ["회사 측 변호사", "한진 측 입장", "피해자 측 주장", "그 말 듣고 갔어", "엄마 말 듣고 갔어"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a particle written apart from a name, but not 이 as this or 가 as going", () => {
+    assert.deepEqual(read("로하 한테 맞았어요"), ["로하/dative"]);
+    assert.deepEqual(read("해솔 이 먼저 때렸어"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 랑 싸웠어"), ["로하/comitative"]);
+    assert.deepEqual(read("로하 를 불렀어요"), ["로하/object?"]);
+    for (const text of ["학교 가 저녁에", "이거 이 상자에 넣어", "성수 가 볼까", "양측 모두 이를 부인했다", "구사한 이 대원은 웃었다"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads two bare names before what two people do together, but not two things", () => {
+    assert.deepEqual(read("로하 해솔 사귄대"), ["로하/comitative", "해솔/subject"]);
+    assert.deepEqual(read("채율 로하 헤어졌대"), ["채율/comitative", "로하/subject"]);
+    assert.deepEqual(read("채율이랑 라온 또 싸웠대"), ["채율/comitative", "라온/subject"]);
+    for (const text of ["사과 배 사귄대", "커피 우유 싸웠대"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads who went silent, made trouble, cheated or would not give way, a noun and a verb other than 하다 apart", () => {
+    assert.deepEqual(read("로하 잠수 탐"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 또 사고 침"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 바람 피움"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 고집 부림"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 떼 씀"), ["해솔/subject?"]);
+    for (const text of ["사고 났어", "바람 피해서 들어옴", "잠수 탐"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads who missed or left a place, said bare between, and a message of a name and an act alone", () => {
+    assert.deepEqual(read("해솔 단톡 강퇴당함"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 학교 결석"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 회사 퇴사함"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 결석"), ["로하/subject?"]);
+    for (const text of ["회사 단톡 강퇴당함", "학교 결석", "오늘 학교 결석"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads the one fetched or taken along, whom 보고 written onto a name tells, and whose news was heard", () => {
+    assert.deepEqual(read("해솔 데리러 갔는데"), ["해솔/object?"]);
+    assert.deepEqual(read("학원 끝나고 해솔 데리러 감"), ["해솔/object?"]);
+    assert.deepEqual(read("로하보고 사과하라고 했어"), ["로하/dative?"]);
+    assert.deepEqual(read("해솔이보고 청소하래"), ["해솔/dative"]);
+    assert.deepEqual(read("로하 소식 들음"), ["로하/genitive?"]);
+    for (const text of ["강아지 데리러 감", "영화보고 왔어요", "합격 소식 들음", "그 소식 들음"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads who cut someone off, was late at a comma, or resents, and a name after a team or a class", () => {
+    assert.deepEqual(read("로하 손절함"), ["로하/subject?"]);
+    assert.deepEqual(read("오늘도 해솔 지각, 팀장은 모른 척함"), ["해솔/subject?"]);
+    assert.deepEqual(read("해솔이 급하다길래 돈 빌려줬어"), ["해솔/subject?"]);
+    assert.deepEqual(read("해솔이 너무 원망스러워요"), ["해솔/subject?"]);
+    assert.deepEqual(read("3반 해솔 또 지각함"), ["해솔/subject?"]);
+    for (const text of ["주식 손절함", "오늘도 지각, 팀장은 모른 척함", "영업팀 회의 또 있음", "옆 반 수업 끝남", "문을 잡아당겼어"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a bare name after who someone is, or what they say and do", () => {
+    assert.deepEqual(read("친구 로하 오늘 학원 안 감"), ["로하/subject?"]);
+    assert.deepEqual(read("엄마가 동생 로하 데리고 왔어"), ["로하/object"]);
+    assert.deepEqual(read("채율 하는 소리 들었어?"), ["채율/subject?"]);
+    assert.deepEqual(read("로하가 같이 가자고 계속 졸라"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 의견은 달랐어"), ["로하/genitive?"]);
+    assert.deepEqual(read("해솔 갑질 때문에 그만둠"), ["해솔/genitive?"]);
+    assert.deepEqual(read("로하 무리가 또 왔어"), ["로하 무리/subject"]);
+    for (const text of ["인스타에 사진 올렸는데 댓글이 달림", "편의점에서 포카 샀는데 꽝", "숨겨 놓은 상자를 찾았어요"]) assert.deepEqual(read(text), [], text);
+  });
+});
+
+describe("names given as the one it was, in a chat message", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const given = (text: string) => findNames(text, tokenize(text), unlisted).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("gives the name asked about, set against the speaker, or said bare after who someone is", () => {
+    assert.deepEqual(given("그거 쓴 거 로하 아님?"), ["로하?"]);
+    assert.deepEqual(given("주동자 로하"), ["로하?"]);
+    assert.deepEqual(given("나 아니고 해솔임"), ["해솔?"]);
+    assert.deepEqual(given("제가 아니라 채율이에요"), ["채율?"]);
+    assert.deepEqual(given("댓글 쓴 거 로하예요"), ["로하?"]);
+    assert.deepEqual(given("범인 해솔이요"), ["해솔?"]);
+    assert.deepEqual(given("범인은 채율임"), ["채율?"]);
+    for (const text of ["이거 보세요", "다들 그렇대요", "걔가 범인임", "이건 사실임", "나 아니고 동생임", "내일 시험임"]) assert.deepEqual(given(text), [], text);
+  });
+  it("gives whose deed it is, and a household, but not one of a count or what was said", () => {
+    assert.deepEqual(given("로하 짓 확실해"), ["로하?"]);
+    assert.deepEqual(given("해솔 잘못 아니에요"), ["해솔?"]);
+    assert.deepEqual(given("해솔이네 학원 앞에서 기다렸어"), ["해솔"]);
+    assert.deepEqual(given("라온이네 강아지가 짖었어"), ["라온"]);
+    for (const text of ["그중 하나가 저를 밀었어요", "둘 중 하나는 거짓말이에요", "범인이 아니라는 친구 증언이 있어요"]) assert.deepEqual(given(text), [], text);
+  });
+  it("keeps a verb going on with 다가, and 하는 or 같은 before a noun, whole", () => {
+    assert.deepEqual(tokenize("공부하다가 잠들었어").map((token) => [token.stem, token.josa]), [["공부하다가", ""], ["잠들었어", ""]]);
+    assert.deepEqual(tokenize("보다가 잠들었어")[0].josa, "");
+    assert.deepEqual(tokenize("바다가 보여요")[0].josa, "가");
+    assert.deepEqual(tokenize("채율 하는 소리").map((token) => token.stem), ["채율", "하는", "소리"]);
+    assert.deepEqual(tokenize("같은 반 친구")[0].josa, "");
+  });
+});
