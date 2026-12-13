@@ -277,6 +277,8 @@ function isNameToken(token: Eojeol, context: MentionContext) {
 const SPACED_TITLE = new Set(["씨", "님"]);
 /** 양, 군: what a young person is called by after their name (해솔 양, 로하 군), and an amount or an army as well. */
 const YOUNG_TITLE = new Set(["양", "군"]);
+/** 어머님, 부모님, 보호자: the family a school writes to about a student (로하 학생 어머님께). */
+const FAMILY_OF_STUDENT = new Set("엄마 아빠 어머니 아버지 어머님 아버님 부모님 부모 보호자 학부모 할머니 할아버지 언니 오빠 형 누나 동생".split(" "));
 /** Can this word be the name in "<word> 양"? A name of the lists, one shaped as a name that no dictionary has, or a full name. */
 function youngTitled(word: string, context: MentionContext) {
   if (!isHangul(word) || word.length < 2 || word.length > 3 || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
@@ -291,6 +293,8 @@ function titledApart(word: string, title: string, context: MentionContext) {
   if (isKnownName(word, context) || looksLikeName(word) || isFullNameWord(word) || WORD_LIKE_GIVEN_NAMES.has(word) || namedBeforeTitle(word, title, context)) return true;
   // 김연주 씨, 김하루 씨: a surname and two syllables of a name, though the two are also a word. 지난주 and 한동안 are words themselves.
   if (word.length === 3 && SURNAMES.has(word[0]) && !isWord(word) && Array.from(word.slice(1)).every((c) => NAME_SYLLABLES.has(c))) return true;
+  // 로하 님이, 태이 씨가: a word no list or dictionary has, shaped like a name, before its title.
+  if (word.length === 2 && wordClass(word, context.unlistedNames) === "unknown" && nameShape(word) >= NAME_THRESHOLDS.beforeKin) return true;
   return !isCommonWord(word) && Array.from(word).every((c) => NAME_SYLLABLES.has(c));
 }
 
@@ -424,7 +428,7 @@ const OWNED = /^(?:때문|덕분|탓|땜에|땜시)/;
 /** 채율이 말로는, 채율이 부탁으로, 채율이 말에 따르면: what someone said or asked, as the way or the source of it. */
 const SAID = /^(?:말|얘기|이야기|생각|의견|주장|증언|진술|부탁|소개|권유|지시|명령|요청|제안|허락|심부름|연락)(?:으?로(?:는|도)?|에(?:는)?|대로)$/;
 /** 채율이 말고 루아가, 채율이 빼고 다 왔어요, 채율이 아니라, 로하 포함 세 명이: someone left out of what is said, or counted in. */
-const LEFT_OUT = /^(?:말고|말구|빼고|빼면|빼놓고|제외하고|아니라|아니고|아닌|포함|포함해서|포함하여|포함한)$/;
+const LEFT_OUT = /^(?:말고|말구|빼고|빼면|빼놓고|제외하고|아니라|아니고|아닌|포함|포함해서|포함하여|포함한|말고는|말곤|말고도|빼고는|빼곤|빼고도|빼놓고는|제외하면)$/;
 /** 하는 소리, 하는 말, 하는 짓: what someone says or does, after 하는. */
 const SAID_OR_DONE = /^(?:소리|말|짓|꼴|행동|얘기|이야기)/;
 /** 저는 채율이 편이에요, 채율이 잘못이에요, 그건 채율이 거예요: whose side, fault, turn or thing it is. */
@@ -755,13 +759,16 @@ function asIf(token: Eojeol, josa: "이" | "을" | "이랑", role: Role): Eojeol
  * Only a word that opens the message, after nothing but a time or a word that opens talk, and not before a word
  * it would describe (민수 엄마, 민수 생일).
  */
+/** 1. 로하: 욕설, 2) 해솔 - 폭행, ① 채율: the number of an item in a list, which a record line opens on. */
+const listMark = (token: Eojeol, sentence: string) =>
+  /^[①-⑳⑴-⒇]$/.test(token.text) || (/^\d{1,2}$/.test(token.text) && /^[.)]\s/.test(sentence.slice(token.end)));
 function opensMessage(tokens: Eojeol[], at: number, sentence = ""): boolean {
   if (at > 2 || !tokens[at + 1]) return false;
   // ㅋㅋㅋㅋ 리온 진짜: laughter before the name opens nothing. 1교시 유나 지각, 6월 3일 경태 협박 문자: a record line opens
   // on the time it notes.
   let timed = false;
   for (let index = 0; index < at; index++) {
-    if (!OPENERS.has(tokens[index].text) && timeLead(tokens[index])) {
+    if (!OPENERS.has(tokens[index].text) && (timeLead(tokens[index]) || (index === 0 && listMark(tokens[index], sentence)))) {
       timed = true;
       continue;
     }
@@ -775,6 +782,11 @@ function opensMessage(tokens: Eojeol[], at: number, sentence = ""): boolean {
   while (tokens[next + 1] && JAMO_RUN.test(tokens[next].text)) next++;
   if (placeGoneTo(tokens, at)) return false;
   if (next > at + 1) return true;
+  // 로하❤️ 오늘 연락 옴, 해솔💢 또 지각: a picture after the name stands between it and what is said of them.
+  while (tokens[next + 1] && PICTURES.test(tokens[next].text)) next++;
+  // 로하 날 밀침, 해솔 절 무시했어요, 로하 날 버림: 나를 or 저를 cut short, before what is done to a person. Not 그 날.
+  if (/^(?:날|절)$/.test(tokens[next].text) && !!tokens[next + 1] && (DONE_TO_SOMEONE.test(tokens[next + 1].text) || /^(?:차?버리|차?버렸|차?버림|차?버려|두고|놔두고)/.test(tokens[next + 1].text)))
+    return true;
   // 민수 두 시간째 잠수 탐, 민수 세 번 때림: a count of how long or how often before what someone did.
   const count = countedSpan(tokens, next);
   if (count && tokens[next + count]) {
@@ -1313,7 +1325,7 @@ const SEEN = /^(?:봤|봄$|보자마자|마주쳤|마주침|마주친|마주쳐|
 const TAKEN_ALONG = /^(?:데리러|데리고|데려|모시러|모시고|모셔)/;
 /** 만나서, 불러서, 밀친: what is done to a person, met, called, pushed or hit. */
 const DONE_TO_SOMEONE =
-  /^(?:만나|만났|만남|불러|부르|불렀|부름|밀치|밀친|밀쳤|밀침|밀어|밀었|때리|때린|때렸|때림|때려|괴롭|놀리|놀린|놀렸|놀림|따돌|왕따|차단|고소|데려|데리|기다|의심|무시|욕하|욕했|욕함|욕한|협박|폭행|스토킹|쫓아|감싸|편들|도와|도왔|꼬셔|꼬시|혼내|혼냈|혼냄|혼난|째려|노려|건드|만졌|만지|껴안|찾아갔|찾아가|불렀|봤는데|봤어|봤음|봄|보자마자)/;
+  /^(?:만나|만났|만남|불러|부르|불렀|부름|밀치|밀친|밀쳤|밀침|밀어|밀었|때리|때린|때렸|때림|때려|괴롭|놀리|놀린|놀렸|놀림|따돌|왕따|차단|고소|데려|데리|기다|의심|무시|욕하|욕했|욕함|욕한|협박|폭행|스토킹|쫓아|감싸|편들|도와|도왔|꼬셔|꼬시|혼내|혼냈|혼냄|혼난|째려|노려|건드|만졌|만지|껴안|찾아갔|찾아가|불렀|봤는데|봤어|봤음|봄|보자마자|(?:탈퇴|강퇴|퇴학|전학|정학|자퇴|해고|왕따|퇴장|퇴출)시[키켰킴켜킨])/;
 /** 나, 저, 난: the speaker, bare, as the one who does it. */
 const BARE_SPEAKER = new Set(["나", "저", "난", "전", "우리", "저희"]);
 /**
@@ -1428,8 +1440,8 @@ const DOING = /^(?:하(?!고|구)|해|했|할|함|한(?!테))/;
 const STAND_ALONE = new Set(
   (
     "오늘 어제 그제 내일 아까 방금 지금 요즘 요새 이따 진짜 진짜로 정말 너무 완전 계속 맨날 자꾸 또 왜 갑자기 먼저 다시 이제 벌써 아직 아직도 원래 그냥 걍 막 좀 안 못 걔 얘 쟤 나 저 내 제 " +
-    // 로하 엄청 째려봄, 해솔 매일 늦음, 채율 혼자 남음: how much, how often, and alone.
-    "엄청 되게 겁나 존나 매일 항상 늘 혼자 " +
+    // 로하 엄청 째려봄, 해솔 매일 늦음, 채율 혼자 남음, 로하 잘 지내?: how much, how often, how well, and alone.
+    "엄청 되게 겁나 존나 매일 항상 늘 혼자 잘 " +
     // 주하 언제 와?, 민수 어디야?: what is asked about someone.
     "언제 어디 어디서 어디야 어디임 어딨어 어딨음 뭐해 뭐함 뭐하냐 뭐래 뭐라고 뭐라함"
   ).split(" "),
@@ -1782,6 +1794,8 @@ function nicknamed(token: Eojeol, context: MentionContext): { name: string; tent
 /** 첫째, 둘째, 막내, 장남: which child someone is, which a family writes where a name would stand. */
 const ORDINAL_KIN = /^(?:첫|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열)째$|^(?:막내|장남|장녀|차남|차녀|삼남|삼녀|외동|외동딸|외아들|맏이|맏딸|맏아들)$/;
 /** 가명, 16세, 15, 남, 중2: what a report puts in brackets after a person's name. */
+/** 로하(가해), 해솔(피해), 채율(목격): which side of what happened a report puts someone on. */
+const SIDE_NOTE = /^(?:가해|피해|목격|주동|방관|가담|동조|신고|제보)(?:자|측|학생)?$/;
 const NAME_NOTE = /^(?:가명|실명|본명|익명|\d{1,2}(?:세|살)?|만\s?\d{1,2}세|[남여]|[남여]성|[남여]자|[초중고]\d|[초중고]등학생|대학생|회사원|직장인)$/;
 /**
  * 새봄(가명)은, 연우(가명, 16세)는, 가해자 이현(15), 가을(26)이라는 사람이: a name a report marks as a pseudonym or gives
@@ -1817,7 +1831,8 @@ function annotatedName(sentence: string, tokens: Eojeol[], at: number, context: 
     const end = words.at(-1)!;
     return words.length <= 4 && (ROLE_NOUNS.has(end) || isRelationWord(end) || GENERIC_PERSON.has(end));
   };
-  if (!notes.every((part) => NAME_NOTE.test(part) || relationNote(part))) return null;
+  // 로하(가해), 해솔(피해): a side of the case is a note on a name too, but makes no other word one (사건(가해), 학교(가해측)).
+  if (!notes.every((part) => NAME_NOTE.test(part) || relationNote(part) || SIDE_NOTE.test(part))) return null;
   const related = notes.some(relationNote);
   if (ROLE_NOUNS.has(name) || GENERIC_PERSON.has(name) || PRONOUNS.has(name) || isPredicateStem(name) || RANKS.has(name)) return null;
   // 송모 순경(32), 김 모 씨(40): after a name what the brackets follow is a post.
@@ -2069,13 +2084,15 @@ function readMentions(
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
       } else if (
-        !previous.josa && YOUNG_TITLE.has(lead) && !!tokens[i - 2] && !tokens[i - 2].josa && /^\s+$/.test(sentence.slice(tokens[i - 2].end, previous.start)) &&
-        youngTitled(tokens[i - 2].text, context)
+        !previous.josa && (YOUNG_TITLE.has(lead) || (lead === "학생" && FAMILY_OF_STUDENT.has(token.stem))) && !!tokens[i - 2] && !tokens[i - 2].josa &&
+        /^\s+$/.test(sentence.slice(tokens[i - 2].end, previous.start)) && youngTitled(tokens[i - 2].text, context)
       ) {
         // "하린 양 어머님이", "민준 군 아버님께": the family of a young person named with 양 or 군. Not 양 (a surname) and
-        // 어머님.
+        // 어머님. "로하 학생 어머님이", "해솔 학생 부모님께": as a school writes of a student's family; a word no list has
+        // stays a guess there, as before 학생 alone.
         start = tokens[i - 2].start;
-        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false };
+        const guess = lead === "학생" && tokens[i - 2].text.length === 2 && !isKnownName(tokens[i - 2].text, context) && wordClass(tokens[i - 2].text, context.unlistedNames) === "unknown";
+        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false, ...(guess ? { tentative: true } : {}) };
         const last = found.at(-1);
         if (last && last.start >= start && last.end <= previous.end) found.pop();
       } else if (!previous.josa && lead.length === 1 && SURNAMES.has(lead)) {
