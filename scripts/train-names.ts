@@ -474,15 +474,23 @@ const named = new Set(
 );
 const adverbs = [...new Set(hangul([...list("adverb/adverb.txt"), ...list("auxiliary/exclamation.txt"), ...list("auxiliary/conjunctions.txt"), ...list("auxiliary/determiner.txt")], 2, 2))]
   .filter((word) => !named.has(word) && !GIVEN_NAMES.has(word) && !WORD_LIKE_GIVEN_NAMES.has(word));
+// 한결, 상호, 초롱: a given name of those lists that the dictionaries also have as an adverb (open-korean-text's list of
+// adverbs, or mecab-ko-dic's MAG). Written bare, such a word tells how as often as who (한결 나음), so the engine reads it
+// as someone only where the sentence gives a person.
+const adverbNames = [
+  ...new Set([...hangul(list("adverb/adverb.txt"), 2, 2), ...entries.filter((entry) => entry.surface.length === 2 && entry.tag === "MAG").map((entry) => entry.surface)]),
+]
+  .filter((word) => named.has(word) || GIVEN_NAMES.has(word) || WORD_LIKE_GIVEN_NAMES.has(word))
+  .sort();
 // 소리치(는), 가르치(는), 지나가(는): a stem of three syllables that could be cut into a surname and a given name.
 const longStems = [...stems].filter((word) => word.length === 3 && SURNAMES.has(word[0]) && nameable(word.slice(1))).sort();
 const wordsBody = JSON.stringify({
   source:
     "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0, with the places of ai/data/places.json. two: ordinary words; three, four: words that could be cut into a name; " +
     "stems: verb and adjective stems of two syllables; stem: of one; longStems: of three, where they could be cut into a surname and a given name; " +
-    "adverbs: two-syllable adverbs, interjections, conjunctions and determiners that no list of given names has",
+    "adverbs: two-syllable adverbs, interjections, conjunctions and determiners that no list of given names has; adverbNames: given names of those lists that are also adverbs",
   two: byFirst(common), three: three.join(""), four: four.join(""), stems: byFirst(shortStems), stem: [...oneSyllableStems].sort().join(""), longStems: longStems.join(""),
-  adverbs: byFirst(adverbs),
+  adverbs: byFirst(adverbs), adverbNames: byFirst(adverbNames),
 });
 writeFileSync(path.join(models, "words.json"), wordsBody);
 
@@ -495,7 +503,7 @@ const report = {
   heldOutNames: held.size,
   names: { total: positives.size, sources: counts },
   words: {
-    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted), uncountedShapedLikeANameLeftOut: leftOut, adverbs: adverbs.length,
+    total: negatives.size, ordinary: twoSyllables(common), uncounted: twoSyllables(uncounted), uncountedShapedLikeANameLeftOut: leftOut, adverbs: adverbs.length, adverbNames,
     writtenInTweets: { list: "freq/entity-freq.txt.gz (open-korean-text)", confirmedAt: SEEN, confirmed: confirmed.filter((word) => word.length === 2).length, confirmedOfThreeSyllables: confirmed.filter((word) => word.length === 3).length, addedAt: OFTEN, added: written.length },
   },
   features: featureNames.length,

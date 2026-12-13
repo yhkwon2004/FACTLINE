@@ -1085,3 +1085,69 @@ describe("who someone is said to be, the class they share, and a name given last
     assert.deepEqual(read("로하 친삭함"), ["로하/subject?"]);
   });
 });
+
+describe("names introduced, said with the copula, noted in brackets, and words that are names too", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const given = (text: string) => findNames(text, tokenize(text), unlisted).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads someone introduced by name and then said to be there or asked after", () => {
+    assert.deepEqual(given("우리 반에 솔하라고 있는데 걔가 내 물건을 자꾸 가져가요"), ["솔하"]);
+    assert.deepEqual(given("혹시 라온이라고 알아? 걔가 소문 냈대"), ["라온"]);
+    assert.deepEqual(given("채율이라는 애 있잖아, 걔가 나 밀었어"), ["채율"]);
+    assert.deepEqual(given("로하란 애 알아? 걔가 단톡에 내 사진 올렸대"), ["로하"]);
+    assert.deepEqual(given("고모네 딸이 라온이라고 저보다 세 살 많은데 제 돈을 가져갔어요"), ["라온"]);
+    for (const text of ["부수라고 했어요", "물가가 계속 오르면 힘들어요"]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads the name of a person given after the word for a name, but not the name of a pet or a shop", () => {
+    assert.deepEqual(given("언니가 하나 있었어요. 이름이 이레인데 저한테 돈을 빌렸어요"), ["이레"]);
+    assert.deepEqual(given("언니가 하나 있는데, 이름이 이레예요"), ["이레"]);
+    assert.deepEqual(given("걔는 이름이 로하야"), ["로하"]);
+    assert.deepEqual(given("제 동생은 이름이 라온이에요"), ["라온"]);
+    for (const text of [
+      "고양이를 한 마리 키워요. 이름이 나비예요.", "강아지를 키우는데 이름이 나비예요", "카페에 갔는데, 이름이 해든이었어요", "그 가게는 이름이 해든이에요",
+      "카페 이름이 해든인데 사장님이 친절했어요", "걔는 이름이 특이해",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads the copula going on into a reason, a condition, a contrast or what one found, right after who it is said of", () => {
+    assert.deepEqual(given("가해자가 해솔이라서 선생님이 그냥 넘어갔어요"), ["해솔?"]);
+    assert.deepEqual(given("다음에도 짝꿍이 또 로하면 진짜 싫어"), ["로하?"]);
+    assert.deepEqual(given("아무리 채율이지만 이건 너무해"), ["채율?"]);
+    assert.deepEqual(given("알고 보니 라온이더라"), ["라온?"]);
+    assert.deepEqual(given("걔 말로는 태이라던데"), ["태이?"]);
+    assert.deepEqual(given("로하든 해솔이든 둘 다 똑같아"), ["로하?", "해솔?"]);
+    assert.deepEqual(given("범인이 해솔이 맞아요?"), ["해솔?"]);
+    assert.deepEqual(given("범인이 같은 반 로하라서 말을 못 했어요"), ["로하?"]);
+    assert.deepEqual(given("장남이 해솔이라서 다 물려받았어요"), ["해솔?"]);
+    for (const text of ["아빠가 증인 서주면 좋겠어요", "저는 무교지만 교회에 가끔 가요", "학원이라서 전화를 못 받았어요", "설이면 할머니 댁에 가요", "영광인지 모르겠어요", "엄마가 간호사라서 바빠요", "친구지만 서운해요", "이게 맞아요?"])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name with who they are or their age in brackets, and a name before 그 사람", () => {
+    assert.deepEqual(given("아저씨(해솔) 때문에 힘들어요"), ["해솔?"]);
+    assert.deepEqual(given("로하(같은 과 동기)가 제 과제를 베꼈어요"), ["로하?"]);
+    assert.deepEqual(given("피해 학생 채율(15)이 진술했어요"), ["채율?"]);
+    assert.deepEqual(given("해솔 그 인간 때문에 회사 가기 싫어요"), ["해솔"]);
+    assert.deepEqual(given("로하 그 애가 내 지갑을 훔쳤어"), ["로하"]);
+    assert.deepEqual(given("회원(교사)들이 모였어요"), []);
+  });
+  it("reads whose close friend someone is, but not the word for a close friend or a verb's form", () => {
+    assert.deepEqual(given("수진 베프라는 애가 내 필통을 숨겼어"), ["수진"]);
+    assert.deepEqual(given("그 사람 해솔 절친이래"), ["해솔?"]);
+    assert.deepEqual(findMentions("베프가 내 비밀을 다 퍼뜨렸어요").map((mention) => `${mention.text}/${mention.role}`), ["베프/subject"]);
+    assert.deepEqual(given("베프가 내 비밀을 다 퍼뜨렸어요"), []);
+    assert.deepEqual(given("동생을 데리고 가서 밥을 먹였어요"), []);
+  });
+  it("reads a name of the hand list that is also an adverb as the adverb only before what the adverb goes with", () => {
+    assert.deepEqual(given("한결 나 밀침"), ["한결"]);
+    assert.deepEqual(given("한결 요즘 왜 그래"), ["한결"]);
+    assert.deepEqual(given("한결 왔어"), ["한결"]);
+    assert.deepEqual(given("초롱 내 필통 가져감"), ["초롱"]);
+    assert.deepEqual(given("학교 앞에서 초롱 기다리는데 걔 엄마가 와서 화냈어"), ["초롱"]);
+    assert.deepEqual(given("상호 오늘 결석"), ["상호"]);
+    assert.deepEqual(given("상호 때문에 미치겠어"), ["상호"]);
+    for (const text of [
+      "한결 나아요", "얘기하고 나니까 한결 나아졌어요", "한결 더 편해짐", "한결 같은 마음으로 버텼어요", "상호 협력이 중요해요", "상호 폭행으로 처리됐어요",
+      "상호 간에 오해가 있었어요",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+});
