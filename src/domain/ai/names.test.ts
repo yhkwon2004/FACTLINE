@@ -653,3 +653,78 @@ describe("names read from touching, drawing in and egging on", () => {
     for (const text of ["이레 동안 비가 왔어요.", "이레가 지나서 다시 왔어요.", "인형을 껴안고 잤어요.", "고양이가 제 손을 핥았어요."]) assert.deepEqual(read(text), [], text);
   });
 });
+
+describe("names written bare as people chat, and whom something was said to", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const read = (text: string) =>
+    findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  const given = (text: string) => findNames(text, tokenize(text), unlisted).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("keeps a name whole whose open syllable the tokenizer cut from 이, which the subject never takes there", () => {
+    assert.deepEqual(read("태이 어제 또 지각함"), ["태이/subject?"]);
+    assert.deepEqual(read("태이 진짜 왜 저래"), ["태이/subject?"]);
+    for (const text of ["아이 오늘 열이 나요", "오이 다 먹었어"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads whom something was said to with 보고 after the 이 a spoken name takes, but not longing to see", () => {
+    assert.deepEqual(read("해솔이 보고 청소하라고 시켰어요."), ["해솔/dative"]);
+    assert.deepEqual(read("라온이 보고 집에 먼저 가래요."), ["라온/dative"]);
+    assert.deepEqual(read("노을이 보고 싶어서 사진을 찾았어요."), []);
+  });
+  it("reads whose seat or partner it is, but not a seat by the window", () => {
+    assert.deepEqual(read("채율 옆자리인데 자꾸 제 필통을 가져가요."), ["채율/genitive?"]);
+    assert.deepEqual(read("로하 짝꿍이에요."), ["로하/genitive?"]);
+    assert.deepEqual(read("창가 옆자리인데 너무 더워요."), []);
+  });
+  it("reads who says so with 그러다, whose fault it is after the 이 a spoken name takes, and a name bare 걔 points back at", () => {
+    assert.deepEqual(read("로하가 그러는데 내일 회식 취소래요."), ["로하/subject?"]);
+    assert.deepEqual(read("이번 일은 다 채율이 잘못이에요."), ["채율/genitive"]);
+    assert.deepEqual(read("로하 걔 또 지각했어요."), ["로하/subject"]);
+    assert.deepEqual(read("저 어제 로하 걔 만났어요."), ["로하/object"]);
+    for (const text of ["날씨가 그러는데 어떡해요.", "결국 계산이 잘못이었어요.", "근데 진짜 걔 왜 그래요."]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads whose friends or gang they are, who someone is friends with, and who became what only a person is", () => {
+    assert.deepEqual(read("로하 친구들이 제 가방을 숨겼어요."), ["로하 친구들/subject"]);
+    assert.deepEqual(read("해솔이 패거리가 또 찾아왔어요."), ["해솔이 패거리/subject"]);
+    assert.deepEqual(read("라온 걔네 집 앞에서 기다렸대요."), ["라온/genitive"]);
+    assert.deepEqual(read("로하랑은 초등학교 때부터 친구예요."), ["로하/comitative"]);
+    assert.deepEqual(read("이번에 로하가 반장 됐어요."), ["로하/subject?"]);
+    assert.deepEqual(given("로하 친구들이 제 가방을 숨겼어요."), ["로하"]);
+    for (const text of ["한국의 여친들도 그래요.", "대전 동생들이랑 봤어요."]) assert.deepEqual(read(text), [], text);
+  });
+  it("does not take an everyday word and 하다 for a surname and a given name", () => {
+    // Only the word for a person is read, as no one in particular.
+    for (const text of ["택배를 주문한 고객이 항의했어요.", "버스로 이동해 친구를 만났어요."]) assert.deepEqual(read(text), [], text);
+    assert.equal(looksLikeName("주문한"), false);
+    assert.equal(looksLikeName("이문한"), true);
+  });
+  it("gives the name someone who did something turned out to be, with the person word left bare", () => {
+    assert.deepEqual(given("어제 저를 밀친 애 해솔이에요."), ["해솔?"]);
+    assert.deepEqual(given("제 지갑 가져간 사람 로하래요."), ["로하?"]);
+    assert.deepEqual(given("제일 무서운 건 시험 성적이에요."), []);
+  });
+  it("reads who did not apologize with the noun cut from 하다, how someone treats others, and who moved away", () => {
+    assert.deepEqual(read("해솔이 사과 안 함"), ["해솔/subject?"]);
+    assert.deepEqual(read("해솔이 사과를 안 했어"), ["해솔/subject?"]);
+    assert.deepEqual(read("라온 진짜 너무해"), ["라온/subject?"]);
+    assert.deepEqual(read("라온이 착해요"), ["라온/subject?"]);
+    assert.deepEqual(read("라온이 전학 감"), ["라온/subject?"]);
+    for (const text of ["사과를 먹었어요", "가격이 착해요", "날씨가 너무해", "택배 옴"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a kin word or title after a bare name that opens the sentence, but not after 우리 or a workplace", () => {
+    assert.deepEqual(read("해솔 엄마 화났대"), ["해솔 엄마/subject"]);
+    assert.deepEqual(read("로하 선배 진짜 친절함"), ["로하 선배/subject"]);
+    for (const text of ["우리 엄마 화났대", "회사 선배 진짜 친절함"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a bare name opening a message before how someone treats others or what they did, with 하다 or 되다 apart", () => {
+    assert.deepEqual(read("해솔 진짜 친절함"), ["해솔/subject?"]);
+    assert.deepEqual(read("태이 지각 안 함"), ["태이/subject?"]);
+    assert.deepEqual(read("라온 연락 안 됨"), ["라온/subject?"]);
+    assert.deepEqual(read("라온 폭행 당함"), ["라온/subject?"]);
+    for (const text of ["학교 연락 안 됨", "가격 착함", "회사 감사 당함"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads the 음 and the 임 a chat message ends on, after a verb of one syllable or a word for a person", () => {
+    assert.deepEqual(read("해솔이가 저 보고 웃음"), ["해솔/subject"]);
+    assert.deepEqual(read("태이는 같은 반 애임"), ["태이/subject?"]);
+    assert.deepEqual(read("해솔이가 범인임"), ["해솔/subject"]);
+    for (const text of ["웃음이 나왔어요", "이게 범인임"]) assert.deepEqual(read(text), [], text);
+  });
+});
