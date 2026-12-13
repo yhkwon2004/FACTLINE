@@ -483,12 +483,12 @@
      {
       "alpha": 0,
       "accuracy": 0.9167,
-      "loss": 0.1641
+      "loss": 0.1643
      },
      {
       "alpha": 0.1,
       "accuracy": 0.95,
-      "loss": 0.13
+      "loss": 0.1303
      },
      {
       "alpha": 0.2,
@@ -498,12 +498,12 @@
      {
       "alpha": 0.3,
       "accuracy": 1,
-      "loss": 0.0857
+      "loss": 0.0858
      },
      {
       "alpha": 0.4,
       "accuracy": 1,
-      "loss": 0.0752
+      "loss": 0.0753
      },
      {
       "alpha": 0.5,
@@ -518,7 +518,7 @@
      {
       "alpha": 0.7,
       "accuracy": 0.9667,
-      "loss": 0.0858
+      "loss": 0.0859
      },
      {
       "alpha": 0.8,
@@ -1552,5 +1552,5 @@
  "testScoredAt": "2026-12-06T14:02:04.397Z",
  "testNote": "test totals below are from that run",
  "limitation": "평가 문장은 모델 작업 전에 써서 고정했지만 학습 문장과 같은 사람이 썼으므로 완전히 독립된 평가는 아니다. 합성 문장에서의 정확도이며 실제 상담 문장에서의 정확도나 법적 판단 성능을 뜻하지 않는다.",
- "seconds": 66.3
+ "seconds": 59.4
 }

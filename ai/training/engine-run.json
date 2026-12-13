@@ -260,9 +260,9 @@
       "crossValidation": {
         "folds": 5,
         "grouping": "one phrasing with all its variants",
-        "accuracy": 0.8874,
-        "deviation": 0.0191,
-        "loss": 0.3751,
+        "accuracy": 0.8885,
+        "deviation": 0.0196,
+        "loss": 0.3745,
         "tried": [
           {
             "epochs": 30,
@@ -270,89 +270,89 @@
             "l2": 0.0001,
             "augment": false,
             "accuracy": 0.8835,
-            "deviation": 0.0096,
-            "loss": 0.3707
+            "deviation": 0.0102,
+            "loss": 0.3704
           },
           {
             "epochs": 60,
             "learningRate": 0.5,
             "l2": 0.0001,
             "augment": false,
-            "accuracy": 0.8874,
-            "deviation": 0.0191,
-            "loss": 0.3751
+            "accuracy": 0.8885,
+            "deviation": 0.0196,
+            "loss": 0.3745
           },
           {
             "epochs": 30,
             "learningRate": 0.5,
             "l2": 0.0003,
             "augment": false,
-            "accuracy": 0.8865,
-            "deviation": 0.0152,
-            "loss": 0.3952
+            "accuracy": 0.8875,
+            "deviation": 0.0159,
+            "loss": 0.3948
           },
           {
             "epochs": 60,
             "learningRate": 0.5,
             "l2": 0.0003,
             "augment": false,
-            "accuracy": 0.8872,
-            "deviation": 0.0109,
-            "loss": 0.4031
+            "accuracy": 0.8883,
+            "deviation": 0.0118,
+            "loss": 0.4027
           },
           {
             "epochs": 30,
             "learningRate": 0.5,
             "l2": 0.001,
             "augment": false,
-            "accuracy": 0.8784,
-            "deviation": 0.01,
-            "loss": 0.4346
+            "accuracy": 0.8794,
+            "deviation": 0.0113,
+            "loss": 0.4341
           },
           {
             "epochs": 60,
             "learningRate": 0.5,
             "l2": 0.001,
             "augment": false,
-            "accuracy": 0.8713,
-            "deviation": 0.0104,
-            "loss": 0.4397
-          },
-          {
-            "epochs": 30,
-            "learningRate": 0.5,
-            "l2": 0.0001,
-            "augment": true,
-            "accuracy": 0.8853,
-            "deviation": 0.0073,
-            "loss": 0.3828
-          },
-          {
-            "epochs": 60,
-            "learningRate": 0.5,
-            "l2": 0.0001,
-            "augment": true,
-            "accuracy": 0.8788,
+            "accuracy": 0.8702,
             "deviation": 0.0086,
-            "loss": 0.3958
+            "loss": 0.4392
+          },
+          {
+            "epochs": 30,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": true,
+            "accuracy": 0.8863,
+            "deviation": 0.0082,
+            "loss": 0.3822
+          },
+          {
+            "epochs": 60,
+            "learningRate": 0.5,
+            "l2": 0.0001,
+            "augment": true,
+            "accuracy": 0.8798,
+            "deviation": 0.0089,
+            "loss": 0.3953
           },
           {
             "epochs": 30,
             "learningRate": 0.5,
             "l2": 0.0003,
             "augment": true,
-            "accuracy": 0.8733,
-            "deviation": 0.0076,
-            "loss": 0.4124
+            "accuracy": 0.8736,
+            "deviation": 0.0052,
+            "loss": 0.4118
           },
           {
             "epochs": 60,
             "learningRate": 0.5,
             "l2": 0.0003,
             "augment": true,
-            "accuracy": 0.867,
-            "deviation": 0.0033,
-            "loss": 0.4225
+            "accuracy": 0.866,
+            "deviation": 0.0045,
+            "loss": 0.4217
           },
           {
             "epochs": 30,
@@ -361,7 +361,7 @@
             "augment": true,
             "accuracy": 0.8578,
             "deviation": 0.0101,
-            "loss": 0.445
+            "loss": 0.4447
           },
           {
             "epochs": 60,
@@ -370,19 +370,19 @@
             "augment": true,
             "accuracy": 0.8584,
             "deviation": 0.0049,
-            "loss": 0.4502
+            "loss": 0.4496
           }
         ]
       },
       "calibration": {
         "temperature": 0.831,
-        "errorBefore": 0.0529,
-        "errorAfter": 0.0488,
+        "errorBefore": 0.0532,
+        "errorAfter": 0.0487,
         "measuredOn": "out-of-fold predictions"
       },
-      "activeFeatures": 7222,
-      "bytes": 96545,
-      "sha256": "35f2d3ac2ab465207c37af05b31a2271c3022be3f43f5ec38e59f4bba3882b58",
+      "activeFeatures": 7219,
+      "bytes": 96505,
+      "sha256": "441a0b330a16f17e720767800163ebf71e59a03ec5728a225e6a09b982f25bf6",
       "optimizer": {
         "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
         "epochs": 60,
@@ -395,8 +395,8 @@
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.47282,
-          "trainAccuracy": 0.8464
+          "loss": 0.4727,
+          "trainAccuracy": 0.8475
         },
         {
           "epoch": 10,
@@ -429,7 +429,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 11.07
+      "seconds": 9.95
     },
     {
       "name": "relation",
@@ -808,7 +808,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 16.45
+      "seconds": 15.19
     },
     {
       "name": "intent",
@@ -1028,7 +1028,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 1.38
+      "seconds": 1.29
     },
     {
       "name": "reply",
@@ -1369,7 +1369,7 @@
           "trainAccuracy": 0.9946
         }
       ],
-      "seconds": 2.25,
+      "seconds": 1.96,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",
