@@ -127,12 +127,32 @@ const THANKS = /^(?:정말\s*|너무\s*)?(?:고마워요?|고맙습니다|감사
  */
 const CANCEL_RECORD =
   /(?:기록|방금\s*(?:거|것|건)|아까\s*(?:거|것|건)|그거|이거|그\s*내용).{0,10}(?:취소(?:해\s*(?:주세요|줘요?|주실래요)|할게요|할래요|하고\s*싶어요)|(?:지워|삭제해|빼)\s*(?:주세요|줘요?|주실래요)|없던\s*(?:걸|것으)로\s*해)|^(?:방금\s*|그\s*)?기록\s*(?:취소|삭제)[.!\s]*$/;
-/** Words for how the user feels, as opposed to what happened. */
-const FEELING = /힘들|무서|무섭|두렵|두려|불안|우울|괴로|괴롭|슬프|슬퍼|억울|속상|막막|외로|지쳤|지쳐|지친|눈물|화가\s*나|화나|겁나|겁이\s*나|답답|서러|서럽|미치겠/;
+/**
+ * Words for how the user feels, as opposed to what happened, and how the body tells it: 숨이 턱 막혀요, 잠을 못 자요,
+ * 손이 떨려요, 소름 돋아요.
+ */
+const FEELING = new RegExp(
+  [
+    "힘들|무서|무섭|두렵|두려|불안|우울|괴로|괴롭|슬프|슬퍼|억울|속상|막막|외로|지쳤|지쳐|지친|눈물|화가\\s*나|화나|겁나|겁이\\s*나|겁에\\s*질|답답|서러|서럽|미치겠|미칠\\s*것\\s*같",
+    "숨이\\s*(?:턱\\s*|콱\\s*)?막|숨\\s*막|숨을\\s*못\\s*쉬|숨쉬기\\s*힘",
+    "(?:가슴|심장)이\\s*(?:두근|철렁|쿵|벌렁|뛰|아프|아파|조여|터질)",
+    "떨려|떨리|떨렸|소름|식은땀|토할\\s*것|헛구역질|구역질|공황|트라우마|악몽|울컥|무기력",
+    "잠(?:을|이)?\\s*(?:잘\\s*)?(?:못\\s*자|안\\s*(?:와|오|온))|잠을\\s*설치|잠\\s*설치",
+    "머리가\\s*(?:아파|아프|하얘|하얗|멍)|멍해|멍하|창피|수치스|모욕감|짜증\\s*나|짜증이\\s*나|걱정(?:돼|되|이에요|이야|입니다|스러)",
+    "(?:기분|마음)이\\s*(?:나쁘|나빠|안\\s*좋|더럽|무거|아프|아파|불편)",
+  ].join("|"),
+);
+/** What the language model makes of a feeling when it reads one: a feeling, sleeplessness, nerves or tears. */
+const FELT = /^(?:feel:|chat:(?:insomnia|nervous|tears)$)/;
 /** Signs that the user may be thinking of harming themselves. Answered with fixed wording, never generated. */
 const CRISIS = /죽고\s*싶|죽어\s*버리고\s*싶|죽어버리고\s*싶|자살|극단적인?\s*(?:선택|생각)|살고\s*싶지\s*않|살기\s*싫|사라지고\s*싶|목숨을\s*끊|스스로\s*(?:목숨|생을)/;
 const CRISIS_REPLY =
   "지금 많이 힘드시군요. 혼자 견디지 않으셔도 돼요. 자살예방 상담전화 109에서 24시간 이야기를 들어 드려요. 지금 위험한 상황이라면 112나 119에 바로 연락해 주세요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
+/** 어떻게 해요, 뭘 해야 돼요, 방법이 있을까요: asking what to do. */
+const ASKS_WHAT_TO_DO = /어떻게\s*(?:해|하|할|돼|되)|뭘\s*해야|뭐\s*해야|무엇을\s*해야|방법/;
+/** What to do with fear, panic or sleeplessness, asked of a recorder: fixed wording that points to help, never generated. */
+const COPING_REPLY =
+  "많이 힘드시겠어요. 지금 위험한 상황이라면 112에 바로 연락해 주세요. 불안이나 공황이 몰려올 때는 잠시 안전한 곳에서 천천히 숨을 내쉬며 쉬어 보세요. 자주 그렇거나 견디기 어렵다면 병원이나 정신건강위기상담전화 1577-0199에서 도움을 받으실 수 있어요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
 /** A remark made alongside the conversation rather than an answer to what was asked. */
 const aside = (message: string) => THANKS.test(message) || GREETING.test(message) || HELP.test(message) || FEELING.test(message) || CRISIS.test(message);
 const UPLOAD_INTENT = /(?:자료|파일|캡처|녹음|녹취|사진|문서|영상|문자|카톡)[^.?!]{0,12}(?:올릴게|올릴께|첨부할게|보낼게|올리고\s*싶|올려도|부터\s*올)/;
@@ -1246,6 +1266,18 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     // record ("제가 말한 금액이 얼마였나요?") is never answered from general knowledge.
     const found = reply.method !== "no-evidence";
     const said = await converse(input, message);
+    // "다온 얼굴만 봐도 손이 떨려요" taken for a question: a feeling that asks nothing is felt with, not answered.
+    if (guided && FEELING.test(message) && !/[?？]/.test(message) && !found && said?.mode !== "grounded" && !analysis.relations?.length) {
+      if (said && FELT.test(said.hint ?? "")) return converseWith(said, { intent: "진술", inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
+      flow.say("EMPATHY");
+      return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
+    }
+    // "공황이 오면 어떻게 해요?": what to do with a feeling is neither a task to refuse nor a legal question the model
+    // reads it as.
+    if (FEELING.test(message) && ASKS_WHAT_TO_DO.test(message) && !found && said?.mode !== "grounded" && !FELT.test(said?.hint ?? "")) {
+      flow.add(COPING_REPLY);
+      return finish({ intent: "질문", inspection: empty(analysis), model: "상담 진행 안내", suggestions: open?.suggestions ?? [CHIPS.start[1]], ...open });
+    }
     if (said && (said.mode === "grounded" || said.fixed === "tool") && !(found && RECORD_CUE.test(message)))
       return converseWith(said, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
     if (!found && said) return converseWith(said, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
@@ -1277,10 +1309,11 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       flow.say(about ? "ASK_ATTACH" : "ASK_UPLOAD");
       return finish({ intent, inspection: empty(analysis), action: { type: "attach", turnId: about }, suggestions: [], ...open });
     }
-    // A feeling is acknowledged before anything is asked for.
+    // A feeling is acknowledged before anything is asked for. The language model answers it only when it read the
+    // message as a feeling too: "숨이 턱 막혀요" read as a statement would be thanked for, not felt with.
     if (FEELING.test(message)) {
       const said = await converse(input, message);
-      if (said) return converseWith(said, { intent, inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
+      if (said && FELT.test(said.hint ?? "")) return converseWith(said, { intent, inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
       flow.say("EMPATHY");
       return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
     }

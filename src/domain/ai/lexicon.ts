@@ -156,8 +156,11 @@ const ENDING_HEADS = new Set(
 );
 /** Endings that are unambiguous even on a one-syllable stem without a tense marker. */
 const SAFE_SHORT_TAILS = /^(?:고|며|면|서|지|려|자|기|다(?:가|고|는|며|면)?$|다$)/;
-/** Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까). */
-const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니|을(?:까|지|게|래))/;
+/**
+ * Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까), and the 음 a chat
+ * message ends on (뺏음, 갚음, 밟음).
+ */
+const CLOSED_SHORT_TAILS = /^(?:[았었]|으(?:면|니|려|며|러)|[아어](?:서|도|요|야)|습니|는(?:다|데)|던|더니|을(?:까|지|게|래)|음$)/;
 
 /** 챙겨줬어요, 감싸줬어요, 때려버렸어요, 숨겨놨어요: 주다, 드리다, 버리다, 놓다 or 두다 written onto the 아/어 of a verb. */
 const AUXILIARY = /^(?:주|줘|줬|준|줄|줌|줍|드리|드려|드렸|드린|드릴|드림|버리|버려|버렸|버린|버릴|버림|놓|놔|놨|둬|뒀|두)/;
@@ -323,7 +326,11 @@ export const ROLE_NOUNS = new Set(
     "선수 가수 고용주 점주 팀원 본부장 센터장 지점장 공장장 소장 현장소장 담당자 책임자 관계자 당사자 대리인 임직원 종업원 점원 판매원 배달원 아르바이트생 알바 " +
     "승객 취객 운전자 행인 주민 입주민 세대주 사채업자 중개업자 간병인 요양보호사 보호사 환자 가해자측 피해자측 상급자 하급자 " +
     // People of a church or a temple, who are called by these after their name too: 다엘 형제, 라희 집사님.
-    "목사 목사님 전도사 전도사님 집사 집사님 권사 권사님 장로 장로님 성도 형제 자매 신부 신부님 수녀 수녀님 스님"
+    "목사 목사님 전도사 전도사님 집사 집사님 권사 권사님 장로 장로님 성도 형제 자매 신부 신부님 수녀 수녀님 스님 " +
+    // As people chat: 룸메가, 새엄마가, 남사친이, 직장 상사가.
+    "룸메 친오빠 친언니 친형 친누나 사촌동생 사촌형 사촌언니 사촌오빠 사촌누나 새엄마 새아빠 시엄마 시아빠 시누 남사친 여사친 썸남 썸녀 직장상사 부하직원 선배님 후배님 " +
+    // In-laws as they are called: 제수씨는, 아주버님이, 동서가.
+    "제수 제수씨 계수 계수씨 형수님 동서 아주버님 아주버니 시아주버니 도련님 서방님 처형 매부 자형 형님 누님 오라버니 시숙 사돈어른"
   ).split(/\s+/),
 );
 

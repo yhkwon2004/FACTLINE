@@ -8,6 +8,7 @@
 import { LOCATION_SUFFIX } from "./lexicon";
 import { findMentions, type Mention, type MentionContext } from "./mentions";
 import { tokenize, type Eojeol } from "./text";
+import { THINGS } from "./things";
 import { isVerbalWord } from "./vocabulary";
 
 export type SixW = {
@@ -167,11 +168,18 @@ export function sixW(
       (/(?<!까)(?:지[는도]|진)$/.test(before.text) && /^(?:않|못(?:했|하|해|합|한|할|함))/.test(how)) ||
       /^(?:안|못)$/.test(before.text));
   if (how && before && denying) how = trimmed(sentence.slice(before.start, at + how.length));
+  const what = objects(sentence, tokens, mentions, why);
+  // "로하 가방 던짐", "해솔 돈 안 갚음": the bare thing right before the act (or the word that denies it) is what was
+  // done to, its 을/를 left out as people write in a chat.
+  const head = how ? tokens.findIndex((token) => token.start === sentence.lastIndexOf(how!)) : -1;
+  const thing = head > 0 ? tokens[head - 1] : undefined;
+  if (thing && !thing.josa && THINGS.has(thing.text) && !mentions.some((m) => m.start >= thing.start && m.end <= thing.end) && !what.includes(thing.text))
+    what.push(thing.text);
   return {
     who, whom,
     when: has(given.timeText?.split(" · ")[0].trim()) ?? WHEN.exec(sentence)?.[0].trim() ?? null,
     where: place(sentence, tokens, mentions, has(given.location)),
-    what: objects(sentence, tokens, mentions, why),
+    what,
     how,
     why: why ? sentence.slice(why.start, why.end) : null,
   };

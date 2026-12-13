@@ -5836,5 +5836,443 @@
     "label": "other",
     "split": "test",
     "synthetic": true
+  },
+  {
+    "text": "민수 돈 아직도 안 갚음",
+    "label": "payment",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "서연 오만 원 빌려 감",
+    "label": "payment",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "유진 밥값 또 안 냄",
+    "label": "payment",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "도윤 돈 갚는다고 해 놓고 또 미룸",
+    "label": "payment",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "하준 회비 두 달째 안 냄",
+    "label": "payment",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "지훈한테 삼만 원 보냈는데 아직 못 받음",
+    "label": "payment",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "민수 나 또 때림",
+    "label": "violence",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "지훈 내 어깨 세게 밀침",
+    "label": "violence",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "서연 내 머리 잡아당김",
+    "label": "violence",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "유진 복도에서 발 걸어서 넘어뜨림",
+    "label": "violence",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "도윤 뒤에서 목 조름",
+    "label": "violence",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "수빈 내 팔 꼬집음",
+    "label": "violence",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "민수 나 죽인다고 함",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "지훈 학교 끝나고 보자고 함",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "서연 사진 퍼뜨린다고 협박함",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "유진 가만 안 둔다고 함",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "도윤 신고하면 각오하라고 함",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "하준 칼 보여 주면서 겁줌",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "민수 또 잠수 탐",
+    "label": "communication",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "지훈 카톡 읽씹함",
+    "label": "communication",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "서연 답장 아예 안 함",
+    "label": "communication",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "유진 전화 계속 옴",
+    "label": "communication",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "도윤 새벽에 문자 계속 보냄",
+    "label": "communication",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "수빈 단톡에서 나만 빼고 얘기함",
+    "label": "communication",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "엄마 오늘 또 화냄",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "아빠 술 마시고 늦게 옴",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "형 내 방 맘대로 들어옴",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "누나 내 옷 또 입고 나감",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "동생 엄마한테 다 이름",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "삼촌 명절마다 잔소리함",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "팀장 오늘 또 야근 시킴",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "과장 회의에서 나만 갈굼",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "부장 주말에 업무 지시함",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "대리 내 보고서 자기 이름으로 올림",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "선배 일 다 나한테 떠넘김",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "실장 퇴근 직전에 일 줌",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "민수 숙제 안 함",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "지훈 오늘 지각함",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "서연 수업 시간에 잠",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "유진 오늘 결석함",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "도윤 체육복 안 가져옴",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "수빈 오늘 생일임",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "윗집이 새벽마다 쿵쾅거려요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "옆집 사람이 복도에 쓰레기를 쌓아 둬요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "아랫집 아저씨가 베란다에서 담배를 피워서 연기가 올라와요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "룸메가 제 물건을 말도 없이 써요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "룸메이트가 설거지를 한 번도 안 해요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "이웃이 주차 자리를 맘대로 차지해요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "윗집 사람 밤늦게 세탁기 돌림",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "앞집 개가 밤새 짖는데 주인이 그냥 둬요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "위층에서 밤마다 발망치 소리가 나요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "룸메 내 충전기 또 가져감",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "옆자리 사람이 이어폰 없이 영상을 봐요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "옆집 할머니가 현관 앞에 화분을 잔뜩 내놨어요",
+    "label": "other",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "팀장이 회식 자리에서 억지로 술을 먹였어요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "부장이 제 기획안을 자기 것처럼 발표했어요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "과장이 퇴근 시간 지나서 업무를 떠넘겨요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "상사가 연차를 못 쓰게 막아요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "팀장 회식 참석 강요함",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "대리가 내 실적 가로챔",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "실장님이 주말마다 출근하라고 해요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "사수가 일은 안 알려주고 실수만 지적해요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "점장이 마감 청소를 혼자 하라고 시켰어요",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "선임이 보고서를 대신 쓰라고 시킴",
+    "label": "work",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "손님이 리뷰 테러하겠다고 협박했어요",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "집주인이 당장 안 나가면 짐을 빼겠다고 했어요",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "상대방이 신고하겠다고 겁을 줬어요",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "전남친이 사진 올린다고 함",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "고객이 돈을 안 돌려주면 회사로 찾아가겠다고 했어요",
+    "label": "threat",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "엄마가 집안일을 나한테만 시켜요",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "아빠가 동생 숙제를 대신 하라고 시킴",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "누나가 자기 빨래를 나한테 떠넘김",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
+  },
+  {
+    "text": "할머니가 용돈 줄 테니 심부름 다녀오라고 하셨어요",
+    "label": "family",
+    "split": "train",
+    "synthetic": true
   }
 ]

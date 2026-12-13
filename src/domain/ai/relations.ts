@@ -13,6 +13,7 @@ import { findMentions, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { tellsTime } from "./sixw";
 import { looksVerbal, tokenize, type Eojeol, type Sentence } from "./text";
+import { THINGS, countedSpan, idiomApart } from "./things";
 import { isVerbalWord } from "./vocabulary";
 
 export const RELATION_LABELS: Record<string, string> = {
@@ -87,8 +88,10 @@ const CANNOT = /^못(?:했|하였|합|한|해|함)/;
  * endings that put 못하다 inside another clause, so it does not deny the act the sentence reports.
  */
 const EMBEDDED = /(?:[다라냐자]고(?:는|도)?|[다라]며|[다라]면서|[한할던는을]|[는은던]지|[면게기]|도록)$/;
-/** 맺었다, 했다: a verb that says little without the noun it goes with. */
-const LIGHT_VERB = /^(?:맺|체결|했|하였|한|해|합|나눴|주고받|내렸|걸었)/;
+/** 맺었다, 했다, 험담을 하고 다녀요: a verb that says little without the noun it goes with. */
+const LIGHT_VERB = /^(?:맺|체결|했|하였|한|해|합|하고(?:서)?$|하며$|하면서$|나눴|주고받|내렸|걸었)/;
+/** 시켰어요, 시킴: making someone do something, which goes with what they were made to do. */
+const CAUSED = /^(?:시키|시켜|시켰|시킴|시킨|시킬)/;
 /** 사과도, 연락조차: the noun a light verb goes with, marked with a particle other than 을/를. */
 const LIGHT_NOUN_PARTICLE = /^(?:도|만|조차|마저)$/;
 /**
@@ -400,8 +403,67 @@ function agreed(action: string) {
 }
 
 /** Start of the action: the first predicate after the participants, or the last word. */
+/**
+ * "잠수 탐", "사고 또 침", "고집을 계속 부렸어": where the noun of an idiom stands before the verb whose wording starts at
+ * `first`, past the adverbs between them; -1 if it does not.
+ */
+function idiomNoun(words: Eojeol[], first: number, verb: Eojeol) {
+  for (let k = first - 1; k >= 0 && first - k <= 3; k--) {
+    if (idiomApart(words[k].text, verb.text)) return k;
+    if (words[k].josa || !SKIP_BEFORE_VERB.test(words[k].text)) break;
+  }
+  return -1;
+}
+
+/** 옴, 함, 탐, 침, 됨: a chat message's ending on a verb of one syllable, which closes the act though no dictionary knows it. */
+const CHAT_CLOSE = /^(?:옴|함|탐|침|됨|줌|씀|둠)$/;
+/** 옴, 함, 됨, 줌: the light verbs whose bare noun just before is the act itself (전화 옴, 신고 함, 정리 됨). */
+const CHAT_LIGHT = /^(?:옴|함|됨|줌)$/;
+
+/** 받기 싫음, 진짜 어이없음, 무서워요, ㅠㅠ: how the speaker feels about the act, said after it. */
+const FEELING_AFTER =
+  /(?:싫|짜증|답답|어이없|어이가 없|황당|무서|무섭|화나|화남|화났|화가 나|열받|빡치|빡침|빡쳐|억울|슬프|슬퍼|우울|불안|미치겠|미칠 것|힘들|속상|서운|당황|놀랐|놀람|민망|창피|소름|기분 나쁘|기분이 나쁘|[ㅠㅜ]{2})/;
+/** 던짐, 옴, 때렸어요, 했다, 봤습니다: an ending that closes the sentence, not one that joins the next clause (때려서, 했는데). */
+const closesSentence = (word: Eojeol) =>
+  !word.josa || word.josa === "요" ? CHAT_CLOSE.test(word.text) || finalOf(word.text) === "ㅁ" || /(?:요|다|니다)$/.test(word.text) || word.josa === "요" : false;
+/**
+ * Where the wording of the act ends: where the sentence that tells it closes, when all that follows is how the speaker
+ * feels about it (다온 또 전화 옴 받기 싫음, 민수 가방 던짐 진짜 어이없음); otherwise with the sentence, which may go on
+ * to tell more of what was done.
+ */
+function actionEnd(sentence: string, tokens: Eojeol[], start: number) {
+  const at = tokens.findIndex((word) => word.start >= start && ((!word.josa && CHAT_CLOSE.test(word.text)) || isPredicate(word)));
+  if (at < 0 || at === tokens.length - 1 || !closesSentence(tokens[at])) return undefined;
+  return FEELING_AFTER.test(sentence.slice(tokens[at].end)) ? tokens[at].end : undefined;
+}
+
 function actionStart(tokens: Eojeol[], boundary: number) {
   const after = tokens.filter((t) => t.start >= boundary);
+  // 민수 전화 와서 받았어, 민수 전화 열 번 옴: the message that came, with its coming.
+  if (after.length > 1 && !after[0].josa && MESSAGE.has(after[0].text) && CAME.test(after[1 + countedSpan(after, 1)]?.text ?? "")) return after[0].start;
+  const predicate = after.findIndex(isPredicate);
+  // "다온 또 전화 옴 받기 싫음", "민수 숙제 안 함 짜증남": a chat ending closes the act before the words the speaker goes on
+  // with about it.
+  const closer = after.findIndex((word, k) => (predicate < 0 || k < predicate) && !word.josa && CHAT_CLOSE.test(word.text));
+  if (closer >= 0) {
+    const first = closer > 0 && SHORT_NEGATION.test(after[closer - 1].text) ? closer - 1 : closer;
+    const idiom = idiomNoun(after, first, after[closer]);
+    if (idiom >= 0) return after[idiom].start;
+    // 전화 옴, 카톡 계속 옴, 답장 아직 안 옴: the act's own noun, bare, past the adverbs and the denial. Not a thing it was
+    // done to (숙제 안 함), which the label keeps.
+    // 월급 두 달째 안 줌: past a count of how long or how often as well.
+    let noun = first - 1;
+    while (noun > 0 && first - noun < 5) {
+      if (SKIP_BEFORE_VERB.test(after[noun].text)) noun--;
+      else if (noun > 1 && !after[noun].josa && NUMERAL.test(after[noun - 1].text)) noun -= 2;
+      else break;
+    }
+    const word = after[noun];
+    if (word && !word.josa && !word.role && CHAT_LIGHT.test(after[closer].text) && !THINGS.has(word.text) && !SKIP_BEFORE_VERB.test(word.text) && !tellsTime(word.text) &&
+      !(noun > 0 && NUMERAL.test(after[noun - 1].text)))
+      return word.start;
+    return after[first].start;
+  }
   if (!after.length) {
     // "저를 밀쳤어요 박지훈이", "안 갚았어요 김민수가": the people come last, after the predicate they did.
     let index = tokens.length - 1;
@@ -409,8 +471,15 @@ function actionStart(tokens: Eojeol[], boundary: number) {
     if (index < 0) return tokens.length ? tokens[0].start : boundary;
     return index > 0 && denies(tokens[index - 1], tokens[index]) ? tokens[index - 1].start : tokens[index].start;
   }
-  const index = after.findIndex(isPredicate);
-  if (index < 0) return after[after.length - 1].start;
+  const index = predicate;
+  if (index < 0) {
+    // "숙제 안 함", "잠수 탐", "사고 또 침": a chat ending the dictionary does not know still closes the act, and the
+    // word that denies it and the bare noun of an idiom are part of it.
+    const last = after.length - 1;
+    const first = last > 0 && SHORT_NEGATION.test(after[last - 1].text) ? last - 1 : last;
+    const idiom = idiomNoun(after, first, after[last]);
+    return after[idiom >= 0 ? idiom : first].start;
+  }
   const verb = after[index];
   // "안 갚았어요", "못 봤다고 했어요", "지키지 못했어요": the word that denies the act, or the verb it denies, is
   // part of how the act was told.
@@ -423,6 +492,19 @@ function actionStart(tokens: Eojeol[], boundary: number) {
   // denies it: "갚지 않았어요").
   const end = (after[index + 1] && denies(verb, after[index + 1]) ? after[index + 1] : verb).end;
   const fits = (word: Eojeol) => end - word.start <= ACTION_LIMIT;
+  // "잠수 탐", "사고 또 침", "바람 안 피움": the bare noun of an idiom is part of the act, not a thing it was done to.
+  const idiom = idiomNoun(after, first, verb);
+  if (idiom >= 0 && fits(after[idiom])) return after[idiom].start;
+  // "야근 시킴", "청소를 또 시켰어요": what someone was made to do goes with 시키다.
+  if (first > 0 && !denied && CAUSED.test(verb.text)) {
+    let noun = first - 1;
+    while (noun > 0 && first - noun < 3 && SKIP_BEFORE_VERB.test(after[noun].text)) noun--;
+    const word = after[noun];
+    if ((word.role === "object" || (!word.josa && !word.role && !THINGS.has(word.text) && !tellsTime(word.text))) && !SKIP_BEFORE_VERB.test(word.text) && fits(word))
+      return word.start;
+  }
+  // 나 빼고 단톡 만듦, 저 두고 가 버림: the speaker, bare, as whom it was done to.
+  if (first > 0 && !after[first - 1].josa && /^(?:나|저|날|절)$/.test(after[first - 1].text)) return after[first - 1].start;
   if (first > 0 && LIGHT_VERB.test(attached ? verb.text.slice(1) : verb.text)) {
     // "계약을 맺었다", "약속을 했다", "사과도 안 했다": keep the noun of a light verb with it.
     const noun = first - 1;
@@ -436,6 +518,24 @@ function actionStart(tokens: Eojeol[], boundary: number) {
       }
   }
   return after[first].start;
+}
+
+/** 문자, 전화, 카톡, 답장: a message, which comes from whoever sends it. */
+const MESSAGE = new Set("문자 전화 연락 카톡 톡 디엠 메시지 메세지 답장 메일 편지 음성메시지".split(" "));
+/** 옴, 왔어, 와서, 오는: coming. */
+const CAME = /^(?:옴|왔|와서|와요|와$|오고|오는|온$|올$|오더|오네)/;
+/** 민수 문자 옴, 민수 카톡 계속 옴, 민수 답장 아직 안 옴: the bare name of who sent a message that came. */
+function sentBy(tokens: Eojeol[], mention: Mention) {
+  const at = tokens.findIndex((token) => token.start >= mention.end);
+  if (at < 0 || tokens[at].josa || !MESSAGE.has(tokens[at].text)) return false;
+  // 민수 전화 열 통 옴: past an adverb or a count.
+  for (let k = at + 1; k < tokens.length && k <= at + 4; k++) {
+    if (CAME.test(tokens[k].text)) return true;
+    const count = countedSpan(tokens, k);
+    if (count) k += count - 1;
+    else if (!SKIP_BEFORE_VERB.test(tokens[k].text)) return false;
+  }
+  return false;
 }
 
 function pick(mentions: Mention[], ...roles: Mention["role"][]) {
@@ -465,11 +565,14 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       actor = names[0];
       target = names.find((m) => m.text !== actor!.text);
     }
+    // 민수 문자 옴, 민수 전화 와서 받았어: whose message came is who sent it.
+    actor ??= names.find((m) => m.role === "genitive" && sentBy(tokens, m));
     if (!actor) return;
 
     const boundary = Math.max(actor.end, target?.end ?? actor.end);
     const start = actionStart(tokens, boundary);
-    const action = wordingFrom(sentence, start).slice(0, ACTION_LIMIT) || RELATION_LABELS[kind] + " 언급";
+    const end = actionEnd(sentence, tokens, start);
+    const action = wordingFrom(end ? sentence.slice(0, end) : sentence, start).slice(0, ACTION_LIMIT) || RELATION_LABELS[kind] + " 언급";
     // "이서연과 계약도 맺었어요", "이서연과 약속을 맺지는 않았어요": an agreement is made with each other, whatever words
     // the wording keeps before its verb.
     const mutualContract = !!target && target.role === "comitative" && agreed(action);

@@ -668,6 +668,15 @@ describe("names written bare as people chat, and whom something was said to", ()
     assert.deepEqual(read("해솔이 보고 청소하라고 시켰어요."), ["해솔/dative"]);
     assert.deepEqual(read("라온이 보고 집에 먼저 가래요."), ["라온/dative"]);
     assert.deepEqual(read("노을이 보고 싶어서 사진을 찾았어요."), []);
+    // 로하 보고 싶어: before 싶다, 보고 is seeing, and the one longed for is whom it is done to.
+    assert.deepEqual(read("로하 보고 싶어서 울었어요."), ["로하/object?"]);
+  });
+  it("reads a chore left undone with an adverb between, whose wedding it is, and an in-law called with 씨 as no name", () => {
+    assert.deepEqual(read("해솔 설거지 또 안 함"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 숙제 계속 안 해"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 결혼식 감"), ["로하/genitive?"]);
+    assert.deepEqual(read("남편 친구 해솔이가 제수씨는 좀 빠지라고 면박 줬어요."), ["해솔/subject"]);
+    for (const text of ["사과 또 안 함", "회의 또 함"]) assert.deepEqual(read(text), [], text);
   });
   it("reads whose seat or partner it is, but not a seat by the window", () => {
     assert.deepEqual(read("채율 옆자리인데 자꾸 제 필통을 가져가요."), ["채율/genitive?"]);
@@ -816,7 +825,51 @@ describe("names written bare before a call, a sight, a going or a side", () => {
     assert.deepEqual(read("로하 바람 피움"), ["로하/subject?"]);
     assert.deepEqual(read("로하 고집 부림"), ["로하/subject?"]);
     assert.deepEqual(read("해솔 떼 씀"), ["해솔/subject?"]);
-    for (const text of ["사고 났어", "바람 피해서 들어옴", "잠수 탐"]) assert.deepEqual(read(text), [], text);
+    assert.deepEqual(read("해솔 사고 또 침"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 고집 계속 부림"), ["로하/subject?"]);
+    for (const text of ["사고 났어", "바람 피해서 들어옴", "잠수 탐", "해솔 사고 또 났어", "로하 바람 또 불어"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads who did something to a thing named bare before the act, but not whose thing went missing or was given", () => {
+    assert.deepEqual(read("로하 가방 던짐"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 돈 아직도 안 갚음"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하 내 폰 뺏음"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 숙제 안 함"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 필통 숨김"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 청소 안 하고 감"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 가방 없어짐"), ["로하/genitive?"]);
+    assert.deepEqual(read("로하 돈 빌려줌"), ["로하/genitive?"]);
+    assert.deepEqual(read("선생님이 로하 가방 뒤짐"), ["로하/genitive?"]);
+    for (const text of ["엄마 돈 훔침", "학교 가방 던짐", "오늘 숙제 안 함"]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads a name after a comma, before 가요, after the act, before 양 or 군, and who said words to 너", () => {
+    assert.deepEqual(read("로하 결석, 해솔 지각"), ["로하/subject?", "해솔/subject?"]);
+    assert.deepEqual(read("어제, 로하 결석"), ["로하/subject?"]);
+    // After a noun the comma sets off as what is spoken of, only before what someone did.
+    assert.deepEqual(read("오늘 수업, 로하 결석"), ["로하/subject?"]);
+    assert.deepEqual(read("체육 시간, 해솔 또 놀림"), ["해솔/subject?"]);
+    assert.deepEqual(read("그 무대, 가희 압권이었어요"), []);
+    assert.deepEqual(read("로하가요 저를 때렸어요"), ["로하/subject?"]);
+    assert.deepEqual(read("저를 밀쳤어요 로하가"), ["로하/subject?"]);
+    assert.deepEqual(read("때렸어요 로하가"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔 양이 그랬어요"), ["해솔/subject"]);
+    assert.deepEqual(read("로하 군이 먼저 쳤어요"), ["로하/subject"]);
+    assert.deepEqual(read("로하가 너 죽을래라고 했어요"), ["로하/subject?"]);
+    assert.deepEqual(read("해솔이 니가 뭔데라고 했어요"), ["해솔/subject?"]);
+    for (const text of [
+      "사과, 배 샀어", "숙제, 청소 안 함", "쫓아가요 끝까지", "올라가요 계단으로", "비가 왔어요 하늘이", "문이 열렸어요 바람이",
+      "음식 양이 너무 많아요", "설탕 양을 줄였어요", "공군 군복을 입었어요", "적은 양이지만 줬어요", "소문이 너 때문이라고 했어요", "제보가 들어왔다고 했어요",
+    ]) assert.deepEqual(read(text), [], text);
+  });
+  it("reads two names measured against each other, and what someone is like to others", () => {
+    assert.deepEqual(read("로하보다 해솔이 더 심함"), ["로하/genitive?", "해솔/subject?"]);
+    assert.deepEqual(read("해솔이 로하보다 더 나빠요"), ["해솔/subject?", "로하/genitive?"]);
+    assert.deepEqual(read("로하만큼 해솔도 나빠요"), ["로하/genitive?", "해솔/subject?"]);
+    assert.deepEqual(read("해솔이 로하보다 먼저 왔어요"), ["해솔/subject?", "로하/genitive?"]);
+    assert.deepEqual(read("해솔이 너무 심해요"), ["해솔/subject?"]);
+    assert.deepEqual(read("로하ㅋㅋ 진짜 웃김"), ["로하/subject?"]);
+    assert.deepEqual(read("민수는 성우만큼 연기를 잘해요"), ["민수/subject"]);
+    for (const text of ["버스가 택시보다 빨라요", "작년만큼 올해도 나빠요", "어제처럼 오늘도 심해요", "통증이 너무 심해요", "가격이 착해요", "이 영상 진짜 웃김", "사과보다 배가 더 좋아"])
+      assert.deepEqual(read(text), [], text);
   });
   it("reads who missed or left a place, said bare between, and a message of a name and an act alone", () => {
     assert.deepEqual(read("해솔 단톡 강퇴당함"), ["해솔/subject?"]);
@@ -865,6 +918,12 @@ describe("names given as the one it was, in a chat message", () => {
     assert.deepEqual(given("범인 해솔이요"), ["해솔?"]);
     assert.deepEqual(given("범인은 채율임"), ["채율?"]);
     for (const text of ["이거 보세요", "다들 그렇대요", "걔가 범인임", "이건 사실임", "나 아니고 동생임", "내일 시험임"]) assert.deepEqual(given(text), [], text);
+  });
+  it("gives a member of a group chat tagged with @, but not everyone or a word", () => {
+    assert.deepEqual(given("@로하 이거 봐"), ["로하"]);
+    assert.deepEqual(given("@해솔이 너 왜 그래"), ["해솔"]);
+    assert.deepEqual(given("@로하님 확인 부탁드려요"), ["로하"]);
+    for (const text of ["@모두 공지 확인", "@엄마 언제 와", "메일 주소는 abc@naver.com"]) assert.deepEqual(given(text), [], text);
   });
   it("gives whose deed it is, and a household, but not one of a count or what was said", () => {
     assert.deepEqual(given("로하 짓 확실해"), ["로하?"]);

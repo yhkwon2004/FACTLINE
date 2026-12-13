@@ -457,6 +457,23 @@ describe("record-keeping conversation", () => {
     assert.equal(feeling.action, undefined);
     assert.deepEqual(feeling.ask, pending);
     assert.ok(/힘드셨겠어요|무거우셨겠어요|쉽지 않으셨을|드실 만해요/.test(feeling.answer));
+    // How the body tells it, while material is asked for: felt with, not asked again as an answer it could not read.
+    const evidence: Pending = { type: "evidence", turnId: "s1", text: pending.text };
+    for (const message of ["민수 보면 숨이 턱 막혀요", "그냥 숨이 막혀요", "생각만 해도 손이 떨려요", "요즘 잠을 못 자요"]) {
+      const felt = await turn(message, evidence);
+      assert.equal(felt.action, undefined, message);
+      assert.deepEqual(felt.ask, evidence, message);
+      assert.ok(!/이해하지 못했|다시 한 번/.test(felt.answer), `${message} → ${felt.answer}`);
+      assert.ok(/겠어요|으셨을|드실 만해요|힘드시죠|그럴 수 있어요/.test(felt.answer), `${message} → ${felt.answer}`);
+    }
+    // What to do with panic or fear: pointed to help in fixed wording, not refused as a task or read as a legal question.
+    for (const message of ["공황이 오면 어떻게 해요?", "너무 무서운데 어떻게 해야 돼요?"]) {
+      const coping = await turn(message, evidence);
+      assert.equal(coping.action, undefined, message);
+      assert.deepEqual(coping.ask, evidence, message);
+      assert.ok(coping.answer.includes("1577-0199") && coping.answer.includes("112"), `${message} → ${coping.answer}`);
+      assert.ok(!/할 수 없어요|법적 책임/.test(coping.answer), `${message} → ${coping.answer}`);
+    }
     const thanks = await turn("고마워요", { type: "evidence", turnId: "s1", text: pending.text });
     assert.equal(thanks.ask?.type, "evidence");
     assert.ok(/다행이에요|별말씀을요/.test(thanks.answer));

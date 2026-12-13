@@ -132,6 +132,33 @@ describe("participants", () => {
     assert.deepEqual(names("지훈이 엄마가 학교에 전화했다."), ["지훈이 엄마/subject", "학교/locative*"]);
     assert.deepEqual(names("그 사람이 사진을 올렸어요."), ["그 사람/subject*"]);
   });
+  it("reads who someone is to the speaker, written bare in a chat message, by what the message tells of them", () => {
+    assert.deepEqual(names("엄마 또 화냄"), ["엄마/subject*"]);
+    assert.deepEqual(names("김 팀장 오늘 또 야근 시킴"), ["김 팀장/subject*"]);
+    assert.deepEqual(names("팀장님 오늘 또 야근 시킴"), ["팀장님/subject*"]);
+    assert.deepEqual(names("형 내 방 맘대로 들어옴"), ["형/subject*"]);
+    assert.deepEqual(names("선배 일 다 나한테 떠넘김"), ["선배/subject*", "나/dative*"]);
+    assert.deepEqual(names("엄마도 화냄"), ["엄마/subject*"]);
+    assert.deepEqual(names("엄마 또 소리 지름"), ["엄마/subject*"]);
+    assert.deepEqual(names("아빠 술 마시고 늦게 옴"), ["아빠/subject*"]);
+    assert.deepEqual(names("부장 주말에 업무 지시함"), ["부장/subject*"]);
+    // Whose doing, call or word it is.
+    assert.deepEqual(names("엄마 때문에 울었어"), ["엄마/genitive*"]);
+    assert.deepEqual(names("팀장 카톡 또 옴"), ["팀장/genitive*"]);
+    assert.deepEqual(names("엄마 보고 싶다"), ["엄마/object*"]);
+    // Finding fault, as chat says it; a chore left undone, an adverb between.
+    assert.deepEqual(names("시어머니 또 반찬 가지고 뭐라 함"), ["시어머니/subject*"]);
+    assert.deepEqual(names("룸메 설거지 또 안 함"), ["룸메/subject*"]);
+    // Two of a kind named side by side: the first with the second.
+    assert.deepEqual(names("엄마 아빠 또 싸움"), ["엄마/comitative*", "아빠/subject*"]);
+    assert.deepEqual(names("엄마 아빠가 또 싸웠어요"), ["엄마/comitative*", "아빠/subject*"]);
+    assert.deepEqual(names("부장님 과장님 둘 다 퇴근함"), ["부장님/comitative*", "과장님/subject*"]);
+    // Whose occasion it is; the time of a meeting, which no one did.
+    assert.deepEqual(names("친구 결혼식 감"), ["친구/genitive*"]);
+    // What the speaker does to or about them, whose friend someone is, and what no one did: no one is read as acting.
+    for (const text of ["경찰 신고함", "선생님 상담함", "아빠 기다림", "팀장 차단함", "팀장 또 바뀜", "친구도 없음", "이사 또 감", "기사 또 남", "엄마 친구 딸 결혼함", "부장 회의 시간 바뀜"])
+      assert.deepEqual(names(text), [], text);
+  });
   it("does not mistake everyday nouns for people", () => {
     for (const text of ["문제가 생겼어요.", "날씨가 좋았다.", "연락이 없습니다.", "결과를 기다렸다.", "기분이 나아졌다.", "수정이 필요합니다."])
       assert.deepEqual(names(text), [], text);
@@ -519,6 +546,49 @@ describe("the wording of an act", () => {
     const started = performance.now();
     assert.equal(sixW(long).how, "안 갚았어요");
     assert.ok(performance.now() - started < 1500, "sixW on a long line");
+  });
+  it("keeps the denial and the noun of an idiom with a chat ending, and the bare thing in the label", () => {
+    for (const [text, action, label] of [
+      ["민수 숙제 안 함", "안 함", "숙제 안 함"],
+      ["민수 또 잠수 탐", "잠수 탐", "잠수 탐"],
+      ["민수 사고 또 침", "사고 또 침", "사고 또 침"],
+      ["민수 고집 계속 부림", "고집 계속 부림", "고집 계속 부림"],
+      ["민수 돈 안 갚음", "안 갚음", "돈 안 갚음"],
+      ["민수가 내 폰 뺏었어요", "뺏었어요", "폰 뺏었어요"],
+      ["김민수가 사고를 쳤어요.", "사고를 쳤어요", "사고를 쳤어요"],
+    ]) {
+      const relation = read(text);
+      assert.equal(relation.action, action, text);
+      assert.equal(relationLabel(relation), label, text);
+      assert.equal(sixW(text, relation).how, action, text);
+    }
+    const thing = "민수 가방 던짐";
+    assert.deepEqual(sixW(thing, read(thing)).what, ["가방"]);
+    assert.equal(read("김민수가 사고 났어요.").action, "났어요");
+  });
+  it("ends the act where a chat message closes it before the speaker's feeling, and reads who sent a message that came", () => {
+    for (const [text, action, label] of [
+      ["민수 또 전화 옴 받기 싫음", "전화 옴", "전화 옴"],
+      ["민수 가방 던짐 진짜 어이없음", "던짐", "가방 던짐"],
+      ["민수 숙제 안 함 짜증남", "안 함", "숙제 안 함"],
+      ["민수가 또 전화했어요 받기 싫어요", "전화했어요", "전화했어요"],
+      ["민수가 저를 때렸어요ㅠㅠ", "때렸어요", "때렸어요"],
+      // What follows tells more of the act, not a feeling: the wording goes on with the sentence.
+      ["민수가 돈을 빌려 갔어요 그리고 안 갚았어요", "빌려 갔어요 그리고 안 갚았어요", "빌려 갔어요 그리고 안 갚았어요"],
+      ["민수 문자 옴", "문자 옴", "문자 옴"],
+      ["민수 카톡 계속 옴", "카톡 계속 옴", "카톡 계속 옴"],
+      ["민수 답장 아직 안 옴", "답장 아직 안 옴", "답장 아직 안 옴"],
+      ["민수 전화 와서 받았어", "전화 와서 받았어", "전화 와서 받았어"],
+      ["민수 오늘 또 야근 시킴", "야근 시킴", "야근 시킴"],
+      // The noun of a light verb goes with 하고, 하며 or 하면서 as with 했다.
+      ["민수가 제 험담을 하고 다녀요", "험담을 하고 다녀요", "험담을 하고 다녀요"],
+    ]) {
+      const relation = read(text);
+      assert.equal(relation.actor, "민수", text);
+      assert.equal(relation.action, action, text);
+      assert.equal(relationLabel(relation), label, text);
+    }
+    assert.equal(inspectText("민수 엄마 옴", { referenceDate: "2026-12-07" }).relations.length, 0);
   });
   it("reads the 지 of 까지 as a particle, not as a long negation", () => {
     assert.equal(read("김민수가 숙제를 어제까지 못했어요.").action, "못했어요");

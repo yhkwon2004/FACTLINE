@@ -7,6 +7,7 @@
  * written just before it, since "보냈어요" alone does not say what was sent.
  */
 import { isKnownNoun } from "./lexicon";
+import { THINGS } from "./things";
 
 const TRAILING = /[\s.!?…"'”’」』]+$/;
 /** One verb, with the word that denies it when there is one: 보냈어요, 안 갚았어요, 갚지 않았어요, 갚지는 않았어요. */
@@ -28,6 +29,9 @@ export function relationLabel(relation: {
   const words = [...relation.quote.slice(0, at).matchAll(/\S+/g)];
   const object = words.at(-1);
   if (!object) return action;
+  // "가방 던짐", "돈 안 갚음": in a message that leaves its particles out, the bare thing right before the act.
+  if (THINGS.has(object[0]) && ![relation.actor, relation.target].some((name) => name && object[0].includes(name)))
+    return relation.quote.slice(object.index!, at + action.length);
   // Only a plain object: not the person acted on, and not the amount, which is shown on its own.
   const noun = object[0].slice(0, -1);
   const taken = [relation.actor, relation.target].some((name) => name && noun.includes(name));
