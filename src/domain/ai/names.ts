@@ -168,7 +168,7 @@ const WHO = new Set(
 const PERSON_NOUN = new Set(
   [
     ...RELATION_BEFORE, ...KIN_AFTER,
-    ..."애 아이 사람 녀석 놈 남자 여자 남자애 여자애 어른 범인 주범 공범 주동자 용의자 당사자 신고자 증인 상대 상대방 담임 선생님 쌤 교수 교수님 원장 원장님 사장 사장님 대표 팀장 팀장님 과장 부장 대리 주임 실장 매니저 점장 상사 부하".split(" "),
+    ..."애 아이 사람 녀석 놈 남자 여자 남자애 여자애 어른 범인 주범 공범 주동자 용의자 피의자 당사자 신고자 신고인 제보자 참고인 고소인 증인 상대 상대방 담임 선생님 쌤 교수 교수님 원장 원장님 사장 사장님 대표 팀장 팀장님 과장 부장 대리 주임 실장 매니저 점장 상사 부하".split(" "),
   ].filter((word) => !/집$/.test(word)),
 );
 /** 키, 덩치, 성격: what a person is like in body or temper. */
@@ -686,6 +686,20 @@ function saidToBeAPerson(tokens: Eojeol[], at: number, facts: Facts): boolean {
   return false;
 }
 
+/**
+ * 주하를 주된 가해자로 지목했어요, 로하를 범인으로 몰았어요, 해솔을 친구로 생각했어요: the object taken for a person,
+ * right after it or after one word that describes that person.
+ */
+function takenAsAPerson(tokens: Eojeol[], at: number): boolean {
+  for (let index = at + 1; index <= Math.min(tokens.length - 1, at + 2); index++) {
+    const token = tokens[index];
+    // 지목, 불렀어요: the verb after, bare or with the polite 요 the tokenizer cuts off as if it were a particle.
+    if (PERSON_NOUN.has(token.stem) && /^(?:로|으로)$/.test(token.josa)) return !!tokens[index + 1] && /^요?$/.test(tokens[index + 1].josa);
+    if (token.josa || !describes(token.text)) return false;
+  }
+  return false;
+}
+
 /** Opening quotation marks and the marks that close them. */
 const QUOTE_PAIRS: Record<string, string> = { "“": "”", "‘": "’", '"': '"', "'": "'", "「": "」", "『": "』" };
 /** 라고 했어요, 하고 소리쳤어요, 라며, 물었어요: what follows a quotation, as the words of whoever said them. */
@@ -860,7 +874,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
     moves: (subject || auxiliary || coSubject) && told.movedDirectly,
     // 제가 유하를 말렸어요, and 유하를 말렸어요 with no subject at all: the speaker, left unsaid, is the one who does it.
     actedOn: ((role === "object" && told.toFirst) || (role === "dative" && told.didDirectly)) && (others.subjects - others.subject[at] > 0 || !tokens.some((other) => other.role === "subject")),
-    aPerson: (subject || auxiliary) && saidToBeAPerson(tokens, at, facts),
+    aPerson: ((subject || auxiliary) && saidToBeAPerson(tokens, at, facts)) || (role === "object" && takenAsAPerson(tokens, at)),
     speaks,
     cue: others.someones - others.someone[at] > 0,
     verbal:
@@ -1162,7 +1176,7 @@ export function givenNameOwning(token: Eojeol, next: Eojeol | undefined, context
   const found = text ? markedName(text) : null;
   if (!found || foreignLooking(found.name)) return null;
   const kind = wordClass(found.name, context.unlistedNames);
-  if (kind !== "listed" && kind !== "known" && kind !== "widely" && kind !== "unknown") return null;
+  if (kind !== "listed" && kind !== "known" && kind !== "widely" && kind !== "shared" && kind !== "unknown") return null;
   // 알고 보니 계정을, 가니 문이: a stem and the ending -니, which no list calls a name.
   if (kind === "unknown" && !found.marked && conjugatedWithNi(found.name)) return null;
   const read = nameBeforeNoun(text!, "owner", context, false);
@@ -1209,7 +1223,9 @@ function nameBeforeNoun(text: string, by: NameReason, context: NameContext, fami
   const kind = wordClass(name, context.unlistedNames);
   if (kind === "everyday") return null;
   if (kind === "listed" || kind === "known" || kind === "widely") return { name, strong: true, by };
-  if (kind === "wordlike" || kind === "shared") return marked || family ? { name, strong: true, by } : null;
+  if (kind === "wordlike") return marked || family ? { name, strong: true, by } : null;
+  // 서하 휴대폰, 로아 가방: a name of the lists that is also a rare entry, bare, as a guess when it looks like a name.
+  if (kind === "shared") return marked || family ? { name, strong: true, by } : nameShape(name) >= NAME_THRESHOLDS.beforeKin ? { name, strong: false, by } : null;
   const shape = nameShape(name);
   if (kind === "dictionary") {
     if (marked && shape >= NAME_THRESHOLDS.dictionaryEvidence) return { name, strong: true, by };

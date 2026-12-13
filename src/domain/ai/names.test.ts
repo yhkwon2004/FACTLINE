@@ -600,3 +600,38 @@ describe("names read in more of the ways people write them", () => {
     assert.ok(tokenize("채율이 에브리타임에 글을 올렸어요").some((token) => token.stem === "에브리타임"));
   });
 });
+
+describe("names the lists share with rare words, and names a title gives with no case", () => {
+  // 시하, 도원, 나린, 리안, 재이, 주하 are names of the name lists that are also rare entries of the dictionary.
+  const read = (text: string) =>
+    findMentions(text).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  const given = (text: string) => findNames(text).map((name) => name.text);
+  it("reads such a name before what says whose doing, word or thing it is, as a guess", () => {
+    assert.deepEqual(read("시하 때문에 저만 선생님께 불려 갔어요."), ["시하/genitive?"]);
+    assert.deepEqual(read("도원 몰래 사물함을 열어 봤대요."), ["도원/genitive?"]);
+    assert.deepEqual(read("나린 말로는 그날 아무도 없었대요."), ["나린/genitive?"]);
+    assert.deepEqual(read("리안 땜에 단톡방 분위기가 싸해졌어요."), ["리안/genitive?"]);
+    assert.deepEqual(read("재이 휴대폰에 그 사진이 남아 있었어요."), ["재이/genitive?"]);
+    // 편으로 is as often the way something is sent.
+    assert.deepEqual(read("짐은 페리 편으로 따로 보냈어요."), []);
+  });
+  it("reads one taken as a witness or a culprit, but not a thing taken as something", () => {
+    assert.deepEqual(read("학교는 시하를 목격자로 불렀어요."), ["시하/object?"]);
+    assert.deepEqual(read("다들 리안을 범인으로 몰았어요."), ["리안/object?"]);
+    assert.ok(!read("엄마는 고구마를 반찬으로 냈어요.").some((person) => person.startsWith("고구마")));
+  });
+  it("reads the last of a list of people joined by 그리고 or 및", () => {
+    assert.deepEqual(read("민수, 지훈 그리고 도원이 같이 왔어요."), ["민수/comitative", "지훈/comitative", "도원/subject?"]);
+    assert.deepEqual(read("민수와 지훈 및 주하가 함께 왔어요."), ["민수/comitative", "지훈/comitative", "주하/subject?"]);
+    assert.deepEqual(read("사과, 배 그리고 감을 샀어요."), []);
+  });
+  it("finds a name its title gives where the title takes no case", () => {
+    assert.deepEqual(given("윤가람 씨, 잠깐 이리 와 보세요."), ["윤가람"]);
+    assert.deepEqual(given("범인은 옆집 사는 최도윤 씨였어요."), ["최도윤"]);
+    assert.deepEqual(given("제 담당은 정하람 님이에요."), ["정하람"]);
+    assert.deepEqual(given("그날 온 사람은 팀장과 박소연 씨."), ["박소연"]);
+    assert.deepEqual(given("채율씨, 이것 좀 봐 주세요."), ["채율"]);
+    for (const text of ["이건 수박 씨.", "참외 씨예요.", "말솜씨 하나는 좋아요.", "그건 진짜 장난아님.", "회장님, 이쪽입니다.", "고객 님, 잠시만요.", "하나 님께 기도했어요."])
+      assert.deepEqual(given(text), [], text);
+  });
+});

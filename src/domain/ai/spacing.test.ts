@@ -32,6 +32,12 @@ describe("spacing", () => {
       assert.deepEqual(words(text), text.replace(/[.]/g, "").split(" "), text);
   });
 
+  it("keeps a word whole that ends in a noun that stands only after a verb (인기가수, not 인기가 수)", () => {
+    assert.deepEqual(words("인기가수 공연에 갔어요"), ["인기가수", "공연에", "갔어요"]);
+    assert.deepEqual(words("국민가수 무대를 봤어요"), ["국민가수", "무대를", "봤어요"]);
+    assert.deepEqual(words("그건 할 수 있어요"), ["그건", "할", "수", "있어요"]);
+  });
+
   it("keeps a full name and the 씨 after it in one word", () => {
     assert.deepEqual(words("이영애씨가저를불렀어요"), ["이영애씨가", "저를", "불렀어요"]);
     assert.deepEqual(words("어제김민수가저를밀쳤어요"), ["어제", "김민수가", "저를", "밀쳤어요"]);

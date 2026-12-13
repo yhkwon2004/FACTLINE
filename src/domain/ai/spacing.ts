@@ -300,7 +300,7 @@ export function startsOf(chars: readonly string[], score: (at: number) => number
   const reaches = (at: number) => scores[at] >= split;
   const inside = chars.length >= 5 ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
-    if (inside.has(at)) continue;
+    if (inside.has(at) || insideLastOfTwo(chars, at)) continue;
     const from = starts.at(-1) ?? 0;
     if (boundaryPlace(chars, at) && leadThenName(chars, from, at)) {
       starts.push(at);
@@ -311,6 +311,21 @@ export function startsOf(chars: readonly string[], score: (at: number) => number
     starts.push(at);
   }
   return starts;
+}
+
+/** 수, 것, 줄: nouns that stand only after a verb (할 수, 간 것), never on their own after a noun and its particle. */
+const BOUND_NOUNS = new Set("수 것 줄 바 데 듯 척 뻔".split(" "));
+/**
+ * 인기가수, 국민가수를: two ordinary words written as one, perhaps with a particle. A cut that leaves the last syllable
+ * on its own (인기가|수) splits the second word, and takes its first syllable for a particle before a noun that cannot
+ * stand there.
+ */
+function insideLastOfTwo(chars: readonly string[], at: number): boolean {
+  for (const end of [chars.length, chars.length - 1]) {
+    if (end < chars.length && !"가이를을는은도만의에와과로".includes(chars[end])) continue;
+    if (at === end - 1 && BOUND_NOUNS.has(chars[at]) && isWord(chars, at - 1, end) && isWord(chars, 0, at - 1)) return true;
+  }
+  return false;
 }
 
 const cache = new Map<string, number[]>();

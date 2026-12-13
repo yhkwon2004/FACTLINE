@@ -330,12 +330,15 @@ function bareGivenName(token: Eojeol, context: MentionContext, said = false): Gi
   if (Array.from(name).some((syllable) => /[으스드트크프브즈츠르]/.test(syllable))) return null;
   const kind = wordClass(name, context.unlistedNames);
   if (kind === "known" || kind === "widely") return { name, strong: false, by: "owner" };
-  // 초아 말에 따르면: what someone said is a person's, so a word no list has that looks a little like a name will do.
-  return kind === "unknown" && nameShape(name) >= (said ? NAME_THRESHOLDS.evidence : NAME_THRESHOLDS.act) ? { name, strong: false, by: "owner" } : null;
+  // 초아 말에 따르면: what someone said is a person's, so a word no list has that looks a little like a name will do;
+  // so does a name of the lists that is also a rare entry (서하 때문에, 로아 몰래).
+  return (kind === "unknown" || kind === "shared") && nameShape(name) >= (said ? NAME_THRESHOLDS.evidence : NAME_THRESHOLDS.act) ? { name, strong: false, by: "owner" } : null;
 }
 
-/** 채율이 때문에, 채율이 덕분에, 채율이 탓이에요: a noun that says whose doing it is, not who acts. */
-const OWNED = /^(?:때문|덕분|탓)/;
+/** 페리 편으로, 항공 편으로: the way something is sent or goes, which a bare word names as often as a person's side. */
+const BY_MEANS = /^편(?:으로|으론|으로는)$/;
+/** 채율이 때문에, 채율이 덕분에, 채율이 탓이에요, 채율이 땜에: a noun that says whose doing it is, not who acts. */
+const OWNED = /^(?:때문|덕분|탓|땜에|땜시)/;
 /** 채율이 말로는, 채율이 부탁으로, 채율이 말에 따르면: what someone said or asked, as the way or the source of it. */
 const SAID = /^(?:말|얘기|이야기|생각|의견|주장|증언|진술|부탁|소개|권유|지시|명령|요청|제안|허락|심부름|연락)(?:으?로(?:는|도)?|에(?:는)?|대로)$/;
 /** 채율이 말고 루아가, 채율이 빼고 다 왔어요, 채율이 아니라: someone left out of what is said. */
@@ -674,6 +677,8 @@ const pointedName = (word: string, context: MentionContext) =>
  */
 function listEnd(sentence: string, tokens: Eojeol[], at: number): number {
   let parted = false;
+  // 민수, 지훈 그리고 서윤이가: once a comma has parted the list, 그리고 alone joins the last of it.
+  const commaBefore = at > 0 && /^\s*[,、]\s*$/.test(sentence.slice(tokens[at - 1].end, tokens[at].start)) && !tokens[at - 1].josa;
   for (let index = at; index < tokens.length - 1; index++) {
     const gap = sentence.slice(tokens[index].end, tokens[index + 1].start);
     // 강민 선배, 태윤 선배, 서진 선배가: a name and its title are one of the list, once a comma shows there is one.
@@ -692,6 +697,11 @@ function listEnd(sentence: string, tokens: Eojeol[], at: number): number {
     if (tokens[index + 1].text === "및" && /^\s+$/.test(gap) && tokens[index + 2] && !tokens[index + 2].text.startsWith("및")) {
       index++;
     } else if (/^\s*[,、]\s*$/.test(gap) && /^(?:그리고|또|또는|혹은)$/.test(tokens[index + 1].text) && tokens[index + 2] && /^\s+$/.test(sentence.slice(tokens[index + 1].end, tokens[index + 2].start))) {
+      index++;
+    } else if (
+      (parted || commaBefore) && /^\s+$/.test(gap) && /^(?:그리고|또는|혹은)$/.test(tokens[index + 1].text) && tokens[index + 2] &&
+      /^\s+$/.test(sentence.slice(tokens[index + 1].end, tokens[index + 2].start))
+    ) {
       index++;
     } else if (!/^\s*[,、]\s*$/.test(gap)) {
       // 현서, 소망, 건우 등이: 등 after the last of a list takes the case of all of them.
@@ -725,7 +735,29 @@ function listVouched(sentence: string, tokens: Eojeol[], at: number, last: numbe
   // A word for a person (대표, 원내대표) vouches for no name beside it.
   for (let k = first; k < last; k++)
     if (k !== at && tokens[k].text !== "및" && isPerson(k) && !ROLE_NOUNS.has(tokens[k].stem) && !GENERIC_PERSON.has(tokens[k].stem)) count++;
-  return count;
+  return count + (joinedBefore(sentence, tokens, first, isPerson) ? 1 : 0);
+}
+/** 다온과 윤슬 및 주하가: someone read as a person, joined by 와 to the first of a list, is one of it. */
+function joinedBefore(sentence: string, tokens: Eojeol[], first: number, isPerson: (index: number) => boolean): boolean {
+  const lead = tokens[first - 1];
+  return !!lead && /^(?:와|과|랑|이랑|하고)$/.test(lead.josa) && /^\s+$/.test(sentence.slice(lead.end, tokens[first].start)) && isPerson(first - 1) &&
+    !ROLE_NOUNS.has(lead.stem) && !GENERIC_PERSON.has(lead.stem);
+}
+/**
+ * 다온과 윤슬 및 주하가, 민수, 지훈, 루아가: how many of the words of a list before the one that takes its case are read as
+ * people, with one joined by 와 right before them.
+ */
+function listBehind(sentence: string, tokens: Eojeol[], last: number, isPerson: (index: number) => boolean): number {
+  let count = 0, at = last;
+  const comma = (index: number) => /^\s*[,、]\s*$/.test(sentence.slice(tokens[index - 1].end, tokens[index].start));
+  while (at > 0) {
+    if (comma(at) && !tokens[at - 1].josa) at--;
+    else if (tokens[at - 1].text === "및" && at > 1 && !tokens[at - 2].josa) at -= 2;
+    else if (/^(?:그리고|또는|혹은)$/.test(tokens[at - 1].text) && at > 1 && !tokens[at - 2].josa && (comma(at - 1) || (at > 2 && comma(at - 2) && !tokens[at - 3].josa))) at -= 2;
+    else break;
+    if (isPerson(at) && !ROLE_NOUNS.has(tokens[at].stem) && !GENERIC_PERSON.has(tokens[at].stem)) count++;
+  }
+  return at === last ? 0 : count + (joinedBefore(sentence, tokens, at, isPerson) ? 1 : 0);
 }
 /** 로하와 해솔, 그리고 채율이가: after the word, a list of bare words with someone read as a person in it. */
 function listAhead(sentence: string, tokens: Eojeol[], at: number, isPerson: (index: number) => boolean): boolean {
@@ -1079,6 +1111,16 @@ function readMentions(
       const given = readGivenName(tokens, i, isPerson, { ...context, sentence });
       if (given) entity = { surface: given.name, kind: "person", ambiguous: false, tentative: !given.strong };
     }
+    if (!entity && token.role && token.role !== "genitive" && token.role !== "locative" && isHangul(token.stem)) {
+      // 다온과 윤슬 및 주하가: the one that takes the case of a list someone in it is read as a person, as the others are.
+      const name = token.stem.length === 3 && token.stem.endsWith("이") && hasFinal(token.stem[1]) ? token.stem.slice(0, 2) : token.stem;
+      const kind = name.length === 2 ? wordClass(name, context.unlistedNames) : "everyday";
+      if (
+        (/^(?:known|widely|shared)$/.test(kind) || (kind === "unknown" && nameShape(name) >= NAME_THRESHOLDS.evidence)) &&
+        !isPredicateStem(name) && listBehind(sentence, tokens, i, isPerson) > 0
+      )
+        entity = { surface: name, kind: "person", ambiguous: false, tentative: kind !== "known" && kind !== "widely" };
+    }
     if (!entity && (aheadOfList || likenedToGuess)) {
       // As if the word right after it, the first of the list or the one it is likened to, were read already: a guess.
       const leaning = (index: number) => isPerson(index) || (aheadOfList ? index === i + 1 : isGuess(index));
@@ -1108,7 +1150,10 @@ function readMentions(
     // 채율이 휴대폰을, 로하 가방에, 채율이 때문에: whose thing, doing or word it is says that the word is someone.
     let vouched = false, bareOwner = false;
     // A guess from the act gives way to whose thing it is: 민수가 채율이 얼굴을 때렸어요.
-    if ((!entity || entity.tentative) && !listed) {
+    // 서하 때문에, 로아 몰래: a name of the lists that is also a rare entry is no firm name bare, but may still be read
+    // from the word after it as a name no list has would be.
+    const unsureOwner = !!entity && !entity.tentative && (owner || belongsTo) && !firmOwner(token, entity, start, context);
+    if ((!entity || entity.tentative || unsureOwner) && !listed) {
       const next = tokens[i + 1];
       const said = !!next && (OWNED.test(next.text) || SAID.test(next.text) || THOUGHT.test(next.text));
       // 가을이 때문에, 선율이 거예요, 구슬이 쪽에서: what only a person's can be, after the 이 only a spoken name takes.
@@ -1118,8 +1163,8 @@ function readMentions(
           (next.text === "대신" && /^(?:이|가|께서)$/.test(tokens[i + 2]?.josa ?? "")));
       const whose =
         givenNameOwning(token, next, context) ?? (said || forced || possessing(next) ? linkedGivenName(token, context, !said && !forced, forced) : null) ??
-        (owner ? bareGivenName(token, context, !!next && SAID.test(next.text)) ?? (beside === "subject" ? speakerBefore(token, context) : null) : null);
-      if (whose && (!entity || whose.strong)) {
+        (owner && !BY_MEANS.test(next?.text ?? "") ? bareGivenName(token, context, !!next && SAID.test(next.text)) ?? (beside === "subject" ? speakerBefore(token, context) : null) : null);
+      if (whose && (!entity || whose.strong || unsureOwner)) {
         entity = { surface: whose.name, kind: "person", ambiguous: false, tentative: !whose.strong };
         vouched = true;
         // 태이 카톡을: the 이 the word was cut at is the name's own, so the name stands bare before the thing.
@@ -1372,12 +1417,52 @@ export function findNames(sentence: string, tokens: Eojeol[] = tokenize(sentence
   // Names the sentence only gives, where no participant stands already. Both lists run from left to right.
   const given: FoundName[] = [];
   let next = 0;
-  for (const called of calledNames(sentence, tokens, context)) {
+  const only = [...calledNames(sentence, tokens, context), ...titledNames(sentence, tokens, context)].sort((a, b) => a.start - b.start);
+  for (const called of only) {
     while (next < names.length && names[next].end <= called.start) next++;
     if (next < names.length && names[next].start < called.end) continue;
     given.push({ text: called.name, start: called.start, end: called.end, ...(called.strong ? {} : { tentative: true }) });
   }
   return [...names, ...given].sort((a, b) => a.start - b.start);
+}
+
+/** 씨, 님 with no case of its own: calling (김효진 씨, 이리 오세요), the copula (범인은 김효진 씨였어요) or the end. */
+const TITLE_ONLY = /^(씨|님)(?:요|야|예요|에요|이에요|였어요|였어|였다|였고|였는데|였습니다|였죠|이었어요|이었다|이었고|이었는데|이었습니다|입니다|이다|이야|이고|인데|잖아요|잖아|이잖아요|이잖아)?$/;
+
+/**
+ * A name its title vouches for where the title takes no case: "김효진 씨, 이리 오세요", "역을 맡은 김효진 씨.",
+ * "범인은 김효진 씨였어요", "민수씨예요". The title says it is someone, as it does before 가 or 를 (readMentions); with
+ * no case, it is a name the sentence gives rather than one who acts in it. 수박 씨 is a seed, 하나 님 is God.
+ */
+function titledNames(sentence: string, tokens: Eojeol[], context: MentionContext) {
+  const out: Array<{ name: string; start: number; end: number; strong: true }> = [];
+  tokens.forEach((token, i) => {
+    if (token.role) return;
+    const apart = TITLE_ONLY.exec(token.text);
+    if (apart) {
+      const previous = tokens[i - 1], title = apart[1];
+      if (!previous || !/^\s+$/.test(sentence.slice(previous.end, token.start)) || NOT_HONORIFIC.has(previous.text + title)) return;
+      const name = previous.josa
+        ? splitName(previous, context, title) ?? (previous.text.length === 3 && looksLikeName(previous.text) ? previous.text : null)
+        : titledApart(previous.text, title, context) ? previous.text : null;
+      if (name) out.push({ name, start: previous.start, end: previous.start + name.length, strong: true });
+      return;
+    }
+    // 민수씨예요, 김효진님이었어요: the title written on.
+    const on = /^([가-힣]{2,4}?)(씨|님)/.exec(token.text);
+    if (!on || !TITLE_ONLY.test(token.text.slice(on[1].length))) return;
+    const [, base, title] = on;
+    // 말솜씨, 붓글씨, 파지아저씨: a word that ends in 씨 of its own.
+    if ([...NOT_HONORIFIC].some((word) => (base + title).endsWith(word))) return;
+    // 장난아님, 국가주석님: 아님 is "it is not", and a post is no one's name. A name that looks like one, one the case
+    // gives, or one the title would vouch for written apart (채율씨, 이경실씨) is.
+    const named = looksLikeName(base) || isKnownName(base, context) || (!(title === "님" && base.endsWith("아")) && titledApart(base, title, context));
+    if (!named) return;
+    const found = classify(base + title, context);
+    if (found?.kind === "person" && !found.ambiguous && found.surface === base)
+      out.push({ name: base, start: token.start, end: token.start + base.length, strong: true });
+  });
+  return out;
 }
 
 /** 지훈이 (엄마) → 지훈, 민수의 (누나) → 민수, 채율이네 (엄마) → 채율, 민수네 (엄마) → 민수. 태이 and 채이 end in 이 themselves. */
