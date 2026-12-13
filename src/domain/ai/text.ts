@@ -326,6 +326,12 @@ function joinParticles(word: string, cuts: number[]): number[] {
 /** @로하님한테, @김로하님: a word tagged with @ that is only a handle, a title and a particle, which the spacing model would cut. */
 const TAGGED_WORD = /^@[가-힣]{2,4}(?:님|씨|쌤)?(?:은|는|이|가|을|를|아|야|도|만|한테|한텐|에게|께|께서|의|랑|이랑|이나|나|요|이요|까지|부터)?$/;
 
+/**
+ * 로|하라는, 은|우가: a cut that would leave a particle standing alone at the start of a word, which no word does. Where
+ * the text has long words the spacing model cuts more, and a name that begins as a particle does (로하, 은우) is cut.
+ */
+const LONE_PARTICLE = /^(?:로|으로|를|을|에|에게|의|는|은|랑|께|한테)$/;
+
 /** @로|하님한테물어봐, @서은|님께서: a cut inside the handle of a word tagged with @, or right before its title. */
 const insideHandle = (word: string, cut: number) => word.startsWith("@") && (cut <= 2 || /^(?:님|씨|쌤)/.test(word.slice(cut)));
 
@@ -341,7 +347,7 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const opens = OPENING_QUOTE.test(piece.text.slice(0, lead));
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
-      const cuts = TAGGED_WORD.test(bare) ? [] : wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut) && !insideHandle(bare, cut));
+      const cuts = TAGGED_WORD.test(bare) ? [] : wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
       const starts = [0, ...joinParticles(bare, cuts), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);

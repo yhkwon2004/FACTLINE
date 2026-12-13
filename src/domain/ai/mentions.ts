@@ -14,7 +14,7 @@ import {
 } from "./lexicon";
 import {
   AUXILIARY, GROUP_AFTER_NAME, RANKS, actWrittenApart, belongingIs, calledNames, clauseAround, conjugatedWithNi, foreignLooking, givenNameAfterSurname, givenNameBefore, givenNameOwning, introducedGivenName,
-  ANIMAL, actNoun, conjugatesStem, decideGivenName, doneByPerson, doneWithSomeone, givenNameEvidence, isAdverbName, isAdverbWord, isBelonging, isDictionaryWord, isFullNameWord, isPredicateStem, isRelationWord, isVerbStem, linkedGivenName, NAME_THRESHOLDS, nameShape,
+  ANIMAL, actNoun, conjugatesStem, decideGivenName, doneByPerson, doneWithSomeone, givenNameEvidence, householdOf, isAdverbName, isDeed, isAdverbWord, isBelonging, isDictionaryWord, isFullNameWord, isPredicateStem, isRelationWord, isVerbStem, linkedGivenName, NAME_THRESHOLDS, nameShape,
   CARRYING, RAN_OFF, actsAsSubject, nameLike, readGivenName, suffered, wordClass,
   type GivenName,
 } from "./names";
@@ -1804,8 +1804,22 @@ const NAME_NOTE = /^(?:가명|실명|본명|익명|\d{1,2}(?:세|살)?|만\s?\d{
 function annotatedName(sentence: string, tokens: Eojeol[], at: number, context: MentionContext) {
   const token = tokens[at];
   let text = token.stem, last = token, skip = 0;
-  // 연우(가명, 16세)는: the tokenizer cuts at the comma, into 연우(가명 and 16세)는.
-  if (/^[가-힣]{2,3}\([^)]*$/.test(text) && sentence[token.end] === ")") {
+  // 로하 (가해자), 해솔 (17세)가: a space before the brackets, as a form or a list is often typed. The tokenizer leaves the
+  // brackets out of the words they hold.
+  if (/^[가-힣]{2,3}$/.test(token.text) && /^ \(/.test(sentence.slice(token.end))) {
+    const close = sentence.indexOf(")", token.end);
+    if (close < 0 || sentence.slice(token.end + 2, close).includes("(")) return null;
+    for (let k = at + 1; k < Math.min(tokens.length, at + 6) && !skip; k++) {
+      if (tokens[k].start > close) break;
+      if (tokens[k].end >= close) {
+        last = tokens[k];
+        skip = k - at;
+      }
+    }
+    if (!skip) return null;
+    text = token.text + sentence.slice(token.end + 1, close + 1);
+  } else if (/^[가-힣]{2,3}\([^)]*$/.test(text) && sentence[token.end] === ")") {
+    // 연우(가명, 16세)는: the tokenizer cuts at the comma, into 연우(가명 and 16세)는.
     // 이현(15) 계속: the bracket closes on its own, with no particle after it.
     text = sentence.slice(token.start, token.end + 1);
   } else if (/^[가-힣]{2,3}\([^)]*$/.test(text)) {
@@ -1953,7 +1967,8 @@ function readMentions(
     // Not 수백 개의 차명 계좌: after a word with 의, the bare word is what kind of thing it is, not whose.
     // 태이 연락 됨?, 로하 뒷담 함: before what someone did, with its 하다 or 되다 written apart, the word is who did it.
     const belongsTo =
-      !token.josa && !owner && !doerOfThing && (isBelonging(tokens[i + 1]) || messageKindAt(tokens, i + 1)) && tokens[i - 1]?.josa !== "의" && !actWrittenApart(tokens, i + 1);
+      !token.josa && !owner && !doerOfThing && (isBelonging(tokens[i + 1]) || isDeed(tokens[i + 1]) || messageKindAt(tokens, i + 1)) && tokens[i - 1]?.josa !== "의" &&
+      !actWrittenApart(tokens, i + 1);
     // 민수 오늘 학교 안 옴: a bare word that opens a chat message, read as if 이/가 followed it.
     const opening = !token.josa && !owner && !belongsTo && opensMessage(tokens, i, sentence);
     const ownsWhatIs = opening && belongingIs(tokens[i + 1]?.text);
@@ -2590,13 +2605,13 @@ function titledNames(sentence: string, tokens: Eojeol[], context: MentionContext
   return out;
 }
 
-/** 지훈이 (엄마) → 지훈, 민수의 (누나) → 민수, 채율이네 (엄마) → 채율, 민수네 (엄마) → 민수. 태이 and 채이 end in 이 themselves. */
+/** 지훈이 (엄마) → 지훈, 민수의 (누나) → 민수, 채율이네 (엄마) → 채율, 채율네 → 채율, 민수네 (엄마) → 민수. 태이 and 채이 end in 이 themselves. */
 function bareName(part: string, followed: boolean) {
   if (part.length < 3) return part;
   if (followed) {
-    // A household is called after one of its people: 이네 after a closed syllable, 네 after an open one.
+    // A household is called after one of its people: 이네 after a closed syllable, 네 after any (채율네 as written).
     const household = /^(.{2,}?)(이?)네$/.exec(part);
-    if (household && (household[2] === "이") === hasFinal(household[1])) return household[1];
+    if (household && householdOf(household[1], household[2])) return household[1];
   }
   return looksLikeName(part) ? part : part.replace(/[이의]$/, "");
 }

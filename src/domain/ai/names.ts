@@ -352,7 +352,10 @@ const PERSON_VERB = (
   // leaving a message unanswered and keeping watch, as a record notes them.
   "불참하 거부하 강요하 외박하 잠적하 폭언하 막말하 반말하 욕설하 읽씹하 망보 " +
   // 로하 내 책 찢음, 해솔 필통 부숨, 로하 숙제 베낌: spoiling or copying what someone has.
-  "찢 부수 부숴 부쉈 망가뜨리 망가트리 낙서하 훼손하 베끼 베껴 베꼈 지져 지졌 박살내 박살냈"
+  "찢 부수 부숴 부쉈 망가뜨리 망가트리 낙서하 훼손하 베끼 베껴 베꼈 지져 지졌 박살내 박살냈 " +
+  // 로하는 사실을 인정했습니다, 해솔이 혐의를 부인하고 있어요, 로하가 학폭위에 회부됐어요: owning up to what one did or
+  // denying it, as a report tells of the other side. A firm or a court does so too, but those are words.
+  "인정하 부인하 시인하 자백하 번복하 진술하 해명하 변명하 발뺌하 잡아떼 회부되 회부됐"
 ).split(" ");
 /**
  * 차단당함, 박제당했대, 신고당해서: what a person does to another (차단하다, 박제하다) undergone, with 당하다 on the noun, by the
@@ -396,7 +399,10 @@ const VERB_ON_PERSON = (
   // 로하를 원망해요, 질투해요, 존경해요, 깨웠어요, 격려했어요: what is felt for someone, or done to them.
   "원망하 질투하 존경하 깨우 깨워 깨웠 격려하 " +
   // 로하를 탈퇴시켰어요, 해솔이를 전학시켰대요, 왕따시켰어요: making someone leave, or be shut out.
-  "탈퇴시키 강퇴시키 퇴학시키 전학시키 정학시키 자퇴시키 해고시키 퇴사시키 왕따시키 퇴장시키 퇴출시키"
+  "탈퇴시키 강퇴시키 퇴학시키 전학시키 정학시키 자퇴시키 해고시키 퇴사시키 왕따시키 퇴장시키 퇴출시키 " +
+  // 로하를 처벌해 주세요, 해솔이를 징계했대요, 로하를 분리해 주세요: what a school, a court or the police are asked to do
+  // to someone who did harm. 음주운전을 처벌해요, 쓰레기를 분리해요: those are words.
+  "처벌하 징계하 엄벌하 구속하 체포하 선처하 격리하 훈계하 분리하"
 ).split(" ");
 /**
  * 나오라고 했어요, 그만하라고 소리쳤어요, 같이 가자고 했어요: an order or a suggestion, then said. It has no subject of its
@@ -714,6 +720,12 @@ const CHAT_NOUN = /^[가-힣]음$/;
 /** ㅋㅋ, ㅠㅠ, 😤: what may follow the last word of a message. */
 const AFTER_LAST = /^(?:[ㄱ-ㅎㅏ-ㅣ]+|[\p{Extended_Pictographic}\u200d\ufe0f]+)$/u;
 /** 시간, 일정, 자료: the time, the place or the papers of an act, said after the noun of the act (회의 시간, 면담 일정). */
+/** 처분, 징계, 벌점: what a school, a firm or a court gives someone who did harm, which they then 받다. */
+const SANCTIONED = new Set(
+  "처분 징계 처벌 벌점 벌 경고 퇴학 정학 출석정지 강제전학 전학처분 사회봉사 교내봉사 특별교육 접근금지 서면사과 실형 집행유예 벌금 과태료 감봉 정직 견책 해고".split(" "),
+);
+/** 악플, 댓글: what only a person writes under what others post. */
+const COMMENTS = new Set("악플 악성댓글 댓글 답글 덧글 비방글 비방댓글 저격글 욕댓 욕댓글 선플".split(" "));
 const ABOUT_AN_ACT = new Set("시간 날짜 일정 장소 시각 자료 내용 결과 주제 안건 공지 일자 요일 스케줄 기록 녹음 녹취".split(" "));
 /** What a sentence says, word by word, whoever is asked about; read once for a sentence. */
 /** 버리고, 버렸어, 차버림, 두고, 놔두고: leaving someone behind, or dumping them. */
@@ -746,6 +758,11 @@ function sentenceFacts(tokens: Eojeol[]): Facts {
       ((!token.josa || token.josa === "요") && actNoun(token.text) && tokens.slice(index + 1).every((after) => AFTER_LAST.test(after.text))) ||
       // 로하가 그러는데: who says so is the one 이/가 marks, with nothing quoted before it for a thing to be the subject of.
       SAID_SO.test(token.text) ||
+      // 로하는 출석정지 처분을 받았어요, 해솔이 징계를 받았대요: punished, as a person is. 회사가 영업정지 처분을 받았어요:
+      // a firm is too, but that is a word.
+      (/^받(?:았|고|은|게|을|아|음|는|기)/.test(token.text) && SANCTIONED.has(tokens[index - 1]?.stem ?? "") && /^(?:을|를|)$/.test(tokens[index - 1]?.josa ?? "-")) ||
+      // 로하가 악플을 달았어요, 해솔이 제 글에 댓글을 썼어요: commenting, as only a person does. 라벨을 달았어요 is a thing.
+      (/^(?:달|단|쓰|써|썼|쓴|쓸|씀)/.test(token.text) && COMMENTS.has(tokens[index - 1]?.stem ?? "") && /^(?:을|를|도|만|)$/.test(tokens[index - 1]?.josa ?? "-")) ||
       // 로하가 먼저 시작했어요: who started it first, as one tells of a fight. Not 수업이 시작했어요.
       (/^시작(?:했|하|함|한|해|합|하더)/.test(token.text) && tokens[index - 1]?.text === "먼저") ||
       // 로하 지금 뭐 해?, 요즘 뭐 하고 지내?: what someone is doing, asked. Not 그래서 뭐 해: with no one before it to ask of.
@@ -1079,6 +1096,8 @@ export type NameEvidence = {
   foreign: boolean;
   /** 루아한테: a particle only a living being takes. */
   animate: boolean;
+  /** 로하로부터 협박을 당했어요: from someone, which a body or a firm also is (정부로부터). */
+  from: boolean;
   /** 친구 루아가: a relationship word before it. */
   apposed: boolean;
   /** 제 친구 유리가: …that is the speaker's. */
@@ -1174,7 +1193,10 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
   const role = token.role;
   const subject = role === "subject", auxiliary = AUXILIARY.test(token.josa);
   // 율하와 단우가 저를 놀렸어요: joined by 와 to the subject right after it, one of those who do it.
-  const coSubject = role === "comitative" && /^(?:와|과|랑|이랑|하고)$/.test(token.josa) && next?.role === "subject";
+  // 로하와 그 친구들이 저를 둘러쌌어요: with 그 or 다른 before the subject.
+  const coSubject =
+    role === "comitative" && /^(?:와|과|랑|이랑|하고)$/.test(token.josa) &&
+    (next?.role === "subject" || (!!next && !next.josa && /^(?:그|이|저|다른|그런)$/.test(next.text) && tokens[at + 2]?.role === "subject"));
   const meeting = facts.nextTogether[at + 1];
   const together = role === "comitative" && meeting < tokens.length && meeting <= at + REACH;
   const joined =
@@ -1195,7 +1217,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
   return {
     name, kind, shape: nameShape(name), linked, worded, initials, foreign: !initials && foreignLooking(name),
     along: role === "comitative" && alongLater(tokens, at, facts),
-    animate: ANIMATE.test(token.josa), apposed, owned: related && !!before && (before.text === "제" || before.text === "내"), together, joined,
+    animate: ANIMATE.test(token.josa), from: /^(?:로부터|으로부터)(?:는|도|만)?$/.test(token.josa), apposed, owned: related && !!before && (before.text === "제" || before.text === "내"), together, joined,
     withSpeaker: role === "comitative" && !!next && facts.first[at + 1],
     route: /^까지/.test(token.josa) && !!previous && /^(?:에서|부터|에서부터)$/.test(previous.josa),
     topicObject: /^(?:은|는)$/.test(token.josa) && !objectAfter(tokens, at, facts),
@@ -1485,6 +1507,9 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   if (!shared && e.moves && shape >= T.act) return weak("act");
   // 저도 루아처럼 당할까 봐: likened to the speaker. 하엘이 무서워요: feared, hated or missed as only a person is, as a guess.
   if (!shared && (e.likened || e.felt) && shape >= T.act) return weak("act");
+  // 로하로부터 협박을 당했어요, 해솔로부터 연락이 왔어요: from someone, as a guess. A firm or a body is said so too
+  // (정부로부터), but those are words.
+  if (!shared && e.from && shape >= T.act) return weak("particle");
   // 로하는 착한 애예요, 로하가 범인이에요: said to be a person, as a guess; a pet is 착한 애 too. Not for a word of the
   // dictionary, which is so often a word for a person itself: 최고 부자는 … 회장이다, 회견을 한 여성은 … 사람이라고.
   if (e.aPerson && (shared || shape >= T.act)) return weak("is");
@@ -1577,12 +1602,18 @@ export function givenNameAfterSurname(name: string): { shared: boolean } | null 
   return kind === "known" || kind === "widely" || kind === "shared" ? { shared: kind === "shared" } : null;
 }
 
-/** The two syllables in front of what marks a name: 채율이 → 채율, 채율의, 루아네, 채율이네. */
+/**
+ * May a household be called after this name with 네 and what stands between (이 or nothing)? 루아네, 채율이네 and 채율네
+ * (as written; 채율이네 as said). Not 로하이네, nor 괜찮네 or 부럽네: the stem of a verb and the ending -네.
+ */
+export const householdOf = (name: string, linking: string) =>
+  linking === "이" ? hasFinal(name[name.length - 1]) : !hasFinal(name[name.length - 1]) || !isPredicateStem(name);
+/** The two syllables in front of what marks a name: 채율이 → 채율, 채율의, 루아네, 채율이네, 채율네. */
 function markedName(text: string): { name: string; marked: boolean } | null {
   if (/^[가-힣]{2}$/.test(text)) return { name: text, marked: false };
   if (/^[가-힣]{3}$/.test(text) && text.endsWith("이") && hasFinal(text[1])) return { name: text.slice(0, 2), marked: true };
   if (/^[가-힣]{3}$/.test(text) && text.endsWith("의")) return { name: text.slice(0, 2), marked: true };
-  if (/^[가-힣]{3}$/.test(text) && text.endsWith("네") && !hasFinal(text[1])) return { name: text.slice(0, 2), marked: true };
+  if (/^[가-힣]{3}$/.test(text) && text.endsWith("네") && householdOf(text.slice(0, 2), "")) return { name: text.slice(0, 2), marked: true };
   if (/^[가-힣]{4}$/.test(text) && text.endsWith("이네") && hasFinal(text[1])) return { name: text.slice(0, 2), marked: true };
   return null;
 }
@@ -1602,7 +1633,9 @@ const POST_AFTER = new Set(
     "팀장 과장 부장 차장 대리 주임 실장 사장 대표 매니저 점장 원장 코치 감독 교수 이사 본부장 센터장 지점장 소장 작가 피디 기자 강사 디자이너 프로 " +
     // 로하 학생이, 해솔 반장이, 채율 인턴이: who someone is at school or at work. A school, a firm or a town stands there
     // as often (한빛 학생, 토스 인턴), so a word no list has stays a guess here too.
-    "학생 반장 부반장 회장 부회장 총무 조장 교사 선생 조교 교감 교장 관장 사범 교관 직원 사원 인턴 알바생 알바 선수 간호사 상담사 상무 전무"
+    "학생 반장 부반장 회장 부회장 총무 조장 교사 선생 조교 교감 교장 관장 사범 교관 직원 사원 인턴 알바생 알바 선수 간호사 상담사 상무 전무 " +
+    // 로하 선임이, 해솔 책임님이, 채율 주무관이: posts at a firm or an office.
+    "선임 책임 수석 주무관 사무관 계장 파트장 그룹장 셀장 부팀장 연구원 이사장 국장 사무장"
   ).split(" "),
 );
 /**
@@ -1636,13 +1669,28 @@ export function givenNameBefore(token: Eojeol, next: Eojeol | undefined, context
 }
 
 /**
+ * 로하의 행동은, 해솔이 언행이, 로하의 폭언 때문에: how someone behaved, or what is asked against them, after whose it
+ * is. A firm or a school has 태도 and 행위 too, but those are words.
+ */
+/**
+ * The deed after a name, as a noun with a particle of its own (로하의 행동은, 해솔이 언행이). Not 해솔이 사과 안 함 or 로하
+ * 거짓말 잘함: bare, or as the object, the noun is what the one 이/가 marks did. After 의 any particle will do.
+ */
+export const isDeed = (token: Eojeol | undefined, genitive = false) =>
+  !!token && DEEDS.has(token.stem) && (genitive || (!!token.josa && !/^[을를]$/.test(token.josa)));
+const DEEDS = new Set(
+  ("행동 행위 언행 행실 품행 태도 폭언 폭행 폭력 욕설 괴롭힘 협박 위협 거짓말 가해 가해행위 범행 행패 횡포 따돌림 학대 성희롱 성추행 스토킹 집착 " +
+    "처벌 징계 엄벌 선처 처분 사과 반성 사과문 반성문").split(" "),
+);
+/**
  * The given name in "<name>이 휴대폰을", "<name>의 가방을", "<name> 얼굴을": whose phone, bag or face it is. Only a
  * word that is not otherwise a word: before such a noun a word of the dictionary is as often the one who acts (사진 속
  * 남성이 발을 올린) or what the thing is of (하나의 이야기, 사랑의 메시지). Bare (로하 가방을) the word is someone's
  * only as a guess, since a brand or a thing stands there too (리복 신발, 차명 휴대전화).
  */
 export function givenNameOwning(token: Eojeol, next: Eojeol | undefined, context: NameContext = {}): GivenName | null {
-  if (!isBelonging(next) || !isHangul(token.stem)) return null;
+  const deed = !isBelonging(next) && isDeed(next, token.josa === "의");
+  if ((!deed && !isBelonging(next)) || !isHangul(token.stem)) return null;
   const { stem, josa } = token;
   // 채율이 휴대폰, 태이 휴대폰 (cut as 태 + 이), 채율의 휴대폰, 로하 휴대폰. Not 로하가 휴대폰을: with 가 the word is the
   // one who acts, and reads as such.
@@ -1654,6 +1702,15 @@ export function givenNameOwning(token: Eojeol, next: Eojeol | undefined, context
   const found = text ? markedName(text) : null;
   if (!found || foreignLooking(found.name)) return null;
   const kind = wordClass(found.name, context.unlistedNames);
+  // 로하 행동이: bare before what someone did, a word is as often what kind of doing it is (돌발 행동, 문제 행동), so a word
+  // no list has is read only as a guess, and only when it looks much like a name.
+  if (deed && !found.marked) {
+    // 상호 폭행으로: an adverb, or one word with the deed (상호폭행).
+    if (isAdverbName(found.name) || isDictionaryWord(found.name + next!.stem) || isCommonWord(found.name + next!.stem)) return null;
+    if (kind !== "listed" && kind !== "known" && kind !== "widely" && !(kind === "unknown" && nameShape(found.name) >= NAME_THRESHOLDS.evidence)) return null;
+    const read = nameBeforeNoun(text!, "owner", context, false);
+    return read && kind === "unknown" ? { ...read, strong: false } : read;
+  }
   if (kind !== "listed" && kind !== "known" && kind !== "widely" && kind !== "shared" && kind !== "unknown") return null;
   // 알고 보니 계정을, 가니 문이: a stem and the ending -니, which no list calls a name.
   if (kind === "unknown" && !found.marked && conjugatedWithNi(found.name)) return null;
@@ -1794,6 +1851,14 @@ const HEARD_FROM = /^(?:말로는|말론|말로|듣기로는|듣기론|소문으
 const CONFIRM = /^(?:맞아요|맞죠|맞지요|맞나요|맞냐|맞니|맞습니까|맞나|맞아|맞지|맞음|맞는지|맞으면|맞는데|맞대|맞대요)$/;
 /** 3학년, 2반, 중2, 2010년생, 19학번, with the copula: a grade, a class or a year of birth, said of someone. */
 const GRADE = /^(?:\d{1,2}학년|[초중고]\d|\d{1,2}반|\d{2,4}년생|\d{2}학번)((?:이)?(?:에요|예요|야|입니다|임|이고|인데|었어요|였어요|었음|였음|래요|래))?$/;
+/** 분리해 주세요, 분리됐어요, 분리 조치: kept apart from someone, after the one it is from (로하와 분리). */
+const SEPARATED = /^분리(?:해|하|했|함|한|할|합|시켜|시키|시켰|시킴|되|돼|됐|됨|된|될|조치|요청|$)/;
+/** 대한, 대해서, 관한: what follows is about the word before 에. */
+const ABOUT_ONE = /^(?:대한|대해|대해서|대해선|대하여|대해서는|관한|관해|관해서)$/;
+/** 처벌, 징계, 고소, 원망: asked or felt against someone, after 에 대한 (로하에 대한 처벌). */
+const AGAINST = new Set(
+  "처벌 징계 엄벌 선처 처분 고소 고발 신고 접근금지 분리 분리조치 형사처벌 법적조치 사과 배상 원망 미움 증오 배신감 분노 두려움 공포 적개심".split(" "),
+);
 /** 대화, 카톡, 통화, 관계, 다툼: what passes between two people, after the one it was with (로하와의 대화). */
 const BETWEEN = new Set(
   ("대화 대화방 대화내용 카톡 카톡방 단톡 단톡방 톡방 문자 메시지 메세지 디엠 통화 통화내역 녹음 녹취 채팅 채팅방 " +
@@ -1992,22 +2057,22 @@ export function calledNames(sentence: string, tokens: Eojeol[], context: NameCon
       // 범인은 로하야, 때린 애 태이야: last, after a word for who someone is, 야 is the copula, not a call.
       if (closed || opens || pause || !aboutSomeone || !tokens.slice(i + 1).every((after) => AFTER_LAST.test(after.text))) continue;
     }
-    // 하율이네 집, 루아네 가게.
-    if (rest === (closed ? "이네" : "네") && next && HOUSEHOLD.has(next.stem)) {
+    // 하율이네 집, 루아네 가게, 해솔네 집.
+    if (/^이?네$/.test(rest) && householdOf(name, rest.slice(0, -1)) && next && HOUSEHOLD.has(next.stem)) {
       const found = nameBeforeNoun(text, "household", context, true);
       if (found) add(token, found.name, "household");
       continue;
     }
-    // 하랑이네가 이사 왔어요, 루아네는 이사 갔어요: the household itself, as the one who acts.
+    // 하랑이네가 이사 왔어요, 루아네는 이사 갔어요, 윗집 해솔네가 시끄러워요: the household itself, as the one who acts.
     const family = /^(이?)네(?:가|는|도|랑|하고|한테|를|에게|의|만|까지)$/.exec(rest);
-    if (family && (family[1] === "이") === closed) {
+    if (family && householdOf(name, family[1])) {
       const found = nameBeforeNoun(name + family[1] + "네", "household", context, true);
       if (found) add(token, found.name, "household");
       continue;
     }
     // 하율이네서 잤어요, 루아네로 갔어요: the household itself, where someone stays or goes.
     const home = /^(이?)네(?:서|로|에서|에|에선|에서는|에서도)$/.exec(rest);
-    if (home && (home[1] === "이") === closed) {
+    if (home && householdOf(name, home[1])) {
       const found = nameBeforeNoun(name + home[1] + "네", "household", context, true);
       if (found) add(token, found.name, "household");
       continue;
@@ -2184,6 +2249,41 @@ export function calledNames(sentence: string, tokens: Eojeol[], context: NameCon
     if (NO_ONE.has(name) || whoIs(name) || !callable(name, context) || out.some((found) => found.start === token.start)) continue;
     const kind = wordClass(name, context.unlistedNames);
     add(token, name, "together", kind === "listed" || kind === "known" || kind === "widely");
+  }
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i], next = tokens[i + 1];
+    const name = token.stem;
+    if (!/^[가-힣]{2}$/.test(name) || NO_ONE.has(name) || whoIs(name) || out.some((found) => found.start === token.start)) continue;
+    const kind = wordClass(name, context.unlistedNames);
+    const firm = kind === "listed" || kind === "known" || kind === "widely";
+    // 로하와 분리해 주세요, 해솔이랑 분리됐어요, 로하와 분리 조치를: kept apart from someone, as a school orders after harm.
+    // Not 라벨과 분리해서 버려요 or 음식물과 분리해요: a name that is a word as well, or a word, is a thing kept apart.
+    if (/^(?:와|과|랑|이랑|하고)$/.test(token.josa) && SEPARATED.test(next.text) && (firm || (kind === "unknown" && callable(name, context) && nameShape(name) >= NAME_THRESHOLDS.act))) {
+      add(token, name, "together", firm);
+      continue;
+    }
+    // 로하를 상대로 소송을 하고 싶어요, 해솔을 상대로 고소장을 냈어요: whom a suit or a complaint is brought against.
+    // Not 회사를 상대로: a firm is sued too, but that is a word.
+    if (/^[을를]$/.test(token.josa) && /^상대로(?:는|도|만|요)?$/.test(next.text) && callable(name, context)) {
+      add(token, name, "act", firm);
+      continue;
+    }
+    // 로하에 대한 처벌을 원합니다, 해솔에 대해 징계를: what is asked against someone, the one the sentence speaks of.
+    // Not 학교폭력에 대한 처벌, 사고에 대한 보상: those are words.
+    if (token.josa !== "에" || !ABOUT_ONE.test(next.text)) continue;
+    let noun = tokens[i + 2];
+    // 로하에 대한 강력한 처벌, 해솔에 대한 엄중한 징계: how hard, between.
+    if (noun && !noun.josa && /^[가-힣]{1,3}[한운]$/.test(noun.text) && tokens[i + 3]) noun = tokens[i + 3];
+    if (noun && AGAINST.has(noun.stem) && callable(name, context)) add(token, name, "act", firm);
+  }
+  // 이름이 로하인 사람이, 닉네임 해솔인 애가: the name someone goes by, with the copula, before a word for a person.
+  for (let i = 1; i + 1 < tokens.length; i++) {
+    const token = tokens[i], owner = tokens[i - 1], next = tokens[i + 1];
+    const name = /^([가-힣]{2})(?:이)?인$/.exec(token.text)?.[1];
+    if (!name || !NAME_NOUN.has(owner.stem) || !/^(?:이|가|은|는|)$/.test(owner.josa) || out.some((found) => found.start === token.start)) continue;
+    if (!(WHO.has(next.stem) || PERSON_NOUN.has(next.stem) || peopleWord(next.stem)) || NO_NAME.has(name) || !namedAs(name, context)) continue;
+    const kind = wordClass(name, context.unlistedNames);
+    add(token, name, "named", kind === "listed" || kind === "known" || kind === "widely" || kind === "shared");
   }
   // 범인은 단우: a name with no copula, said last of someone the sentence is about. 그거 쓴 거 로하 아님?: or before a
   // word that asks whether it is them.
