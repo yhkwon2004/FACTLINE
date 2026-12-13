@@ -56,11 +56,13 @@
    "added": 1269
   }
  },
- "features": 5485,
+ "features": 11401,
  "optimizer": {
   "method": "full-batch AdaGrad, balanced classes",
   "epochs": 400,
-  "l2": 0.00001
+  "l2": 0.00003,
+  "modernNameWeight": 3,
+  "minSyllableFeature": 10
  },
  "crossValidation": {
   "folds": 5,
@@ -68,74 +70,86 @@
   "compared": [
    {
     "l2": 0.00001,
-    "auc": 0.961,
-    "namesAboveWords99": 0.457,
-    "namesAboveWords95": 0.787
+    "auc": 0.963,
+    "namesAboveWords99": 0.516,
+    "namesAboveWords95": 0.805,
+    "modernNamesAboveWords95": 0.889,
+    "wordsAboveHalf": 0.097
    },
    {
     "l2": 0.00003,
-    "auc": 0.96,
-    "namesAboveWords99": 0.462,
-    "namesAboveWords95": 0.786
+    "auc": 0.964,
+    "namesAboveWords99": 0.525,
+    "namesAboveWords95": 0.81,
+    "modernNamesAboveWords95": 0.899,
+    "wordsAboveHalf": 0.103
    },
    {
     "l2": 0.0001,
-    "auc": 0.957,
-    "namesAboveWords99": 0.457,
-    "namesAboveWords95": 0.775
+    "auc": 0.961,
+    "namesAboveWords99": 0.509,
+    "namesAboveWords95": 0.797,
+    "modernNamesAboveWords95": 0.895,
+    "wordsAboveHalf": 0.114
    },
    {
     "l2": 0.0003,
-    "auc": 0.949,
-    "namesAboveWords99": 0.425,
-    "namesAboveWords95": 0.733
+    "auc": 0.953,
+    "namesAboveWords99": 0.464,
+    "namesAboveWords95": 0.759,
+    "modernNamesAboveWords95": 0.886,
+    "wordsAboveHalf": 0.131
    },
    {
     "l2": 0.001,
-    "auc": 0.93,
-    "namesAboveWords99": 0.348,
-    "namesAboveWords95": 0.646
+    "auc": 0.934,
+    "namesAboveWords99": 0.379,
+    "namesAboveWords95": 0.669,
+    "modernNamesAboveWords95": 0.865,
+    "wordsAboveHalf": 0.159
    }
   ],
   "selected": {
-   "l2": 0.00001,
-   "auc": 0.961,
-   "namesAboveWords99": 0.457,
-   "namesAboveWords95": 0.787
+   "l2": 0.00003,
+   "auc": 0.964,
+   "namesAboveWords99": 0.525,
+   "namesAboveWords95": 0.81,
+   "modernNamesAboveWords95": 0.899,
+   "wordsAboveHalf": 0.103
   }
  },
  "givenNames": {
   "nameLikeAbove": 0.5,
   "widelyBorneFrom": 20,
-  "known": 8745,
+  "known": 8510,
   "widely": 427,
-  "shared": 7056,
-  "wordlike": 242,
-  "heldOutAmongKnown": 24,
+  "shared": 6776,
+  "wordlike": 241,
+  "heldOutAmongKnown": 23,
   "heldOutAmongWidely": 2,
   "heldOutAmongShared": 30,
   "heldOutAmongWordlike": 0
  },
  "files": {
   "name-shape.json": {
-   "bytes": 76378,
-   "sha256": "ae880e991add659c2850a4fa5814351dcc584f30c17928c35105f1f56faf4374",
-   "weights": 5066
+   "bytes": 180425,
+   "sha256": "ec1e938424daf728fca8e8af01b9356b79e339887f72a995e8dd7cd8f289dd53",
+   "weights": 10937
   },
   "words.json": {
-   "bytes": 302237,
-   "sha256": "07c854df9b27e212726c4dfa7911ee79215494f86c4e6c5ec4b29b44044034a4",
+   "bytes": 299159,
+   "sha256": "a0297b61a67d60872694e9d81d6d27b5dd11bd102c97b1473cf09d7e62e2d275",
    "two": 29516,
-   "three": 19408,
-   "threeUncountedNouns": 13174,
+   "three": 19076,
+   "threeUncountedNouns": 12830,
    "four": 259,
    "stems": 2966,
    "stem": 510,
-   "longStems": 542
+   "longStems": 532
   },
   "given-names.json": {
-   "bytes": 56868,
-   "sha256": "7e34fbc7bd6e2866cdf22f6f5f9f97d5c4e57d80e1575e8405c7b8f1bad4caeb"
+   "bytes": 55716,
+   "sha256": "884a9a4395aeef40a00619cd50c721aa5af7f5313a0959575df8e185bfd6e345"
   }
  }
 }

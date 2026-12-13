@@ -283,7 +283,14 @@ for (const word of [...common, ...uncounted, ...stems]) if (word.length === 2 &&
 // ---------------------------------------------------------------------------------------------------------
 // 4. Logistic regression
 // ---------------------------------------------------------------------------------------------------------
-type Example = { word: string; features: number[]; label: 0 | 1 };
+type Example = { word: string; features: number[]; label: 0 | 1; weight: number };
+/**
+ * The names written for this model are the given names now in use; the other lists lean to older names (members of
+ * the National Assembly) and stage names. Each weighs this many times another name, so the shape of a name of now
+ * (서후, 하람) is not drowned out.
+ */
+const MODERN_WEIGHT = 3;
+const modern = new Set(extra.given);
 const featureIndex = new Map<string, number>();
 const featureNames: string[] = [];
 const index = (name: string, grow: boolean) => {
@@ -294,15 +301,25 @@ const index = (name: string, grow: boolean) => {
 const examples: Example[] = [
   ...[...positives].sort().map((word) => ({ word, label: 1 as const })),
   ...[...negatives].sort().map((word) => ({ word, label: 0 as const })),
-].map(({ word, label }) => ({ word, label, features: shapeFeatures(word).map((name) => index(name, true)!) }));
+].map(({ word, label }) => ({ word, label, weight: label === 1 && modern.has(word) ? MODERN_WEIGHT : 1, features: [] as number[] }));
+/**
+ * A syllable with the edge of the other ("s1j", "j2") met in fewer words than this only learns those words by heart:
+ * five-fold scores are the same without them (0.964 AUC kept from 1 to 10 words), and the model is half the size.
+ */
+const MIN_SYLLABLE_FEATURE = 10;
+const met = new Map<string, number>();
+for (const row of examples) for (const name of shapeFeatures(row.word)) met.set(name, (met.get(name) ?? 0) + 1);
+const kept = (name: string) => !/^(?:s1j|j2)/.test(name) || (met.get(name) ?? 0) >= MIN_SYLLABLE_FEATURE;
+for (const row of examples) row.features = shapeFeatures(row.word).filter(kept).map((name) => index(name, true)!);
 
 const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
 function train(rows: Example[], l2: number, epochs: number) {
   const weights = new Float64Array(featureNames.length);
   let bias = 0;
   // Both classes weigh the same in the loss, so the score does not depend on how many words were listed.
-  const positive = rows.filter((row) => row.label === 1).length;
-  const weightOf = (row: Example) => (row.label === 1 ? rows.length / (2 * positive) : rows.length / (2 * (rows.length - positive)));
+  const total = rows.reduce((sum, row) => sum + row.weight, 0);
+  const positive = rows.filter((row) => row.label === 1).reduce((sum, row) => sum + row.weight, 0);
+  const weightOf = (row: Example) => row.weight * (row.label === 1 ? total / (2 * positive) : total / (2 * (total - positive)));
   const gradient = new Float64Array(weights.length), squares = new Float64Array(weights.length).fill(1e-8);
   let biasSquare = 1e-8;
   for (let epoch = 0; epoch < epochs; epoch++) {
@@ -333,15 +350,20 @@ const scoreWith = (model: { weights: Float64Array; bias: number }, features: num
 };
 
 /** Area under the ROC curve, and the share of names scoring above what 99% and 95% of words score below. */
-function measure(scored: Array<{ score: number; label: 0 | 1 }>) {
+function measure(scored: Array<{ score: number; label: 0 | 1; modern?: boolean }>) {
   const names = scored.filter((s) => s.label === 1).map((s) => s.score).sort((a, b) => a - b);
   const words = scored.filter((s) => s.label === 0).map((s) => s.score).sort((a, b) => a - b);
+  const modernNames = scored.filter((s) => s.label === 1 && s.modern).map((s) => s.score);
   let below = 0, at = 0;
   for (const name of names) { while (at < words.length && words[at] < name) at++; below += at; }
   const cut = (share: number) => words[Math.min(words.length - 1, Math.floor(words.length * share))];
-  const above = (threshold: number) => names.filter((score) => score > threshold).length / names.length;
+  const above = (threshold: number, of = names) => of.filter((score) => score > threshold).length / of.length;
   const round = (value: number) => Math.round(value * 1000) / 1000;
-  return { auc: round(below / (names.length * words.length)), namesAboveWords99: round(above(cut(0.99))), namesAboveWords95: round(above(cut(0.95))) };
+  return {
+    auc: round(below / (names.length * words.length)), namesAboveWords99: round(above(cut(0.99))), namesAboveWords95: round(above(cut(0.95))),
+    // The names written for this model, and the share of words a plain score of one half would let through.
+    modernNamesAboveWords95: round(above(cut(0.95), modernNames)), wordsAboveHalf: round(words.filter((score) => score > 0.5).length / words.length),
+  };
 }
 
 // Five folds by word, so a name is always scored by a model that never saw it.
@@ -349,10 +371,11 @@ const fold = (word: string) => parseInt(sha(word).slice(0, 8), 16) % 5;
 const EPOCHS = 400;
 const settings = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3];
 const compared = settings.map((l2) => {
-  const scored: Array<{ score: number; label: 0 | 1 }> = [];
+  const scored: Array<{ score: number; label: 0 | 1; modern: boolean }> = [];
   for (let k = 0; k < 5; k++) {
     const model = train(examples.filter((row) => fold(row.word) !== k), l2, EPOCHS);
-    for (const row of examples.filter((row) => fold(row.word) === k)) scored.push({ score: scoreWith(model, row.features), label: row.label });
+    for (const row of examples.filter((row) => fold(row.word) === k))
+      scored.push({ score: scoreWith(model, row.features), label: row.label, modern: row.label === 1 && modern.has(row.word) });
   }
   return { l2, ...measure(scored) };
 });
@@ -383,7 +406,10 @@ const byFirst = (words: Iterable<string>) => {
 
 // A given name people bear: listed with two surnames, or listed once and shaped like a name.
 const NAME_LIKE = 0.5;
-const handWord = (word: string) => isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || GIVEN_NAMES.has(word) || WORD_LIKE_GIVEN_NAMES.has(word);
+/** 나랑, 나만, 제가, 너는: a pronoun and its particle, whoever the list of people calls so. */
+const PRONOUN_WITH_PARTICLE = /^[나너저제내네니][랑도는만와를가의]$/;
+const handWord = (word: string) =>
+  isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || GIVEN_NAMES.has(word) || WORD_LIKE_GIVEN_NAMES.has(word) || PRONOUN_WITH_PARTICLE.test(word);
 /**
  * 보드, 락스, 르치: a consonant before ㅡ with nothing under it is how a foreign word is written. The list of people
  * has such pieces of foreign names by the hundred, and the engine reads none of them as a given name (names.ts).
@@ -440,7 +466,7 @@ const report = {
     writtenInTweets: { list: "freq/entity-freq.txt.gz (open-korean-text)", confirmedAt: SEEN, confirmed: confirmed.filter((word) => word.length === 2).length, confirmedOfThreeSyllables: confirmed.filter((word) => word.length === 3).length, addedAt: OFTEN, added: written.length },
   },
   features: featureNames.length,
-  optimizer: { method: "full-batch AdaGrad, balanced classes", epochs: EPOCHS, l2: best.l2 },
+  optimizer: { method: "full-batch AdaGrad, balanced classes", epochs: EPOCHS, l2: best.l2, modernNameWeight: MODERN_WEIGHT, minSyllableFeature: MIN_SYLLABLE_FEATURE },
   crossValidation: { folds: 5, by: "word", compared, selected: best },
   givenNames: {
     nameLikeAbove: NAME_LIKE, widelyBorneFrom: WIDELY_BORNE, known: known.length, widely: widely.length, shared: shared.length, wordlike: wordlike.length,

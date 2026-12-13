@@ -208,14 +208,106 @@ function nameAcross(chars: readonly string[], at: number, starts: (at: number) =
  */
 const TITLE_SSI = /^씨(?![름앗족알줄감받뿌발팔])/;
 
+/**
+ * Words people write right before a name and, leaving the space out, on to it: a time (어제민수가) or a word that
+ * opens what is said (근데지훈이가). Each is a word of its own, so where a given name people bear follows it, a word
+ * starts there.
+ */
+const LEADS = new Set(
+  (
+    "어제 오늘 내일 아까 방금 그때 그날 요즘 지금 작년 올해 아침 저녁 점심 새벽 그제 그저께 어젯밤 오늘밤 " +
+    "근데 그런데 그래서 그리고 그러니까 그러더니 갑자기 계속 자꾸 진짜 원래 사실 그냥 혹시 맨날 항상 매일 처음 결국 이제 다시"
+  ).split(" "),
+);
+/**
+ * Words for who someone is, written before their name (동생라희가, 오빠지호가, 집주인최현수씨가). They end the word
+ * they stand in, too: 전남자친구|이준호가, 원룸집주인|최현수, 3학년|강민선배.
+ */
+const ROLE_LEADS = new Set(
+  (
+    "동생 남동생 여동생 언니 오빠 누나 친구 남편 아내 와이프 아들 선배 후배 동기 남친 여친 남자친구 여자친구 사촌 조카 반장 부반장 짝꿍 " +
+    "학년 집주인 판매자 구매자 점장 사장 담임 매니저 알바생 동료 상사 이웃 룸메이트 룸메 시누이 올케 처제 형부 새언니"
+  ).split(" "),
+);
+const ROLE_LENGTHS = [...new Set([...ROLE_LEADS].map((word) => word.length))].sort((a, b) => b - a);
+/** Is `chars[from..at)` a lead word, or does it end in a word for who someone is? */
+function leadsName(chars: readonly string[], from: number, at: number) {
+  if (at - from < 2) return false;
+  const word = chars.slice(from, at).join("");
+  return LEADS.has(word) || ROLE_LENGTHS.some((length) => length <= word.length && ROLE_LEADS.has(word.slice(-length)));
+}
+/** 이, 은, 가, 는, 도: a surname that may also be the particle of the word before it (동생이 준호가, not 동생 이준호가). */
+function particleOfWord(before: string, surname: string) {
+  const code = before.charCodeAt(0) - 0xac00;
+  const closed = code >= 0 && code < 11172 && code % 28 !== 0;
+  return surname === "도" || ((surname === "이" || surname === "은") && closed) || ((surname === "가" || surname === "는") && !closed);
+}
+/** 준기형, 수빈언니, 정우매니저님: a title or a word for family written on to a name. */
+const TITLE_AFTER = /^(?:형|쌤|선배|선생|언니|오빠|누나|매니저|팀장|차장|대리|주임|실장|점장|사장)님?/;
+/** The syllables of the title written on to a name at `at` (형 1, 선배님 3), or 0. */
+const titleAt = (chars: readonly string[], at: number) => TITLE_AFTER.exec(chars.slice(at, at + 4).join(""))?.[0].length ?? 0;
+/**
+ * Two syllables a particle or the copula is written in, which a list of names may also have (에만, 이든): after a
+ * word they are its particle (작년에만, 뭐든), not a name.
+ */
+const PARTICLE_PAIRS = new Set(
+  "에만 에서 에게 에도 에는 에선 에야 까지 부터 마다 처럼 보다 한테 하고 만큼 조차 마저 밖에 께서 이나 이랑 이라 이야 이든 이고 이며 이면 이지 이다 이는 이도 이만 이요 이건 이에 인데 이던 이란 이니 이네 이래 이여 이었 이셨 이시 이신 이자 이죠 인지 으로 로는 로도 와는 과는 랑은".split(" "),
+);
+/** Does a given name people bear stand at `at`, with a particle, a title or the end of the run after it? */
+function givenNameAt(chars: readonly string[], at: number) {
+  const name = chars.slice(at, at + 2).join("");
+  if (!GIVEN.has(name) || PARTICLE_PAIRS.has(name)) return false;
+  const after = chars[at + 2];
+  return after === undefined || PARTICLE_START.has(after) || titleAt(chars, at + 2) > 0;
+}
+/**
+ * 학원차에서|준기형이, 여자친구|서아가, 친구|이준호가: a name that starts a word is not cut (준|기형이, 이|준호가),
+ * though a piece of it starts a word of its own (기형), nor is the title written on to it (정우매|니저님이), nor the
+ * particle after that title (준기형|이).
+ */
+function withinName(chars: readonly string[], from: number, at: number) {
+  const name = givenNameAt(chars, from) ? 2 : fullNameAt(chars, from) ? 3 : 0;
+  if (!name) return false;
+  if (at < from + name) return true;
+  const title = titleAt(chars, from + name);
+  return title > 0 && ((at > from + name && at < from + name + title) || (at === from + name + title && PARTICLE_START.has(chars[at])));
+}
+/** Does a surname and a given name people bear stand at `at` (이준호가, 최현수씨)? */
+const fullNameAt = (chars: readonly string[], at: number) => SURNAMES.has(chars[at]) && givenNameAt(chars, at + 1);
+/** 어제|민수가, 동생|라희가, 오빠|지호형이, 친구|이준호가: a lead word from `from`, then a name. */
+const leadThenName = (chars: readonly string[], from: number, at: number) =>
+  leadsName(chars, from, at) && (givenNameAt(chars, at) || (fullNameAt(chars, at) && !particleOfWord(chars[at - 1], chars[at])));
+
 /** The places of `chars` where a word starts, from the log-odds of each place; shared by training and the engine. */
+/**
+ * 인스타그램, 에브리타임: names of five syllables or more where evidence is kept or posted, which people write whole
+ * and the word lists (two to four syllables) cannot hold.
+ */
+const LONG_WORDS = "인스타그램 에브리타임 카카오페이 카카오뱅크 카카오스토리 카카오택시 오픈채팅방 단체채팅방 단체카톡방".split(" ").map((word) => Array.from(word));
+/** The places inside one of the long words in `chars`, where no word starts. */
+function insideLongWords(chars: readonly string[]): Set<number> {
+  const inside = new Set<number>();
+  for (const word of LONG_WORDS)
+    for (let from = 0; from + word.length <= chars.length; from++)
+      if (word.every((char, i) => chars[from + i] === char)) for (let at = from + 1; at < from + word.length; at++) inside.add(at);
+  return inside;
+}
+
 export function startsOf(chars: readonly string[], score: (at: number) => number, split: number): number[] {
   const starts: number[] = [];
   if (chars.length < 3) return starts;
   const scores = chars.map((_, at) => (boundaryPlace(chars, at) ? score(at) : -Infinity));
   const reaches = (at: number) => scores[at] >= split;
+  const inside = chars.length >= 5 ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
+    if (inside.has(at)) continue;
+    const from = starts.at(-1) ?? 0;
+    if (boundaryPlace(chars, at) && leadThenName(chars, from, at)) {
+      starts.push(at);
+      continue;
+    }
     if (!reaches(at) || nameAcross(chars, at, reaches) || TITLE_SSI.test(chars[at] + (chars[at + 1] ?? ""))) continue;
+    if (withinName(chars, from, at)) continue;
     starts.push(at);
   }
   return starts;

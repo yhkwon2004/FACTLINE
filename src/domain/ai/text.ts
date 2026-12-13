@@ -134,20 +134,24 @@ const rule = (forms: string, role: Role | null, after?: "final" | "open"): JosaR
 /** Auxiliary particles that may follow a case particle: 에게는, 한테도, 께서만, 이랑은. */
 const TRAILERS = ["는", "은", "도", "만", "까지", "조차", "마저", "부터"];
 
+/** 한텐, 에겐, 께선, 하곤: as people say 한테는, 에게는, 께서는 and 하고는, the 는 drawn into the particle. */
 const BASE_RULES: JosaRule[] = [
-  ...rule("에게서 한테서 으로부터 로부터", "source"),
-  ...rule("에게 한테 께 더러", "dative"),
-  ...rule("께서", "subject"),
+  ...rule("에게서 한테서 으로부터 로부터 에게선 한테선", "source"),
+  ...rule("에게 한테 께 더러 에겐 한텐", "dative"),
+  ...rule("께서 께선", "subject"),
   ...rule("은 이", "subject", "final"),
   ...rule("는 가", "subject", "open"),
   ...rule("을", "object", "final"),
   ...rule("를", "object", "open"),
   ...rule("과 이랑", "comitative", "final"),
   ...rule("와 랑", "comitative", "open"),
-  ...rule("하고", "comitative"),
+  // 지원이와의 통화, 민수와의 관계: the 의 after 와 makes the one it is with what the noun after it is of.
+  ...rule("과의 이랑의", "genitive", "final"),
+  ...rule("와의 랑의", "genitive", "open"),
+  ...rule("하고 하곤", "comitative"),
   ...rule("의", "genitive"),
   ...rule("에", "locative"),
-  ...rule("에서 에서는 에서도 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라도 라도 이라 도 만 뿐 이야 야 요", null),
+  ...rule("에서 에서는 에서도 에선 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 보단 만큼 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라도 라도 이야말로 야말로 이나마 나마 이라 도 만 뿐 이야 야 요 는커녕 은커녕 커녕", null),
 ];
 
 const RULES: JosaRule[] = [
@@ -190,8 +194,14 @@ export function splitJosa(word: string): { stem: string; josa: string; role: Rol
   return found.josa ? withAuxiliary(found) : found;
 }
 
+/**
+ * 누나, 그야말로, 그나마: words whose last syllables are also a particle (나, 야말로, 나마), never cut. 나가 is the verb (얼른
+ * 나가, 옷 입고 나가): the speaker as a subject is 내가.
+ */
+const WHOLE_WORDS = new Set(["누나", "그야말로", "그나마", "이나마", "나가"]);
+
 function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
-  if (ADVERBS.has(word)) return { stem: word, josa: "", role: null, agrees: true };
+  if (ADVERBS.has(word) || WHOLE_WORDS.has(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;
@@ -279,6 +289,22 @@ function withinBrackets(word: string, cut: number): boolean {
   return close < 0 || close >= cut - 1;
 }
 
+/**
+ * 이슬이야말로, 민수한테서: a cut the spacing model would make inside the particle a word ends in, or right before it,
+ * which leaves the particle, or a piece of it (말로 of 야말로), standing as a word.
+ */
+function joinParticles(word: string, cuts: number[]): number[] {
+  const kept: number[] = [];
+  for (let k = 0; k < cuts.length; k++) {
+    const from = kept.length ? kept[kept.length - 1] : 0;
+    const merged = word.slice(from, k + 1 < cuts.length ? cuts[k + 1] : word.length);
+    const { stem, josa, agrees } = splitJosa(merged);
+    if (josa.length >= 2 && agrees && stem.length >= 1 && from + stem.length <= cuts[k]) continue;
+    kept.push(cuts[k]);
+  }
+  return kept;
+}
+
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
   const word = /\S+/g;
@@ -291,7 +317,7 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const opens = OPENING_QUOTE.test(piece.text.slice(0, lead));
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
-      const starts = [0, ...wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut)), bare.length];
+      const starts = [0, ...joinParticles(bare, wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut))), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);
         const start = at + starts[k];
