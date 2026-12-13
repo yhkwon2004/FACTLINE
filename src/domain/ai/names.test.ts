@@ -1042,3 +1042,46 @@ describe("names that are words too, written bare, and what only a person does", 
     assert.deepEqual(given("막내 이든 작품이야"), ["이든?"]);
   });
 });
+
+describe("who someone is said to be, the class they share, and a name given last", () => {
+  const unlisted = { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) };
+  const read = (text: string) =>
+    findMentions(text, tokenize(text), unlisted).filter((m) => m.kind === "person" && !m.ambiguous).map((m) => `${m.text}/${m.role}${m.tentative ? "?" : ""}`);
+  const given = (text: string) => findNames(text, tokenize(text), unlisted).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads the name the copula gives after a word for who someone is, with 야 or 이고요 too", () => {
+    assert.deepEqual(given("범인은 로하야"), ["로하?"]);
+    assert.deepEqual(given("범인은 태이야"), ["태이?"]);
+    assert.deepEqual(given("돈 빌려 간 사람은 채율이고요"), ["채율?"]);
+    assert.deepEqual(given("제 남자친구는 해솔이에요"), ["해솔?"]);
+    assert.deepEqual(given("로하야 그만해"), ["로하"]);
+    for (const text of ["제 남자친구는 회사원이에요", "남친은 연하예요", "그 사람은 진짜 바보야", "걔는 완전 찐따야", "그 사람은 꼰대야", "남편한테 그렇게 당하고 사니"])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a bare name given last after the class someone shares or who they are, and after a bare word for a name", () => {
+    assert.deepEqual(given("때린 애는 같은 반 로하"), ["로하?"]);
+    assert.deepEqual(given("가해자는 옆 반 해솔"), ["해솔?"]);
+    assert.deepEqual(given("돈 안 갚은 사람 채율"), ["채율?"]);
+    assert.deepEqual(given("범인은 동창 해솔"), ["해솔?"]);
+    assert.deepEqual(given("그 사람 이름 로하"), ["로하"]);
+    assert.deepEqual(given("여친 이름 해솔"), ["해솔"]);
+    for (const text of ["누리가 그러는데 그 계정 주인이 옆 반 애래", "범인은 옆 반 반장", "그 사람은 같은 회사 직원", "그 사람 이름 몰라", "그 애 이름 예뻐", "여친 이름 비밀"])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads someone in the same class or team, with the copula on the class, but not a school subject", () => {
+    assert.deepEqual(read("로하랑 같은 반이에요"), ["로하/comitative"]);
+    assert.deepEqual(read("로하는 저랑 같은 반이에요"), ["로하/subject?"]);
+    assert.deepEqual(read("라온은 같은 팀이에요"), ["라온/subject?"]);
+    assert.deepEqual(read("해솔은 옆 반이에요"), ["해솔/subject?"]);
+    assert.deepEqual(read("이레랑 같은 반이었어요"), ["이레/comitative?"]);
+    for (const text of ["미술은 저랑 같은 반이에요", "생윤은 저랑 같은 반이에요", "윤사는 같은 반이에요", "올해는 저랑 같은 반이에요", "작년엔 옆 반이었어요"])
+      assert.deepEqual(read(text), [], text);
+  });
+  it("reads whose teacher, senior or parent someone is, said with the copula, and who unfriends someone", () => {
+    assert.deepEqual(given("담임은 채율 선생님이에요"), ["채율?"]);
+    assert.deepEqual(given("그 사람은 해솔 선배예요"), ["해솔?"]);
+    assert.deepEqual(given("그분은 해솔 아버님이세요"), ["해솔?"]);
+    for (const text of ["수학 선생님이에요", "학교 친구예요", "회사 선배예요", "논술 쌤이에요"]) assert.deepEqual(given(text), [], text);
+    assert.deepEqual(read("로하 나 언팔함"), ["로하/subject?"]);
+    assert.deepEqual(read("로하 친삭함"), ["로하/subject?"]);
+  });
+});

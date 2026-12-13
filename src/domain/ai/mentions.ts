@@ -381,9 +381,12 @@ const THING_OF = /^(?:거|것)(?:이에요|예요|이야|야|이었어요|였어
 const SIDE_OF = /^쪽(?:에서|에서도|으로|으로도|에|이|은|도|만)$/;
 /** 유안이 생각만 하면, 로하 생각에: thinking of someone. */
 const THOUGHT = /^생각(?:만|도|을|이|나|에|하면|할수록|하니까|날\s?때마다)?$/;
-/** 알고 보니 해솔 엄마였어요, 그 사람 로하 남친이래: whose family or partner someone is, said with the copula. */
+/**
+ * 알고 보니 해솔 엄마였어요, 그 사람 로하 남친이래, 담임은 채율 선생님이에요, 그분은 해솔 아버님이세요: whose family,
+ * partner, friend or teacher someone is, said with the copula.
+ */
 const KIN_IS =
-  /^(?:엄마|아빠|어머니|아버지|어머님|아버님|형|누나|언니|오빠|동생|남동생|여동생|남친|여친|남자친구|여자친구|아들|딸|남편|아내|와이프|부인|할머니|할아버지|삼촌|이모|고모|사촌|조카)(?:였|이었|예요|이에요|이야|야|래|이래|임|인데|이라|라)/;
+  /^(?:엄마|아빠|어머니|아버지|어머님|아버님|형|누나|언니|오빠|동생|남동생|여동생|남친|여친|남자친구|여자친구|아들|딸|남편|아내|와이프|부인|할머니|할아버지|삼촌|이모|고모|사촌|조카|친구|선배|후배|선생님|쌤|담임)(?:였|이었|예요|이에요|이야|야|래|이래|임|인데|이라|라|이세|세|이셨|셨)/;
 const owning = (next: Eojeol | undefined) =>
   !!next &&
   (OWNED.test(next.text) || SAID.test(next.text) || LEFT_OUT.test(next.text) || WHOSE.test(next.text) || THOUGHT.test(next.text) || next.text === "같은" || KIN_IS.test(next.text));
