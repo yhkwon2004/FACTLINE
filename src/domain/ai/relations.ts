@@ -7,7 +7,7 @@
  */
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { classifyRelation } from "./classifiers";
-import { findMentions, type Mention, type MentionContext } from "./mentions";
+import { findMentions, isOwnerWord, isPersonWord, type Mention, type MentionContext } from "./mentions";
 import { looksVerbal, tokenize, type Eojeol, type Sentence } from "./text";
 import { isVerbalWord } from "./vocabulary";
 
@@ -72,6 +72,39 @@ function pick(mentions: Mention[], ...roles: Mention["role"][]) {
   return undefined;
 }
 
+/**
+ * The owner of what the act was done to: 제 in "제 팔을 잡았어요", 박지훈 in "박지훈의 새
+ * 휴대폰을 던졌어요". Only an object or a dative counts (제 통장으로, 제 생각에 do not), and
+ * the owned noun is not itself a participant ("제 동생을" is the target as it stands).
+ */
+function owner(tokens: Eojeol[], names: Mention[], actor: Mention | undefined, context: MentionContext): Mention | undefined {
+  // The noun a possessor at `at` modifies, over at most two bare words (제 왼쪽 팔을). A
+  // person in between owns it instead ("제 친구 가방을").
+  const owned = (at: number) => {
+    for (let i = at + 1; i < tokens.length && i <= at + 3; i++) {
+      const token = tokens[i];
+      if (names.some((m) => m.end > token.start && m.start < token.end)) return false;
+      if (token.josa) return token.role === "object" || token.role === "dative";
+      if (isVerbalWord(token.text) || isPersonWord(token.text, context)) return false;
+    }
+    return false;
+  };
+  for (let at = 0; at < tokens.length; at++) {
+    const token = tokens[at];
+    let found: Mention | undefined;
+    if (token.role === "genitive") {
+      // The mention may begin a word earlier: "이하은 씨의", "저희 아이의".
+      found = names.find((m) => m.role === "genitive" && m.start >= (tokens[at - 1]?.start ?? token.start) && m.start < token.end);
+    } else if (isOwnerWord(tokens, at)) {
+      found = { text: token.text, start: token.start, end: token.end, particle: "", role: "genitive", kind: "person", ambiguous: true, firstPerson: true };
+    }
+    if (!found || !owned(at)) continue;
+    if (actor && (found.text === actor.text || (found.firstPerson && actor.firstPerson))) continue;
+    return found;
+  }
+  return undefined;
+}
+
 export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}): SourceRelation[] {
   const results: SourceRelation[] = [];
   sentences.slice(0, 90).forEach((source, index) => {
@@ -85,6 +118,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     let actor: Mention | undefined = subjects[0];
     const others = names.filter((m) => m.role !== "subject" && (!actor || m.text !== actor.text));
     let target = pick(others, "dative", "source") ?? pick(others, "object", "comitative");
+    target ??= owner(tokens, names, actor, context);
     if (kind === "family" || kind === "work") target ??= pick(others, "genitive", "locative");
     const unique = [...new Map(names.map((m) => [m.text, m])).values()];
     if (kind === "family" && !target && unique.length === 2) {
@@ -93,7 +127,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     }
     if (!actor) return;
 
-    const boundary = Math.max(actor.end, target?.end ?? actor.end);
+    const boundary = Math.max(actor.through ?? actor.end, target?.through ?? target?.end ?? 0);
     const start = actionStart(tokens, boundary);
     const action = sentence.slice(start).replace(/^[\s.!?]+|[\s.!?…"'”’」』]+$/g, "").slice(0, 60) || RELATION_LABELS[kind] + " 언급";
     const mutualContract =

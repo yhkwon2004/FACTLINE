@@ -9,9 +9,9 @@
  */
 import { hasFinal, isHangul } from "./hangul";
 import {
-  FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
+  COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
-import { looksVerbal, tokenize, type Eojeol, type Role } from "./text";
+import { looksVerbal, splitJosa, tokenize, type Eojeol, type Role } from "./text";
 import { GIVEN_NAMES, isCommonWord } from "./vocabulary";
 
 export type Mention = {
@@ -24,6 +24,8 @@ export type Mention = {
   kind: "person" | "organization";
   ambiguous: boolean;
   firstPerson: boolean;
+  /** Where the particle starts when an honorific stands between: 김민수 씨가, 김민수씨가. */
+  through?: number;
 };
 
 export type MentionContext = {
@@ -42,20 +44,79 @@ const NOT_HONORIFIC = new Set(
 );
 const KIN_HONORIFIC = new Set("형님 누님 따님 아드님 사모님 고객님 회원님 어르신 사부님 부모님 손님".split(" "));
 const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|학원|가게|매장|본사|업체|카페|식당|편의점|마트|사무실|사무소|부동산)$/;
+/** Words that make the next noun the speaker's: 제 동생, 내 가방, 저희 아이, 우리 엄마. */
+const OWNER_WORDS = new Set(["제", "내", "저희", "우리"]);
+/** Nouns after which 내 means "within" (기간 내, 건물 내), besides organisations (회사 내). */
+const WITHIN = /(?:기간|시간|범위|건물|단지|구역|시설|부서|조직|업계|가정|집단|그룹|학급|단체|직장|공간|현장)$/;
+/**
+ * Honorifics that may stand apart from a name: "김민수 씨가", "민수 님이". 군·양 are left
+ * out because apart they are more often other words (소금 양, 국군).
+ */
+const SEPARATE_HONORIFIC = new Set(["씨", "님"]);
 
-type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean };
+type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; titled?: boolean };
+
+/** Surname and given name of a word: 김|민수, and 남궁|민 for a two-syllable surname. */
+function surnameSplits(word: string) {
+  const splits: Array<{ surname: string; given: string }> = [];
+  if (word.length >= 3 && COMPOUND_SURNAMES.has(word.slice(0, 2))) splits.push({ surname: word.slice(0, 2), given: word.slice(2) });
+  if (SURNAMES.has(word[0])) splits.push({ surname: word[0], given: word.slice(1) });
+  return splits;
+}
 
 /** Does a bare Hangul word read as a personal name? */
 export function looksLikeName(word: string) {
   if (!isHangul(word) || word.length < 2 || word.length > 4) return false;
   if (GIVEN_NAMES.has(word)) return true;
   if (isCommonWord(word) || ROLE_NOUNS.has(word) || PRONOUNS.has(word) || looksVerbal(word)) return false;
-  const chars = Array.from(word);
-  if (word.length === 2) return chars.every((c) => NAME_SYLLABLES.has(c));
-  if (!SURNAMES.has(chars[0])) return false;
-  const given = word.slice(1);
-  if (GIVEN_NAMES.has(given)) return true;
-  return Array.from(given).every((c) => NAME_SYLLABLES.has(c)) && (given.length === 1 || !isCommonWord(given));
+  if (word.length === 2) return Array.from(word).every((c) => NAME_SYLLABLES.has(c));
+  return surnameSplits(word).some(
+    ({ given }) =>
+      GIVEN_NAMES.has(given) ||
+      (Array.from(given).every((c) => NAME_SYLLABLES.has(c)) && (given.length === 1 || !isCommonWord(given))),
+  );
+}
+
+/**
+ * A name backed by more than its syllables: a listed given name, a surname before one,
+ * an alias or a name the user confirmed. 안경, 우산 and 목도리 pass `looksLikeName` on
+ * their syllables alone.
+ */
+function isStrongName(word: string, context: MentionContext) {
+  return (
+    MASKED.test(word) || LATIN.test(word) || !!context.knownNames?.has(word) || GIVEN_NAMES.has(word) ||
+    (looksLikeName(word) && surnameSplits(word).some(({ given }) => GIVEN_NAMES.has(given)))
+  );
+}
+
+/** Does the bare word at `index` make the next noun the speaker's (제 팔, 내 가방, 우리 아이)? */
+export function isOwnerWord(tokens: Eojeol[], index: number) {
+  const token = tokens[index];
+  if (!token || token.josa || !OWNER_WORDS.has(token.text)) return false;
+  const previous = tokens[index - 1];
+  // 회사 내 괴롭힘, 기간 내: "within" after a place, group or period.
+  if (token.text === "내" && previous && !previous.josa && (ORGANIZATION_SUFFIX.test(previous.text) || WITHIN.test(previous.text)))
+    return false;
+  // 제 3자, 제 2회: an ordinal prefix.
+  return !(token.text === "제" && /^\d/.test(tokens[index + 1]?.text ?? ""));
+}
+
+/** A bare word that names or points at a person: 친구, 아이, 그분, 김민수. */
+export function isPersonWord(word: string, context: MentionContext = {}) {
+  return ROLE_NOUNS.has(word) || GENERIC_PERSON.has(word) || KIN_HONORIFIC.has(word) || PRONOUNS.has(word) || isStrongName(word, context);
+}
+
+/**
+ * The name before an honorific written apart: "김민수 씨" → 김민수. A surname or a
+ * letter alone ("김 씨", "A 씨", "남궁 씨") is a label and keeps the honorific. Two-syllable
+ * words need to be listed names, since 국화 씨 or 장미 씨 are seeds.
+ */
+function nameBeforeHonorific(word: string, title: string, context: MentionContext): Found | null {
+  if (title === "씨" && (/^[A-Z]$/.test(word) || (word.length === 1 && SURNAMES.has(word)) || /^[가-힣]{1,2}모$/.test(word)))
+    return { surface: "", kind: "person", ambiguous: true };
+  if (title === "씨" && COMPOUND_SURNAMES.has(word) && !GIVEN_NAMES.has(word)) return { surface: "", kind: "person", ambiguous: true };
+  if (isStrongName(word, context) || (word.length >= 3 && looksLikeName(word))) return { surface: word, kind: "person", ambiguous: false };
+  return null;
 }
 
 function stripHonorific(stem: string) {
@@ -98,12 +159,12 @@ function classify(stem: string, context: MentionContext): Found | null {
     if (/^[A-Z]$/.test(base) || (base.length === 1 && SURNAMES.has(base)) || /^[가-힣]{1,2}모$/.test(base))
       return { surface: stem, kind: "person", ambiguous: true };
     if (MASKED.test(base) || LATIN.test(base) || context.knownNames?.has(base))
-      return { surface: base, kind: "person", ambiguous: false };
+      return { surface: base, kind: "person", ambiguous: false, titled: true };
     if (ROLE_NOUNS.has(base)) return { surface: stem, kind: "person", ambiguous: true };
     if (isHangul(base) && base.length >= 2 && base.length <= 4 && !isCommonWord(base) && !looksVerbal(base)) {
       // An honorific is strong evidence: "하람 씨", "솔 님" need no further test.
       if (title === "씨" || title === "님" || looksLikeName(base) || SURNAMES.has(base[0]))
-        return { surface: base, kind: "person", ambiguous: false };
+        return { surface: base, kind: "person", ambiguous: false, titled: true };
     }
   }
   return null;
@@ -139,32 +200,63 @@ export function findMentions(
   const found: Mention[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
+    // 제게, 내게: 저에게 and 나에게 run together, which no particle rule splits. Before
+    // 하다 or 되다 it is a verb instead: "밥값을 내게 했어요" (내다).
+    const contracted = /^([제내])게(?:는|도|만)?$/.exec(token.text);
+    if (contracted && !/^(?:하|했|한|할|해|합|되|됐|된|될|돼|됩|만들)/.test(tokens[i + 1]?.text ?? "")) {
+      found.push({
+        text: contracted[1], start: token.start, end: token.start + 1, particle: "게", role: "dative",
+        kind: "person", ambiguous: true, firstPerson: true,
+      });
+      continue;
+    }
     if (!token.role) continue;
     const previous = tokens[i - 1];
     let entity = classify(token.stem, context);
     let start = token.start;
-
-    if (previous && ROLE_NOUNS.has(token.stem)) {
-      const lead = previous.text;
-      if (!previous.josa && DEMONSTRATIVE.has(lead) && GENERIC_PERSON.has(token.stem)) {
-        // "그 친구가": a demonstrative plus a generic person noun.
-        start = previous.start;
-        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
-      } else if (!previous.josa && lead.length === 1 && SURNAMES.has(lead)) {
-        // "김 팀장이": a surname with a title.
-        start = previous.start;
-        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
-      } else if (isNameToken(previous, context)) {
-        // "박서준 대리가", "지훈이 엄마가", "민수의 누나가": the role belongs to the named person.
-        start = previous.start;
-        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false };
-        const last = found.at(-1);
-        if (last && last.start >= previous.start && last.end <= previous.end) found.pop();
-      }
-    } else if (previous && !previous.josa && DEMONSTRATIVE.has(previous.text) && GENERIC_PERSON.has(token.stem)) {
-      // "그 사람이", "이 분이".
+    // The bare word before this one, when it carries no particle of its own.
+    const lead = previous && !previous.josa ? previous.text : "";
+    const joinPrevious = (ambiguous: boolean) => {
       start = previous.start;
-      entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
+      entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous };
+      // A possessor already taken on its own ("민수의", "저의") becomes part of this mention.
+      const last = found.at(-1);
+      if (last && last.start >= previous.start && last.end <= previous.end) found.pop();
+    };
+
+    if (previous && (ROLE_NOUNS.has(token.stem) || GENERIC_PERSON.has(token.stem))) {
+      if (lead && DEMONSTRATIVE.has(lead) && GENERIC_PERSON.has(token.stem)) {
+        // "그 친구가", "그 사람이", "이 분이": a demonstrative plus a generic person noun.
+        joinPrevious(true);
+      } else if (isOwnerWord(tokens, i - 1) || (previous.josa === "의" && FIRST_PERSON.has(previous.stem))) {
+        // "제 동생이", "저희 아이의", "저의 친구가": someone the speaker is close to.
+        joinPrevious(true);
+      } else if (ROLE_NOUNS.has(token.stem) && ((lead.length === 1 && SURNAMES.has(lead)) || COMPOUND_SURNAMES.has(lead))) {
+        // "김 팀장이", "남궁 과장이": a surname with a title.
+        joinPrevious(true);
+      } else if ((ROLE_NOUNS.has(token.stem) || previous.josa === "의") && isNameToken(previous, context)) {
+        // "박서준 대리가", "지훈이 엄마가", "민수의 누나가", "민수의 아이가": the role belongs to the named person.
+        joinPrevious(false);
+      }
+    } else if (previous && SEPARATE_HONORIFIC.has(token.stem)) {
+      // "김민수 씨가", "김 씨한테", "민수 님이": the name is the word before the honorific,
+      // taken whole when its end only looks like a particle (이하은, 김하나).
+      const whole = !previous.josa || !splitJosa(previous.text).agrees || isStrongName(previous.text, context);
+      const named = whole ? nameBeforeHonorific(previous.text, token.stem, context) : null;
+      if (named) {
+        // Drops a mention read from the misleading end ("김지" of 김지은) along the way.
+        joinPrevious(true);
+        if (named.surface) entity = { ...named, titled: true };
+      }
+    } else if (
+      entity?.kind === "person" && !entity.ambiguous && entity.surface === token.stem && token.role !== "subject" &&
+      (isOwnerWord(tokens, i - 1) || (previous?.role === "genitive" && token.stem.length === 2)) &&
+      !isStrongName(token.stem, context)
+    ) {
+      // "김도현의 안경을", "제 우산을": a thing someone owns, read as a name only by its
+      // syllables. A subject stays a person ("옆 반의 하율이 …"), and so does a longer
+      // name after 의, which is more often a full name than a thing.
+      entity = null;
     }
     if (!entity) continue;
     const offset = start === token.start ? token.stem.indexOf(entity.surface) : 0;
@@ -179,6 +271,7 @@ export function findMentions(
       kind: entity.kind,
       ambiguous: entity.ambiguous,
       firstPerson: entity.firstPerson ?? false,
+      ...(entity.titled ? { through: token.start + token.stem.length } : {}),
     });
   }
   return found;
@@ -191,7 +284,8 @@ export function suggestNames(text: string, limit = 40) {
     for (const mention of findMentions(line))
       if (mention.kind === "person" && !mention.ambiguous && !MASKED.test(mention.text))
         for (const part of mention.text.split(/\s+/))
-          if (!ROLE_NOUNS.has(part) && part.length >= 2) names.add(part.replace(/[이의]$/, (m) => (looksLikeName(part) ? m : "")));
+          if (!ROLE_NOUNS.has(part) && !GENERIC_PERSON.has(part) && part.length >= 2)
+            names.add(part.replace(/[이의]$/, (m) => (looksLikeName(part) ? m : "")));
     if (names.size >= limit) break;
   }
   return [...names].slice(0, limit);

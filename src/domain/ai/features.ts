@@ -27,9 +27,11 @@ export function featureList(sentence: string): Array<[string, number]> {
   let cursor = 0;
   for (const mention of mentions) {
     masked += sentence.slice(cursor, mention.start) + " ";
-    cursor = mention.end + mention.particle.length;
+    // An honorific after the name ("김민수 씨가") is masked with it.
+    const tail = mention.through ?? mention.end;
+    cursor = tail + mention.particle.length;
     // Skip the particle only when it directly follows the name in the source.
-    if (sentence.slice(mention.end, cursor) !== mention.particle) cursor = mention.end;
+    if (sentence.slice(tail, cursor) !== mention.particle) cursor = tail;
   }
   masked += sentence.slice(cursor);
   masked = masked.replace(DATE_WORDS, " ").replace(/\d[\d,.]*/g, "0");
