@@ -48,29 +48,57 @@ const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|
 const OWNER_WORDS = new Set(["제", "내", "저희", "우리"]);
 /** Generic person nouns that are something else after 제 or 내: 제 분 (my anger, my share). */
 const NOT_AFTER_OWNER = new Set(["분", "놈", "년"]);
+/** Words for other people that own things: 남의 우산, 누군가의 지갑. */
+const OTHER_PEOPLE = new Set(["남", "타인", "누군가", "누구", "아무", "다른이"]);
 /**
- * Nouns after which 내 means "within", besides organisations (회사 내): a period (기간 내,
- * 일주일 내, 3일 내), a building, room or vehicle (교실 내, 아파트 내, 버스 내) or a group or
+ * Nouns after which 내 means "within", besides organisations (회사 내) and periods: a
+ * building, room or vehicle (교실 내, 아파트 내, 버스 내), a scope (범위 내) or a group or
  * online space (학급 내, 단톡방 내).
  */
 const WITHIN = new RegExp(
-  "(?:기간|기한|시간|하루|이틀|사흘|열흘|보름|일주일|달|\\d+(?:일|주|주일|개월|년|시간|분)|범위|" +
+  "(?:기간|기한|범위|" +
     "건물|단지|구역|시설|부서|조직|업계|가정|집단|그룹|학급|단체|직장|공간|현장|" +
     "교실|강의실|복도|운동장|급식실|화장실|체육관|도서관|기숙사|숙소|가게|매장|상가|백화점|아파트|빌라|오피스텔|빌딩|" +
     "주차장|엘리베이터|버스|지하철|열차|기차|택시|차량|비행기|병실|병동|교내|사내|관내|구내|원내|" +
     "단톡방|단체방|대화방|채팅방|게시판|커뮤니티)$",
 );
-/** 씨 before these verbs is a seed, whatever word goes before it: 도라지 씨를 심었어요, 박 씨를 뿌렸어요. */
-const PLANTING = /^(?:심(?:었|어|고|은|을|는|자|으|기|다)|뿌(?:렸|려|리[고는며면자지]|린)|파종|발아|틔(?:우|웠|워))/;
+/** A count before a unit of time: 한 달, 두 시간, 몇 주, 3 달. */
+const COUNT = /^(?:한|두|세|네|다섯|석|넉|몇|여러|\d+)$/;
+/** Words that make the next number a date or a clock time: 3월 5일, 지난 5일, 3시 10분. */
+const POINT_BEFORE = /^(?:\d+월|\d+시|지난|이번|다음|오는|지난달|이번달|다음달|이달)$/;
+
+/**
+ * Does the word at `index` name a span of time, after which 내 is "within" (일주일 내, 3일 내,
+ * 한 달 내, 2년 내)? A point in time is not one: after 지난달, 이번 달, 3월 5일, 3시 10분 or
+ * 2024년, 내 is "my" (지난달 내 동생을 때렸어요).
+ */
+function isPeriod(tokens: Eojeol[], index: number) {
+  const word = tokens[index]?.text ?? "";
+  const before = tokens[index - 1]?.josa ? "" : tokens[index - 1]?.text ?? "";
+  if (/시간$|^(?:하루|이틀|사흘|나흘|열흘|보름|일주일|[한두세네석넉몇]달|\d+(?:주|주일|개월|달))$/.test(word)) return true;
+  if (word === "달" || word === "주" || word === "해") return COUNT.test(before);
+  if (/^\d+(?:일|분)$/.test(word)) return !POINT_BEFORE.test(before);
+  // 2년 내 is a span; 2024년 and '24년 are years.
+  return /^1?\d년$/.test(word);
+}
+
+/**
+ * 씨 before these verbs may be a seed: 도라지 씨를 심었어요, 박 씨를 뿌렸어요. Not 심기 (mood)
+ * or 뿌리 (root).
+ */
+const PLANTING = /^(?:심(?:었|어|고|은|을|는|자|으|다)|뿌(?:렸|려|리[고는며면자지]|린)|파종|발아|틔(?:우|웠|워))/;
 /**
  * Honorifics that may stand apart from a name: "김민수 씨가", "민수 님이", "이서준 군이",
  * "박하은 양을". Before 군 and 양 the word must be a listed name (소화제 양 is an amount,
  * UN 군 an army).
  */
 const SEPARATE_HONORIFIC = new Set(["씨", "님", "군", "양"]);
-/** 내게 before 하다, 되다 or 만들다 is 내다 with -게: "밥값을 내게 했어요". */
+/**
+ * 내게 before 하다, 되다 or 만들다 is 내다 with -게: "밥값을 내게 했어요". Whole forms only, so
+ * 함부로, 함께, 돼지 are not among them.
+ */
 const MAKE_VERB =
-  /^(?:하(?:[고게기는니며면여자지]|였)|한(?:다|대|데|$)|할(?:게|래|까|거|$)|함|했|해(?:서|요|야|도|라|$)|합니|되(?:[고게기는니며면어었지]|$)|됐|돼|된(?:다|대|$)|될(?:게|까|거|$)|됨|됩니|만들|만드)/;
+  /^(?:하(?:[고게기는니며면여자지]|였)|한(?:다|대|데|$)|할(?:게|래|까|거|$)|함$|했|해(?:서|요|야|도|라|$)|합니|되(?:[고게기는니며면어었지]|$)|됐|돼(?:서|요|야|도|라|$)|된(?:다|대|$)|될(?:게|까|거|$)|됨|됩니|만들|만드)/;
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; titled?: boolean };
 
@@ -116,8 +144,11 @@ export function isOwnerWord(tokens: Eojeol[], index: number) {
   const token = tokens[index];
   if (!token || token.josa || !OWNER_WORDS.has(token.text)) return false;
   const previous = tokens[index - 1];
-  // 회사 내 괴롭힘, 교실 내, 기간 내: "within" after a place, group or period.
-  if (token.text === "내" && previous && !previous.josa && (ORGANIZATION_SUFFIX.test(previous.text) || WITHIN.test(previous.text)))
+  // 회사 내 괴롭힘, 교실 내, 일주일 내: "within" after a place, group or span of time.
+  if (
+    token.text === "내" && previous && !previous.josa &&
+    (ORGANIZATION_SUFFIX.test(previous.text) || WITHIN.test(previous.text) || isPeriod(tokens, index - 1))
+  )
     return false;
   // 제 3자, 제 2회: an ordinal prefix.
   return !(token.text === "제" && /^\d/.test(tokens[index + 1]?.text ?? ""));
@@ -147,11 +178,19 @@ function nameBeforeHonorific(word: string, title: string, context: MentionContex
   return null;
 }
 
-/** Is the 씨 at `index` a seed: is the first verb after it one of planting (도라지 씨를 심었어요)? */
-function plantedSeed(tokens: Eojeol[], index: number) {
+/**
+ * Is the 씨 at `index` a seed: the object of a verb of planting (도라지 씨를 심었어요, 박 씨를
+ * 뿌렸어요)? A seed is planted, not the one who plants or the one sprayed, so 씨 with any other
+ * particle is a person's (김민수 씨가 물을 뿌렸어요, 김민수 씨한테), and so is 씨 after a listed
+ * or confirmed name or an alias (김민수 씨를 회사에 심어 놓았어요). The planting verb must come
+ * before any other verb or object: with another object, that is what was planted or sprayed
+ * (김 씨를 향해 물을 뿌렸어요).
+ */
+function plantedSeed(tokens: Eojeol[], index: number, base: string, context: MentionContext) {
+  if (tokens[index].role !== "object" || LATIN.test(base) || isListedName(base, context)) return false;
   for (let i = index + 1; i < tokens.length; i++) {
     if (PLANTING.test(tokens[i].text)) return true;
-    if (isVerbalWord(tokens[i].text)) return false;
+    if (isVerbalWord(tokens[i].text) || tokens[i].role === "object") return false;
   }
   return false;
 }
@@ -283,7 +322,8 @@ export function findMentions(
       // "김민수 씨가", "김 씨한테", "민수 님이": the name is the word before the honorific,
       // taken whole when its end only looks like a particle (이하은, 김하나).
       const whole = !previous.josa || !splitJosa(previous.text).agrees || isStrongName(previous.text, context);
-      const named = whole && !(token.stem === "씨" && plantedSeed(tokens, i)) ? nameBeforeHonorific(previous.text, token.stem, context) : null;
+      const seed = token.stem === "씨" && plantedSeed(tokens, i, previous.text, context);
+      const named = whole && !seed ? nameBeforeHonorific(previous.text, token.stem, context) : null;
       if (named) {
         // Drops a mention read from the misleading end ("김지" of 김지은) along the way.
         joinPrevious(true);
@@ -293,17 +333,19 @@ export function findMentions(
       entity?.kind === "person" && !entity.ambiguous && entity.surface === token.stem && token.role !== "subject" &&
       ((isOwnerWord(tokens, i - 1) && (previous.text === "제" || previous.text === "내")) ||
         (previous?.role === "genitive" && token.stem.length === 2 &&
-          (isCommonWord(previous.text) || found.some((m) => m.kind === "person" && m.start < previous.end && m.end > previous.start)))) &&
+          (isCommonWord(previous.text) || isPersonWord(previous.stem, context) || OTHER_PEOPLE.has(previous.stem) ||
+            found.some((m) => m.kind === "person" && m.start < previous.end && m.end > previous.start)))) &&
       !isStrongName(token.stem, context)
     ) {
-      // "김도현의 안경을", "제 우산을": a thing someone owns, read as a name only by its
-      // syllables. 우리 and 저희 often go before a child's name ("우리 시후를") and a group
-      // before a member's ("같은 반의 지오에게"), so only 제, 내 and a person's 의 count, besides
-      // a noun that only ends like 의 ("회의 일정을"). A subject stays a person ("옆 반의 하율이
-      // …"), and so does a longer name after 의.
+      // "김도현의 시계를", "남의 화분을", "제 지갑을": a thing someone owns, read as a name only
+      // by its syllables. 우리 and 저희 often go before a child's name ("우리 시후를") and a group
+      // before a member's ("같은 반의 지오에게"), so only 제, 내 and a person's 의 count (also 남의,
+      // 다른 사람의), besides a noun that only ends like 의. A subject stays a person ("옆 반의
+      // 하율이 …"), and so does a longer name after 의. Everyday things such as 안경 and 우산 are
+      // in the common-word list and never names.
       entity = null;
-    } else if (entity && stripHonorific(token.stem)?.title === "씨" && plantedSeed(tokens, i)) {
-      // "봉선화씨를 심었어요", "박씨를 뿌렸어요": a seed, however the word before it reads.
+    } else if (entity && stripHonorific(token.stem)?.title === "씨" && plantedSeed(tokens, i, stripHonorific(token.stem)!.base, context)) {
+      // "봉선화씨를 심었어요", "박씨를 뿌렸어요": a seed.
       entity = null;
     }
     if (!entity) continue;

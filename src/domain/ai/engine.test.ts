@@ -159,6 +159,20 @@ describe("participants", () => {
     assert.deepEqual(names("의사가 소화제 양을 늘렸어요."), ["의사/subject*"]);
     assert.deepEqual(names("UN 군이 마을에 들어왔어요."), []);
     assert.deepEqual(names("이서연이 하나 님께 기도했어요."), ["이서연/subject"]);
+    // Only the object of a planting verb is a seed. Whoever plants or sprays is a person, and so is an
+    // object when another verb comes first (불러서) or 심기 is a mood.
+    assert.deepEqual(names("김민수 씨가 저한테 물을 뿌렸어요."), ["김민수/subject", "저/dative*"]);
+    assert.deepEqual(names("김민수씨한테 박지훈이 물을 뿌렸어요."), ["김민수/dative", "박지훈/subject"]);
+    assert.deepEqual(names("A 씨가 저한테 물을 뿌렸어요."), ["A 씨/subject*", "저/dative*"]);
+    assert.deepEqual(names("김 씨가 고추를 심었어요."), ["김 씨/subject*"]);
+    assert.deepEqual(names("박지훈이 이하율 씨를 불러서 꽃을 심었어요."), ["박지훈/subject", "이하율/object"]);
+    assert.deepEqual(names("김민수가 이하율 씨를 심기 불편하게 했어요."), ["김민수/subject", "이하율/object"]);
+    assert.deepEqual(names("김민수가 박 씨를 뿌렸어요."), ["김민수/subject"]);
+    // With another object, that is what was sprayed: the 씨 is a person even before 뿌렸어요.
+    assert.deepEqual(names("김민수가 김 씨를 향해 물을 뿌렸어요."), ["김민수/subject", "김 씨/object*"]);
+    assert.deepEqual(names("김민수가 이하율 씨를 향해 물을 뿌렸어요."), ["김민수/subject", "이하율/object"]);
+    assert.deepEqual(names("저는 도라지 씨를 밭에 심었어요."), ["저/subject*"]);
+    assert.deepEqual(featurize("김민수 씨가 저한테 물을 뿌렸어요."), featurize("김민수가 저한테 물을 뿌렸어요."));
     // A letter label keeps its title, like 김 씨.
     assert.deepEqual(names("A 양이 B 군을 불렀어요."), ["A 양/subject*", "B 군/object*"]);
     // The honorific is masked with the name, so the classifiers see the same sentence.
@@ -184,12 +198,19 @@ describe("participants", () => {
     assert.deepEqual(names("김민수가 우리 하율이를 때렸어요."), ["김민수/subject", "하율/object"]);
     assert.deepEqual(names("김민수가 제 정강이를 걷어찼어요."), ["김민수/subject"]);
   });
-  it("keeps names after 우리 or a group, and drops things after a person or a noun ending in 의", () => {
+  it("keeps names after 우리 or a group, and never reads an everyday thing as a person", () => {
     assert.deepEqual(names("김민수가 우리 시후를 때렸어요."), ["김민수/subject", "시후/object"]);
     assert.deepEqual(names("김민수가 저희 시후를 때렸어요."), ["김민수/subject", "시후/object"]);
     assert.deepEqual(names("김민수가 같은 반의 지오에게 돈을 뺏었어요."), ["김민수/subject", "지오/dative"]);
     assert.deepEqual(names("김민수가 저의 안경을 던졌어요."), ["김민수/subject", "저/genitive*"]);
     assert.deepEqual(names("김민수가 회의 일정을 바꿨어요."), ["김민수/subject"]);
+    // Whoever owns it: 우리 or 저희, 남 or 누군가, a place, a person, or no one.
+    for (const text of [
+      "김민수가 우리 대문을 발로 찼어요.", "김민수가 저희 창문을 깼어요.", "김민수가 남의 우산을 가져갔어요.", "김민수가 누군가의 우산을 가져갔어요.",
+      "김민수가 가게의 우산을 부쉈어요.", "김민수가 옆 사람의 안경을 밟았어요.", "김민수가 안경을 던졌어요.",
+    ])
+      assert.deepEqual(names(text), ["김민수/subject"], text);
+    assert.deepEqual(names("김도현의 안경이 깨졌어요."), ["김도현/genitive"]);
   });
   it("reads family after an owner as one person, but not someone only next to the owner", () => {
     assert.deepEqual(names("김민수가 제 손자를 때렸어요."), ["김민수/subject", "제 손자/object*"]);
@@ -205,12 +226,17 @@ describe("participants", () => {
     assert.deepEqual(names("김민수가 어제 내 가방을 던졌어."), ["김민수/subject"]);
     assert.deepEqual(names("김민수가 그 말을 제게 했어요."), ["김민수/subject", "제/dative*"]);
     assert.deepEqual(names("김민수가 제게 합의금을 요구했어요."), ["김민수/subject", "제/dative*"]);
-    // 내게 before 하다, 되다 or 만들다 is 내다 (to pay).
+    // 내게 before 하다, 되다 or 만들다 is 내다 (to pay), but not before 함부로, 함께 or 돼지.
     assert.deepEqual(names("박지훈이 벌금을 내게 됨."), ["박지훈/subject"]);
+    assert.deepEqual(names("김민수가 내게 함부로 말했어요."), ["김민수/subject", "내/dative*"]);
+    assert.deepEqual(names("김민수가 내게 돼지라고 했어요."), ["김민수/subject", "내/dative*"]);
+    assert.deepEqual(names("김민수가 내게 문자를 보냈어."), ["김민수/subject", "내/dative*"]);
   });
   it("accepts names the user confirmed", () => {
     const context = { knownNames: new Set(["꽃님"]) };
     assert.deepEqual(findMentions("꽃님이 말했다.", undefined, context).map((m) => m.text), ["꽃님"]);
+    // A confirmed name before 씨 is a person, also as the object of a planting verb.
+    assert.deepEqual(findMentions("박지훈이 꽃님 씨를 불러 꽃을 심었어요.", undefined, context).map((m) => m.text), ["박지훈", "꽃님"]);
   });
   it("suggests names to mask", () => {
     assert.deepEqual(suggestNames("김민수는 이서연에게 송금했다.\n팀장이 박서준 대리를 불렀다."), ["김민수", "이서연", "박서준"]);
@@ -288,6 +314,19 @@ describe("analysis", () => {
     assert.deepEqual(targets("김민수가 제 휴대폰을 빼앗고 박지훈의 차를 타고 갔어요."), [["김민수", "제", true]]);
     // Kin after an owner is the person acted on.
     assert.deepEqual(targets("김민수가 제 손자를 때렸어요."), [["김민수", "제 손자", true]]);
+    // A place word further in names part of the thing (제 차 앞 유리); right after 제 it is a place.
+    assert.deepEqual(targets("김민수가 제 차 앞 유리를 깼어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 가방 안 지갑을 훔쳤어요."), [["김민수", "제", true]]);
+  });
+  it("reads 내 after a span of time as 'within', and after a point in time as the speaker", () => {
+    for (const text of ["김민수가 일주일 내 돈을 갚겠다고 했어요.", "김민수가 3일 내 돈을 갚겠다고 했어요.", "김민수가 한 달 내 돈을 갚겠다고 했어요."])
+      assert.deepEqual(targets(text).map((r) => r[1]), [null], text);
+    for (const text of [
+      "김민수가 어제 내 가방을 던졌어.", "김민수가 이번 달 내 용돈을 뺏었어.", "김민수가 3시 10분 내 가방을 던졌어요.",
+      "김민수가 3월 5일 내 가방을 던졌어요.", "김민수가 2024년 내 차를 긁었어요.",
+    ])
+      assert.deepEqual(targets(text), [["김민수", "내", true]], text);
+    assert.deepEqual(targets("김민수가 지난달 내 동생을 때렸어요."), [["김민수", "내 동생", true]]);
   });
   it("takes the owner named with 의 as the target", () => {
     assert.deepEqual(targets("교실에서 이서준이 김도현의 안경을 바닥에 던졌어요."), [["이서준", "김도현", true]]);
@@ -295,6 +334,8 @@ describe("analysis", () => {
     assert.deepEqual(targets("김민수가 박서연의 새 휴대폰을 빼앗았어요."), [["김민수", "박서연", true]]);
     assert.deepEqual(targets("김민수가 저희 아이의 팔을 비틀었어요."), [["김민수", "저희 아이", true]]);
     assert.deepEqual(targets("김민수 씨가 이하은 씨의 노트북을 망가뜨렸어요."), [["김민수", "이하은", true]]);
+    // 우리 and 저희 own a thing too; the thing is never the target.
+    assert.deepEqual(targets("김민수가 우리 대문을 발로 찼어요."), [["김민수", "우리", true]]);
   });
   it("keeps participants and leaves other possessives alone", () => {
     // A participant in the dative or object still wins, and a genitive on the subject stays there.
@@ -307,6 +348,7 @@ describe("analysis", () => {
       "김민수가 제 옆 사람에게 욕을 했어요.", "김민수가 회사 내 괴롭힘을 신고했어요.", "김민수가 교실 내 사물함을 부쉈어요.",
       "김민수가 제 3자에게 소리를 질렀어요.", "김민수가 제 2회 공연을 망쳤어요.", "김민수가 회사의 돈을 빼돌렸어요.",
       "김민수가 \"제 차를 빼 주세요\"라고 했어요.", "김민수가 ‘제 차를 빼 주세요’라고 했어요.",
+      "김민수가 제 앞 차를 들이받았어요.", "김민수가 남의 우산을 가져갔어요.", "김민수가 가게의 우산을 부쉈어요.",
     ])
       assert.deepEqual(targets(text).map((r) => r[1]), [null], text);
     // A quote that holds a whole sentence: neither 김민수 nor 박지훈 acted on the speaker.
@@ -314,8 +356,12 @@ describe("analysis", () => {
     assert.deepEqual(targets(quoted).map((r) => r[1]), [null, null]);
     // An apostrophe is not a quote, and a quote closed earlier no longer hides 제.
     assert.deepEqual(targets("'24년 3월에 김민수가 제 팔을 잡았어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("‘24년에 김민수가 제 팔을 잡았어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("McDonald's 앞에서 김민수가 제 팔을 잡았어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("제가 \"그만하세요. 경찰 부를 거예요\"라고 했는데 김민수가 제 팔을 잡았어요.").at(-1), ["김민수", "제", true]);
+    // A stray mark (27") or a quote never closed does not hide the sentences after it.
+    assert.deepEqual(targets("김민수가 27\" 모니터를 샀어요. 다음 날 김민수가 제 머리를 때렸어요.").at(-1), ["김민수", "제", true]);
+    assert.deepEqual(targets("김민수가 “그만하라고 했어요. 그 뒤 김민수가 제 팔을 잡았어요.").at(-1), ["김민수", "제", true]);
   });
   it("follows money to whoever ends up with it", () => {
     // Paid into the speaker's account, or kept from the speaker: the speaker.
@@ -328,13 +374,27 @@ describe("analysis", () => {
     assert.deepEqual(targets("김민수가 박지훈의 계좌로 제 돈을 보냈어요."), [["김민수", "박지훈", true]]);
     assert.deepEqual(targets("제가 김민수의 계좌로 돈을 보냈어요."), [["제", "김민수", true]]);
     assert.deepEqual(targets("김민수가 제 돈을 박지훈에게 줬어요."), [["김민수", "박지훈", true]]);
-    for (const text of ["김민수가 다른 사람에게 제 돈을 줬어요.", "김민수가 제 돈을 다른 사람에게 넘겨 줬어요.", "김민수가 제 3자에게 돈을 넘겼어요."])
+    for (const text of [
+      "김민수가 다른 사람에게 제 돈을 줬어요.", "김민수가 제 돈을 다른 사람에게 넘겨 줬어요.", "김민수가 제 3자에게 돈을 넘겼어요.",
+      "김민수가 다른 사람에게 제 돈을 빌려 줬어요.",
+    ])
       assert.deepEqual(targets(text).map((r) => r[1]), [null], text);
-    // Received from the speaker: the speaker handed it over.
+    // A card paid; it is not where the money went.
+    for (const text of ["김민수가 몰래 제 체크카드로 돈을 이체했어요.", "김민수가 제 카드로 돈을 보냈어요."])
+      assert.deepEqual(targets(text).map((r) => r[1]), [null], text);
+    // The owner whose thing took an act of the relation's kind comes before the account.
+    assert.deepEqual(targets("김민수가 제 머리를 때리고 박지훈의 계좌로 돈을 보냈어요."), [["김민수", "제", true]]);
+    // Received or borrowed from the speaker: the speaker handed it over, whatever the thing. With a
+    // later act (넘겨받고 도망갔어요) the subject stays the actor.
     assert.deepEqual(targets("김민수가 제 돈을 넘겨받았어요."), [["제", "김민수", true]]);
     assert.deepEqual(targets("김민수가 제 돈을 송금 받았어요."), [["제", "김민수", true]]);
-    // Not a transfer: 주다 as a helper verb, a transfer word used as a noun, and a later clause.
+    assert.deepEqual(targets("김민수가 제 돈을 빌렸어요."), [["제", "김민수", true]]);
+    assert.deepEqual(targets("김민수가 제 휴대폰을 넘겨받았어요."), [["제", "김민수", true]]);
+    assert.deepEqual(targets("김민수가 제 돈을 넘겨받고 도망갔어요."), [["김민수", "제", true]]);
+    // Not a transfer: 주다 as a helper verb (also with someone else in the dative), a transfer word
+    // used as a noun, and a later clause.
     assert.deepEqual(targets("김민수가 제 머리를 줘팼어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 다른 사람에게 보란 듯이 제 머리를 줘팼어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 제 휴대폰을 이체 내역 때문에 빼앗았어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 제 휴대폰을 던지고 문자를 보냈어요."), [["김민수", "제", true]]);
   });
@@ -343,11 +403,36 @@ describe("analysis", () => {
     assert.deepEqual(targets("제 아이가 김민수의 괴롭힘을 받았어요."), [["김민수", "제 아이", true]]);
     assert.deepEqual(targets("제가 김민수의 폭행을 당했어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("저는 김민수에게서 협박을 받았어요."), [["김민수", "저", true]]);
-    // Reported or seen, the act names no one the subject acted on.
+    // Suffered in, put up with or still going on; 막말 heard is not hearsay.
+    for (const text of [
+      "저는 김민수의 괴롭힘에 시달렸어요.", "저는 김민수의 욕을 먹었어요.", "저는 김민수의 폭언을 참지 못했어요.",
+      "저는 김민수의 협박을 계속 받고 있어요.", "저는 김민수의 협박을 받은 적이 있어요.", "저는 김민수의 막말을 들었어요.",
+    ])
+      assert.deepEqual(targets(text), [["김민수", "저", true]], text);
+    // Anything got from someone, whether written with 의, 에게 or 한테.
+    for (const text of ["저는 김민수의 전화를 받았어요.", "저는 김민수에게 협박을 받았어요.", "저는 김민수한테 욕을 들었어요."])
+      assert.deepEqual(targets(text), [["김민수", "저", true]], text);
+    // Only when that verb governs the person and ends the clause. Otherwise the action is the subject's
+    // own (송금했어요, 갔어요, 들었어요, 상담을 받았어요, 돌려줬어요), and the subject stays the actor.
+    assert.deepEqual(targets("저는 김민수의 협박을 받고 300만 원을 송금했어요."), [["저", null, false]]);
+    assert.deepEqual(targets("저는 김민수의 폭행을 당하고 병원에 갔어요."), [["저", null, false]]);
+    assert.deepEqual(targets("저는 박지훈이 김민수의 협박을 받았다는 이야기를 들었어요."), [["저", null, false]]);
+    for (const text of [
+      "저는 김민수한테서 벗어나려고 상담을 받았어요.", "저는 김민수에게서 도망쳐서 경찰의 도움을 받았어요.",
+      "저는 김민수에게서 받은 돈을 돌려줬어요.", "저는 김민수에게 돈을 보내고 영수증을 받았어요.",
+    ])
+      assert.deepEqual(targets(text), [["저", "김민수", true]], text);
+    // Reported, seen or stopped, the act names no one the subject acted on.
     assert.deepEqual(targets("저는 박지훈의 폭행을 경찰에 신고했어요."), [["저", null, false]]);
     assert.deepEqual(targets("김민수가 박지훈의 폭행을 목격했어요."), [["김민수", null, false]]);
+    assert.deepEqual(targets("제가 김민수의 폭행을 막았어요."), [["제", null, false]]);
     // Hearsay is not turned around.
     assert.deepEqual(targets("저는 김민수에게서 이야기를 들었어요.").map((r) => r[0]), ["저"]);
+  });
+  it("takes whoever an act named as a noun was about as its target", () => {
+    assert.deepEqual(targets("김민수가 단톡방에서 제 욕을 했어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 박지훈의 험담을 했어요."), [["김민수", "박지훈", true]]);
+    assert.deepEqual(targets("김민수가 반에서 제 아이의 왕따를 주도했어요."), [["김민수", "제 아이", true]]);
   });
   it("leaves a contract undirected, also with its owner", () => {
     assert.deepEqual(targets("김민수가 제 집 전세 계약을 맺었어요."), [["김민수", "제", false]]);
