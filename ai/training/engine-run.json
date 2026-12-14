@@ -8,7 +8,7 @@
     "ai/data/interview-intents.json": "48d833494e639bb6cd2c1f2b239b627748e179c08a52e146825641d0af0f6264",
     "ai/data/chat-supervision.json": "69849b94c43a44de32495cc1773fd9153fa0a1fd524c0078cd03e60a1b3de5b1",
     "ai/data/chat-eval.json": "2adccfba804d56a2b4f683a1782b01af2d932aab191c5e6b98be2fbeaf19f2cc",
-    "ai/data/backdrop-supervision.json": "5ac1b6f0d859723dfe2f86ec77dca09b74fedaa26baa2f170f01a8a7b5a90e89",
+    "ai/data/backdrop-supervision.json": "b563bcbdbcd1a6ad27d3b39d61278e46bba9eaa24afd41c854c125f0838a796e",
     "ai/data/backdrop-eval.json": "e79485508865100c19fa61adce04acc443bc31d06ad3a7615139c3ebb7626e72",
     "ai/data/reply-acts.json": "0fc9460d6346cc0308acd7ab95605d3c7371943ec591f920dd11691bfcd35bba",
     "ai/data/corpus.json": "d5fdcb9fea3757250bfab5c842fa5904842ab1fc4c75770fe2ee74b719bf1270"
@@ -414,7 +414,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 5.24
+      "seconds": 5.39
     },
     {
       "name": "relation",
@@ -898,7 +898,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 9.4
+      "seconds": 10.48
     },
     {
       "name": "intent",
@@ -1139,7 +1139,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.74
+      "seconds": 0.69
     },
     {
       "name": "reply",
@@ -1495,7 +1495,7 @@
           "trainAccuracy": 0.9898
         }
       ],
-      "seconds": 1.23,
+      "seconds": 1.39,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",
