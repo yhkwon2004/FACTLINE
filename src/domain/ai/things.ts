@@ -49,6 +49,9 @@ const IDIOMS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/^등$/, /^(?:돌리|돌렸|돌림|돌린|돌릴|돌려(?!받))/],
   // 연락 끊음, 인연을 끊었어요: cutting someone off. Not 연락이 끊겼어요, which happened to the speaker.
   [/^(?:연락|인연|연)$/, /^끊(?!기|겼|김|긴|길)/],
+  // 해솔 편 들어요, 로하라도 내 편 들어줬으면, 동생 편만 들어: taking someone's side. Not 이 편 들어가요 or 다음 편 들어봐,
+  // going in or listening to what comes next.
+  [/^편$/, /^(?:들어(?!가|오|와|갔|왔|간|온|갈|올|봐|봤|본|볼|보|있)|들었|들고|들면|들지|들던|들기|들자|들까|들래|들게|드는|든다|든대|듦)/],
 ];
 /** 잠수 탐, 담배 피움: the noun (without 을, 를, 도, 은, 는 or 만) and the verb of such a doing. */
 export const idiomApart = (noun: string, done: string) => {

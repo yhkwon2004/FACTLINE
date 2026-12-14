@@ -155,7 +155,7 @@ const ENDING_HEADS = new Set(
   Array.from("다요고며면서지죠네나니냐자게던든는은을기음어아여었았였겠시세셨습러려도더거으라래대데줘야"),
 );
 /** Endings that are unambiguous even on a one-syllable stem without a tense marker. */
-const SAFE_SHORT_TAILS = /^(?:고|며|면|서|지|려|자|기|다(?:가|고|는|며|면)?$|다$)/;
+const SAFE_SHORT_TAILS = /^(?:고|며|면|서|지|려(?:고|면|는|다|던|나|니)|자|기|다(?:가|고|는|며|면)?$|다$)/;
 /**
  * Endings a closed one-syllable stem takes through a linking vowel (받았다, 받으면, 받아서, 맞을까), the 음 a chat
  * message ends on (뺏음, 갚음, 밟음), and 가다, 오다, 버리다, 놓다 or 두다 written onto its 아/어 (뺏어갔어, 밟아버렸어).
@@ -345,7 +345,10 @@ export const ROLE_NOUNS = new Set(
     // Who did it, who helped, who was owed, and words for kinds of people that look like given names: 범인이, 치한이,
     // 부하가, 셰프가, 보스가, 해커가.
     "범인 진범 주범 종범 공범 용의자 치한 은인 부하 하인 졸병 졸개 아재 노인 일진 꼰대 빌런 찐따 양아치 교주 사모님 여사님 선장 군수 계장 " +
-    "오너 셰프 보스 래퍼 해커 스탭 스태프 유튜버 스트리머 인플루언서 크리에이터"
+    "오너 셰프 보스 래퍼 해커 스탭 스태프 유튜버 스트리머 인플루언서 크리에이터 " +
+    // A teacher as chat writes it, of a subject or of an academy: 담임쌤이, 학원샘한테, 수학쌤이, 과외선생님께, 부담임이.
+    "담임쌤 담임샘 부담임 학원쌤 학원샘 과외쌤 과외샘 수학쌤 영어쌤 국어쌤 과학쌤 사회쌤 체육쌤 음악쌤 미술쌤 보건쌤 상담쌤 " +
+    "학원선생님 과외선생님 수학선생님 영어선생님 국어선생님 과학선생님 체육선생님 보건선생님 상담선생님"
   ).split(/\s+/),
 );
 

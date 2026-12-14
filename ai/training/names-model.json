@@ -160,9 +160,9 @@
  "givenNames": {
   "nameLikeAbove": 0.5,
   "widelyBorneFrom": 20,
-  "known": 8506,
+  "known": 8505,
   "widely": 427,
-  "shared": 6749,
+  "shared": 6748,
   "wordlike": 241,
   "heldOutAmongKnown": 23,
   "heldOutAmongWidely": 2,
@@ -187,8 +187,8 @@
    "longStems": 524
   },
   "given-names.json": {
-   "bytes": 55560,
-   "sha256": "ed65054d2b19886e343a06a2e1ce45b029e9e7ffb050a8f7e5e2e37de1b0fb5c"
+   "bytes": 55554,
+   "sha256": "cf5b0d44c1d76ec61d68168bcb366f0dd54a405528cc04a136cd93649adff5a3"
   }
  }
 }

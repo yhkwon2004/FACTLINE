@@ -69,52 +69,52 @@
      {
       "alpha": 0,
       "accuracy": 0.9714,
-      "loss": 0.0877
+      "loss": 0.0868
      },
      {
       "alpha": 0.1,
       "accuracy": 0.9714,
-      "loss": 0.0769
+      "loss": 0.0761
      },
      {
       "alpha": 0.2,
       "accuracy": 0.9857,
-      "loss": 0.0695
+      "loss": 0.0685
      },
      {
       "alpha": 0.3,
       "accuracy": 0.9857,
-      "loss": 0.0645
+      "loss": 0.0637
      },
      {
       "alpha": 0.4,
       "accuracy": 0.9857,
-      "loss": 0.0622
+      "loss": 0.0614
      },
      {
       "alpha": 0.5,
       "accuracy": 0.9857,
-      "loss": 0.0625
+      "loss": 0.0617
      },
      {
       "alpha": 0.6,
       "accuracy": 0.9857,
-      "loss": 0.0663
+      "loss": 0.0655
      },
      {
       "alpha": 0.7,
       "accuracy": 0.9857,
-      "loss": 0.0748
+      "loss": 0.074
      },
      {
       "alpha": 0.8,
       "accuracy": 0.9714,
-      "loss": 0.0904
+      "loss": 0.0897
      },
      {
       "alpha": 0.9,
       "accuracy": 0.9714,
-      "loss": 0.1157
+      "loss": 0.1153
      },
      {
       "alpha": 1,
@@ -482,53 +482,53 @@
     "tried": [
      {
       "alpha": 0,
-      "accuracy": 0.9167,
-      "loss": 0.2249
+      "accuracy": 0.95,
+      "loss": 0.1585
      },
      {
       "alpha": 0.1,
-      "accuracy": 0.95,
-      "loss": 0.1763
+      "accuracy": 0.9667,
+      "loss": 0.1254
      },
      {
       "alpha": 0.2,
       "accuracy": 0.9833,
-      "loss": 0.1413
+      "loss": 0.1014
      },
      {
       "alpha": 0.3,
-      "accuracy": 1,
-      "loss": 0.1181
+      "accuracy": 0.9833,
+      "loss": 0.0854
      },
      {
       "alpha": 0.4,
-      "accuracy": 0.9833,
-      "loss": 0.1048
+      "accuracy": 1,
+      "loss": 0.0766
      },
      {
       "alpha": 0.5,
       "accuracy": 0.9833,
-      "loss": 0.1003
+      "loss": 0.0746
      },
      {
       "alpha": 0.6,
-      "accuracy": 0.9667,
-      "loss": 0.1032
+      "accuracy": 0.9833,
+      "loss": 0.0793
      },
      {
       "alpha": 0.7,
       "accuracy": 0.9667,
-      "loss": 0.1135
+      "loss": 0.0914
      },
      {
       "alpha": 0.8,
       "accuracy": 0.95,
-      "loss": 0.1302
+      "loss": 0.1119
      },
      {
       "alpha": 0.9,
       "accuracy": 0.95,
-      "loss": 0.153
+      "loss": 0.1413
      },
      {
       "alpha": 1,
@@ -540,11 +540,11 @@
    "dev": {
     "builtInBefore": {
      "examples": 60,
-     "correct": 50,
-     "accuracy": 0.8333,
+     "correct": 49,
+     "accuracy": 0.8167,
      "interval95": [
-      0.7197,
-      0.9069
+      0.7008,
+      0.8944
      ],
      "perClass": {
       "금품·강요": {
@@ -561,7 +561,7 @@
       },
       "신체 피해": {
        "examples": 10,
-       "correct": 10
+       "correct": 9
       },
       "언어·협박": {
        "examples": 10,
@@ -575,16 +575,16 @@
     },
     "builtIn": {
      "examples": 60,
-     "correct": 55,
-     "accuracy": 0.9167,
+     "correct": 57,
+     "accuracy": 0.95,
      "interval95": [
-      0.8193,
-      0.9639
+      0.863,
+      0.9829
      ],
      "perClass": {
       "금품·강요": {
        "examples": 10,
-       "correct": 9
+       "correct": 10
       },
       "따돌림·사이버": {
        "examples": 10,
@@ -604,7 +604,7 @@
       },
       "일반 기록": {
        "examples": 10,
-       "correct": 8
+       "correct": 9
       }
      }
     },
@@ -863,52 +863,52 @@
      {
       "alpha": 0,
       "accuracy": 1,
-      "loss": 0.0427
+      "loss": 0.0435
      },
      {
       "alpha": 0.1,
       "accuracy": 1,
-      "loss": 0.0356
+      "loss": 0.0361
      },
      {
       "alpha": 0.2,
       "accuracy": 1,
-      "loss": 0.0306
+      "loss": 0.031
      },
      {
       "alpha": 0.3,
       "accuracy": 1,
-      "loss": 0.0271
+      "loss": 0.0275
      },
      {
       "alpha": 0.4,
       "accuracy": 1,
-      "loss": 0.025
+      "loss": 0.0252
      },
      {
       "alpha": 0.5,
       "accuracy": 1,
-      "loss": 0.0237
+      "loss": 0.0239
      },
      {
       "alpha": 0.6,
       "accuracy": 1,
-      "loss": 0.0234
+      "loss": 0.0236
      },
      {
       "alpha": 0.7,
       "accuracy": 1,
-      "loss": 0.024
+      "loss": 0.0241
      },
      {
       "alpha": 0.8,
       "accuracy": 1,
-      "loss": 0.0258
+      "loss": 0.0259
      },
      {
       "alpha": 0.9,
       "accuracy": 1,
-      "loss": 0.0292
+      "loss": 0.0293
      },
      {
       "alpha": 1,
@@ -1552,5 +1552,5 @@
  "testScoredAt": "2026-12-06T14:02:04.397Z",
  "testNote": "test totals below are from that run",
  "limitation": "평가 문장은 모델 작업 전에 써서 고정했지만 학습 문장과 같은 사람이 썼으므로 완전히 독립된 평가는 아니다. 합성 문장에서의 정확도이며 실제 상담 문장에서의 정확도나 법적 판단 성능을 뜻하지 않는다.",
- "seconds": 92.1
+ "seconds": 84.2
 }

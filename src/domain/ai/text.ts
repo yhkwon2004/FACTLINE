@@ -5,7 +5,7 @@
  * engine reports can be highlighted in, and verified against, the original.
  */
 import { isSavedChatLine } from "./chat";
-import { decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
+import { compose, decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
 import { isOrdinaryWord, spacingContext, wordStarts } from "./spacing";
 
 export type Span = { start: number; end: number };
@@ -22,6 +22,11 @@ export type Eojeol = Span & {
   /** '내 마누라를 … 고발합니다'라고: a quotation mark opens before the word, or closes after it or inside it. */
   opensQuote?: true;
   closesQuote?: true;
+  /**
+   * '로하'가: the word in quotation marks has its particle written on after the closing mark, and the quotation is the
+   * word alone. '사랑해서 남주나'는: it ends a quotation of more words, or one whose opening mark is not in the text.
+   */
+  quoted?: "alone" | "end";
 };
 
 const CLOSERS = new Set(Array.from("\"'”’)]}>」』"));
@@ -136,8 +141,9 @@ const TRAILERS = ["는", "은", "도", "만", "까지", "조차", "마저", "부
 
 /** 한텐, 에겐, 께선, 하곤: as people say 한테는, 에게는, 께서는 and 하고는, the 는 drawn into the particle. */
 const BASE_RULES: JosaRule[] = [
-  ...rule("에게서 한테서 으로부터 로부터 에게선 한테선", "source"),
-  ...rule("에게 한테 께 더러 에겐 한텐", "dative"),
+  // 로하한태, 해솔이한태서: 한테 and 한테서 as people often mistype them.
+  ...rule("에게서 한테서 으로부터 로부터 에게선 한테선 한태서", "source"),
+  ...rule("에게 한테 께 더러 에겐 한텐 한태", "dative"),
   ...rule("께서 께선", "subject"),
   ...rule("은 이", "subject", "final"),
   ...rule("는 가", "subject", "open"),
@@ -230,6 +236,9 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
     const stem = word.slice(0, -candidate.form.length);
     // 도로는, 경로도, 과로만: the 로 belongs to the word when the dictionary has the word with it.
     if (/^으?로./.test(candidate.form) && isOrdinaryWord(stem + candidate.form.slice(0, candidate.form.indexOf("로") + 1))) continue;
+    // 한태, mistyped for 한테, after a word of two syllables or 걔, 나 and their like. Not 김한태, a name, nor 무례한태도,
+    // an adjective and 태도 written together.
+    if (candidate.form.startsWith("한태") && ((stem.length < 2 && !ONE_SYLLABLE_WITH.has(stem)) || (candidate.form === "한태도" && isOrdinaryWord(stem)))) continue;
     const lastChar = stem.slice(-1);
     // Particles attach to words, not to punctuation or the middle of a number.
     if (!/[가-힣A-Za-z0-9)]/.test(lastChar)) continue;
@@ -238,13 +247,17 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
       !candidate.after || closed === null || (candidate.after === "final") === closed ||
       // ㄹ-final nouns take 로, not 으로.
       (candidate.form.startsWith("로") && decompose(lastChar)?.final === "ㄹ");
-    const found = { stem, josa: candidate.form, role: candidate.role, agrees };
+    // 한태 is read as the 한테 it was meant for; the word as written stays as it was.
+    const josa = candidate.form.startsWith("한태") ? "한테" + candidate.form.slice(2) : candidate.form;
+    const found = { stem, josa, role: candidate.role, agrees };
     if (agrees) return found;
     // 사과, 아이, 마을, 작가, 평가: a word whose last syllable is a particle that does not fit the syllable before it (과,
     // 을 and 이 follow a closed syllable, 가 an open one) is the word itself when the dictionary has it, not a slip. Not
     // 지은 or 나은, given names that are verbs before a noun as well (새로 지은 집), which the readers of names put
     // back together where a name stands.
     if (candidate.form !== "은" && isOrdinaryWord(word)) continue;
+    // 윗마을, 늦가을, 생선구이: such a word with a word or a syllable before it, written as one.
+    if (candidate.form !== "은" && word.length >= 3 && (isOrdinaryWord(word.slice(-2)) || (word.length >= 4 && isOrdinaryWord(word.slice(-3))))) continue;
     fallback ??= found;
   }
   return fallback ?? { stem: word, josa: "", role: null, agrees: true };
@@ -253,6 +266,8 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
 const OPENERS = new Set(Array.from("“‘「『"));
 const BREAKS = new Set(Array.from(",.!?…~:：;"));
 const LIST_MARKS = new Set(Array.from("·ㆍ・/&+"));
+/** →, ←, ↔, ⇒: arrows people write between who or where in a chain. */
+const ARROWS = new Set(Array.from("→←↔⇒⇔⟶⟵⟷➔➜➝➞"));
 const isJamo = (code: number) => code >= 0x3131 && code <= 0x318e;
 /** An emoji or a symbol drawn as one (with its variation selector, joiner or skin tone), not a letter or a mark. */
 const isPicture = (code: number) =>
@@ -290,6 +305,15 @@ export function piecesOf(chunk: string): Array<{ text: string; at: number }> {
       while (end < chunk.length && kindAt(end) === kind) end += (chunk.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
       cut(end);
       i = end;
+      continue;
+    }
+    // 로하→나, 나->해솔, 민찬⇒나: an arrow written between two words with no space is a piece of its own, as it is when
+    // spaced (로하 → 나).
+    const arrow = ARROWS.has(chunk[i]) ? 1 : /^[-=]>/.test(chunk.slice(i, i + 2)) ? 2 : 0;
+    if (arrow && i > from && /[가-힣A-Za-z0-9)]/.test(chunk[i - 1]) && /[가-힣A-Za-z0-9(]/.test(chunk[i + arrow] ?? "")) {
+      cut(i);
+      cut(i + arrow);
+      i += arrow;
       continue;
     }
     if (OPENERS.has(chunk[i]) && i > from && isHangulSyllable(chunk[i - 1])) {
@@ -353,6 +377,35 @@ const LONE_PARTICLE = /^(?:로|으로|를|을|에|에게|의|는|은|랑|께|한
 /** @로|하님한테물어봐, @서은|님께서: a cut inside the handle of a word tagged with @, or right before its title. */
 const insideHandle = (word: string, cut: number) => word.startsWith("@") && (cut <= 2 || /^(?:님|씨|쌤)/.test(word.slice(cut)));
 
+/**
+ * 로하갘ㅋㅋ, 로핰ㅋㅋ, 해솔이돟ㅎㅎ: ㅋ or ㅎ typed right after a word lands on its last syllable as a final, and the laugh
+ * goes on after it. The word is read without that final; as written it stays as it was.
+ */
+function withoutLaughFinal(text: string, after: string) {
+  const jamo = decompose(text.at(-1) ?? "");
+  if (text.length < 2 || !jamo || !after || jamo.final !== after[0] || !/^[ㅋㅎ]$/.test(jamo.final)) return text;
+  return text.slice(0, -1) + compose(jamo.initial, jamo.vowel);
+}
+
+/** '로하'가, “해솔”이, ‘채율’한테: a word in quotation marks, with its particle written on after the closing mark. */
+const QUOTED_THEN_PARTICLE = /^([가-힣]{1,6})["'”’」』]([가-힣]{1,4})$/;
+/** 라고, 하고, 라며: what follows the words someone said, as well as a name ('로하'라고 불러요). */
+const QUOTING = /^(?:이?라고|하고|고|이?라며|하며|이?라면서|하면서|이?라는|이?란|이?라던|하던|이?래|이?라길래|하길래|이?라니까|하니까)$/;
+/** 싫어, 그만해, 꺼져: how what someone says ends, before the mark that closes it. */
+const SAID_END = /(?:다|요|냐|니|까|죠|해|했|래|네|어|게|자|걸|데|군|져|워|봐|와|줘|마|고|며)$/;
+/**
+ * '로하'가 저를 때렸어요, “해솔”이 그랬어요: the word inside the marks is the stem, and what follows the closing mark its
+ * particle, as if no mark stood between. Not '그만해'라고 or “싫어”라며: words said, then what quotes them.
+ */
+function quotedWord(text: string): { stem: string; josa: string; role: Role | null; agrees: boolean } | null {
+  const found = QUOTED_THEN_PARTICLE.exec(text);
+  if (!found) return null;
+  const [, word, particle] = found;
+  if (QUOTING.test(particle) && (SAID_END.test(word) || looksVerbal(word))) return null;
+  const split = splitJosa(word + particle);
+  return split.stem === word && split.josa === particle ? split : null;
+}
+
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
   const word = /\S+/g;
@@ -370,10 +423,13 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);
         const start = at + starts[k];
-        const { stem, josa, role } = splitJosa(text);
+        const after = k + 2 === starts.length ? piece.text.slice(lead + bare.length) + match[0].slice(piece.at + piece.text.length) : "";
+        const quoted = quotedWord(text);
+        const { stem, josa, role } = quoted ?? splitJosa(withoutLaughFinal(text, after));
         const token: Eojeol = { start, end: start + text.length, text, stem, josa, role };
         if (opens && k === 0) token.opensQuote = true;
-        if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text)) token.closesQuote = true;
+        if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text) || quoted) token.closesQuote = true;
+        if (quoted) token.quoted = opens && k === 0 ? "alone" : "end";
         out.push(token);
       }
     }

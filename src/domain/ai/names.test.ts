@@ -1646,4 +1646,287 @@ describe("words a name can also be, and forms that set out who was who", () => {
     ])
       assert.deepEqual(given(text), [], text);
   });
+
+  it("reads someone who takes another's side, someone reached with 한태 as people mistype 한테, and someone introduced by who they are", () => {
+    for (const [text, names] of [
+      ["로하가 해솔 편 들어요.", ["로하?", "해솔?"]], ["제발 로하라도 내 편 들어줬으면 좋겠어.", ["로하?"]], ["채율이 내 편 좀 들어줬으면 좋겠어.", ["채율?"]],
+      ["해솔이한태 맞았어.", ["해솔"]], ["로하한태서 들었어.", ["로하"]], ["채율이한태도 말했어.", ["채율"]], ["김한태 씨가 왔어요.", ["김한태"]],
+      ["친구 로하 있잖아.", ["로하?"]], ["같은 반 해솔 있잖아 걔 진짜 이상해", ["해솔?"]], ["옆 반 로하 알아?", ["로하?"]], ["동생 라온 알지?", ["라온?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "이 편 들어가요.", "다음 편 들어봐.", "이번 편 들어봤어?", "무례한태도 때문에 화났어요.", "걔한태 맞았어.", "엄마한태 혼났어.",
+      "친구 집 있잖아.", "친구 릴스 있잖아.", "친구 인별 알아?", "언니 니트 있잖아.", "친구 계정 알아?", "우리 동네 있잖아.", "같은 반 애들 있잖아.",
+      "언니 라인 알아?", "옆 반 담임 알아?",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("reads a name with a teacher's or a kin word after it, and laughter typed into the last syllable", () => {
+    for (const [text, names] of [
+      ["로하 담임 선생님께 혼났어요.", ["로하"]], ["로하 담임쌤이 전화했어요.", ["로하"]], ["로하 학원쌤이 전화함", ["로하"]],
+      ["해솔샘이 숙제 내줬어.", ["해솔?"]], ["해솔 샘이 숙제 내줬어.", ["해솔"]], ["해솔쌤이 그랬어요.", ["해솔?"]], ["로하샘한테 물어봤어.", ["로하?"]],
+      ["김로하샘께 여쭤봤어요.", ["김로하"]], ["해솔 전 남친이 연락했어요.", ["해솔"]], ["로하 전 남자친구가 연락함", ["로하"]],
+      ["해솔 옛 남친이 찾아왔대", ["해솔"]], ["채율 새 엄마가 왔어요.", ["채율"]], ["로하 친구 엄마가 왔어요.", ["로하"]],
+      ["해솔엄마가 전화했어요.", ["해솔"]], ["로하언니가 때렸어요.", ["로하?"]],
+      ["로핰ㅋㅋㅋ 진짜 웃겨", ["로하?"]], ["해솔이돜ㅋㅋ 같이 갔어", ["해솔"]], ["채율이랑 로하갘ㅋㅋ 싸웠대", ["채율", "로하"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "오기 전 엄마가 전화했어요.", "출발하기 전 팀장님이 불렀어요.", "화학쌤이 숙제 내줌", "사감쌤한테 혼남", "학원쌤이 전화했어요.",
+      "우리 학원쌤이 전화했어요.", "화투 치다 돈 때문에 싸웠대", "가다 말고 돌아왔어", "부엌ㅋㅋ 난리 났어", "아 좋ㅎㅎ",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("reads a word of the dictionary written onto 쌤 as a guess at the name when it is nothing taught, and 샘 after a word as no one", () => {
+    for (const [text, names] of [["바다쌤이 숙제 내줬어.", ["바다?"]], ["진주샘이 혼냈어.", ["진주?"]], ["은하쌤이 그랬어.", ["은하?"]]] as const)
+      assert.deepEqual(given(text), names, text);
+    const people = (text: string) => findMentions(text, tokenize(text)).filter((m) => m.kind === "person").map((m) => `${m.text}${m.ambiguous ? "~" : ""}`);
+    for (const [text, found] of [
+      ["수학쌤께 말씀드렸어요.", ["수학쌤~"]], ["보건쌤이 약 줬어.", ["보건쌤~"]], ["진학쌤이랑 상담했어.", ["진학쌤~"]], ["성경쌤이 기도해 주셨어.", ["성경쌤~"]],
+      ["점수쌤이 깎음", ["점수쌤~"]], ["행정샘이 서류 달래", ["행정샘~"]], ["눈물샘이 터졌어.", []], ["질투샘이 폭발함", []],
+    ] as const)
+      assert.deepEqual(people(text), found, text);
+  });
+
+  it("reads a culprit named after laughter, a name given as the answer to who it was, words quoted after a bare name, someone online or on a call, and two who blame each other", () => {
+    for (const [text, names] of [
+      ["범인 해솔 ㅋㅋㅋ", ["해솔?"]], ["반 단톡 대문에 걸려 있음 ㅋㅋㅋ 범인 로하", ["로하?"]],
+      ["누가 그랬냐고 하셔서 그냥 해솔이라고 말함", ["해솔"]], ["선생님이 누구냐고 물으셔서 로하라고 대답했어요.", ["로하"]], ["번호를 로하라고 저장했어요.", ["로하"]],
+      ["로하 '꺼져'라고 했어요.", ["로하?"]], ["로하 맨날 '몰라'로 끝냄", ["로하?"]], ["해솔 \"난 안 했어\" 이러고 튐", ["해솔?"]],
+      ["다 들켰는데도 로하 '난 그 방에 없었음' 시전 중", ["로하?"]],
+      ["로하 접속 중", ["로하?"]], ["해솔 통화 중이라 못 받음", ["해솔?"]], ["그 시간에 로하 접속 중이었던 거 다봤음", ["로하?"]],
+      ["해솔이랑 로하가 서로 미뤄요.", ["해솔?", "로하?"]], ["로하와 해솔이 맨날 서로 욕해요.", ["로하?", "해솔?"]],
+      ["임대인 로하가 보증금에서 500만 원을 떼겠대요.", ["로하"]], ["방장이 해솔이고, 아무도 말을 안 건대요.", ["해솔?"]],
+      ["해솔이 내 프사 보정 티 난다고 놀렸어요.", ["해솔?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "ㅋㅋㅋ 범인 검거", "그냥 감기라고 말함", "그냥 장난이라고 말함", "누가 그랬냐고 해서 그냥 장난이라고 말함", "모른다고 했어요.",
+      "카톡 '읽음' 표시 떴어", "배민 '주문 취소'라고 왔어", "엄마 '밥 먹어'라고 했어요.", "진짜 '대박'이라고 했어요.", "공지 '내일 휴강'이라고 올라옴",
+      "제목 '긴급'이라고 써 있음", "배송 중", "서버 점검 중", "디코 접속 중", "게임 접속 중", "팀즈 통화 중", "그 시간에 수업 중이었음",
+      "한국이랑 일본이 서로 미뤄요.", "회사랑 노조가 서로 책임을 미뤄요.", "프사 보정 티 난다고 했어", "자기 전에 일기 쓰는 게 내 루틴임", "라방 켜고 피드 올림",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name in quotation marks before its particle, and the name a title, an account or a bank record holds", () => {
+    for (const [text, names] of [
+      ["‘로하’가 먼저 때렸어요.", ["로하?"]], ["“해솔”이 그랬어요.", ["해솔?"]], ["‘채율’한테 돈을 보냈어요.", ["채율"]],
+      ["예금주가 해솔로 돼 있어요.", ["해솔?"]], ["입금자명이 '해솔'로 찍혀 있어요.", ["해솔?"]], ["관리비 입금자명이 세입자가 아니라 '해솔'로 찍혀 있어요.", ["해솔?"]],
+      ["명의가 로하로 되어 있어요.", ["로하?"]], ["이체 내역에 받는분이 해솔로 나와요.", ["해솔?"]], ["받는 분이 해솔로 찍혀 있어요.", ["해솔?"]],
+      ["받는분 로하", ["로하?"]], ["받는 분: 해솔", ["해솔?"]], ["예금주 채율", ["채율?"]], ["[입금] 해솔 50,000원", ["해솔?"]], ["로하 5만 원 입금 확인", ["로하?"]],
+      ["회비 – 채율 완납, 태이 3회 미납, 라온 10만 원만 냄", ["채율?", "태이?", "라온?"]], ["회비 입금 솔하 30,000", ["솔하?"]], ["딸 보람 용돈 3만", ["보람?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "'그만해'라고 했어요.", "“꺼져”라고 소리쳤어요.", "'사과'를 받고 싶어요.", "명의가 회사로 되어 있어요.", "예금주가 법인으로 돼 있어요.",
+      "급여 입금 2,500,000원", "관리비 미납", "수영 학원비 15만", "[입금] 수영 50,000원", "동생 수영 학원비 20만",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("reads names a chain of arrows, a numbered list, a list of shares or an order of who came next links", () => {
+    for (const [text, names] of [
+      ["로하→나 3만", ["로하?"]], ["돈 흐름: 나 → 해솔 → 채율 → 다시 해솔", ["해솔?", "채율?", "해솔?"]], ["라인 로하 ↔ 해솔 ↔ 채율 셋이 붙어 다님", ["로하?", "해솔?", "채율?"]],
+      ["1) 로하 2) 나 3) 해솔", ["로하?", "해솔?"]], ["가해자 명단 1. 로하 2. 해솔", ["로하?", "해솔?"]],
+      ["단톡 지분 로하 70% 해솔 25% 나머지 5%", ["로하?", "해솔?"]], ["과실 비율은 로하 7 대 해솔 3이래요.", ["로하?", "해솔?"]], ["기여도: 로하 40%, 해솔 35%, 나 25%", ["로하?", "해솔?"]],
+      ["사진 처음 받은 애 로하, 걔가 퍼뜨림", ["로하?"]], ["제일 먼저 온 사람 로하, 그다음 해솔.", ["로하?", "해솔?"]], ["로하가 먼저 때렸고, 그다음 채율.", ["로하?", "채율?"]],
+      ["내 앞에서만 귓속말하는 로하랑 해솔 ㅡㅡ", ["로하?", "해솔?"]], ["나한테 욕한 로하와 해솔.", ["로하?", "해솔?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "서울→부산 3시간", "카톡➡️인스타로 옮김", "경로: 서울 → 부산 → 대전", "1) 사과 2) 배", "1. 서울 2. 부산", "국어 70% 수학 30%", "비율 찬성 70% 반대 30%",
+      "점유율 카톡 90% 라인 10%", "어제 산 가방 사진, 진짜 예쁨", "처음엔 학교, 그다음 학원.", "어제 산 가방이랑 신발 ㅋㅋ", "같이 먹은 떡볶이랑 순대 ㅋㅋ",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("reads the shift someone works, the kind of person someone is called, 개 written apart, the speaker beside a name and who does the thing talked of", () => {
+    for (const [text, names] of [
+      ["로하는 오픈조예요.", ["로하?"]], ["로하 마감조임", ["로하?"]], ["해솔은 주말 야간조였어요.", ["해솔?"]], ["로하 오픈조, 해솔 마감조, 채율 미들조", ["로하?", "해솔?", "채율?"]],
+      ["이레는 마감조인데 맨날 일찍 퇴근 찍고 가요.", ["이레?"]],
+      ["로하는 관종이에요.", ["로하?"]], ["로하 사기꾼임", ["로하?"]], ["로하 진짜 또라이임", ["로하?"]], ["로하 개양아치임", ["로하?"]], ["로하 개 양아치임", ["로하?"]],
+      ["로하는 완전 빌런이에요.", ["로하?"]], ["로하 완전 red flag였음", ["로하?"]], ["해솔 진짜 liar임", ["해솔?"]], ["로하 개 짜증남", ["로하?"]], ["해솔 개 착함", ["해솔?"]],
+      ["로하랑 나 같은 반임", ["로하?"]], ["급여명세서 보니까 로하랑 나 시급이 다름", ["로하?"]],
+      ["숙제는 로하 혼자 도맡아 해요.", ["로하?"]], ["그 일은 해솔 혼자 도맡아 하는데 영수증을 안 줘요.", ["해솔?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "오늘 마감조임", "나 마감조야", "카페 마감조임", "주말은 마감조가 두 명이에요.", "토요일이 마감조라서 못 가요.", "이 영화 쓰레기임", "그 가게 진상 많음",
+      "사건의 진상이에요.", "롤 커뮤 관종 많음", "그 회사 red flag임", "학교 일진 무서움", "우리 집 개 짖음", "카페 개 귀여움", "강아지 개 귀여움",
+      "점심은 김밥 먹었어요.", "운동은 수영 해요.", "그 일은 아직 몰라요.",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("does not read a title in quotation marks, a passive verb, a homonym of a family word or a count of points as someone", () => {
+    for (const [text, names] of [
+      ["‘해솔’이 저를 때렸어요.", ["해솔?"]], ["로하가 선생님한테 다 알렸어요.", ["로하?"]], ["처형 보람이가 돈을 빌려 갔어요.", ["보람"]],
+      ["셋째 해솔이가 제 돈을 가져갔어요.", ["해솔"]], ["로하랑 저 같은 반이에요.", ["로하?"]], ["로하랑 저 둘이 남았어요.", ["로하?"]],
+      ["로하 차량이 제 차를 긁고 갔어요.", ["로하?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      // 영화 ‘해솔’이, ‘우리 로하’가: a title, after the kind of work it is or as the end of a quotation of more words.
+      "영화 ‘해솔’이 다음 달에 개봉한대요.", "드라마 ‘우리 로하’가 어제 끝났어요.", "노래 ‘사랑해서 떠나요’는 언제 들어도 좋아요.",
+      // 알려졌어요 is 알리다 done to the subject, not 알다.
+      "동생 숙제가 학교에 알려졌어요.", "친구 방식이 알려졌어요.",
+      // 처형 is an execution as well; 셋째, counts the points; 저 계획을 is "that plan"; 한번 is no verb.
+      "처형 방식이 잔인했다고 알려졌다.", "셋째, 학교는 가해 학생을 분리해야 합니다.", "다들 의견 무시하고 저 계획을 밀어붙였어요.", "사진 속 표정을 한번 보라.",
+      "귀경 차량이 몰려서 길이 막혔어요.", "오늘 서울날씨가 너무 추워요.",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a label of someone at the end of a quotation, a feeling and a birthday as someone's", () => {
+    for (const [text, names] of [
+      // '3반 로하'가, '7번 라온'이, '유튜버 해솔'이: a class, a number or what someone is known as labels the name after it.
+      ["‘3반 로하’가 저를 때렸어요.", ["로하?"]], ["‘7번 라온’이 제 자리에 앉았어요.", ["라온?"]], ["‘유튜버 해솔’이 제 영상을 도용했어요.", ["해솔?"]],
+      // '로하 남편'이: the quotation ends on who someone is.
+      ["포털에는 ‘로하 남편’이 검색어 상위에 올랐어요.", ["로하"]],
+      // 느꼈대요, 느낀 것 같아요: only a person (or a pet) feels; 생일을 맞아서: a birthday comes round to a person.
+      ["로하가 수치심을 느꼈대요.", ["로하?"]], ["해솔이가 위협을 느낀 것 같아요.", ["해솔"]], ["로하가 위협을 느껴서 신고했어요.", ["로하?"]],
+      ["라온이 생일을 맞아서 파티를 했어요.", ["라온"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      // 느낌 is a word, and with 느껴지는 what is felt is the subject.
+      "이번 일로 느낀 점이 많아요.", "느낌이 이상했어요.", "그 노래는 슬픈 느낌을 줘요.", "일한 보람이 느껴지는 하루였어요.", "회사가 큰 부담을 느끼고 있어요.",
+      "창립 10주년을 맞은 회사가 행사를 했어요.",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name given as the answer to a question asked back or of oneself", () => {
+    for (const [text, names] of [
+      // 누가 숨겼냐고? 로하, 때린 애요? 로하요: the question, asked back or of oneself, and then the name alone.
+      ["누가 숨겼냐고? 로하", ["로하?"]], ["때린 애요? 로하요", ["로하?"]], ["돈 빌려 간 사람이요? 로하요", ["로하?"]], ["범인 누구야? 혹시 로하?", ["로하?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      // What answers is no name: not knowing, a pet, a word for a person, being alone, or no.
+      "누구야? 진짜 몰라", "누가 먹었어? 강아지", "누가 했냐고? 우리 엄마", "누구랑 갔어? 혼자", "때린 애요? 몰라요", "그 사람이요? 아니요", "선생님이요? 오늘 안 오셨어요",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads a name before a kin word and coming, before the words of the provinces that point at it, and given after a clause or recalled", () => {
+    for (const [text, names] of [
+      // 로하 엄마 와서: a name, who someone is to them and coming, with no particles, at the start or after a clause of when.
+      ["로하 엄마 와서 난리 쳤어요.", ["로하"]], ["가게 문 닫을 때쯤 로하 남자친구 와서 행패 부리고 갔어요.", ["로하"]], ["해솔 엄마 오더니 소리 질렀어요.", ["해솔"]],
+      // 갸가, 점마가, 가가, 그 자슥이: 걔 and 그 자식 in the speech of the provinces.
+      ["로하 갸가 내 자전거 타고 갔어.", ["로하"]], ["해솔 점마가 내 폰 가져감", ["해솔"]], ["로하 가가 반톡에 내 욕을 썼다", ["로하"]], ["라온 그 자슥이 말뚝을 옮겼어", ["라온"]],
+      // 남자고 이름은 해솔이에요: the clause before says who it is, then the name. 이름 뭐더라 아 로하: the name recalled.
+      ["왼손에 반지 낀 남자고 이름은 해솔이에요.", ["해솔"]], ["크록스 신는 애 이름 뭐더라 아 로하", ["로하?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      // Coming after a word that is no name, going (가는), a magnet, and the names of a shop or a café.
+      "학교 엄마들 와서 회의했어요.", "점심 때쯤 택배 기사 와서 물건 두고 갔어요.", "부산 가는 길에 전화했어.", "냉장고 그 자석이 떨어졌어.", "가게 이름 뭐더라 아 해솔",
+      "새로 생긴 카페고 이름은 해솔이에요.",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+  it("reads whose deed, a cleft with 고, that day, a care worker, a trait, a household's beasts, blows and mimicry as someone's", () => {
+    for (const [text, names] of [
+      // 로하 짓인 줄, 라온 탓이라고: whose deed it is held to be.
+      ["처음엔 로하 짓인 줄 알았는데", ["로하?"]], ["다들 라온 탓이라고 해요.", ["라온?"]],
+      // 때린 건 로하고: 고 after an open syllable is the copula going on.
+      ["때린 건 로하고 해솔은 말리기만 함", ["로하?", "해솔?"]],
+      // 로하 그날 집에 있었대: that day, between the name and what it did.
+      ["로하 그날 집에 있었대", ["로하?"]],
+      // 요양보호사 로하가, 부녀회 총무 로하가: who looks after someone or keeps the books, before the name.
+      ["요양보호사 로하가 식사 보조를 하면서", ["로하"]], ["부녀회 총무 로하가 말을 돌려요.", ["로하"]],
+      // 로하 인성, 해솔 본색, 로하 몫: what someone is like, and their share; 인성 is no second person.
+      ["로하 인성 쓰레기임", ["로하?"]], ["해솔 본색 드러남", ["해솔?"]], ["큰형 로하 몫이 막내 해솔 몫의 세 배였어요.", ["로하?", "해솔?"]],
+      // 로하네 소가: the beasts of a household.
+      ["윗마을 로하네 소가 또 콩밭에 들어왔어요.", ["로하"]],
+      // 해솔 한 대 친: the one struck, before the count of blows. 나 따라 하는: mimicking the speaker.
+      ["제가 해솔 한 대 친 것도 있는데 신고해도 되나요?", ["해솔?"]], ["로하가 나 따라 하는 영상 올렸는데", ["로하?"]],
+      // 판돈이 없어지니까 로하가 나를 몰았어: what 로하 did to the speaker is not the money's.
+      ["판돈이 없어지니까 로하가 나를 도둑으로 몰았어", ["로하?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "처음엔 고양이 짓인 줄 알았는데", "날씨 탓이라고 해요.", "제일 심한 건 말투고 그다음이 태도야.", "남은 건 사과고 배는 없어.", "범인은 친구고 공범은 동생이야.",
+      "통장 빌려달라고 연락한 사람 나라고 소문났는데", "그날 비가 왔어.", "회사 그날 문 닫았대.", "담임 선생님이 오셨어요.", "이장 선거가 있었어요.",
+      "사건 실체가 드러났어.", "인성 교육이 중요해요.", "제가 벽 한 대 쳤어요.", "내가 차 한 대 샀어.", "강아지가 나 따라 해.",
+      "다이소보다 미소가 훨씬 비싸긴 한데 환불해 달라고 했을 땐 친절했어요.",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("reads a name denied of whoever is asked about, the sender of calls, a trait measured against another's and what is thrown out", () => {
+    for (const [text, names] of [
+      // 범인은 로하가 아니래, 주동자 태이 아니래: it was not them, said of the one a sentence asks about.
+      ["범인은 로하가 아니래", ["로하?"]], ["때린 애는 라온이 아니었어요 ㅋㅋ", ["라온?"]], ["가져간 건 채율이 아니래", ["채율?"]],
+      ["주동자 태이 아니래", ["태이?"]], ["범인 해솔 아니었음 ㅋㅋ", ["해솔?"]], ["선생님이 범인은 라온이 아니라고 하셨어요", ["라온?"]],
+      // 부재중 전화 전부 로하였어: whom the calls or the messages were from.
+      ["부재중 전화 전부 로하였어", ["로하?"]], ["부재중 6통 와 있었는데 전부 해솔이임", ["해솔?"]], ["디엠 다 태이였어", ["태이?"]],
+      // 해솔 말투가 로하보다 험해: what someone is like, measured against another's.
+      ["해솔 말투가 로하보다 험해", ["해솔?", "로하?"]], ["라온 성격이 해솔보다 나아요", ["라온?", "해솔?"]],
+      // 예전보다, 아빠보다, 어제보다: a time or a word of the family is what one is measured against, not a name.
+      ["해솔 말투가 예전보다 험해", ["해솔?"]], ["로하 성격이 아빠보다 급해", ["로하?"]], ["로하 말투가 어제보다 차가워", ["로하?"]],
+      // 쓰레기를 내다 놔부렀당께, 갖다 버렸어요: put out or set down, in the words of the provinces too.
+      ["로하가 시방 우리 집 대문 앞에다 쓰레기를 내다 놔부렀당께", ["로하?"]], ["솔하가 제 신발을 쓰레기통에 갖다 버렸어요", ["솔하?"]],
+      ["해솔이 쓰레기를 갖다 놨어", ["해솔?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      "범인은 그게 아니래", "그거 로하 아니래", "범인은 학생이 아니래", "정답은 사과가 아니래", "제 친구는 바보가 아니에요", "범인 고양이 아니래",
+      "그 사람은 의사가 아니었어요", "원인은 날씨가 아니래", "범인은 로하가 아니어도 상관없어", "정답은 사과가 아니라고 했어", "주범은 남자가 아니래",
+      "부재중 전화 전부 스팸이었어", "문자 다 광고였음", "전화 다 회사였어", "메시지 전부 영어였어", "전부 다 거짓말이었어",
+      "엄마가 쓰레기를 갖다 버렸어", "여야가 이 문제를 놓고 대립했다", "택배가 문 앞에 놓여 있었어",
+      // 이름 모르고, 동생 데리고: 고 after a verb's stem joins it to what follows; it is no copula.
+      "이름 모르고 그냥 봤어", "동생 데리고 갔어", "아들을 낳아 키우고 있대", "그 사람 지키고 싶다", "알바 관두고 싶다", "소리를 막 지르고 물건을 던졌어",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("reads a name whose form with 이 the dictionary has, a listed name that is a verb's stem, one measured against the speaker and one picked out in a picture", () => {
+    for (const [text, names] of [
+      // 동영이가, 솔봉이가: the dictionary has 동영이 and 솔봉이, but people bear 동영 and 솔봉, and here they act.
+      ["동영이가 저를 밀었어요", ["동영"]], ["솔봉이가 제 폰을 가져갔어요", ["솔봉"]],
+      // 재우: a name of the hand list, though 재우다 has it for a stem. Bare, a stem is no word.
+      ["해솔이랑 재우 또 싸움", ["해솔", "재우"]], ["재우 해솔 사귄대", ["재우", "해솔"]],
+      // 태은: the tokenizer cuts 태 + 은, but 은 never follows an open syllable as a particle.
+      ["범인은 태은", ["태은"]],
+      // 저보다, 나보다: measured against the speaker, as only another person is.
+      ["슬기가 저보다 많이 받았어요", ["슬기?"]], ["보람이 나보다 먼저 왔어", ["보람?"]], ["로하가 저보다 용돈을 많이 받아요", ["로하?"]],
+      ["이레가 저보다 먼저 들어왔어요", ["이레?"]],
+      // 왼쪽이 해솔, 두 번째가 라온, 맨 앞이 태이, 똑단발이 태은: which one of those shown, by where they stand or how they look.
+      ["사진에서 왼쪽이 해솔", ["해솔?"]], ["왼쪽이 해솔이고 오른쪽이 로하예요", ["해솔?", "로하?"]], ["cctv 보면 두 번째가 라온", ["라온?"]],
+      ["맨 앞이 태이", ["태이?"]], ["옆에 똑단발이 태은", ["태은"]],
+      // 나 따라 하는, 쓰레기를 갖다 버렸어요, 빌려 간 돈: what no thing and no weather does, even of a word of the dictionary.
+      ["이레가 나 따라 하는 영상 올렸는데", ["이레?"]], ["이레가 우리 집 앞에 쓰레기를 갖다 버렸어요", ["이레?"]],
+      ["이레가 빌려 간 돈 기록은 서랍에 있어", ["이레?"]], ["보람이 빌려 간 돈 기록은 서랍에 있어", ["보람?"]],
+      // 내다 버렸어요, 갖다가 버렸어요: carried out first, by the same hand, and no clause of its own.
+      ["이레가 제 필통을 내다 버렸어요", ["이레?"]], ["이레가 제 필통을 갖다가 버렸어요", ["이레?"]], ["해솔이 제 신발을 가져다가 버렸어요", ["해솔?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      // 남생이, 호랑이, 공순이: the word with 이 is what is meant.
+      "남생이가 물었어요", "호랑이가 사람을 물었다", "공순이가 뭐 어때서", "착하 또 왔어",
+      // What is put before the speaker, or a thing measured against them.
+      "월급이 저보다 많아요", "그 돈이 나보다 중요했던 거야", "게임이 나보다 좋대", "바다가 저보다 넓어요",
+      // A thing picked out by where it is.
+      "왼쪽이 사과고 오른쪽이 배야", "가운데가 비어 있어요", "두 번째가 제일 비싸", "맨 앞이 제일 좋아", "범인은 돈은",
+      "강아지가 나 따라 해", "바람이 쓰레기를 날렸어", "엄마가 쓰레기를 갖다 버렸어", "회사가 돈을 빌렸어",
+      "엄마가 쓰레기를 내다 버렸어", "회사가 물건을 내다 팔았어", "제가 회비를 내다가 그만뒀어요", "아빠가 상자를 갖다가 버렸어",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
+
+  it("does not take the name of a thing, or the words someone writes, for a person", () => {
+    for (const [text, names] of [
+      // Who writes it, gives the nickname or picks it is still someone.
+      ["'ㅇㅇ' 대신 '웅웅'이라고 보내는 사람은 해솔밖에 없어", ["해솔?"]], ["별명은 해솔이 지어줬어요", ["해솔?"]], ["닉네임은 라온이 정해 줬어요", ["라온?"]],
+      ["제 짝꿍 이름은 해솔이에요.", ["해솔"]], ["이레라고 학원 같이 다니는 앤데", ["이레"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of [
+      // 이름은, 이름을: what follows is what the event, the shop or the team is called.
+      "행사 이름은 해솔 한마당으로 확정했어요", "가게 이름은 '로하 식당'으로 바꿨어요", "동아리 이름은 '라온 밴드'로 정했어요", "팀 이름은 태이 크루로 정했어",
+      // 이라고 쓰는, 이라고 답하는: the words written or said, not what the one who writes them is called.
+      "꼭 웅웅이라고 쓰는 사람이 있어요", "맨날 넹넹이라고 답하는 애가 있어요",
+    ])
+      assert.deepEqual(given(text), [], text);
+  });
 });
