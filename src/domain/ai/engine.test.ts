@@ -145,17 +145,20 @@ describe("participants", () => {
     assert.equal(looksLikeName("사원"), false);
     assert.equal(looksLikeName("이서연"), true);
   });
-  it("reads names with 씨 or 님 written apart and two-syllable surnames", () => {
+  it("reads names with 씨 or 님 written apart", () => {
     assert.deepEqual(names("김민수 씨가 이하은 씨한테 돈을 보냈다."), ["김민수/subject", "이하은/dative"]);
     assert.deepEqual(names("민수 님이 김지은 씨를 불렀다."), ["민수/subject", "김지은/object"]);
     assert.deepEqual(names("김 씨가 A 씨에게 전화했다."), ["김 씨/subject*", "A 씨/dative*"]);
-    assert.deepEqual(names("남궁민이 황보람에게 문자를 보냈다."), ["남궁민/subject", "황보람/dative"]);
-    assert.deepEqual(names("제갈윤 씨가 남궁 과장을 불렀다."), ["제갈윤/subject", "남궁 과장/object*"]);
-    assert.equal(looksLikeName("독고준"), true);
     // Seeds and amounts: 씨 and 양 after an ordinary word.
     for (const text of ["국화 씨를 심었어요.", "수박 씨를 뱉었어요.", "소금 양을 줄였어요."]) assert.deepEqual(names(text), [], text);
     // The honorific is masked with the name, so the classifiers see the same sentence.
     assert.deepEqual(featurize("회사 주차장에서 김민수 씨가 저를 밀쳤어요."), featurize("회사 주차장에서 김민수가 저를 밀쳤어요."));
+  });
+  it("reads two-syllable surnames", () => {
+    assert.deepEqual(names("남궁민이 황보람에게 문자를 보냈다."), ["남궁민/subject", "황보람/dative"]);
+    assert.deepEqual(names("제갈윤 씨가 남궁 과장을 불렀다."), ["제갈윤/subject", "남궁 과장/object*"]);
+    assert.equal(looksLikeName("독고준"), true);
+    assert.deepEqual(featurize("회사 주차장에서 남궁민이 저를 밀쳤어요."), featurize("회사 주차장에서 김민수가 저를 밀쳤어요."));
   });
   it("reads possessors, the speaker's people and contracted datives", () => {
     assert.deepEqual(names("김도현의 안경을 박지훈이 밟았다."), ["김도현/genitive", "박지훈/subject"]);
@@ -209,31 +212,44 @@ describe("analysis", () => {
     assert.deepEqual([received.actor, received.target, received.amount], ["인물A", "인물B", "5만 5천원"]);
     assert.equal(result.relations!.some((r) => r.amount === "사원"), false);
   });
-  it("finds the same relation for a name with 씨 or a two-syllable surname", () => {
-    const read = (text: string) =>
-      inspectText(text, { referenceDate: "2026-12-02" }).relations!.map((r) => [r.actor, r.target, r.action, r.kind, r.directed]);
-    const [plain] = read("회사 주차장에서 김민수가 저를 밀쳤어요.");
+  const relationOf = (text: string) =>
+    inspectText(text, { referenceDate: "2026-12-02" }).relations!.map((r) => [r.actor, r.target, r.action, r.kind, r.directed]);
+  it("finds the same relation for a name with 씨 or 님 written apart", () => {
+    const [plain] = relationOf("회사 주차장에서 김민수가 저를 밀쳤어요.");
     assert.deepEqual(plain.slice(1), ["저", "밀쳤어요", "violence", true]);
-    assert.deepEqual(read("회사 주차장에서 김민수 씨가 저를 밀쳤어요."), [plain]);
-    assert.deepEqual(read("회사 주차장에서 남궁민이 저를 밀쳤어요."), [["남궁민", ...plain.slice(1)]]);
-    assert.deepEqual(read("회사 주차장에서 남궁민 씨가 저를 밀쳤어요."), [["남궁민", ...plain.slice(1)]]);
-    assert.deepEqual(read("황보람 씨가 저한테 전화했어요.").map((r) => r.slice(0, 3)), [["황보람", "저", "전화했어요"]]);
-    assert.deepEqual(read("어제 제갈윤이 이하은 씨한테 돈을 보냈어요.").map((r) => r.slice(0, 2)), [["제갈윤", "이하은"]]);
+    assert.deepEqual(relationOf("회사 주차장에서 김민수 씨가 저를 밀쳤어요."), [plain]);
+    assert.deepEqual(relationOf("회사 주차장에서 이하은 씨가 저를 밀쳤어요."), [["이하은", ...plain.slice(1)]]);
+    assert.deepEqual(relationOf("김민수 님이 저한테 전화했어요.").map((r) => r.slice(0, 3)), [["김민수", "저", "전화했어요"]]);
   });
-  it("takes the owner of what was struck or taken as the target", () => {
-    const targets = (text: string) =>
-      inspectText(text, { referenceDate: "2026-12-02" }).relations!.map((r) => {
-        assert.ok(!r.target || r.quote.includes(r.target), text);
-        return [r.actor, r.target, r.directed];
-      });
+  it("finds the same relation for a two-syllable surname", () => {
+    const [plain] = relationOf("회사 주차장에서 김민수가 저를 밀쳤어요.");
+    assert.deepEqual(relationOf("회사 주차장에서 남궁민이 저를 밀쳤어요."), [["남궁민", ...plain.slice(1)]]);
+    assert.deepEqual(relationOf("회사 주차장에서 남궁민 씨가 저를 밀쳤어요."), [["남궁민", ...plain.slice(1)]]);
+    assert.deepEqual(relationOf("선우진이 저를 때렸어요.").map((r) => r.slice(0, 2)), [["선우진", "저"]]);
+    assert.deepEqual(relationOf("황보람 씨가 저한테 전화했어요.").map((r) => r.slice(0, 3)), [["황보람", "저", "전화했어요"]]);
+    assert.deepEqual(relationOf("어제 제갈윤이 이하은 씨한테 돈을 보냈어요.").map((r) => r.slice(0, 2)), [["제갈윤", "이하은"]]);
+  });
+  const targets = (text: string) =>
+    inspectText(text, { referenceDate: "2026-12-02" }).relations!.map((r) => {
+      assert.ok(!r.target || r.quote.includes(r.target), text);
+      return [r.actor, r.target, r.directed];
+    });
+  it("takes the speaker as the target when the act was done to the speaker's body or things", () => {
     // The target is the speaker as written (제, 저), since every span is verbatim.
     assert.deepEqual(targets("회사 주차장에서 김민수가 제 팔을 잡아당겼어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 머리를 때렸어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 가방을 던졌어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 저의 가방을 던졌어요."), [["김민수", "저", true]]);
     assert.deepEqual(targets("김민수가 제 차를 부숴 버리겠다고 했어요."), [["김민수", "제", true]]);
+  });
+  it("takes the owner named with 의 as the target", () => {
     assert.deepEqual(targets("교실에서 이서준이 김도현의 안경을 바닥에 던졌어요."), [["이서준", "김도현", true]]);
+    assert.deepEqual(targets("김민수가 박서연의 휴대폰을 빼앗았어요."), [["김민수", "박서연", true]]);
     assert.deepEqual(targets("김민수가 박서연의 새 휴대폰을 빼앗았어요."), [["김민수", "박서연", true]]);
     assert.deepEqual(targets("김민수가 저희 아이의 팔을 비틀었어요."), [["김민수", "저희 아이", true]]);
     assert.deepEqual(targets("김민수 씨가 이하은 씨의 노트북을 망가뜨렸어요."), [["김민수", "이하은", true]]);
+  });
+  it("keeps participants and leaves other possessives alone", () => {
     // A participant in the dative or object still wins, and a genitive on the subject stays there.
     assert.deepEqual(targets("김민수가 저한테 제 휴대폰을 던졌어요."), [["김민수", "저", true]]);
     assert.deepEqual(targets("김민수의 동생이 저를 때렸어요."), [["김민수의 동생", "저", true]]);
