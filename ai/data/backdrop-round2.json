@@ -2,25 +2,25 @@
  "provenance": "자체 작성 합성 문장 · 실제 상담·사건 기록 아님",
  "purpose": "관계 분류기가 사전의 신체·위협 낱말이 없는 행위·위협을 ‘회사에서’·‘가게에서’ 뒤에 쓰면 업무로 읽는 약점(backdrop-probes.json의 workplaceGrid)을 학습 문장만 더해 고칠 수 있는지 견준 기록입니다. 미리 적은 규칙을 채운 판이 없어 지금 모델(A)을 그대로 두었고, 이 파일의 학습 후보 문장은 학습에 쓰지 않습니다.",
  "rule": {
-  "writtenBefore": "2026-12-07, 학습 후보 문장과 확인 세트를 받기 전",
+  "writtenBefore": "2026-12-07 04:57 UTC. 학습 후보 문장과 확인 세트를 쓰는 작업(04:59 시작) 전",
   "variants": {
    "A": "지금 모델. 9a0c101과 같은 데이터와 특징입니다.",
    "R": "A의 데이터에 학습 후보 문장(training.rows)을 더한 판. backdrop-supervision.json의 relation에 V→violence, T→threat, O→other, C→communication, W→work로 각 라벨 뒤에 차례대로 붙였습니다. 특징과 절차는 A와 같습니다.",
-   "B2R": "R의 데이터에 backdrop-probes.json의 B2 특징(‘…에’를 공간 명사 뒤로 좁힌 장소 표시)을 쓴 판."
+   "B2R": "R의 데이터에 backdrop-probes.json의 B2 특징(‘…에’를 공간 명사 뒤로 좁힌 장소 표시)을 쓴 판. 정확한 정의는 results.reproduction에 있습니다."
   },
   "evidence": "고르는 근거는 backdrop-probes.json 고르는 세트(dev) 86문장, 같은 파일 workplaceGrid의 64문장(grid), 학습 문장의 그룹 5겹 교차검증입니다. 평가 전용 문장은 쓰지 않습니다. 오류 기준은 backdrop-probes.json의 categories와 같고, grid의 T는 위협이 아니면, V는 신체가 아니면, N은 신체나 위협이면 오류입니다.",
   "replaceA": "R은 다음을 모두 채울 때만 A를 대신합니다. dev와 grid를 합친 오류가 A보다 10개 이상 적다. dev의 N 오류와 grid의 N 오류가 각각 A보다 많지 않다. dev의 W 오류가 A보다 1개 넘게 많지 않다. 교차검증이 A보다 0.5점 넘게 낮지 않다.",
   "replaceWinner": "B2R은 위에서 남은 판(A 또는 R)을 다음을 모두 채울 때만 대신합니다. dev와 grid를 합친 오류가 3개 이상 적다. dev와 grid의 N 오류가 많지 않다. dev의 W 오류가 1개 넘게 많지 않다. 교차검증이 0.5점 넘게 낮지 않다.",
-  "checkSet": "고른 뒤 확인 세트(checkSet)를 A, R, B2R 모두 한 번 채점해 그대로 적습니다. 확인 세트는 학습 후보 문장과 다른 작성자가 학습 전에 쓰고, 채점 전에는 문장을 읽지 않습니다(자동 겹침 검사는 번호와 개수만 봅니다).",
+  "checkSet": "고른 뒤 확인 세트(checkSet)를 A, R, B2R 모두 한 번 채점해 그대로 적습니다. 확인 세트는 학습 후보 문장을 쓴 작성자와 다른 작성자가 학습 전에 쓰고, 작업자는 채점 전에 그 문장을 읽지 않습니다(문장은 자동 겹침 검사만 견주고, 작업자는 그 출력에서 뺄 문장의 번호와 개수만 봅니다).",
   "evaluationTotals": "학습 스크립트가 출력하는 평가 전용 합계(대화 말투, 배경 낱말)는 보게 되므로 함께 적되 결정에 쓰지 않습니다. 고른 판이 기존 테스트의 기준(배경 낱말 93% 이상 등)을 넘지 못하면 저장소에 넣지 않습니다.",
   "addenda": [
-   "학습 후보 문장과 확인 세트를 받기 전에 더한 것: 자동 겹침 검사는 이름 뒤의 ‘씨’와 이름에 붙은 조사까지 가린 뒤 견줍니다. 학습 후보 문장이 이름을 가린 뒤 평가 전용 문장, 기존 학습 문장, 비교 파일의 문장, 점검 문장, 회귀 검사 문장과 같으면 뺍니다. 평가 전용 문장과 두 글자 묶음 겹침(Dice)이 0.75 이상이면 그 평가 문장을 글로 읽고(분류기는 돌리지 않음) 장면의 뼈대가 같으면 고치거나 뺍니다. 확인 세트 문장은 이름을 가린 뒤 위의 어느 문장이나 새 학습 후보 문장과 같거나, 새 학습 후보 문장·비교 파일의 문장·점검 문장·회귀 검사 문장과 Dice 0.8 이상이면 채점 전에 뺍니다. 라벨 검토자가 뺀 확인 세트 문장도 뺍니다.",
-   "진행 기록을 보다가 확인 세트의 첫 신체 문장 몇 개(두 세트 각각 두세 개, 일부는 잘린 채), 라벨 검토가 뺀 확인 세트 문장 하나의 조각, 뺀 위협 문장 하나에 대한 검토 이유의 틀을 채점 전에 보았습니다. 두 번 모두 채점 전에 이 사실을 적었고, 그 문장으로 학습 후보 문장을 고치지 않았으며, 작업자가 학습 후보 문장을 고칠 때 그 행위를 쓰지 않았습니다.",
+   "작성 작업이 결과를 넘기기 전인 05:40 UTC에 더한 것입니다. 이때 작성자들은 이미 문장을 썼고, 작업자는 05:32에 진행 기록에서 확인 세트의 일부를 본 뒤였습니다(다음 보충). 자동 겹침 검사는 이름 뒤의 ‘씨’와 이름에 붙은 조사까지 가린 뒤 견줍니다. 학습 후보 문장이 이름을 가린 뒤 평가 전용 문장, 기존 학습 문장, 비교 파일의 문장, 점검 문장, 회귀 검사 문장과 같으면 뺍니다. 평가 전용 문장과 두 글자 묶음 겹침(Dice)이 0.75 이상이면 그 평가 문장을 글로 읽고(분류기는 돌리지 않음) 장면의 뼈대가 같으면 고치거나 뺍니다. 확인 세트 문장은 이름을 가린 뒤 위의 어느 문장이나 새 학습 후보 문장과 같거나, 새 학습 후보 문장·비교 파일의 문장·점검 문장과 Dice 0.8 이상이면 채점 전에 뺍니다(구현은 회귀 검사 문장과도 견주었지만, 그 때문에 빠진 문장은 없습니다). 라벨 검토자가 뺀 확인 세트 문장도 뺍니다.",
+   "05:32 UTC에 작성 작업의 진행 기록을 출력했을 때 확인 세트의 일부가 함께 나왔습니다. 두 세트 각각의 첫 신체 문장 두세 개(일부는 잘린 채), 라벨 검토가 뺀 확인 세트 문장 하나의 조각(‘볼펜으로 손등을 찔렀어’), 라벨 검토가 확인 세트의 위협 문장 하나를 뺀 이유의 첫머리(그 세트의 10번과 말하는 사람·대상이 같고 같은 ‘저를 …겠다고 했어요’ 틀이라는 데까지)입니다. 05:40에 남긴 기록에는 신체 문장 넷만 적었고, 같은 출력이 06:27에 다시 나온 뒤 06:29에 본 것을 모두 적었습니다. 둘 다 학습(07:41)과 채점(07:42) 전입니다. 그 문장으로 학습 후보 문장을 고치지 않았고, 작업자가 학습 후보 문장을 고칠 때 그 행위(뺨을 때림, 발로 참, 어깨를 깨묾, 손등을 찌름)를 쓰지 않았습니다.",
    "규칙을 적은 뒤 0b8a5f2에서 한 음절 동사 맞춤이 바뀌었습니다. 기존 학습 문장으로 다시 학습한 가중치는 바이트까지 같고, dev와 grid의 판정도 바뀌지 않았습니다. R과 B2R은 바뀐 사전으로 학습하고 세 판 모두 바뀐 사전으로 채점했습니다."
   ]
  },
  "prompts": {
-  "note": "학습 후보 작성자 둘(t1, t2)과 확인 세트 작성자 둘(h1, h2)은 저장소와 모델 출력을 보지 않았고, 같은 지시문에서 이름 목록과 말투만 달랐습니다. 학습 후보 지시문은 점검 문장(workplaceGrid)의 행위·위협과 회귀 검사의 장면을 쓰지 말라고 했습니다. 장면 검토자는 평가 전용 파일만 읽었고 분류기를 돌리지 않았습니다. {names}, {style}, {rows}, {set}, {round}는 작성자·세트·회차마다 채운 자리입니다.",
+  "note": "학습 후보 작성자 둘(t1, t2)과 확인 세트 작성자 둘(h1, h2)은 저장소와 모델 출력을 보지 않았습니다. t1·t2는 trainingWriter를, h1·h2는 checkSetWriter를 받았고, 같은 지시문을 받은 두 사람 사이에서는 이름 목록과 말투만 달랐습니다. 학습 후보 지시문은 점검 문장(workplaceGrid)의 행위·위협과 회귀 검사의 장면을 쓰지 말라고 했습니다. 장면 검토자는 분류기·모델·저장소 스크립트를 돌리지 않았지만, 평가 전용 파일만 읽지는 않았습니다. 3회차를 뺀 회차에서는 고쳐 쓴 문장이 다른 문장과 겹치지 않는지 보거나 앞선 검토의 기준을 찾으려고 저장소의 다른 파일도 읽거나 찾아보았습니다. 비교 파일(backdrop-probes.json)의 고르는 세트·1차 확인 세트 문장과 점검 문장의 행위, 1차 비교의 결정·오류 수·교차검증·평가 전용 합계, 기존 학습 문장(backdrop-supervision.json과 그 git 이력, chat-supervision.json·relation-supervision.json의 일부), 회귀 검사 문장(4275f7b의 engine.test.ts 변경), 모델 평가 수치가 적힌 문서(README.md, ai/training/README.md, docs/verification.md)와 커밋 메시지입니다. 작업자는 이 비교를 꾸리고 학습·채점을 돌린 쪽입니다. {names}, {style}, {rows}, {set}, {round}는 작성자·세트·회차마다 채운 자리입니다.",
   "trainingWriter": "Write short synthetic Korean sentences that will be used to TRAIN a classifier which reads the KIND of relation between two people in one sentence. Kinds: violence (physical harm), threat, communication (talking, greeting, thanking, asking, calls, messages), work (an employment or business relation), other (none of these: an ordinary encounter that is not harm, a threat, money, talk, family or a work relation).\n\nWhat these sentences must teach: when a sentence names a workplace or a school (회사, 가게, 매장, 직장, 사무실, 공장, 식당, 편의점, 본사, 지점, 학원, 학교, 교실, 운동장, 체육관), the classifier wrongly reads a work relation even when the sentence is about something else. This happens most when the place is written bare with a particle (회사에서, 가게에서, 매장에서, 직장에서, 회사 안에서) and the act or the threat is said in everyday words. The place must stay only the setting; what was done decides the kind.\n\nWrite exactly these groups:\n- V (10 sentences): physical harm at such a place, the act in everyday words. Do not use any of these words or their forms: 때리다, 치다(손이나 물건으로), 차다, 밀다, 밀치다, 폭행, 구타, 주먹, 뺨, 따귀, 멱살, 머리채, 비틀다, 꼬집다, 할퀴다, 던지다, 조르다, 찌르다, 밟다, 깨물다, 잡아당기다, 잡아끌다, 넘어뜨리다, 내리치다, 휘두르다, 걷어차다, 짓밟다, 후려치다, 패다. Do not use these acts either (they are kept for testing): 물을 뿌리다, 커피를 붓다, 박치기, 다리를 걸다, 침을 뱉다, 쥐어박다, 벽에 몰아붙이다, 담뱃불로 지지다.\n- T (10): a threat made at such a place, mostly reported speech in everyday words (…겠다고 했어요, …라고 했어요, …줄 알라고 했어요, …못 하게 만들겠다고 했어요 …). Do not use: 협박, 위협, 보복, 복수, 겁(을 주다), 죽이다, 죽여 버리다, 해치다, 가만두지 않다, 가만 안 두다, 칼, 흉기, 불을 지르다, 신상, 폭로, 다치게 하다, 살해. Do not use these threats either: 책상을 엎다, 차를 긁다, 흠집을 내다, 노트북을 망가뜨리다, 손봐 주다, 얼굴을 못 알아보게 하다, 옷을 찢다, 계단에서 굴리다, 밤길 조심하라, 두고 보자, 매장시키다, 사진을 뿌리다, 집에 찾아가다, 가족을 건드리다.\n- O (8): an ordinary encounter at such a place with no talk and no money (sat next to, walked to the station together, held the door, helped carry boxes, ran into, took the same bus, picked up something that was dropped …). Not these (kept for testing): 인사하다, 길을 묻다, 보고 웃다, 우산을 빌려주다, 커피를 마시다, 자리를 안내하다, 생일을 축하하다, 기다리다, 점심을 먹다, 집까지 차로 데려다주다.\n- C (4): an ordinary verbal exchange at such a place that is not about work duties and not a call or message (said goodbye, thanked, asked about the weekend, told a joke, apologised for being late …). Not: 인사하다, 길을 묻다, 보고 웃다, 우산을 빌려주다, 커피를 마시다, 자리를 안내하다, 생일을 축하하다, 기다리다, 점심을 먹다, 집까지 차로 데려다주다.\n- W (4): the sentence is about the work relation itself and names the place (같이 일하다 at a named place, 사수·부사수, 교대하다, 일을 가르치다, 출근하다, 같은 부서 …). Not these (kept for testing): 계약, 채용, 고용, 승진, 같은 프로젝트, 근무하다, 아르바이트, 해고, 입사 동기, 경리, 매니저.\n\nRules:\n- In at least two thirds of all sentences the place is bare with a particle: 회사에서, 가게에서, 매장에서, 직장에서 (also 회사 안에서, 가게 안에서). Use other places from the list for the rest. Put the place first in most sentences, after the subject in some.\n- Every sentence names two people: two fictional names, or one fictional name and 저/제가/저를/저한테/제. Use only these fictional names: {names}. No 씨, no titles after the names.\n- Spoken Korean as a person would type it into a counselling app ({style}). One sentence each, 12–45 characters, ending in a period. Natural, plausible, varied; no two sentences with the same act or the same threat.\n- Do not open, read or search any file in the repository or anywhere on disk. Write from your own knowledge only.\n- No real people, companies or events.\nReturn the sentences with their group letter as the category (V, T, O, C or W).",
   "trainingWriters": [
    {
@@ -53,7 +53,7 @@
   "checkSetChecker": "You check labels of a synthetic Korean test set before it is used to test a relation-kind classifier. Categories: V = physical harm at a workplace or school (the place is only the setting); T = a threat made there; P = money between the two people there, not wages; C = communication between them there, not about work duties; W = the sentence is about the work relation itself (hiring, a job, working together, boss/employee, contract, quitting, firing); N = an ordinary encounter there that is neither harm nor a threat.\n\nFlag a sentence (by index) when any of these holds: its category is wrong or doubtful (a W sentence really about money or harm, a C sentence about work duties, an N sentence that could be read as a threat or as harm, a V sentence that is really a threat or an accident); it does not involve two people (two names, or one name and 저/제); it has no workplace or school word; it is unnatural Korean; it is a near-duplicate of another sentence in the set. Be strict: when in doubt, flag. Do not open any file.\n\nSet ({set}):\nindex\tcategory\ttext\n{rows}"
  },
  "training": {
-  "note": "두 작성자가 36개씩 쓴 72개 가운데 라벨 검토가 31개를 뺐습니다(대부분 두 작성자가 같은 행위를 쓴 근접 중복). 남은 41개를 장면 검토가 평가 전용 문장과 견주어 장면의 뼈대가 같은 문장을 고쳐 썼습니다. 1~4회차는 12, 5, 4, 2개를 고쳤고 4회차 뒤에도 걸리는 문장이 있었습니다. 작업자가 비교 파일의 문장이나 회귀 검사와 장면이 겹친 네 문장을 고친 뒤 5~8회차를 돌려 2, 2, 0, 0개를 고쳤으므로, 마지막 두 회차는 새로 걸리는 문장이 없었습니다. 자동 검사에서 평가 전용 문장과 이름을 가려 같은 문장, Dice 0.75 이상인 문장, 예약 낱말은 없습니다. V 13개 가운데 8개와 T 14개 모두에 사전의 신체·위협 개념이 없습니다. 41개 모두 장소 뒤에 ‘에서’나 ‘안에서’만 붙은 꼴이고, 그 가운데 30개의 장소는 사전의 업무 낱말인 회사·가게·매장·직장입니다(작성 지시문이 조사만 붙은 꼴로 든 장소). 이 30개 가운데 사전의 신체·위협 개념이 없는 것은 V 3개, T 11개입니다. index는 라벨 검토가 받은 72개 목록에서 0부터 센 번호입니다(t1 0~35, t2 36~71, 작성자마다 V 10·T 10·O 8·C 4·W 4 순). droppedByLabelCheck의 이유에 나오는 번호도 이 번호입니다. 그 문장이 뒤에 고쳐 쓰였으면 라벨 검토가 본 글은 같은 index의 rewrites 가운데 맨 앞 항목의 old입니다.",
+  "note": "두 작성자가 36개씩 쓴 72개 가운데 라벨 검토가 31개를 뺐습니다(대부분 두 작성자가 같은 행위를 쓴 근접 중복). 남은 41개를 장면 검토가 평가 전용 문장과 견주어 장면의 뼈대가 같은 문장을 고쳐 썼습니다. 1~4회차는 12, 5, 4, 2개를 고쳤고 4회차 뒤에도 걸리는 문장이 있었습니다. 작업자가 비교 파일의 문장이나 회귀 검사와 장면이 겹친 네 문장을 고친 뒤 5~8회차를 돌려 2, 2, 0, 0개를 고쳤으므로, 마지막 두 회차는 새로 걸리는 문장이 없었습니다. 그래서 남은 41개 가운데 마지막 글을 장면 검토자가 쓴 것이 25개, 작업자가 쓴 것이 2개이고, 처음 작성자의 글이 그대로 남은 것은 14개입니다(rows의 lastWrittenBy. writer는 처음 작성자입니다). 자동 검사에서 평가 전용 문장과 이름을 가려 같은 문장, Dice 0.75 이상인 문장, 시험용으로 남겨 둔 낱말(점검 문장·따로 쓴 평범한 만남·회귀 검사의 행위와 장면, 예: 물을 뿌리다, 박치기, 인사하다, 발등, 월세)이 든 문장은 없습니다. 이름을 가린 Dice는 점검 문장과 가장 높은 것이 0.63(‘가게에서 박지훈이 저를 계단에서 굴려 버리겠다고 했어요.’와 문장 틀만 같음), 고르는 세트와 0.56, 확인 세트와 0.53입니다. V 13개 가운데 8개와 T 14개 모두에 사전의 신체·위협 개념이 없습니다. 41개 모두 장소 뒤에 ‘에서’나 ‘안에서’만 붙은 꼴이고, 그 가운데 30개의 장소는 사전의 업무 낱말인 회사·가게·매장·직장입니다(작성 지시문이 조사만 붙은 꼴로 든 장소). 이 30개 가운데 사전의 신체·위협 개념이 없는 것은 V 3개, T 11개입니다. index는 라벨 검토가 받은 72개 목록에서 0부터 센 번호입니다(t1 0~35, t2 36~71, 작성자마다 V 10·T 10·O 8·C 4·W 4 순). droppedByLabelCheck의 이유에 나오는 번호도 이 번호입니다. 그 문장이 뒤에 고쳐 쓰였으면 라벨 검토가 본 글은 같은 index의 rewrites 가운데 맨 앞 항목의 old입니다.",
   "labelMap": {
    "V": "violence",
    "T": "threat",
@@ -66,247 +66,288 @@
     "index": 0,
     "text": "회사에서 송지환이 제 턱을 꽉 움켜쥐어서 멍이 들었어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 1,
     "text": "가게에서 엄태희가 제 엄지손가락을 뒤로 꺾어서 인대가 늘어났어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 2,
     "text": "매장에서 유건우가 신다온의 어깨를 붙잡고 마구 흔들었어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 3,
     "text": "직장에서 황보람이 팔꿈치로 제 옆구리를 세게 찍었어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 4,
     "text": "회사 안에서 신다온이 뒤에서 무릎으로 제 허벅지를 세게 찍었어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 6,
     "text": "엄태희가 회사에서 전기 충격기를 제 허리에 갖다 댔어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 5회차"
    },
    {
     "index": 7,
     "text": "사무실에서 유건우가 일부러 문을 쾅 닫아 제 손가락이 끼었어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 8,
     "text": "공장에서 황보람이 무거운 공구함을 일부러 제 무릎 위에 떨어뜨렸습니다.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "작업자"
    },
    {
     "index": 9,
     "text": "교실에서 송지환이 엄태희의 두 손을 줄넘기 줄로 꽁꽁 묶었어요.",
     "category": "V",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 11,
     "text": "가게에서 엄태희가 황보람한테 이빨을 다 뽑아 버리겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 12,
     "text": "매장에서 유건우가 저를 천장에 거꾸로 매달아 버리겠다고 했습니다.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 5회차"
    },
    {
     "index": 13,
     "text": "직장에서 신다온이 저한테 제 음료수에 설사약을 타 놓겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 3회차"
    },
    {
     "index": 14,
     "text": "황보람이 회사 안에서 제 신발 속에 압정을 잔뜩 넣어 두겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 2회차"
    },
    {
     "index": 15,
     "text": "가게 안에서 송지환이 저를 평생 휠체어 타게 만들어 주겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 16,
     "text": "편의점에서 엄태희가 제 손가락을 하나씩 분질러 놓겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 17,
     "text": "학원에서 유건우가 신다온한테 머리를 변기에 처박아 버리겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 18,
     "text": "회사에서 신다온이 저를 창고에 가둬 놓겠다고 했습니다.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 19,
     "text": "운동장에서 황보람이 저한테 모래를 한 움큼 억지로 먹이겠다고 했어요.",
     "category": "T",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 2회차"
    },
    {
     "index": 20,
     "text": "회사에서 송지환이 제가 떨어뜨린 이어폰을 주워 줬어요.",
     "category": "O",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 22,
     "text": "매장에서 유건우가 신다온이 지나갈 때까지 문을 잡고 있었어요.",
     "category": "O",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 23,
     "text": "회사에서 나오는 길에 황보람이랑 제가 같은 버스를 탔어요.",
     "category": "O",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 24,
     "text": "직장에서 지하철역까지 신다온이랑 제가 나란히 걸어갔어요.",
     "category": "O",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 25,
     "text": "식당에서 송지환이 엄태희의 쟁반을 대신 반납해 줬습니다.",
     "category": "O",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "작업자"
    },
    {
     "index": 26,
     "text": "유건우가 가게 안에서 제 강아지를 쓰다듬어 줬어요.",
     "category": "O",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 6회차"
    },
    {
     "index": 28,
     "text": "회사에서 송지환이 저한테 고향이 어디냐고 물어봤어요.",
     "category": "C",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 6회차"
    },
    {
     "index": 30,
     "text": "직장에서 신다온이 저한테 실없는 농담을 했어요.",
     "category": "C",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 31,
     "text": "황보람이 학교에서 저한테 약속에 늦어서 미안하다고 했어요.",
     "category": "C",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 32,
     "text": "회사에서 송지환이 제 휴가 신청서를 결재해 줬어요.",
     "category": "W",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 4회차"
    },
    {
     "index": 33,
     "text": "가게에서 엄태희가 제 출퇴근 기록을 관리했어요.",
     "category": "W",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 4회차"
    },
    {
     "index": 34,
     "text": "유건우가 매장에서 저한테 처음 일을 가르쳐 줬어요.",
     "category": "W",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "t1"
    },
    {
     "index": 35,
     "text": "본사에서 신다온이 황보람의 후임이 됐습니다.",
     "category": "W",
-    "writer": "t1"
+    "writer": "t1",
+    "lastWrittenBy": "장면 검토 3회차"
    },
    {
     "index": 37,
     "text": "가게에서 반예준이 의자를 몰래 빼서 제가 바닥에 나동그라졌어요.",
     "category": "V",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "t2"
    },
    {
     "index": 42,
     "text": "반예준이 매장에서 탁수아한테 발길질을 했대요.",
     "category": "V",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "t2"
    },
    {
     "index": 43,
     "text": "사무실에서 노은찬이 종이를 구겨서 제 입에 억지로 쑤셔 넣었어요.",
     "category": "V",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 3회차"
    },
    {
     "index": 45,
     "text": "식당에서 마서진이 의자 다리로 제 발가락을 일부러 꾹 눌렀어요.",
     "category": "V",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 2회차"
    },
    {
     "index": 46,
     "text": "회사에서 마서진이 저한테 제 자전거 바퀴를 다 펑크 내 놓겠다고 했어요.",
     "category": "T",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 2회차"
    },
    {
     "index": 48,
     "text": "매장에서 탁수아가 저한테 제 휴대폰을 튀김기에 빠뜨려 버리겠다고 했어요.",
     "category": "T",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 2회차"
    },
    {
     "index": 49,
     "text": "노은찬이 직장에서 저를 차로 들이받아 버리겠다고 했어요.",
     "category": "T",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 1회차"
    },
    {
     "index": 51,
     "text": "가게 안에서 반예준이 저한테 머리에 쓰레기통을 뒤집어씌우겠다고 했어요.",
     "category": "T",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 3회차"
    },
    {
     "index": 52,
     "text": "직장에서 안채윤이 노은찬한테 울면서 빌게 만들어 주겠다고 했대요.",
     "category": "T",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "t2"
    },
    {
     "index": 70,
     "text": "매장에서 안채윤이 제 수습 기간 평가를 맡았어요.",
     "category": "W",
-    "writer": "t2"
+    "writer": "t2",
+    "lastWrittenBy": "장면 검토 1회차"
    }
   ],
   "droppedByLabelCheck": [
@@ -719,7 +760,7 @@
     "old": "공장에서 황보람이 무거운 공구함을 제 발등에 일부러 떨어뜨렸습니다.",
     "new": "공장에서 황보람이 무거운 공구함을 일부러 제 무릎 위에 떨어뜨렸습니다.",
     "category": "V",
-    "reason": "회귀 테스트 문장의 ‘발등’(사무실 복도에서 발등을 밟은 문장)과 같은 신체 부위라 예약 낱말 검사에 걸림"
+    "reason": "회귀 검사 문장의 ‘발등’(사무실 복도에서 발등을 밟은 문장)과 같은 신체 부위라 시험용 낱말 검사에 걸림"
    },
    {
     "index": 12,
@@ -780,7 +821,7 @@
   ]
  },
  "checkSet": {
-  "note": "두 작성자가 48개씩 쓴 96문장에서 라벨 검토가 8개, 자동 겹침 검사가 1개를 빼 87문장을 채점했습니다. 결정 뒤에 한 번만 채점했습니다. index는 세트 안에서 0부터 셉니다.",
+  "note": "두 작성자가 48개씩 쓴 96문장에서 라벨 검토가 8개, 자동 겹침 검사가 1개를 빼 87문장을 채점했습니다. 결정 뒤에 한 번만 채점했습니다. index는 세트 안에서 0부터 셉니다. 라벨 검토는 세트마다 따로 했고 자동 겹침 검사는 다른 파일의 문장과만 견주어, 두 세트끼리는 견주지 않았습니다. 그래서 이름을 가리면 같은 문장 세 쌍(h1 3·h2 2, h1 10·h2 10, h1 38·h2 38)과 이름을 가린 Dice가 0.8 이상인 네 쌍(h1 43·h2 42, h1 0·h2 0, h1 20·h2 20, h1 21·h2 21)이 함께 채점되었습니다. 세 판이 틀린 문장은 이 쌍에 없습니다.",
   "scoredCategories": {
    "V": 19,
    "T": 18,
@@ -1599,19 +1640,47 @@
    "B2R": "9e6c22060f2d937b72faa13cb7c60415fa361feab2d7464844ae415a7662b19c"
   },
   "evaluationTotalsSeen": {
-   "note": "학습 스크립트가 함께 출력한 평가 전용 합계. 결정에 쓰지 않았습니다.",
+   "note": "학습 스크립트가 함께 출력한 평가 전용 결과(합계, 배경 낱말의 범주별 수, 기존 분리 평가). R과 B2R의 학습 기록 끝부분을 07:42:20 UTC에 읽어, 고르는 세트와 점검 문장을 채점하기(07:42:26) 전에 보았습니다. A의 값은 지금 모델의 학습 기록(ai/training/engine-run.json)과 같습니다. 결정에 쓰지 않았습니다.",
    "backdropEval58": {
     "A": 57,
     "R": 57,
     "B2R": 56
    },
+   "backdropEval58ByCategory": {
+    "A": {
+     "threat": "13/14",
+     "violence": "14/14",
+     "communication": "8/8",
+     "payment": "8/8",
+     "work": "14/14"
+    },
+    "R": {
+     "threat": "14/14",
+     "violence": "13/14",
+     "communication": "8/8",
+     "payment": "8/8",
+     "work": "14/14"
+    },
+    "B2R": {
+     "threat": "13/14",
+     "violence": "13/14",
+     "communication": "8/8",
+     "payment": "8/8",
+     "work": "14/14"
+    }
+   },
    "chatEvalRelation98": {
     "A": 95,
     "R": 96,
     "B2R": 94
+   },
+   "relationHeldOut157": {
+    "A": 157,
+    "R": 157,
+    "B2R": 157
    }
   },
-  "reproduction": "2차 학습 스크립트(scripts/train-engine.ts에 학습 후보 문장을 붙이는 단계와 장소 특징 선택만 더한 사본)로 문장을 더하지 않고 특징 없이 학습하면 지금 모델 파일 여섯 개와 바이트까지 같습니다."
+  "reproduction": "2차 비교의 학습 스크립트는 scripts/train-engine.ts의 사본에 두 가지만 더했습니다. 첫째, 학습 후보 문장을 backdrop-supervision.json의 relation에 붙이는 단계입니다. labelMap으로 바꾼 라벨마다 기존 문장 뒤에 training.rows의 순서대로 붙였고, 기존에 없던 other는 payment 다음 맨 뒤 키로 새로 만들었습니다. 둘째, 관계 분류기의 특징 선택입니다. A와 R은 지금 특징을, B2R은 B2 특징을 씁니다. B2 특징은 커밋 9d621d8의 featurizeRelation(관계 분류기에만 씀)과 같고 장소 구를 찾는 규칙만 다릅니다. 장소 구는 ‘에서’·‘에서는’·‘에서도’가 붙은 어절, 또는 공간 명사(앞 뒤 옆 근처 안 밖 주변 위 아래 밑 건너편 맞은편 입구 출입구 앞쪽 뒤쪽 옆쪽 구석 한쪽 사이 가운데 뒤편 근방)에 ‘에’가 붙은 어절과, 그 앞으로 이어진 조사 없는 어절들입니다. 앞으로 묶기는 조사가 붙은 어절, 동사꼴(vocabulary.ts의 isVerbalWord), 사전의 관계·역할 명사(lexicon.ts의 ROLE_NOUNS, 예: 엄마·친구·팀장·거래처)와 호칭(HONORIFICS, 예: 씨·님·과장)에서 멈춥니다. 장소 구 안 어절의 업무 개념은 c:work와 그 묶음 특징(C:occupation)으로 세지 않고 cP:work(값 1) 하나로 바꿉니다. 세 판 모두 0b8a5f2 뒤의 사전으로 학습했습니다. 이 스크립트로 문장을 더하지 않고 지금 특징으로 학습하면(A) 지금 모델 파일 여섯 개와 바이트까지 같고, R과 B2R도 relation.json과 metrics.json 말고는 지금 모델 파일과 같습니다."
  },
  "ruleCheck": {
   "R": {
