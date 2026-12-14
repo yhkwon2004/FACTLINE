@@ -263,7 +263,8 @@ export function relationLabel(relation: {
   const object = before[before.length - 1] ?? "";
   // Only a plain object: not the person acted on, and not the amount, which cards show separately.
   const noun = object.slice(0, -1);
-  const taken = [relation.actor, relation.target].some((name) => name && noun.includes(name));
+  // A one-letter name (제, 내, A) is the object only when it is the whole word: 제품을 is not 제.
+  const taken = [relation.actor, relation.target].some((name) => name && (name.length > 1 ? noun.includes(name) : noun === name));
   // A one-syllable object is usually a pronoun (저를, 그를); keep it only when it is a known thing (돈을).
   const plain = /^[가-힣]{2,}[을를]$/.test(object) || (/^[가-힣][을를]$/.test(object) && isKnownNoun(noun));
   if (!plain || taken || (relation.amount && relation.amount.replace(/\s/g, "").endsWith(noun)))

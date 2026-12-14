@@ -140,17 +140,19 @@ describe("participants", () => {
     assert.deepEqual(names("그 사람이 사진을 올렸어요."), ["그 사람/subject*"]);
   });
   it("does not mistake everyday nouns for people", () => {
-    for (const text of ["문제가 생겼어요.", "날씨가 좋았다.", "연락이 없습니다.", "결과를 기다렸다.", "기분이 나아졌다.", "수정이 필요합니다."])
+    for (const text of ["문제가 생겼어요.", "날씨가 좋았다.", "연락이 없습니다.", "결과를 기다렸다.", "기분이 나아졌다.", "수정이 필요합니다.", "정강이를 걷어찼어요."])
       assert.deepEqual(names(text), [], text);
     assert.equal(looksLikeName("사원"), false);
     assert.equal(looksLikeName("이서연"), true);
   });
-  it("reads names with 씨 or 님 written apart", () => {
+  it("reads names with 씨, 님, 군 or 양 written apart", () => {
     assert.deepEqual(names("김민수 씨가 이하은 씨한테 돈을 보냈다."), ["김민수/subject", "이하은/dative"]);
     assert.deepEqual(names("민수 님이 김지은 씨를 불렀다."), ["민수/subject", "김지은/object"]);
     assert.deepEqual(names("김 씨가 A 씨에게 전화했다."), ["김 씨/subject*", "A 씨/dative*"]);
-    // Seeds and amounts: 씨 and 양 after an ordinary word.
-    for (const text of ["국화 씨를 심었어요.", "수박 씨를 뱉었어요.", "소금 양을 줄였어요."]) assert.deepEqual(names(text), [], text);
+    assert.deepEqual(names("이서준 군이 박하은 양을 불렀다."), ["이서준/subject", "박하은/object"]);
+    // Seeds and amounts: 씨 and 양 after an ordinary word, or after 제 (my seeds).
+    for (const text of ["국화 씨를 심었어요.", "수박 씨를 뱉었어요.", "소금 양을 줄였어요.", "강수 양이 많았어요.", "제 씨를 심었어요."])
+      assert.deepEqual(names(text), [], text);
     // The honorific is masked with the name, so the classifiers see the same sentence.
     assert.deepEqual(featurize("회사 주차장에서 김민수 씨가 저를 밀쳤어요."), featurize("회사 주차장에서 김민수가 저를 밀쳤어요."));
   });
@@ -170,6 +172,9 @@ describe("participants", () => {
     assert.deepEqual(names("억지로 밥값을 내게 했어요."), []);
     assert.deepEqual(names("회사 내 직원이 저를 때렸어요."), ["직원/subject*", "저/object*"]);
     assert.deepEqual(names("옆 반의 박하율이 저를 밀쳤어요."), ["박하율/subject", "저/object*"]);
+    // A child called by name after 우리 is still a person; a shin is not.
+    assert.deepEqual(names("김민수가 우리 하율이를 때렸어요."), ["김민수/subject", "하율/object"]);
+    assert.deepEqual(names("김민수가 제 정강이를 걷어찼어요."), ["김민수/subject"]);
   });
   it("accepts names the user confirmed", () => {
     const context = { knownNames: new Set(["꽃님"]) };
@@ -241,6 +246,11 @@ describe("analysis", () => {
     assert.deepEqual(targets("김민수가 제 가방을 던졌어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 저의 가방을 던졌어요."), [["김민수", "저", true]]);
     assert.deepEqual(targets("김민수가 제 차를 부숴 버리겠다고 했어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 차를 부숴 주겠다고 했어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 정강이를 걷어찼어요."), [["김민수", "제", true]]);
+    // Money given back reaches its owner, and the owner nearest the act wins (김도현 only spoke).
+    assert.deepEqual(targets("김민수가 제 돈을 돌려줬어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 김도현의 말을 듣고 제 가방을 던졌어요."), [["김민수", "제", true]]);
   });
   it("takes the owner named with 의 as the target", () => {
     assert.deepEqual(targets("교실에서 이서준이 김도현의 안경을 바닥에 던졌어요."), [["이서준", "김도현", true]]);
@@ -253,10 +263,12 @@ describe("analysis", () => {
     // A participant in the dative or object still wins, and a genitive on the subject stays there.
     assert.deepEqual(targets("김민수가 저한테 제 휴대폰을 던졌어요."), [["김민수", "저", true]]);
     assert.deepEqual(targets("김민수의 동생이 저를 때렸어요."), [["김민수의 동생", "저", true]]);
-    // Not the other party: one's own things, a destination, a hedge, a third person's bag, "within", an ordinal.
+    // Not the other party: one's own things, a destination, a hedge, a third person's bag, "within", an
+    // ordinal, money sent on to someone else, an organisation, and 제 inside a quote (김민수's own).
     for (const text of [
       "제가 제 차를 팔았어요.", "김민수가 제 계좌로 돈을 보냈어요.", "제 생각에 김민수가 돈을 가져간 것 같아요.",
       "김민수가 제 친구 가방을 던졌어요.", "김민수가 회사 내 괴롭힘을 신고했어요.", "김민수가 제 3자에게 돈을 넘겼어요.",
+      "김민수가 박지훈의 계좌로 제 돈을 보냈어요.", "김민수가 회사의 돈을 빼돌렸어요.", "김민수가 \"제 차를 빼 주세요\"라고 했어요.",
     ])
       assert.deepEqual(targets(text).map((r) => r[1]), [null], text);
   });

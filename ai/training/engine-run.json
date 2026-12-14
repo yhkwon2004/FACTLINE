@@ -429,7 +429,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 5.46
+      "seconds": 5.55
     },
     {
       "name": "relation",
@@ -761,7 +761,7 @@
         "grouping": "one phrasing with all its variants",
         "accuracy": 0.9161,
         "deviation": 0.0853,
-        "loss": 0.2148,
+        "loss": 0.2147,
         "tried": [
           {
             "epochs": 30,
@@ -770,7 +770,7 @@
             "augment": false,
             "accuracy": 0.9161,
             "deviation": 0.0853,
-            "loss": 0.2148
+            "loss": 0.2147
           },
           {
             "epochs": 60,
@@ -779,7 +779,7 @@
             "augment": false,
             "accuracy": 0.9134,
             "deviation": 0.0876,
-            "loss": 0.212
+            "loss": 0.2111
           },
           {
             "epochs": 30,
@@ -788,7 +788,7 @@
             "augment": false,
             "accuracy": 0.9123,
             "deviation": 0.0871,
-            "loss": 0.2301
+            "loss": 0.2308
           },
           {
             "epochs": 60,
@@ -806,7 +806,7 @@
             "augment": false,
             "accuracy": 0.909,
             "deviation": 0.0891,
-            "loss": 0.2699
+            "loss": 0.2691
           },
           {
             "epochs": 60,
@@ -815,7 +815,7 @@
             "augment": false,
             "accuracy": 0.909,
             "deviation": 0.0891,
-            "loss": 0.2715
+            "loss": 0.2713
           },
           {
             "epochs": 30,
@@ -824,7 +824,7 @@
             "augment": true,
             "accuracy": 0.913,
             "deviation": 0.084,
-            "loss": 0.2055
+            "loss": 0.2056
           },
           {
             "epochs": 60,
@@ -833,7 +833,7 @@
             "augment": true,
             "accuracy": 0.913,
             "deviation": 0.084,
-            "loss": 0.212
+            "loss": 0.2121
           },
           {
             "epochs": 30,
@@ -842,7 +842,7 @@
             "augment": true,
             "accuracy": 0.91,
             "deviation": 0.0858,
-            "loss": 0.2195
+            "loss": 0.2193
           },
           {
             "epochs": 60,
@@ -858,8 +858,8 @@
             "learningRate": 0.5,
             "l2": 0.001,
             "augment": true,
-            "accuracy": 0.9072,
-            "deviation": 0.0847,
+            "accuracy": 0.9058,
+            "deviation": 0.0874,
             "loss": 0.2361
           },
           {
@@ -867,21 +867,21 @@
             "learningRate": 0.5,
             "l2": 0.001,
             "augment": true,
-            "accuracy": 0.905,
-            "deviation": 0.087,
-            "loss": 0.2332
+            "accuracy": 0.9062,
+            "deviation": 0.0875,
+            "loss": 0.2331
           }
         ]
       },
       "calibration": {
         "temperature": 0.794,
         "errorBefore": 0.0532,
-        "errorAfter": 0.0527,
+        "errorAfter": 0.0526,
         "measuredOn": "out-of-fold predictions"
       },
-      "activeFeatures": 3287,
-      "bytes": 48435,
-      "sha256": "454d97c2bee8e4b51bb84b32b28772c19c4123f7fb378b2c34f09b6b1922a57e",
+      "activeFeatures": 3289,
+      "bytes": 48467,
+      "sha256": "a7b07632e3d191b3990b439c40d94467d7d60877767c72d2b4b7a4da8e6c25af",
       "optimizer": {
         "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
         "epochs": 30,
@@ -894,7 +894,7 @@
       "loss": [
         {
           "epoch": 1,
-          "loss": 0.19594,
+          "loss": 0.19596,
           "trainAccuracy": 0.9426
         },
         {
@@ -913,7 +913,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 10.5
+      "seconds": 10.23
     },
     {
       "name": "intent",
@@ -1154,7 +1154,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 0.86
+      "seconds": 0.91
     },
     {
       "name": "reply",
@@ -1510,7 +1510,7 @@
           "trainAccuracy": 0.9898
         }
       ],
-      "seconds": 1.23,
+      "seconds": 1.88,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",

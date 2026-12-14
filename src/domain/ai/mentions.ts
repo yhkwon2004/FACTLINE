@@ -49,10 +49,10 @@ const OWNER_WORDS = new Set(["제", "내", "저희", "우리"]);
 /** Nouns after which 내 means "within" (기간 내, 건물 내), besides organisations (회사 내). */
 const WITHIN = /(?:기간|시간|범위|건물|단지|구역|시설|부서|조직|업계|가정|집단|그룹|학급|단체|직장|공간|현장)$/;
 /**
- * Honorifics that may stand apart from a name: "김민수 씨가", "민수 님이". 군·양 are left
- * out because apart they are more often other words (소금 양, 국군).
+ * Honorifics that may stand apart from a name: "김민수 씨가", "민수 님이", "이서준 군이",
+ * "박하은 양을". Before 군 and 양 the word must be a name (소금 양 is an amount).
  */
-const SEPARATE_HONORIFIC = new Set(["씨", "님"]);
+const SEPARATE_HONORIFIC = new Set(["씨", "님", "군", "양"]);
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; titled?: boolean };
 
@@ -108,11 +108,13 @@ export function isPersonWord(word: string, context: MentionContext = {}) {
 
 /**
  * The name before an honorific written apart: "김민수 씨" → 김민수. A surname or a
- * letter alone ("김 씨", "A 씨", "남궁 씨") is a label and keeps the honorific. Two-syllable
- * words need to be listed names, since 국화 씨 or 장미 씨 are seeds.
+ * letter alone before 씨 ("김 씨", "A 씨", "남궁 씨") is a label and keeps the honorific,
+ * unless it is also a pronoun: "제 씨를" is my seeds. Two-syllable words need to be
+ * listed names, since 국화 씨 or 장미 씨 are seeds.
  */
 function nameBeforeHonorific(word: string, title: string, context: MentionContext): Found | null {
-  if (title === "씨" && (/^[A-Z]$/.test(word) || (word.length === 1 && SURNAMES.has(word)) || /^[가-힣]{1,2}모$/.test(word)))
+  const surname = word.length === 1 && SURNAMES.has(word) && !PRONOUNS.has(word);
+  if (title === "씨" && (/^[A-Z]$/.test(word) || surname || /^[가-힣]{1,2}모$/.test(word)))
     return { surface: "", kind: "person", ambiguous: true };
   if (title === "씨" && COMPOUND_SURNAMES.has(word) && !GIVEN_NAMES.has(word)) return { surface: "", kind: "person", ambiguous: true };
   if (isStrongName(word, context) || (word.length >= 3 && looksLikeName(word))) return { surface: word, kind: "person", ambiguous: false };
@@ -142,8 +144,9 @@ function classify(stem: string, context: MentionContext): Found | null {
     return { surface: stem, kind: "organization", ambiguous: GENERIC_ORGANIZATION.test(stem) };
 
   if (isHangul(stem)) {
-    // 서연이가, 지훈이는: the linking 이 after a closed given name.
-    if (stem.length === 3 && stem.endsWith("이")) {
+    // 서연이가, 지훈이는: the linking 이 after a closed given name, unless the word itself
+    // ends in 이 (정강이를 is a shin, not 정강).
+    if (stem.length === 3 && stem.endsWith("이") && !isCommonWord(stem)) {
       const base = stem.slice(0, 2);
       if (context.knownNames?.has(base)) return { surface: base, kind: "person", ambiguous: false };
       if (hasFinal(base) && (GIVEN_NAMES.has(base) || (Array.from(base).every((c) => NAME_SYLLABLES.has(c)) && !isCommonWord(base))))

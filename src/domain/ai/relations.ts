@@ -72,37 +72,88 @@ function pick(mentions: Mention[], ...roles: Mention["role"][]) {
   return undefined;
 }
 
+/** Is `at` inside a direct quote, where 제 and 내 are the quoted speaker's? */
+function quoted(sentence: string, at: number) {
+  let double = false;
+  let single = false;
+  let paired = 0;
+  for (let i = 0; i < at; i++) {
+    const c = sentence[i];
+    if (c === '"') double = !double;
+    else if (c === "'") single = !single;
+    else if ("“‘「『".includes(c)) paired++;
+    else if ("”’」』".includes(c) && paired > 0) paired--;
+  }
+  return double || single || paired > 0;
+}
+
+/**
+ * Sending or handing over: the thing went from its owner to someone else (제 돈을 보냈어요),
+ * but not 넘겨받다 or 송금받다, where it came from the owner.
+ */
+const SENT = /^(?:보내|보냈|보낸|보낼|송금|이체|입금|부치|부쳤|부친|건네|건넸|건넨|넘기|넘겼|넘긴|넘겨|빌려주|빌려줬|빌려준|빌려줄)(?!받)/;
+const GIVE = /^(?:줬|주었|주겠|주려|주고|주면|준다|준대|줄게|줄래|줘)/;
+
+/**
+ * Was what someone owns (the word before `from`) sent or given away? 주다 counts only as a
+ * verb of its own or in 빌려 주다: after another verb it is an auxiliary ("부숴 주겠다",
+ * "돌려 줬다"), and the first other verb ends the search ("던지고 문자를 보냈다").
+ */
+function handedOver(tokens: Eojeol[], from: number) {
+  for (let i = from; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (SENT.test(token.text)) return true;
+    if (GIVE.test(token.text)) {
+      const before = tokens[i - 1];
+      return !!before.josa || SKIP_BEFORE_VERB.test(before.text) || before.text === "빌려";
+    }
+    if (token.text !== "빌려" && isVerbalWord(token.text)) return false;
+  }
+  return false;
+}
+
 /**
  * The owner of what the act was done to: 제 in "제 팔을 잡았어요", 박지훈 in "박지훈의 새
- * 휴대폰을 던졌어요". Only an object or a dative counts (제 통장으로, 제 생각에 do not), and
- * the owned noun is not itself a participant ("제 동생을" is the target as it stands).
+ * 휴대폰을 던졌어요". Only a person counts, and only through an object or a dative (제
+ * 통장으로, 제 생각에, 회사의 돈을 do not). The owned noun is not itself a participant ("제
+ * 동생을" is the target as it stands).
  */
-function owner(tokens: Eojeol[], names: Mention[], actor: Mention | undefined, context: MentionContext): Mention | undefined {
-  // The noun a possessor at `at` modifies, over at most two bare words (제 왼쪽 팔을). A
-  // person in between owns it instead ("제 친구 가방을").
+function owner(
+  sentence: string, tokens: Eojeol[], names: Mention[], actor: Mention | undefined, context: MentionContext,
+): Mention | undefined {
+  // The index of the noun a possessor at `at` modifies, over at most two bare words (제
+  // 왼쪽 팔을), or -1. A person in between owns it instead ("제 친구 가방을").
   const owned = (at: number) => {
     for (let i = at + 1; i < tokens.length && i <= at + 3; i++) {
       const token = tokens[i];
-      if (names.some((m) => m.end > token.start && m.start < token.end)) return false;
-      if (token.josa) return token.role === "object" || token.role === "dative";
-      if (isVerbalWord(token.text) || isPersonWord(token.text, context)) return false;
+      if (names.some((m) => m.end > token.start && m.start < token.end)) return -1;
+      if (token.josa) return token.role === "object" || token.role === "dative" ? i : -1;
+      if (isVerbalWord(token.text) || isPersonWord(token.text, context)) return -1;
     }
-    return false;
+    return -1;
   };
+  // The owner nearest the predicate wins: "김도현의 말을 듣고 제 가방을 던졌어요" → 제.
+  let nearest: Mention | undefined;
   for (let at = 0; at < tokens.length; at++) {
     const token = tokens[at];
     let found: Mention | undefined;
     if (token.role === "genitive") {
       // The mention may begin a word earlier: "이하은 씨의", "저희 아이의".
-      found = names.find((m) => m.role === "genitive" && m.start >= (tokens[at - 1]?.start ?? token.start) && m.start < token.end);
+      found = names.find(
+        (m) => m.role === "genitive" && m.kind === "person" && m.start >= (tokens[at - 1]?.start ?? token.start) && m.start < token.end,
+      );
     } else if (isOwnerWord(tokens, at)) {
       found = { text: token.text, start: token.start, end: token.end, particle: "", role: "genitive", kind: "person", ambiguous: true, firstPerson: true };
     }
-    if (!found || !owned(at)) continue;
+    if (!found || quoted(sentence, found.start)) continue;
+    const thing = owned(at);
+    if (thing < 0) continue;
+    // What was sent or handed over reached someone else; its owner is not who received it.
+    if (handedOver(tokens, thing + 1)) continue;
     if (actor && (found.text === actor.text || (found.firstPerson && actor.firstPerson))) continue;
-    return found;
+    nearest = found;
   }
-  return undefined;
+  return nearest;
 }
 
 export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}): SourceRelation[] {
@@ -118,7 +169,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     let actor: Mention | undefined = subjects[0];
     const others = names.filter((m) => m.role !== "subject" && (!actor || m.text !== actor.text));
     let target = pick(others, "dative", "source") ?? pick(others, "object", "comitative");
-    target ??= owner(tokens, names, actor, context);
+    target ??= owner(sentence, tokens, names, actor, context);
     if (kind === "family" || kind === "work") target ??= pick(others, "genitive", "locative");
     const unique = [...new Map(names.map((m) => [m.text, m])).values()];
     if (kind === "family" && !target && unique.length === 2) {
