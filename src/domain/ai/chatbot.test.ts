@@ -45,6 +45,9 @@ describe("action wording", () => {
     assert.equal(label("박지훈이 제 지갑을 가져갔어요."), "지갑 가져감");
     // A one-letter target (제) does not hide a word that starts with it.
     assert.equal(label("김민수가 제 제품을 망가뜨렸어요."), "제품 망가뜨림");
+    // A target of several words is not repeated as the thing acted on.
+    assert.equal(label("김민수가 우리 엄마를 밀쳤어요."), "밀침");
+    assert.equal(label("김민수가 저희 아이를 때렸어요."), "때림");
     assert.equal(label("이서연이 김민수에게 돈을 빌렸다."), "돈 빌림");
     // Not the person acted on, and not the amount: cards show those on their own.
     assert.equal(label("어제 김민수가 저를 때렸어요."), "때림");

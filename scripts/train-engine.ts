@@ -364,8 +364,12 @@ const replyDecision = {
   outOfFold: (({ said, precision, coverage, wrongAffirm }) => ({ said, precision: +precision.toFixed(4), coverage: +coverage.toFixed(4), wrongAffirm }))(sure(reply.outOfFold, reply.labels, threshold)),
   heldOut: { said: replyHeld.said, precision: +replyHeld.precision.toFixed(4), coverage: +replyHeld.coverage.toFixed(4), wrongAffirm: replyHeld.wrongAffirm },
 };
-writeFileSync(path.join(models, "reply.json"), JSON.stringify({ ...serialize(reply.model), threshold }));
-const runs = fitted.map(({ outOfFold: _o, model: _m, held: _h, ...run }) => (run.name === "reply" ? { ...run, decision: replyDecision } : run));
+const replyBody = JSON.stringify({ ...serialize(reply.model), threshold });
+writeFileSync(path.join(models, "reply.json"), replyBody);
+// The size and hash recorded for the reply model are those of the file as shipped, threshold included.
+const runs = fitted.map(({ outOfFold: _o, model: _m, held: _h, ...run }) =>
+  run.name === "reply" ? { ...run, bytes: Buffer.byteLength(replyBody), sha256: sha(replyBody), decision: replyDecision } : run,
+);
 
 const report = {
   engine: "eum-engine",
