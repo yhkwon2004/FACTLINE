@@ -15,7 +15,7 @@ import {
 import {
   AUXILIARY, FAMILY_GROUP, GROUP_AFTER_NAME, LIKE_IN_KIND, NAMED_ELDER, asBelonging, childsParent, PAIR_AFTER_NAME, POINTER, INNER_TRAIT, MEASURED_TRAIT, groupThenCopula, RANKS, actWrittenApart, belongingIs, calledNames, clauseAround, conjugatedWithNi, foreignLooking, givenNameAfterSurname, givenNameBefore, givenNameOwning, introducedGivenName,
   ANIMAL, TAUGHT, actNoun, conjugatesStem, decideGivenName, doneByPerson, doneWithSomeone, givenNameEvidence, householdOf, isAdverbName, isDeed, isAdverbWord, isBelonging, isDictionaryWord, isFullNameWord, isPredicateStem, isRelationWord, isVerbStem, linkedGivenName, NAME_THRESHOLDS, nameShape,
-  CARRYING, RAN_OFF, actsAsSubject, becameSo, clauseHeadName, nameLike, ongoingAt, onShift, readGivenName, speaksAfter, suffered, wordClass,
+  CARRYING, RAN_OFF, TREATED_AS, actsAsSubject, becameSo, clauseHeadName, nameLike, ongoingAt, onShift, readGivenName, speaksAfter, suffered, wordClass,
   type GivenName,
 } from "./names";
 import { looksVerbal, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
@@ -65,9 +65,10 @@ type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; first
 
 /**
  * Last syllables of words for places, papers, posts and kinds of people (경비실, 명세서, 부원장, 선임병, 고용주,
- * 피해자, 직원, 임대인). A given name that ends this way (은서, 현주, 영자, 지원, 다인) has to be a listed one.
+ * 피해자, 직원, 임대인), and the 다 that ends a verb (마신다는, 오신다는: 마시 + ㄴ다, not 마 + 신다). A given name that
+ * ends this way (은서, 현주, 영자, 지원, 다인) has to be a listed one.
  */
-const NOT_A_NAME_ENDING = new Set(Array.from("실소증표점청부과장료법죄병사생관서주자원인위전금"));
+const NOT_A_NAME_ENDING = new Set(Array.from("실소증표점청부과장료법죄병사생관서주자원인위전금다"));
 
 /** Bodies whose short name starts with a surname syllable and ends like a name: 국정원 is not 국 + 정원. */
 const INSTITUTION = new Set(
@@ -80,8 +81,8 @@ const PARTICLE_LIKE = new Set(Array.from("만도들임함됨뿐씩쯤째"));
 /** Endings that make a new noun of a noun: 민주화, 진정성, 예산안. */
 const DERIVING = new Set(Array.from("화성적상식형용별권률감력론급측층안원"));
 const isWord = (word: string) => isCommonWord(word) || isDictionaryWord(word);
-/** What ends a word made of a two-syllable word and one more: 연구진, 설명회, 조종실, 방청석, 관리비, 소득세, 반환일. */
-const COMPOUND_END = new Set(Array.from("진회실석비세제대국부위단팀장님들길기음직자서권법일"));
+/** What ends a word made of a two-syllable word and one more: 연구진, 설명회, 조종실, 방청석, 관리비, 소득세, 반환일, 최종본. */
+const COMPOUND_END = new Set(Array.from("진회실석비세제대국부위단팀장님들길기음직자서권법일본"));
 /** What follows the stem of a verb: 배우다(가), 지나기(가), 이기지(는). */
 const AFTER_STEM = new Set(Array.from("다지기게고자니며면서던든러려네냐죠"));
 
@@ -1149,9 +1150,11 @@ function nameAfterRole(next: Eojeol): boolean {
  * before what they did, as a line of a record names who did it. The post opens its line, or follows a heading set off by
  * a dash, a colon or a bracket. Not 차장 회의, 보고서 검토 or 팀장 오늘, 또 야근: a word of the dictionary, or when.
  */
+/** 담당, 작성자, 서기: who a line of minutes or a report puts down for a task (안건 2 - 담당 해솔, 견적 공유하기로 함). */
+const RECORD_POST = new Set("담당 담당자 책임 책임자 발표 발표자 작성 작성자 진행 진행자 사회 사회자 총무 서기 간사 회계 주무관 담당관".split(" "));
 function postNamed(tokens: Eojeol[], at: number, sentence: string): boolean {
   const token = tokens[at], post = tokens[at - 1];
-  if (!post || post.josa || token.josa || !bareRole(post.text) || isRelationWord(post.text)) return false;
+  if (!post || post.josa || token.josa || !(bareRole(post.text) || RECORD_POST.has(post.text)) || isRelationWord(post.text)) return false;
   if (!/^\s+$/.test(sentence.slice(post.end, token.start)) || !/^\s*,/.test(sentence.slice(token.end))) return false;
   if (!nameAfterRole(token) && !looksLikeName(token.text)) return false;
   if (at < 2) return true;
@@ -1675,7 +1678,9 @@ function pairOpens(tokens: Eojeol[], at: number, context: MentionContext): boole
   return standsApart(next) || actWrittenApart(tokens, after) || DONE_TO_SOMEONE.test(next.text) || TOGETHER.test(next.text) || /^사이(?:가|는|도|에)?$/.test(next.text) ||
     // 로하 해솔 사귄대: what two people do with each other, in a form the verb lists do not know (사귄대, 만난대).
     (!next.josa && doneWithSomeone(next.text)) ||
-    (next.text === "그" && /^(?:둘|셋|두|세)/.test(tokens[after + 1]?.text ?? ""));
+    (next.text === "그" && /^(?:둘|셋|두|세)/.test(tokens[after + 1]?.text ?? "")) ||
+    // 이현 은재 쌍둥이가, 로하 해솔 두 분이: the two gathered as a group.
+    gatheredAt(tokens, after) >= 0;
 }
 /** 동현이랑 유빈 또 붙었대: a bare word of two syllables right after a word with 랑, 하고 or 와, which opens its clause. */
 function joinedBare(tokens: Eojeol[], at: number, context: MentionContext): boolean {
@@ -1802,6 +1807,8 @@ function objectLeftBare(tokens: Eojeol[], at: number): boolean {
   const struck = !!tokens[at + 1] && !tokens[at + 1].josa && BLOWS.test(tokens[at + 1].text) && /^대(?:씩|나|를|만|도)?$/.test(tokens[at + 2]?.text ?? "") &&
     STRUCK.test(tokens[at + 3]?.text ?? "");
   const next = struck ? tokens[at + 3] : tokens[at + 1];
+  // 애들이 해솔 투명인간 취급해요, 다들 로하 죄인 취급함: the one treated as what only a person is, whoever does it.
+  if (isHangul(token.text) && token.text.length === 2 && !!next && !next.josa && TREATED_AS.has(next.text) && /^취급/.test(tokens[at + 2]?.text ?? "")) return true;
   if (!next || !isHangul(token.text) || token.text.length !== 2 || (!struck && !DONE_TO_SOMEONE.test(next.text))) return false;
   for (let index = at - 1; index >= 0; index--) {
     const before = tokens[index];
@@ -1870,9 +1877,16 @@ function meansSpan(tokens: Eojeol[], at: number): number {
   const word = tokens[at + lead];
   return word && /^(?:로|으로)$/.test(word.josa) && MEANS.has(word.stem) ? lead + 1 : 0;
 }
-/** 경민 업무 카톡, 로하 새벽 전화, 해솔 협박 문자: the kind of a message, bare between whose it is and the word for it. */
+/** 롤, 배그: a game, and the name someone plays it under. */
+const GAMES = new Set("게임 겜 폰겜 롤 배그 피파 오버워치 메이플 로블록스 마크 스팀".split(" "));
+const PLAYED_UNDER = new Set("아이디 아뒤 닉 닉네임 계정 부계 본계 부계정".split(" "));
+/**
+ * 경민 업무 카톡, 로하 새벽 전화, 해솔 협박 문자: the kind of a message, bare between whose it is and the word for it.
+ * 해솔 롤 아이디가, 로하 게임 계정으로: the game, bare before the name someone plays it under.
+ */
 const messageKindAt = (tokens: Eojeol[], at: number) =>
-  !!tokens[at] && !tokens[at].josa && MESSAGE_KIND.has(tokens[at].text) && !!tokens[at + 1] && MESSAGE_WORD.has(tokens[at + 1].stem);
+  !!tokens[at] && !tokens[at].josa && !!tokens[at + 1] &&
+  ((MESSAGE_KIND.has(tokens[at].text) && MESSAGE_WORD.has(tokens[at + 1].stem)) || (GAMES.has(tokens[at].text) && PLAYED_UNDER.has(tokens[at + 1].stem)));
 /** 똑같아요, 다 마찬가지, 둘 다 상관없어요: what says two are alike, or that it makes no odds which. */
 const ALIKE = /^(?:똑같|똑같|마찬가지|비슷|매한가지|도긴개긴|오십보백보|한통속|상관없|상관 없|관계없|거기서|그게|다를)/;
 function alikeAt(tokens: Eojeol[], at: number): boolean {
@@ -1893,6 +1907,13 @@ function likenedToSpeaker(tokens: Eojeol[], at: number, isPerson: (index: number
   for (let index = Math.max(0, at - 2); index < Math.min(tokens.length, measure + 3); index++)
     if (index !== at && FIRST_PERSON.has(tokens[index].stem) && /^(?:도|는|은|가|이|만)$/.test(tokens[index].josa)) return true;
   const next = tokens[measure + 1], previous = tokens[at - 1];
+  // 전 담임 로하처럼, 예전 팀장 해솔처럼, 친구 라온만큼: someone named after who they are, written bare right before.
+  // Not 엄마 아빠처럼: a word of the dictionary is who someone is, not their name.
+  if (
+    !apart && previous && !previous.josa && (isRelationWord(previous.text) || ROLE_NOUNS.has(previous.text) || bareRole(previous.text)) &&
+    !isDictionaryWord(tokens[at].stem) && !ROLE_NOUNS.has(tokens[at].stem) && !GENERIC_PERSON.has(tokens[at].stem) && isHangul(tokens[at].stem) && tokens[at].stem.length === 2
+  )
+    return true;
   // 해솔이 로하보다 더 나빠요: someone read as a person right before, measured against it. Not a word of the dictionary
   // (이준 씨는 성우만큼 연기를 잘해서), which is what that person is measured against.
   if (previous && isPerson(at - 1) && /^(?:이|가|은|는|도|만|께서)$/.test(previous.josa) && !isDictionaryWord(tokens[at].stem)) return true;
@@ -1909,8 +1930,21 @@ function likenedToSpeaker(tokens: Eojeol[], at: number, isPerson: (index: number
     ((isPerson(measure + 1) && /^(?:이|가|은|는|도|만|께서)$/.test(next.josa)) ||
       (/^(?:생긴|생겼|닮은|닮았|닮아)/.test(next.text) && !next.josa && !!tokens[measure + 2] && GENERIC_PERSON.has(tokens[measure + 2].stem)) ||
       // 로하처럼 착한 애가, 해솔만큼 못된 사람은: what a person is like, said of a person by the measure of the word.
-      (LIKE_IN_KIND.test(next.text) && !!tokens[measure + 2] && GENERIC_PERSON.has(tokens[measure + 2].stem.replace(/들$/, ""))))
+      (LIKE_IN_KIND.test(next.text) && !!tokens[measure + 2] && GENERIC_PERSON.has(tokens[measure + 2].stem.replace(/들$/, ""))) ||
+      // 해솔보다 말 험한 사람은 못 봤어, 로하보다 나를 힘들게 한 사람은 없었어: measured against a person a clause right
+      // after describes. Not 돈보다 중요한 사람: what is measured is a word of the dictionary.
+      (!apart && /^보다/.test(tokens[at].josa) && !isDictionaryWord(tokens[at].stem) && describedPersonAhead(tokens, at)))
   );
+}
+/** 말 험한 사람은, 나를 힘들게 한 사람이: a word for a person that a clause, a few words after `from`, describes. */
+function describedPersonAhead(tokens: Eojeol[], from: number): boolean {
+  for (let index = from + 2; index < Math.min(tokens.length, from + 6); index++) {
+    const token = tokens[index], before = tokens[index - 1];
+    if (!GENERIC_PERSON.has(token.stem.replace(/들$/, "")) || !/^(?:은|는|이|가|도|)$/.test(token.josa)) continue;
+    // 만든 사람: the tokenizer may cut 만든 as 만 + 든, and 갚은 as 갚 + 은.
+    return (!before.josa || (/^(?:은|는|든)$/.test(before.josa) && before.text.length <= 3)) && isHangul(before.text) && describing(before.text);
+  }
+  return false;
 }
 const DOING = /^(?:하(?!고|구)|해|했|할|함|한(?!테))/;
 /** Words that stand on their own after a name opening a message, rather than make one word with it. */
@@ -2091,7 +2125,34 @@ const LIST_GAP = /^\s*[,、]\s*$|^[·ㆍ・/&+]$/;
  * 민수, 지훈, 루아가 같이 왔어요: names listed with commas take what the last of them takes. The index of the word
  * that ends the list, or -1.
  */
+/** 쌍둥이가, 남매가, 셋이, 걔네가: a word that gathers the people named right before it as one group. */
+const GROUPED = /^(?:쌍둥이|남매|형제|자매|커플|부부|둘|셋|넷|다섯|걔네|얘네|쟤네|걔들|얘들|쟤들|이들|그들)$/;
+/** 두 분이, 걔네 셋이, 세 명이: how many of them there are, then the group. */
+const COUNTING = /^(?:두|세|네|다섯|걔네|얘네|쟤네)$/;
+const COUNTED = /^(?:분|명|사람|애|놈|녀석|둘|셋|넷|다섯|쌍둥이|남매|형제|자매)$/;
+/**
+ * The index of the word that gathers the names before `at` as a group and takes their case (쌍둥이가, 두 분이, 걔네
+ * 셋이), or of the group bare, ending the sentence or before what they did (걔네 셋, 걔네 둘 사귄대), or -1.
+ */
+function gatheredAt(tokens: Eojeol[], at: number): number {
+  const first = tokens[at], second = tokens[at + 1];
+  const cased = (token: Eojeol) => (!!token.role && token.role !== "genitive" && token.role !== "locative") || AUXILIARY.test(token.josa);
+  // 걔네 둘 사귄대, 둘 다 왔어, 쌍둥이 또 싸움: the group bare, then what they did, past a word for how often or all.
+  const verbal = (token: Eojeol | undefined) => !!token && (looksVerbal(token.text) || chatPredicate(token.text) || doneWithSomeone(token.text) || DONE_TO_SOMEONE.test(token.text));
+  const ends = (index: number) =>
+    index === tokens.length - 1 || verbal(tokens[index + 1]) ||
+    (!!tokens[index + 1] && /^(?:다|또|맨날|매일|진짜|자꾸|계속|같이|요즘|이제|완전)$/.test(tokens[index + 1].text) && verbal(tokens[index + 2]));
+  if (!first) return -1;
+  // 쌍둥이 bare is cut as 쌍둥 + 이, as if 이 were its particle.
+  if (first.josa && !GROUPED.test(first.text) && GROUPED.test(first.stem)) return cased(first) ? at : -1;
+  if (first.josa || !COUNTING.test(first.text) || !second || !COUNTED.test(second.stem)) return GROUPED.test(first.text) && ends(at) ? at : -1;
+  return cased(second) || (!second.josa && ends(at + 1)) ? at + 1 : -1;
+}
+/** 쿵쿵, 쾅쾅, 쿵쾅쿵쾅: a sound written by saying it again. */
+const REPEATED_SOUND = /^(?:([가-힣])\1+|([가-힣]{2})\2+)$/;
 function listEnd(sentence: string, tokens: Eojeol[], at: number): number {
+  // 쿵쿵 소리, 윗집 진우에게: after a sound written twice, what it is the sound of, not the first of a list of people.
+  if (at > 0 && !tokens[at - 1].josa && REPEATED_SOUND.test(tokens[at - 1].text) && /^\s+$/.test(sentence.slice(tokens[at - 1].end, tokens[at].start))) return -1;
   // 셋째, 정부는 …, 둘째로, …: opening the sentence, the count of the points of what is said, not a list of people.
   if (at === 0 && ORDINAL.test(tokens[0].text) && !tokens[0].josa && !!tokens[1] && /^\s*[,、]/.test(sentence.slice(tokens[0].end, tokens[1].start))) return -1;
   let parted = false;
@@ -2124,7 +2185,9 @@ function listEnd(sentence: string, tokens: Eojeol[], at: number): number {
       index++;
     } else if (!LIST_GAP.test(gap)) {
       // 현서, 소망, 건우 등이: 등 after the last of a list takes the case of all of them.
-      return /^\s+$/.test(gap) && LIST_CLOSE.test(tokens[index + 1].text) ? index + 1 : -1;
+      if (/^\s+$/.test(gap) && LIST_CLOSE.test(tokens[index + 1].text)) return index + 1;
+      // 채율, 로하, 해솔 걔네 셋이, 로하, 해솔 두 분이: the list gathered as a group, which takes the case of all of them.
+      return parted && /^\s+$/.test(gap) ? gatheredAt(tokens, index + 1) : -1;
     }
     parted = true;
     const next = tokens[index + 1];
@@ -2184,6 +2247,19 @@ function listBehind(sentence: string, tokens: Eojeol[], last: number, isPerson: 
   return at === last ? 0 : count + (joinedBefore(sentence, tokens, at, isPerson) ? 1 : 0);
 }
 /** 로하와 해솔, 그리고 채율이가: after the word, a list of bare words with someone read as a person in it. */
+/**
+ * 해솔이 로하를 밀었어요, 태이는 라온한테 욕했어요: the one something is done to, where the subject of the clause is
+ * read only as a guess. Leaning on it, the word may be read as a guess too.
+ */
+function guessActsOn(tokens: Eojeol[], at: number, isGuess: (index: number) => boolean): boolean {
+  if (tokens[at].role !== "object" && tokens[at].role !== "dative") return false;
+  for (let index = at - 1; index >= Math.max(0, at - 4); index--) {
+    const before = tokens[index];
+    if (!before.josa && isVerbalWord(before.text)) return false;
+    if (before.role === "subject") return isGuess(index);
+  }
+  return false;
+}
 function listAhead(sentence: string, tokens: Eojeol[], at: number, isPerson: (index: number) => boolean): boolean {
   const next = tokens[at + 1];
   if (!next || !/^\s+$/.test(sentence.slice(tokens[at].end, next.start)) || (next.josa && next.josa !== "이")) return false;
@@ -2196,7 +2272,8 @@ const COUNTS: Record<string, number> = { 둘: 2, 셋: 3, 넷: 4, 다섯: 5, 여�
 const COUNTED_CASE = "(?:이|이서|이서는|이서도|이가|은|이는|이나|으로|이었|이에요|입니다|이다|이었다|이며|이고|만|도|뿐|뿐이었|뿐이에요)?";
 function peopleCounted(tokens: Eojeol[], at: number): { count: number; first: number } | null {
   const token = tokens[at], previous = tokens[at - 1], next = tokens[at + 1];
-  const bare = /^(둘|셋|넷|다섯|여섯)이(?:서)?(?:는|도|만)?$/.exec(token.text);
+  // 셋이요, 넷이에요, 둘이었어요: the count as the answer, with the copula.
+  const bare = /^(둘|셋|넷|다섯|여섯)(?:이(?:서)?(?:는|도|만|요)?|이에요|이었어요|이었어|이었음|이야|임)[.!?~]*$/.exec(token.text);
   if (bare) return { count: COUNTS[bare[1]], first: at };
   // 로하 채율 둘 다: both.
   if (/^(둘|셋|넷)$/.test(token.text) && next?.text === "다") return { count: COUNTS[token.text], first: at };
@@ -2497,6 +2574,7 @@ function readMentions(
     const auxiliary = !token.role && (AUXILIARY.test(token.josa) || either || likened || likenedToGuess || both);
     // 로하와 해솔, 그리고 채율이가: joined by 와 to a list of bare words that someone read as a person is in.
     const aheadOfList = token.role === "comitative" && /^(?:와|과|랑|이랑|하고)$/.test(token.josa) && listAhead(sentence, tokens, i, isPerson);
+    const doneByGuess = guessActsOn(tokens, i, isGuess);
     // 루아 때문에: a name with no particle before a noun that says whose it is. Only a name already known is read.
     // 하은 몰래, 예나 왈, 윤우 보고: whose back it is done behind, who speaks, who is told.
     const beside = !token.josa && isHangul(token.stem) ? besideRole(tokens[i + 1], tokens[i + 2]) : null;
@@ -2811,8 +2889,9 @@ function readMentions(
       )
         entity = { surface: name, kind: "person", ambiguous: false, tentative: kind !== "known" && kind !== "widely" };
     }
-    if (!entity && (aheadOfList || likenedToGuess)) {
-      // As if the word right after it, the first of the list or the one it is likened to, were read already: a guess.
+    if (!entity && (aheadOfList || likenedToGuess || doneByGuess)) {
+      // As if the word right after it, the first of the list, the one it is likened to or the one who does something to
+      // it, were read already: a guess.
       const leaning = (index: number) => isPerson(index) || (aheadOfList ? index === i + 1 : isGuess(index));
       const given = readGivenName(tokens, i, leaning, { ...context, sentence });
       if (given) entity = { surface: given.name, kind: "person", ambiguous: false, tentative: true };

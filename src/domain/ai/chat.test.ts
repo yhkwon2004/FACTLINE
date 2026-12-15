@@ -72,4 +72,13 @@ describe("lines of a saved conversation", () => {
     assert.deepEqual(people("나: 왜 그래?"), ["나/subject*"]);
     for (const text of ["참고: 이건 메모", "장소: 학교 운동장", "결론: 끝", "날짜: 12월 7일", "A: 질문입니다"]) assert.deepEqual(people(text), [], text);
   });
+  it("reads a line typed out by hand with the time in brackets after the name", () => {
+    assert.deepEqual(shown("해솔 (21:07): 왜 나 빼고 초대함?"), ["해솔", "21:07", "왜 나 빼고 초대함?", true]);
+    assert.deepEqual(shown("로하 [오후 9:07] : 그만해"), ["로하", "오후 9:07", "그만해", true]);
+    assert.deepEqual(shown("채율(오후 3:15): 돈 가져와"), ["채율", "오후 3:15", "돈 가져와", true]);
+    assert.deepEqual(people("해솔 (21:07): 왜 나 빼고 초대함?"), ["해솔/subject"]);
+    assert.deepEqual(people("엄마 (오전 8:02): 밥 먹어"), ["엄마/subject*"]);
+    // What a meeting or a note is about at that time, not who wrote it.
+    for (const text of ["회의 (14:00): 안건 정리", "참고 (10:30): 자료 첨부", "점심 (12:00): 김밥"]) assert.deepEqual(people(text), [], text);
+  });
 });
