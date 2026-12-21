@@ -214,6 +214,8 @@ const doingBeforeNoun = (word: string) => word.endsWith("하는") && word.length
 
 /** 먹, 놀, 보: verbs of one syllable people go on from with 다가 (먹다가, 보다가). */
 const ONE_SYLLABLE_VERBS = new Set(Array.from("하가오자먹놀보서울웃살타사주쓰읽듣찾걷뛰앉씻입벗열닫켜끄자졸쉬눕돕묻팔갚빌받치차밀잡들알모없나지쏘싸뺏때"));
+/** 보, 하, 가, 주: a syllable that is the stem of a verb by itself (보는, 하는, 가는 are the verb, not a word and its 는). */
+export const isOneSyllableVerb = (syllable: string) => ONE_SYLLABLE_VERBS.has(syllable);
 /**
  * 들어왔다가, 했다가, 가려다가, 공부하다가, 보다가: a verb that goes on to something else (다가), not a word and its 가.
  * Not 바다가 or 소다가: a word of the dictionary ending in 다 keeps its 가, unless a verb of one syllable comes before
@@ -228,8 +230,22 @@ function goesOnWithDaga(word: string): boolean {
   return !isOrdinaryWord(verb + "다") && /(?:리|우|오|나|가|르|니|키|이|히|기|주|시|지|치|끼|꾸|수|추|두|무|쿠|어)$/.test(verb);
 }
 
+/**
+ * 왔다는 얘기, 하겠다는 말, 온다는 소문, 싫어한다는 걸: a verb in the form that quotes it before a noun, not a word and its
+ * 는. After 았, 었 or 겠 no noun ends in 다, and none ends in 한다, 된다 or 는다; a verb of one syllable with ㄴ under it
+ * (온다, 간다, 본다) is read so too, but for 판다, which is the panda as well.
+ */
+function quotedBeforeNoun(word: string): boolean {
+  if (word.length < 3 || !word.endsWith("다는")) return false;
+  const before = word[word.length - 3];
+  if (hasTenseFinal(before)) return true;
+  if (word.length >= 4) return /[한된는]/.test(before);
+  const parts = decompose(before);
+  return !!parts && parts.final === "ㄴ" && ONE_SYLLABLE_VERBS.has(compose(parts.initial, parts.vowel)) && word !== "판다는";
+}
+
 function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
-  if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
+  if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word) || quotedBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;

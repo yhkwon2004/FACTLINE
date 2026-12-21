@@ -45,8 +45,8 @@
  },
  "words": {
   "total": 75338,
-  "ordinary": 29526,
-  "uncounted": 54171,
+  "ordinary": 29471,
+  "uncounted": 54226,
   "uncountedShapedLikeANameLeftOut": 710,
   "adverbs": 1174,
   "adverbNames": [
@@ -85,10 +85,10 @@
   "writtenInTweets": {
    "list": "freq/entity-freq.txt.gz (open-korean-text)",
    "confirmedAt": 0.1,
-   "confirmed": 1054,
+   "confirmed": 1057,
    "confirmedOfThreeSyllables": 980,
    "addedAt": 0.2,
-   "added": 1266
+   "added": 1269
   }
  },
  "features": 11387,
@@ -162,7 +162,7 @@
   "widelyBorneFrom": 20,
   "known": 8505,
   "widely": 427,
-  "shared": 6748,
+  "shared": 6751,
   "wordlike": 241,
   "heldOutAmongKnown": 23,
   "heldOutAmongWidely": 2,
@@ -176,10 +176,10 @@
    "weights": 10883
   },
   "words.json": {
-   "bytes": 306255,
-   "sha256": "9e9ba5c09439559e5aba123f2d00865eb35a86be7e9f7b2e01bfc1c0cf96755c",
-   "two": 29526,
-   "three": 19017,
+   "bytes": 306081,
+   "sha256": "d2cdd46486e7f18e69685844234d27227c4d1e49778251c6467697eb7bc5da32",
+   "two": 29471,
+   "three": 19016,
    "threeUncountedNouns": 12769,
    "four": 260,
    "stems": 2966,
@@ -187,8 +187,36 @@
    "longStems": 524
   },
   "given-names.json": {
-   "bytes": 55554,
-   "sha256": "cf5b0d44c1d76ec61d68168bcb366f0dd54a405528cc04a136cd93649adff5a3"
+   "bytes": 55563,
+   "sha256": "b7117f2819f688193a0dfc9d9e2e12946f742531ea222f415bbef1fe2ce6da78"
+  },
+  "spacing-words.json": {
+   "bytes": 156620,
+   "sha256": "0b80368a659902e2b8e393360941fb938386097dbee2854e3e33f8775c5ac3b9",
+   "nouns3": 4943,
+   "nouns4": 1975,
+   "long": 505,
+   "places": 423,
+   "stems3": 1307,
+   "stems4": 533,
+   "endings": 446,
+   "rareEndings": 673,
+   "often": 3136,
+   "others": 2002,
+   "notNouns": 4162
+  }
+ },
+ "trainingData": {
+  "ai/data/unlisted-words.json": {
+   "bytes": 38775,
+   "sha256": "fbe75511ea37e212de0c16be871e91d5bfb1ebdbed890e30247bfa24619fd5a9",
+   "words": 3114,
+   "keptOneIn": {
+    "3": 5,
+    "4": 4,
+    "5": 2,
+    "6": 2
+   }
   }
  }
 }

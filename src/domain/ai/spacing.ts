@@ -4,19 +4,26 @@
  * after the tokenizer looks for a name or a particle at the start and end of a word.
  *
  * A logistic model scores each place between two Hangul syllables from the characters around it, the ordinary words
- * of models/words.json that end, start or run across the place, and how the rest of the text is spaced: a run of
- * five syllables in a sentence spaced as people usually space is most often one word (학교에서는), while a sentence
- * with no space at all is many. It was trained by scripts/train-spacing.ts on correctly spaced text written for this
- * project and on the official statutes in ai/data, with some of the spaces taken out. It never changes the text: it
- * only says where a token starts, so every span stays a piece of what the person wrote.
+ * and verb stems of models/words.json and models/spacing-words.json that end, start or run across the place, what the
+ * word lattice of spacing-lattice.ts says of it (whether the cheapest reading of the run as dictionary words with
+ * their particles and endings starts a word there, and how much dearer a reading without one is), and how the rest
+ * of the text is spaced: a run of five syllables in a sentence spaced as people usually space is most often one word
+ * (학교에서는), while a sentence with no space at all is many. It was trained by scripts/train-spacing.ts on correctly
+ * spaced text written for this project and on the official statutes in ai/data, with some of the spaces taken out. It
+ * never changes the text: it only says where a token starts, so every span stays a piece of what the person wrote.
+ *
+ * The lattice is a feature, not the judge: it reads 꺼내가는걸 or a name no list has wrong often enough that the
+ * characters and the name shapes around a place must be able to outvote it, and they are weighed against it by the
+ * training text.
  */
+import { compose, decompose, stemSyllables } from "./hangul";
 import { COMPOUND_SURNAMES, SURNAMES } from "./lexicon";
-import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES } from "./name-lists";
 import { shapeFeatures } from "./name-shape";
-import givenNames from "./models/given-names.json";
+import { isForgotten, isGivenName, latticeOf, learnWords, titleAt } from "./spacing-lattice";
 import shapeModel from "./models/name-shape.json";
 import model from "./models/spacing.json";
 import words from "./models/words.json";
+import spacingWords from "./models/spacing-words.json";
 
 /**
  * `split`: the log-odds a place must reach to start a word in text spaced as people space, where most words are written
@@ -24,9 +31,12 @@ import words from "./models/words.json";
  * so few that words must have run together (five or more syllables a word, density 6 and 7): there every place is the
  * model's to decide.
  */
-type SpacingModel = { bias: number; split: number; glued?: number; weights: Record<string, number> };
+type SpacingModel = { bias: number; split: number; glued?: number; seen?: string; weights: Record<string, number> };
 
 const SPACING = model as SpacingModel;
+// The words the model met in its training text that no list has (알바, 캡처) are words of the lattice it was trained
+// with: it reads every run with them.
+learnWords((SPACING.seen ?? "").split(" ").filter(Boolean));
 const GLUED = new Set(["s", "6", "7"]);
 /** Which split holds for text spaced as `context` says; shared by training and the engine. */
 export const splitOf = (context: SpacingContext, splits: Pick<SpacingModel, "split" | "glued">) =>
@@ -65,11 +75,62 @@ const THREE = pieces(WORDS.three, 3), FOUR = pieces(WORDS.four, 4);
 function isWord(chars: readonly string[], from: number, to: number) {
   if (from < 0 || to > chars.length) return false;
   const size = to - from;
-  if (size === 2) return WORDS.two[chars[from]]?.includes(chars[from + 1]) ?? false;
-  if (size === 3) return THREE.has(chars[from] + chars[from + 1] + chars[from + 2]);
-  if (size === 4) return FOUR.has(chars.slice(from, to).join(""));
-  return false;
+  // A word the lattice was told to forget while the model is trained (spacing-lattice.ts forgetting) is no word here either.
+  if (size === 2) return (WORDS.two[chars[from]]?.includes(chars[from + 1]) ?? false) && !isForgotten(chars[from] + chars[from + 1], "noun");
+  if (size !== 3 && size !== 4) return false;
+  const word = chars.slice(from, to).join("");
+  return (size === 3 ? THREE : FOUR).has(word) && !isForgotten(word, "noun");
 }
+
+// ---- words and stems the model alone looks up --------------------------------------------------------------------
+type SpacingWords = { nouns3: string; nouns4: string; stems3: string; stems4: string };
+const MORE = spacingWords as SpacingWords;
+const NOUNS3 = pieces(MORE.nouns3, 3), NOUNS4 = pieces(MORE.nouns4, 4), STEMS3 = pieces(MORE.stems3, 3), STEMS4 = pieces(MORE.stems4, 4);
+const STEMS2 = (words as unknown as { stems: Record<string, string> }).stems;
+
+/** Is `chars[from..to)` a word the model knows: an ordinary word, or a noun of three or four syllables (놀이터, 아이디어)? */
+function isKnownWord(chars: readonly string[], from: number, to: number) {
+  if (isWord(chars, from, to)) return true;
+  if (from < 0 || to > chars.length) return false;
+  const size = to - from;
+  if (size !== 3 && size !== 4) return false;
+  const word = chars.slice(from, to).join("");
+  return (size === 3 ? NOUNS3 : NOUNS4).has(word) && !isForgotten(word, "noun");
+}
+
+const isStem = (stem: string) =>
+  (stem.length === 2 ? STEMS2[stem[0]]?.includes(stem[1]) ?? false : stem.length === 3 ? STEMS3.has(stem) : stem.length === 4 && STEMS4.has(stem)) && !isForgotten(stem, "stem");
+/** 워, 웠, 운, 울, 움, 우, 와, 왔: what the ㅂ of a stem turns into before a vowel (고맙 → 고마워, 돕 → 도와). */
+const AFTER_B = new Set(Array.from("워웠운울움우와왔"));
+/**
+ * The syllables of `chars` from `from` that a verb or adjective stem of `size` syllables is written in, or 0: the stem
+ * itself (기다리|고), with the vowel of the ending drawn in or its consonant under it (기다려, 기다렸, 기다린, 만든),
+ * one more when its ㅂ turned into 우 or 오 (고마워, 무서운), and 몰라, 불렀 for 모르, 부르.
+ */
+function stemSpan(chars: readonly string[], from: number, size: number): number {
+  if (from < 0 || from + size > chars.length) return 0;
+  let head = "";
+  for (let i = from; i < from + size - 1; i++) head += chars[i];
+  const last = chars[from + size - 1];
+  if (isStem(head + last)) return size;
+  const jamo = decompose(last);
+  if (!jamo) return 0;
+  for (const candidate of stemSyllables(last)) if (candidate !== last && isStem(head + candidate)) return size;
+  // 만든, 만드는, 만듭니다: the ㄹ of a stem dropped.
+  if ((jamo.final === "" || jamo.final === "ㄴ" || jamo.final === "ㅂ") && isStem(head + compose(jamo.initial, jamo.vowel, "ㄹ"))) return size;
+  // 몰라, 불렀어: 르 after a vowel turned into ㄹ + 라/러.
+  if (size >= 2 && jamo.initial === "ㄹ" && (jamo.vowel === "ㅏ" || jamo.vowel === "ㅓ") && (jamo.final === "" || jamo.final === "ㅆ")) {
+    const before = decompose(chars[from + size - 2]);
+    if (before?.final === "ㄹ" && isStem(head.slice(0, -1) + compose(before.initial, before.vowel) + "르")) return size;
+  }
+  // 고마워, 무서운: the ㅂ of a stem turned into 우 or 오, one syllable more.
+  if (jamo.final === "" && AFTER_B.has(chars[from + size] ?? "") && isStem(head + compose(jamo.initial, jamo.vowel, "ㅂ"))) return size + 1;
+  return 0;
+}
+/** 하, 했, 해 …: the syllables 하다, 되다, 당하다 and 시키다 start with after a noun (사과했어요, 걱정돼요, 무시당했어요). */
+const LIGHT_VERB = new Set(Array.from("하한할함합해했되된될됨돼됐당시"));
+/** 제, 내, 새, 한 …: words of one syllable that stand before a noun (제 의자, 새 방, 한 푼). */
+const BEFORE_NOUN = new Set(Array.from("제내네새한그이저두세첫옛온전각딴헌맨"));
 
 /** Is the word an ordinary word of two to four syllables (사랑, 친구랑 is not)? For the tokenizer. */
 export const isOrdinaryWord = (word: string) => isWord(Array.from(word), 0, word.length);
@@ -119,23 +180,46 @@ const lengthClass = (length: number) => (length <= 8 ? String(length) : length <
 
 /**
  * The features of the place before `chars[at]`: the characters to the left (a, b, c), to the right (d, e, f) and the
- * windows across the place (g … l); an ordinary word ending at the place (xL2–4), starting there (xR2–4) or running
- * across it (xI2–4, the longest); two syllables that look like a name starting (y), ending (z) or running across (w)
- * the place; the length of the run (m), how the text is spaced (n) and both (q); how far the place is from the start
- * (p) and the end (r) of the run. Shared by training and the engine.
+ * windows across the place (g … l); a word the lists have ending at the place (xL2–4), starting there (xR2–4) or
+ * running across it (xI2–4, the longest), one ending before 하다 or 되다 (xh) and one starting after 제, 새, 한 (xd); a
+ * verb or adjective stem in one of its written forms starting (vR), ending (vL) or running across (vI); two syllables
+ * that look like a name starting (y), ending (z) or running across (w) the place; how the cheapest reading of the
+ * lattice passes the place (P), how much it wants a word there (D), and where it starts one the kinds of the two
+ * words that meet (K) and how dear each is (R), all four once more for text spaced as people space (sP, sD, sK, sR);
+ * the length of the run (m), how the text is spaced (n) and both (q); how far the place is from the start (p) and
+ * the end (r) of the run. Shared by training and the engine.
  */
 export function boundaryFeatures(chars: readonly string[], at: number, context: SpacingContext): string[] {
   const l1 = seen(chars[at - 1]), l2 = seen(chars[at - 2]) + l1, l3 = seen(chars[at - 3]) + l2;
   const r1 = seen(chars[at]), r2 = r1 + seen(chars[at + 1]), r3 = r2 + seen(chars[at + 2]);
   const features = ["a" + l1, "b" + l2, "c" + l3, "d" + r1, "e" + r2, "f" + r3, "g" + l1 + r1, "h" + l2 + r1, "i" + l1 + r2, "j" + l2 + r2, "k" + l3 + r1, "l" + l1 + r3];
+  let ends = false, starts = false;
   for (let size = 2; size <= 4; size++) {
-    if (isWord(chars, at - size, at)) features.push("xL" + size);
-    if (isWord(chars, at, at + size)) features.push("xR" + size);
+    if (isKnownWord(chars, at - size, at)) { features.push("xL" + size); ends = true; }
+    if (isKnownWord(chars, at, at + size)) { features.push("xR" + size); starts = true; }
   }
   let across = 0;
   for (let from = Math.max(0, at - 3); from < at; from++)
-    for (let to = at + 1; to <= Math.min(chars.length, from + 4); to++) if (to - from > across && isWord(chars, from, to)) across = to - from;
+    for (let to = at + 1; to <= Math.min(chars.length, from + 4); to++) if (to - from > across && isKnownWord(chars, from, to)) across = to - from;
   if (across) features.push("xI" + across);
+  // 사과|했어요: a word ends here and 하다 or 되다 follows (xh); 제|의자를: a word starts here after 제, 새, 한 (xd).
+  if (ends && LIGHT_VERB.has(chars[at])) features.push("xh" + chars[at]);
+  if (starts && BEFORE_NOUN.has(chars[at - 1])) features.push("xd" + chars[at - 1] + (at === 1 ? "s" : ""));
+  // A verb or adjective stem starts here (vR), ends here before its ending (vL) or runs across the place (vI): 기|다리고,
+  // 만|들었어요, 고마|워요.
+  let stemStarts = 0, stemEnds = 0, stemAcross = 0;
+  for (let size = 4; size >= 2; size--) {
+    if (!stemStarts && stemSpan(chars, at, size)) stemStarts = size;
+    for (let from = at - size - 1; from < at; from++) {
+      const span = from >= 0 ? stemSpan(chars, from, size) : 0;
+      if (!span) continue;
+      if (from + span === at) stemEnds = Math.max(stemEnds, size);
+      else if (from + span > at && from < at) stemAcross = Math.max(stemAcross, size);
+    }
+  }
+  if (stemStarts) features.push("vR" + stemStarts);
+  if (stemEnds) features.push("vL" + stemEnds);
+  if (stemAcross) features.push("vI" + stemAcross);
   // 어제로하가: a word that looks like a name starts here, and a particle or the end comes after it (y); a name ends
   // here and a particle starts (z).
   const after = chars[at + 2];
@@ -148,6 +232,18 @@ export function boundaryFeatures(chars: readonly string[], at: number, context: 
   const inside = shapeClass(nameLike(chars, at - 1));
   const next = chars[at + 1];
   if (inside) features.push("w" + inside + (next === undefined ? "e" : PARTICLE_START.has(next) ? "p" : "o") + (syllable(chars[at - 2]) ? "" : "s"));
+  // What the word lattice says of the place: how its cheapest reading passes it (a word starts, a head ends, inside a
+  // head or a tail), the kinds of the two words where one starts, and how much dearer the best reading is without a
+  // word starting here than with one.
+  const lattice = latticeOf(chars);
+  const pass = lattice.pass[at];
+  const margin = lattice.margin[at], size = Math.abs(margin);
+  const said = ["P" + pass, "D" + (margin >= 0 ? "+" : "-") + (size < 0.25 ? "0" : size < 0.75 ? "h" : size < 1.5 ? "1" : size < 2.5 ? "2" : size < 4 ? "3" : "4")];
+  if (pass === "B") said.push("K" + lattice.kinds[at], "R" + lattice.dear[at]);
+  for (const feature of said) features.push(feature);
+  // In text spaced as people space a run is a word the person wrote, and the lattice is right about it less often than
+  // about text with no space: what it says is weighed again there (s).
+  if (!GLUED.has(context.density)) for (const feature of said) features.push("s" + feature);
   const length = lengthClass(chars.length);
   features.push("m" + length, "n" + context.density, "q" + context.density + length, "p" + Math.min(at, 5), "r" + Math.min(chars.length - at, 5));
   return features;
@@ -174,18 +270,6 @@ export function boundaryScore(
 }
 
 /**
- * Given names of two syllables that people bear: the hand lists and the names of models/given-names.json that are
- * nothing else or are borne widely (not the "shared" ones a few people bear, like 가이 in 제가이민수를).
- */
-const GIVEN = new Set([
-  ...GIVEN_NAMES,
-  ...WORD_LIKE_GIVEN_NAMES,
-  ...(["known", "widely", "wordlike"] as const).flatMap((kind) =>
-    Object.entries((givenNames as unknown as Record<string, Record<string, string>>)[kind]).flatMap(([first, seconds]) => Array.from(seconds, (second) => first + second)),
-  ),
-]);
-
-/**
  * Does a surname and a given name people bear run across the place before `chars[at]` (이|영애, 박은|선에, 남궁|민수가),
  * or a surname and 씨 (한|씨의)? Then it is one word, though 이, 한 and 박은 are words too. The surname must start a
  * word: in 사장님이지원을 the 이 after 님 is a particle, and 지원 a word of its own.
@@ -197,7 +281,7 @@ function nameAcross(chars: readonly string[], at: number, starts: (at: number) =
     const surname = COMPOUND_SURNAMES.has(chars.slice(first, first + 2).join("")) ? 2 : SURNAMES.has(chars[first]) ? 1 : 0;
     if (!surname) continue;
     const end = first + surname + 2;
-    if (end > at && GIVEN.has(chars.slice(first + surname, end).join(""))) return true;
+    if (end > at && isGivenName(chars.slice(first + surname, end).join(""))) return true;
   }
   return false;
 }
@@ -242,10 +326,6 @@ function particleOfWord(before: string, surname: string) {
   const closed = code >= 0 && code < 11172 && code % 28 !== 0;
   return surname === "도" || ((surname === "이" || surname === "은") && closed) || ((surname === "가" || surname === "는") && !closed);
 }
-/** 준기형, 수빈언니, 정우매니저님: a title or a word for family written on to a name. */
-const TITLE_AFTER = /^(?:형|쌤|선배|선생|언니|오빠|누나|매니저|팀장|차장|대리|주임|실장|점장|사장)님?/;
-/** The syllables of the title written on to a name at `at` (형 1, 선배님 3), or 0. */
-const titleAt = (chars: readonly string[], at: number) => TITLE_AFTER.exec(chars.slice(at, at + 4).join(""))?.[0].length ?? 0;
 /**
  * Two syllables a particle or the copula is written in, which a list of names may also have (에만, 이든): after a
  * word they are its particle (작년에만, 뭐든), not a name.
@@ -256,7 +336,7 @@ const PARTICLE_PAIRS = new Set(
 /** Does a given name people bear stand at `at`, with a particle, a title or the end of the run after it? */
 function givenNameAt(chars: readonly string[], at: number) {
   const name = chars.slice(at, at + 2).join("");
-  if (!GIVEN.has(name) || PARTICLE_PAIRS.has(name)) return false;
+  if (!isGivenName(name) || PARTICLE_PAIRS.has(name)) return false;
   const after = chars[at + 2];
   return after === undefined || PARTICLE_START.has(after) || titleAt(chars, at + 2) > 0;
 }
@@ -305,6 +385,18 @@ const afterNounOnly = (chars: readonly string[], at: number) =>
   at >= 2 && /[가-힣]/.test(chars[at - 1]) &&
   (/^(?:때문|덕분)$/.test(chars[at] + (chars[at + 1] ?? "")) || (at === chars.length - 2 && chars[at] === "땜" && chars[at + 1] === "에"));
 
+/**
+ * 민수말고, 그거말고는, 로하빼고: 말고 and 빼고, which leave out what stands before them, end what is written as words of
+ * their own, after a noun and after a verb alike (하지말고 is 하지 말고), so a word starts there however the text is spaced.
+ */
+const LEAVING_OUT = /^(?:말고|말구|말고는|말곤|말고도|빼고|빼고는|빼곤|빼고도)$/;
+const leavesOut = (chars: readonly string[], at: number) =>
+  at >= 1 && (chars[at] === "말" || chars[at] === "빼") && /[가-힣]/.test(chars[at - 1]) && chars.length - at <= 3 && LEAVING_OUT.test(chars.slice(at).join(""));
+
+/** 때|문에, 덕|분에: no word starts inside 때문 or 덕분 where its particle or the copula follows. */
+const insideNounOnly = (chars: readonly string[], at: number) =>
+  (chars[at - 1] === "때" && chars[at] === "문" && /[에이인입일임]/.test(chars[at + 1] ?? "")) || (chars[at - 1] === "덕" && chars[at] === "분" && /[에이인입일임으]/.test(chars[at + 1] ?? ""));
+
 /** The places of `chars` where a word starts, from the log-odds of each place; shared by training and the engine. */
 export function startsOf(chars: readonly string[], score: (at: number) => number, split: number): number[] {
   const starts: number[] = [];
@@ -313,8 +405,8 @@ export function startsOf(chars: readonly string[], score: (at: number) => number
   const reaches = (at: number) => scores[at] >= split;
   const inside = chars.length >= SHORTEST_LONG_WORD ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
-    if (inside.has(at) || insideLastOfTwo(chars, at)) continue;
-    if (afterNounOnly(chars, at)) {
+    if (inside.has(at) || insideLastOfTwo(chars, at) || insideNounOnly(chars, at)) continue;
+    if (afterNounOnly(chars, at) || leavesOut(chars, at)) {
       starts.push(at);
       continue;
     }

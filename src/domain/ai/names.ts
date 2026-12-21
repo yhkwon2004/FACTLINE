@@ -422,6 +422,24 @@ const AGE_SIDE = new Set("연하 연상 동갑 띠동갑 동년배".split(" "));
 const ROMANCE = "사귀 바람나 바람피우 바람피 썸타 연애하 데이트하 결혼하 이혼하 약혼하 재혼하 동거하".split(" ");
 /** 로하랑 도장 찍었어요: a seal put to what two sides agreed on, 찍다 after 도장. */
 const sealed = (tokens: Eojeol[], index: number) => /^찍(?:었|어|고|은|음|기로|자)/.test(tokens[index].text) && !!tokens[index - 1] && !tokens[index - 1].josa && tokens[index - 1].stem === "도장";
+/**
+ * 해솔이랑 바람 피웠대요, 로하랑 바람이 났어요, 로하랑 썸 타는 중: an affair or a fling written as two words, as often
+ * as one (바람피웠대요, 썸타는). The noun stands right before its verb, or with a denial or an adverb between (바람 안
+ * 피웠대요). Not 바람 불었어요, 바람 쐬러 or 자전거 타는: the wind and a ride are no one's doing with someone.
+ */
+const AFFAIR_APART: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/^바람$/, /^(?:피우|피워|피웠|피운|피울|피움|핀$|핀다|핀대|폈|펴[서요도]?$|났|난$|난다|난대|날$|남$|나[서고면요]?$|나는)/],
+  [/^썸$/, /^(?:타[고서요]?$|타는|타다|타던|탔|탐$|탄$|탄다|탄대|탈$)/],
+];
+function affairApart(tokens: Eojeol[], index: number): boolean {
+  for (let k = index - 1; k >= 0 && index - k <= 2; k--) {
+    const noun = tokens[k];
+    const word = /^(?:을|를|이|가|도|은|는|만)$/.test(noun.josa) ? noun.stem : noun.text;
+    if (AFFAIR_APART.some(([what, how]) => what.test(word) && how.test(tokens[index].text))) return true;
+    if (noun.josa || !/^(?:안|못|몰래|또|계속|자꾸|진짜|결국)$/.test(noun.text)) break;
+  }
+  return false;
+}
 /** 사귄대, 싸웠대, 헤어졌어: a word that tells what two people do with each other. */
 export const doneWithSomeone = (text: string) => WITH_SOMEONE.some((stem) => matchVerb(text, stem));
 /** 로하랑은 초등학교 때부터 친구예요, 채율이랑 사이가 안 좋아요: what two people are to each other, said of them both. */
@@ -1167,7 +1185,8 @@ function sentenceFacts(tokens: Eojeol[]): Facts {
   const first = tokens.map((token, index) => !quoted[index] && !!token.role && (FIRST_PERSON.has(token.stem) || FIRST_PERSON.has(token.text)));
   const nextTogether = new Int32Array(size + 1).fill(size);
   for (let index = size - 1; index >= 0; index--)
-    nextTogether[index] = WITH_SOMEONE.some((stem) => matchVerb(tokens[index].text, stem)) || FRIENDS_WITH.test(tokens[index].text) || sealed(tokens, index) ? index : nextTogether[index + 1];
+    nextTogether[index] =
+      WITH_SOMEONE.some((stem) => matchVerb(tokens[index].text, stem)) || FRIENDS_WITH.test(tokens[index].text) || sealed(tokens, index) || affairApart(tokens, index) ? index : nextTogether[index + 1];
   const facts = { acts, closes, when, target, first, nextTogether };
   FACTS.set(tokens, facts);
   return facts;
@@ -1667,7 +1686,8 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
   const meeting = facts.nextTogether[at + 1];
   // 라온들끼리: among themselves, a group of people as much as 랑 with them is.
   const together = (role === "comitative" && meeting < tokens.length && meeting <= at + REACH) || !!found.among;
-  const romance = role === "comitative" && meeting < tokens.length && meeting <= at + REACH && ROMANCE.some((stem) => matchVerb(tokens[meeting].text, stem));
+  const romance =
+    role === "comitative" && meeting < tokens.length && meeting <= at + REACH && (ROMANCE.some((stem) => matchVerb(tokens[meeting].text, stem)) || affairApart(tokens, meeting));
   // 해솔이랑 로하가 서로 미뤄요, 로하와 해솔이 맨날 서로 욕해요: each other, of the one 이/가 marks and the one with it.
   const eachOther = (from: number) => tokens.slice(from, from + 2).some((word) => /^서로(?:서로)?$/.test(word.text));
   const mutual =

@@ -18,7 +18,7 @@ import {
   CARRYING, RAN_OFF, TREATED_AS, actsAsSubject, becameSo, clauseHeadName, nameLike, ongoingAt, onShift, readGivenName, speaksAfter, suffered, wordClass,
   type GivenName,
 } from "./names";
-import { looksVerbal, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
+import { isOneSyllableVerb, looksVerbal, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { THINGS, countedSpan, idiomApart, idiomJoined } from "./things";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord, isVerbalWord } from "./vocabulary";
 
@@ -2720,8 +2720,17 @@ function readMentions(
     }
     // 고성방가 등: the word as written is a word of the lists, though the tokenizer cut it before a particle it ends like.
     const wordAsWritten = !!token.josa && token.stem.length >= 3 && isWord(token.text) && !isKnownName(token.stem, context);
+    // 임명동의 절차, 손해보는 사람: the word as written is two everyday words (임명 + 동의, 손해 + 보는), not a surname, a
+    // given name no list has and a particle. A given name of the lists stays a name: 이수민의 (이수 + 민의), 한지민의. With
+    // 는 the second word is a verb (보는, 하는), since a noun and its 는 is no word of its own: 이외수는 (이외 + 수는)
+    // stays a name, and so does a name before 를, which ends no word.
+    const twoWordsAsWritten =
+      token.josa.length === 1 && token.josa !== "를" && (token.josa !== "는" || isOneSyllableVerb(token.stem[2])) && token.stem.length === 3 &&
+      token.text === token.stem + token.josa && SURNAMES.has(token.stem[0]) &&
+      isCommonWord(token.stem.slice(0, 2)) && isCommonWord(token.stem[2] + token.josa) && !isKnownName(token.stem, context) &&
+      !/^(?:listed|known|widely|wordlike)$/.test(wordClass(token.stem.slice(1), context.unlistedNames));
     let entity =
-      wordAsWritten || ((belongsTo || deedOwner) && !listed && !bareRole(token.stem)) || ((opening || clauseOpening || pairFirst || pairSecond || relationBare || pointedBare) && !firmBare(token.stem, context, tokens[i + 1]) && !roleOpening && !rolePairFirst)
+      wordAsWritten || twoWordsAsWritten || ((belongsTo || deedOwner) && !listed && !bareRole(token.stem)) || ((opening || clauseOpening || pairFirst || pairSecond || relationBare || pointedBare) && !firmBare(token.stem, context, tokens[i + 1]) && !roleOpening && !rolePairFirst)
         ? null
         : classify(token.stem, context);
     // 내 story만, 피드에 post를, reels도: a word of English written small is a thing unless it takes a particle only a person

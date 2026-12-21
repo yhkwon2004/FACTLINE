@@ -46,6 +46,32 @@ describe("spacing", () => {
     assert.deepEqual(words("땜질을 했어요"), ["땜질을", "했어요"]);
   });
 
+  it("starts a word at 말고 and 빼고 written onto the word before", () => {
+    assert.deepEqual(words("민수말고 다른 사람은 없었어요"), ["민수", "말고", "다른", "사람은", "없었어요"]);
+    assert.deepEqual(words("신고말고 다른 방법은 없어요"), ["신고", "말고", "다른", "방법은", "없어요"]);
+    assert.deepEqual(words("그거말고는 없어요"), ["그거", "말고는", "없어요"]);
+    assert.deepEqual(words("저빼고 다 갔어요"), ["저", "빼고", "다", "갔어요"]);
+    assert.deepEqual(words("하지말고 가만히 있어"), ["하지", "말고", "가만히", "있어"]);
+    // 양말고리: the word goes on after 말고.
+    assert.deepEqual(words("양말고리가 떨어졌어요"), ["양말고리가", "떨어졌어요"]);
+  });
+
+  it("leaves a long word whole, a country, a shop or a loanword, in text with spaces and without", () => {
+    for (const text of [
+      "어제 인도네시아에서 온 친구를 만났어요.",
+      "주말에 아르바이트를 하다가 다쳤어요.",
+      "스크린샷을 찍어서 보냈어요.",
+      "카카오톡으로 연락이 왔어요.",
+      "베트남에서 돌아온 뒤로 연락이 없어요.",
+      "맥도날드에서 기다리라고 했어요.",
+    ])
+      assert.deepEqual(words(text), text.replace(/[.]/g, "").split(" "), text);
+    assert.deepEqual(words("인도네시아에서온친구를만났어요"), ["인도네시아에서", "온", "친구를", "만났어요"]);
+    assert.deepEqual(words("스크린샷을찍어서보냈어요"), ["스크린샷을", "찍어서", "보냈어요"]);
+    assert.deepEqual(words("아르바이트를하다가다쳤어요"), ["아르바이트를", "하다가", "다쳤어요"]);
+    assert.deepEqual(words("맥도날드에서기다렸어요"), ["맥도날드에서", "기다렸어요"]);
+  });
+
   it("keeps a full name and the 씨 after it in one word", () => {
     assert.deepEqual(words("이영애씨가저를불렀어요"), ["이영애씨가", "저를", "불렀어요"]);
     assert.deepEqual(words("어제김민수가저를밀쳤어요"), ["어제", "김민수가", "저를", "밀쳤어요"]);

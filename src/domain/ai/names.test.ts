@@ -2038,3 +2038,69 @@ describe("words that only end like a name, beside the names of the lists", () =>
     assert.deepEqual(people("태은 엄마가 학교에 왔어요"), ["태은 엄마/subject"]);
   });
 });
+
+
+describe("an idiom written apart, and a word that is two words as written", () => {
+  const given = (text: string) => findNames(text, tokenize(text), { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) }).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads who someone has an affair or a fling with when the idiom is written apart", () => {
+    for (const [text, names] of [
+      // 바람 피웠대요, 바람 난 걸, 썸 타는: the idiom with a space in it, a particle in it or a negation in it.
+      ["아내가 해솔이랑 바람 피웠대요.", ["해솔"]], ["남편이 로하랑 바람 난 걸 알게 됐어요.", ["로하"]], ["남편이 로하랑 썸 타는 중이에요.", ["로하"]],
+      ["남편이 해솔이랑 바람을 피웠어요.", ["해솔"]], ["아내가 해솔이랑 바람 안 피웠대요.", ["해솔"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+  });
+  it("keeps the reading a guess where the same words are no idiom", () => {
+    for (const [text, names] of [
+      // 바람 쐬러, 바람 부는 날, 자전거 타는: the wind and a ride, not an affair.
+      ["로하랑 바람 쐬러 나갔어요.", ["로하?"]], ["해솔이랑 바람 부는 날 걸었어요.", ["해솔?"]], ["해솔이랑 자전거 타는 중이에요.", ["해솔?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+  });
+  it("reads two everyday words written as one as the words, not as a surname, a given name and a particle", () => {
+    // 임명동의: 임명 and 동의, not 임명동 and 의. 손해보는, 이사오는: a noun and the verb written on to it. 주인공의, 이정도는: words of the lists.
+    for (const text of ["국회에서 임명동의 절차가 끝났어요.", "임명동의 안을 제출했어요.", "손해보는 사람은 저예요.", "옆집에 이사오는 사람이 있어요.", "주인공의 이름이에요.", "이정도는 괜찮아요."])
+      assert.deepEqual(named(text), [], text);
+  });
+  it("still reads a full name before a particle its last syllable makes a word with", () => {
+    // 이수민의 (이수 and 민의), 고민정의 (고민 and 정의): the given name is one the lists have.
+    assert.deepEqual(named("이수민의 휴대폰을 봤어요."), ["이수민"]);
+    assert.deepEqual(named("고민정의 말이 맞아요."), ["고민정"]);
+    assert.deepEqual(named("한지민의 차예요."), ["한지민"]);
+    // 임명동이, 임명동 씨가: a name where the particle makes no word with the last syllable, or a title follows.
+    assert.deepEqual(named("임명동이 왔어요."), ["임명동"]);
+    assert.deepEqual(named("임명동 씨가 왔어요."), ["임명동"]);
+    // 이외수는: 수는 is a noun and its 는, no word of its own, so 이외 and 수는 are not two words written as one.
+    assert.deepEqual(named("이외수는 어제 글을 올렸어요."), ["이외수"]);
+    assert.deepEqual(named("임명동를 만났어요."), ["임명동"]);
+  });
+});
+
+describe("a name before 말고 or 빼고 written on to it, and before a verb quoted in front of a noun", () => {
+  const given = (text: string) => findNames(text, tokenize(text), { unlistedNames: new Set(["채율", "로하", "태이", "해솔", "라온", "솔하", "이레"]) }).map((name) => `${name.text}${name.tentative ? "?" : ""}`);
+  it("reads the name 말고 or 빼고 leaves out, however the two are spaced", () => {
+    for (const [text, names] of [
+      ["민수말고 다른 사람은 없었어요.", ["민수"]], ["김민수말고 누가 또 있었어요?", ["김민수"]], ["민수빼고 다 왔어요.", ["민수"]],
+      ["민수 말고 다른 사람은 없었어요.", ["민수"]], ["로하말고 누구 있어요?", ["로하?"]], ["로하 말고 누구 있어요?", ["로하?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+  });
+  it("leaves a verb, a pronoun and a thing before 말고 or 빼고 what they are", () => {
+    // 하지말고 is 하지 말고, 살빼고 is 살 빼고, and 저말고, 그거말고 leave out no one with a name.
+    for (const text of ["하지말고 가만히 있어.", "울지말고 말해 봐요.", "저말고 다 갔어요.", "그거말고 다른 건 없어요.", "살빼고 싶어요.", "커피말고 물 주세요."]) assert.deepEqual(given(text), [], text);
+  });
+  it("reads a bare name before a verb that is quoted in front of a noun", () => {
+    for (const [text, names] of [
+      // 왔다는 얘기, 갔다는 소문, 나왔다는 걸, 온다는 얘기: the verb and its 는 are one word, so the name before them is bare.
+      ["민수 왔다는 얘기 들었어요.", ["민수"]], ["민수 갔다는 소문이 있어요.", ["민수"]], ["민수 이사 갔다는 얘기 들었어요.", ["민수"]],
+      ["민수 나왔다는 걸 이제 알았어요.", ["민수"]], ["민수 온다는 얘기 들었어요.", ["민수"]], ["채율 왔다는 얘기 들었어요.", ["채율?"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+  });
+  it("leaves a thing that came, and a word that ends in 다 with its 는, what they are", () => {
+    // 택배 왔다는 문자: what came is no one. 바다는, 판다는, 수다는: a noun and its 는. 린다는, 아만다는: names no list has.
+    for (const text of ["택배 왔다는 문자 받았어요.", "버스 온다는 알림이 떴어요.", "바다는 넓어요.", "판다는 귀여워요.", "수다는 그만 떨어요."]) assert.deepEqual(given(text), [], text);
+    assert.deepEqual(tokenize("판다는 귀여워요.").map((token) => token.stem + (token.josa ? "·" + token.josa : "")).slice(0, 1), ["판다·는"]);
+    assert.deepEqual(tokenize("민수가 왔다는 얘기").map((token) => token.stem + (token.josa ? "·" + token.josa : "")), ["민수·가", "왔다는", "얘기"]);
+  });
+});

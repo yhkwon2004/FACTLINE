@@ -18,7 +18,10 @@
  * The names of ai/data/name-eval.json (dev and test) are removed from everything the model learns from. They
  * stay in the list of known names when the dictionary has them; scripts/check-names.ts scores them as if no
  * list had them.
- * Outputs src/domain/ai/models/{words,given-names,name-shape}.json and ai/training/names-model.json.
+ * 4. The word lists of the spacing model's lattice (scripts/spacing-words.ts), from the same two dictionaries.
+ *
+ * Outputs src/domain/ai/models/{words,given-names,name-shape,spacing-words}.json, ai/training/names-model.json and, for
+ * the trainer of the spacing model, ai/data/unlisted-words.json (single words of the dictionary no list holds).
  * The run is deterministic: the same inputs give byte-identical files.
  */
 import { createHash } from "node:crypto";
@@ -30,6 +33,7 @@ import { decompose, hasFinal } from "../src/domain/ai/hangul";
 import { COMPOUND_SURNAMES, NAME_SYLLABLES, PRONOUNS, ROLE_NOUNS, SURNAMES } from "../src/domain/ai/lexicon";
 import { shapeFeatures } from "../src/domain/ai/name-shape";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord } from "../src/domain/ai/vocabulary";
+import { countedPlaces, spacingWords } from "./spacing-words";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const models = path.join(root, "src/domain/ai/models");
@@ -101,13 +105,15 @@ function untar(bytes: Buffer, member: string) {
   throw new Error(`${member} is not in the archive.`);
 }
 
-type Entry = { surface: string; tag: string; kind: string; cost: number };
+type Entry = { surface: string; tag: string; kind: string; cost: number; type: string };
 /**
- * The entries of a MeCab system dictionary whose surface is one to four Hangul syllables: the surface, its
- * part-of-speech tag, its semantic class (인명, 지명) and its word cost. The file is a header, a double-array
+ * The entries of a MeCab system dictionary whose surface is one to `syllables` Hangul syllables: the surface, its
+ * part-of-speech tag, its semantic class (인명, 지명), its word cost and how it is listed (Compound: made of other
+ * entries). The file is a header, a double-array
  * trie of the surfaces, a table of tokens and their feature strings; it is only read, never run.
  */
-function dictionaryEntries(dic: Buffer): Entry[] {
+function dictionaryEntries(dic: Buffer, syllables: number): Entry[] {
+  const deepest = 3 * syllables;
   if (((dic.readUInt32LE(0) ^ 0xef718f77) >>> 0) !== dic.length) throw new Error("Not a MeCab dictionary.");
   const trieBytes = dic.readUInt32LE(24), tokenBytes = dic.readUInt32LE(28);
   const trieAt = 72, tokensAt = trieAt + trieBytes, featuresAt = tokensAt + tokenBytes;
@@ -129,18 +135,18 @@ function dictionaryEntries(dic: Buffer): Entry[] {
   const key = Buffer.alloc(64);
   const walk = (state: number, depth: number) => {
     // A key ends where the state points at itself with a negative value: the value is a token index and a count.
-    if (state >= 0 && state < units && check[state] === state && base[state] < 0 && depth % 3 === 0 && depth >= 3 && depth <= 12) {
+    if (state >= 0 && state < units && check[state] === state && base[state] < 0 && depth % 3 === 0 && depth >= 3 && depth <= deepest) {
       const surface = key.toString("utf8", 0, depth);
       if (/^[가-힣]+$/.test(surface)) {
         const value = -base[state] - 1;
         for (let t = 0; t < (value & 0xff); t++) {
           const at = tokensAt + 16 * ((value >>> 8) + t);
           const fields = feature(dic.readUInt32LE(at + 8));
-          out.push({ surface, tag: fields[0], kind: fields[1], cost: dic.readInt16LE(at + 6) });
+          out.push({ surface, tag: fields[0], kind: fields[1], cost: dic.readInt16LE(at + 6), type: fields[4] });
         }
       }
     }
-    if (depth >= 12) return;
+    if (depth >= deepest) return;
     for (let byte = 0; byte < 256; byte++) {
       const next = state + byte + 1;
       if (next > 0 && next < units && check[next] === state) { key[depth] = byte; walk(base[next], depth + 1); }
@@ -159,7 +165,9 @@ const list = (name: string) => {
 };
 const HANGUL = /^[가-힣]+$/;
 const hangul = (words: string[], min = 2, max = 4) => words.filter((word) => HANGUL.test(word) && word.length >= min && word.length <= max);
-const entries = dictionaryEntries(untar(await pinned(DIC), DIC.member));
+// Words and names are read from the entries of up to four syllables; the endings of the spacing lists run to six.
+const everyEntry = dictionaryEntries(untar(await pinned(DIC), DIC.member), 6);
+const entries = everyEntry.filter((entry) => entry.surface.length <= 4);
 
 // Names the evaluation keeps for itself.
 const evaluation = read("ai/data/name-eval.json");
@@ -173,7 +181,10 @@ const held = new Set<string>([...evaluation.names.dev, ...evaluation.names.test]
  * the dictionary was trained on, to earn a lower cost; one at or above it is an entry with nothing behind it.
  */
 const UNCOUNTED_NOUN = 2788;
-/** Places with a cost this low are the ones the corpus speaks of: countries, large cities. */
+/**
+ * Places with a cost this low are the ones the corpus speaks of: countries, large cities. Not the places whose
+ * cost comes from their first syllable (내가면, 내간리: every place that begins with 내), see countedPlaces.
+ */
 const COUNTED_PLACE = 3200;
 /** The same for the root of an adjective (확실, 궁금): most roots are listed without a count. */
 const UNCOUNTED_ROOT = 4700;
@@ -214,6 +225,7 @@ const unclassed = new Set<string>(); // proper nouns the dictionary puts in no c
 const longNouns = new Set<string>(); // three-syllable nouns it lists without a count
 const bearers = new Map<string, Set<string>>(); // given name → the surnames it is listed with
 const familyNames = new Set([...SURNAMES, ...list("substantives/family_names.txt").filter((name) => name.length === 1)]);
+const { costOfSyllable } = countedPlaces(everyEntry);
 for (const { surface, tag, kind, cost } of entries) {
   if (surface.length === 1) {
     if (BARE_STEM.has(tag) && tag !== "VCP" && tag !== "VCN") oneSyllableStems.add(surface);
@@ -223,7 +235,7 @@ for (const { surface, tag, kind, cost } of entries) {
     (cost < UNCOUNTED_NOUN ? common : uncounted).add(surface);
     if (surface.length === 3 && cost >= UNCOUNTED_NOUN) longNouns.add(surface);
   }
-  else if (tag === "NNP" && kind === "지명") (cost < COUNTED_PLACE ? common : uncounted).add(surface);
+  else if (tag === "NNP" && kind === "지명") (cost < COUNTED_PLACE && !costOfSyllable.has(surface[0]) ? common : uncounted).add(surface);
   else if (tag === "NNP" && kind === "인명") {
     if (surface.length === 2) people.add(surface);
     if (surface.length === 3) fullNames.add(surface);
@@ -494,6 +506,50 @@ const wordsBody = JSON.stringify({
 });
 writeFileSync(path.join(models, "words.json"), wordsBody);
 
+// ---------------------------------------------------------------------------------------------------------
+// The word lists of the spacing model's lattice
+// ---------------------------------------------------------------------------------------------------------
+const writtenOften = new Map<string, number>();
+for (const line of list("freq/entity-freq.txt.gz")) {
+  const [word, score] = line.split("\t");
+  if (HANGUL.test(word)) writtenOften.set(word, Number(score));
+}
+const spacing = spacingWords({
+  entries: everyEntry,
+  nouns: list("noun/nouns.txt"),
+  stems: [...list("verb/verb.txt"), ...list("adjective/adjective.txt")],
+  writtenOften,
+  two: [...common].filter((word) => word.length === 2),
+  three,
+  four,
+  places: places.places,
+});
+const spacingBody = JSON.stringify({
+  source:
+    "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0: what the word lattice of the spacing model looks up beside words.json. " +
+    "nouns3, nouns4: nouns and places of three and four syllables words.json leaves out; long: nouns and places of five and six syllables; stems3, stems4: verb and adjective stems; endings: endings written often; rareEndings: endings counted but rare; " +
+    "often: two-syllable words written often; others: adverbs, conjunctions, pronouns and determiners of two to four syllables; notNouns: two-syllable entries known only as a form of a verb or an ending",
+  ...spacing.lists,
+});
+writeFileSync(path.join(models, "spacing-words.json"), spacingBody);
+// Not a list of the engine: words for scripts/spacing-text.ts to write into the sentences the spacing model learns from.
+const unlistedBody =
+  JSON.stringify(
+    {
+      provenance:
+        "Written by scripts/train-names.ts (npm run ai:names) from mecab-ko-dic (PyPI package 1.0.0, Apache-2.0): nouns of three to six syllables the dictionary lists whole, " +
+        "not as a compound of its entries, and has no count for, that no word list of the engine holds and that its list of people does not have. " +
+        "A share of them, chosen by a hash of the word (scripts/spacing-words.ts).",
+      purpose:
+        "Read by scripts/spacing-text.ts: each word is written into a sentence the spacing model learns from, as a stand-in for the loan words, brands and places no list holds. " +
+        "No word starts inside one, however the lattice of the model reads it.",
+      words: spacing.unlisted.join(" "),
+    },
+    null,
+    1,
+  ) + "\n";
+writeFileSync(path.join(root, "ai/data/unlisted-words.json"), unlistedBody);
+
 const twoSyllables = (words: Iterable<string>) => [...words].filter((word) => word.length === 2).length;
 const report = {
   sources: {
@@ -522,7 +578,9 @@ const report = {
       four: four.length, stems: shortStems.length, stem: oneSyllableStems.size, longStems: longStems.length,
     },
     "given-names.json": { bytes: Buffer.byteLength(namesBody), sha256: sha(namesBody) },
+    "spacing-words.json": { bytes: Buffer.byteLength(spacingBody), sha256: sha(spacingBody), ...spacing.counts },
   },
+  trainingData: { "ai/data/unlisted-words.json": { bytes: Buffer.byteLength(unlistedBody), sha256: sha(unlistedBody), ...spacing.unlistedCounts } },
 };
 writeFileSync(path.join(root, "ai/training/names-model.json"), JSON.stringify(report, null, 1) + "\n");
 console.log(JSON.stringify(report, null, 1));

@@ -29,7 +29,7 @@
  "weights": {
   "file": "src/domain/ai/models/understanding.json",
   "bytes": 69138,
-  "sha256": "1174ec896cb69910a99fb836e22abbb26e9f93e097371712b9cd38fa785d0b7e"
+  "sha256": "5209b3f697acb20ed29162e729a23c62cfcedffda822f77edcaf3f026234b1e0"
  },
  "tasks": {
   "relation": {
@@ -64,57 +64,57 @@
    },
    "mixing": {
     "chosenOn": "dev",
-    "alpha": 0.4,
+    "alpha": 0.3,
     "tried": [
      {
       "alpha": 0,
       "accuracy": 0.9714,
-      "loss": 0.0868
+      "loss": 0.0635
      },
      {
       "alpha": 0.1,
-      "accuracy": 0.9714,
-      "loss": 0.0761
+      "accuracy": 0.9857,
+      "loss": 0.0551
      },
      {
       "alpha": 0.2,
       "accuracy": 0.9857,
-      "loss": 0.0685
+      "loss": 0.0501
      },
      {
       "alpha": 0.3,
       "accuracy": 0.9857,
-      "loss": 0.0637
+      "loss": 0.0479
      },
      {
       "alpha": 0.4,
       "accuracy": 0.9857,
-      "loss": 0.0614
+      "loss": 0.0482
      },
      {
       "alpha": 0.5,
       "accuracy": 0.9857,
-      "loss": 0.0617
+      "loss": 0.0513
      },
      {
       "alpha": 0.6,
       "accuracy": 0.9857,
-      "loss": 0.0655
+      "loss": 0.0577
      },
      {
       "alpha": 0.7,
       "accuracy": 0.9857,
-      "loss": 0.074
+      "loss": 0.0687
      },
      {
       "alpha": 0.8,
       "accuracy": 0.9714,
-      "loss": 0.0897
+      "loss": 0.0865
      },
      {
       "alpha": 0.9,
       "accuracy": 0.9714,
-      "loss": 0.1153
+      "loss": 0.1137
      },
      {
       "alpha": 1,
@@ -126,11 +126,11 @@
    "dev": {
     "builtInBefore": {
      "examples": 70,
-     "correct": 64,
-     "accuracy": 0.9143,
+     "correct": 65,
+     "accuracy": 0.9286,
      "interval95": [
-      0.8253,
-      0.9601
+      0.8434,
+      0.9691
      ],
      "perClass": {
       "payment": {
@@ -151,7 +151,7 @@
       },
       "family": {
        "examples": 10,
-       "correct": 8
+       "correct": 9
       },
       "work": {
        "examples": 10,
@@ -190,7 +190,7 @@
       },
       "family": {
        "examples": 10,
-       "correct": 8
+       "correct": 9
       },
       "work": {
        "examples": 10,
@@ -198,7 +198,7 @@
       },
       "other": {
        "examples": 10,
-       "correct": 10
+       "correct": 9
       }
      }
     },
@@ -482,53 +482,53 @@
     "tried": [
      {
       "alpha": 0,
-      "accuracy": 0.95,
-      "loss": 0.1585
+      "accuracy": 0.9333,
+      "loss": 0.1901
      },
      {
       "alpha": 0.1,
-      "accuracy": 0.9667,
-      "loss": 0.1254
+      "accuracy": 0.95,
+      "loss": 0.1499
      },
      {
       "alpha": 0.2,
       "accuracy": 0.9833,
-      "loss": 0.1014
+      "loss": 0.1207
      },
      {
       "alpha": 0.3,
-      "accuracy": 0.9833,
-      "loss": 0.0854
+      "accuracy": 1,
+      "loss": 0.1009
      },
      {
       "alpha": 0.4,
       "accuracy": 1,
-      "loss": 0.0766
+      "loss": 0.0895
      },
      {
       "alpha": 0.5,
       "accuracy": 0.9833,
-      "loss": 0.0746
+      "loss": 0.0854
      },
      {
       "alpha": 0.6,
       "accuracy": 0.9833,
-      "loss": 0.0793
+      "loss": 0.0888
      },
      {
       "alpha": 0.7,
       "accuracy": 0.9667,
-      "loss": 0.0914
+      "loss": 0.0996
      },
      {
       "alpha": 0.8,
       "accuracy": 0.95,
-      "loss": 0.1119
+      "loss": 0.1181
      },
      {
       "alpha": 0.9,
       "accuracy": 0.95,
-      "loss": 0.1413
+      "loss": 0.145
      },
      {
       "alpha": 1,
@@ -575,11 +575,11 @@
     },
     "builtIn": {
      "examples": 60,
-     "correct": 57,
-     "accuracy": 0.95,
+     "correct": 56,
+     "accuracy": 0.9333,
      "interval95": [
-      0.863,
-      0.9829
+      0.8407,
+      0.9738
      ],
      "perClass": {
       "금품·강요": {
@@ -604,7 +604,7 @@
       },
       "일반 기록": {
        "examples": 10,
-       "correct": 9
+       "correct": 8
       }
      }
     },
@@ -863,32 +863,32 @@
      {
       "alpha": 0,
       "accuracy": 1,
-      "loss": 0.0435
+      "loss": 0.0423
      },
      {
       "alpha": 0.1,
       "accuracy": 1,
-      "loss": 0.0361
+      "loss": 0.0354
      },
      {
       "alpha": 0.2,
       "accuracy": 1,
-      "loss": 0.031
+      "loss": 0.0305
      },
      {
       "alpha": 0.3,
       "accuracy": 1,
-      "loss": 0.0274
+      "loss": 0.0272
      },
      {
       "alpha": 0.4,
       "accuracy": 1,
-      "loss": 0.0252
+      "loss": 0.0251
      },
      {
       "alpha": 0.5,
       "accuracy": 1,
-      "loss": 0.0239
+      "loss": 0.0238
      },
      {
       "alpha": 0.6,
@@ -920,11 +920,11 @@
    "dev": {
     "builtInBefore": {
      "examples": 48,
-     "correct": 45,
-     "accuracy": 0.9375,
+     "correct": 46,
+     "accuracy": 0.9583,
      "interval95": [
-      0.8316,
-      0.9785
+      0.8602,
+      0.9885
      ],
      "perClass": {
       "진술": {
@@ -941,7 +941,7 @@
       },
       "자료 설명": {
        "examples": 12,
-       "correct": 11
+       "correct": 12
       }
      }
     },
@@ -1552,5 +1552,5 @@
  "testScoredAt": "2026-12-06T14:02:04.397Z",
  "testNote": "test totals below are from that run",
  "limitation": "평가 문장은 모델 작업 전에 써서 고정했지만 학습 문장과 같은 사람이 썼으므로 완전히 독립된 평가는 아니다. 합성 문장에서의 정확도이며 실제 상담 문장에서의 정확도나 법적 판단 성능을 뜻하지 않는다.",
- "seconds": 49.8
+ "seconds": 51.4
 }
