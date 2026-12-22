@@ -12,7 +12,7 @@ import { decompose, finalOf } from "./hangul";
 import { findMentions, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { tellsTime } from "./sixw";
-import { looksVerbal, tokenize, type Eojeol, type Sentence } from "./text";
+import { looksVerbal, quotedVerb, tokenize, type Eojeol, type Sentence } from "./text";
 import { THINGS, countedSpan, idiomApart } from "./things";
 import { isVerbalWord } from "./vocabulary";
 
@@ -68,6 +68,10 @@ const SKIP_BEFORE_VERB = /^(?:다시|계속|직접|먼저|바로|이미|아직|�
 
 function isPredicate(token: Eojeol) {
   if (token.role && !looksVerbal(token.stem)) return false;
+  // 온다는 걸, 갚는다는 약속, 간다는 톡: a verb in the present, quoted before a noun, says what the noun holds (what was
+  // promised, told or written). The act is the predicate that follows, as it was while the tokenizer cut the 는 off.
+  const quoted = quotedVerb(token.text);
+  if (quoted && !looksVerbal(quoted)) return false;
   if (SKIP_BEFORE_VERB.test(token.text)) return false;
   if (/^[\d,.]+/.test(token.text)) return false;
   // A word with a case particle is an argument unless its stem is itself conjugated.

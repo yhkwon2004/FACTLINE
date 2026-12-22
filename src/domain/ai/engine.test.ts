@@ -18,7 +18,7 @@ import { findMentions, looksLikeName, participantName, suggestNames } from "./me
 import { sixW } from "./sixw";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
 import { createEventParser, encodeEvent } from "./sse";
-import { quotedVerb, splitJosa, splitSentences, tokenize } from "./text";
+import { quotedVerb, retrievalTokens, splitJosa, splitSentences, tokenize } from "./text";
 import { rankSentences, summarize } from "./textrank";
 
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -597,6 +597,37 @@ describe("the wording of an act", () => {
       assert.equal(relationLabel(relation), label, text);
     }
     assert.equal(inspectText("민수 엄마 옴", { referenceDate: "2026-12-07" }).relations.length, 0);
+  });
+  it("reads the act after a verb quoted in the present, not the quoted verb", () => {
+    // 온다는 걸, 갚는다는 걸: what was promised or told. What happened is the predicate after it, with its denial.
+    for (const [text, action] of [
+      ["최도윤이 내일 온다는 걸 안알려줬어요.", "안알려줬어요"],
+      ["정하윤이 이사 간다는 것을 못들었어요.", "못들었어요"],
+    ]) {
+      const relation = read(text);
+      assert.equal(relation.polarity, "denied", text);
+      assert.equal(relation.action, action, text);
+    }
+    assert.equal(read("한서준이 빌린 돈을 갚는다는 걸 안지켰어요.").polarity, "denied");
+    // 온다는 문자 옴: the message that came is the act, and the feeling after it is not.
+    assert.equal(read("서준이가 돈 준다는 말 함 어이없음").action, "말 함");
+    // 같이 산다는 계약을 맺었어요: a contract two people made is theirs both, whatever it holds.
+    const contract = read("최도윤이 한서준과 같이 산다는 계약을 맺었어요.");
+    assert.equal(contract.action, "계약을 맺었어요");
+    assert.equal(contract.directed, false);
+    // The reason it was done for holds a quoted verb too: the act keeps its object.
+    const scolded = "집주인이 제가 월세를 늦게 낸다는 이유로 소리를 질렀어요.";
+    assert.equal(sixW(scolded, read(scolded)).how, "소리를 질렀어요");
+    // With no person to tie the act to, the act still starts after the quoted verb.
+    assert.equal(sixW("보증금을 돌려준다는 연락을 받았어요.").how, "받았어요");
+    assert.equal(sixW("계약이 끝났다는 문자를 받았어요.").how, "받았어요");
+  });
+  it("looks a quoted verb up as the verb it quotes", () => {
+    assert.ok(retrievalTokens("던졌다는 기록 보여줘").includes("던졌다"));
+    assert.ok(retrievalTokens("내일 온다는 얘기 있었나요?").includes("온다"));
+    assert.ok(!retrievalTokens("던졌다는 기록 보여줘").includes("던졌다는"));
+    // A word that only ends like one keeps its particle rule: 바다는 is 바다.
+    assert.ok(retrievalTokens("바다는 넓어요").includes("바다"));
   });
   it("reads the 지 of 까지 as a particle, not as a long negation", () => {
     assert.equal(read("김민수가 숙제를 어제까지 못했어요.").action, "못했어요");

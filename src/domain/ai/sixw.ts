@@ -7,7 +7,7 @@
  */
 import { LOCATION_SUFFIX } from "./lexicon";
 import { findMentions, type Mention, type MentionContext } from "./mentions";
-import { tokenize, type Eojeol } from "./text";
+import { quotedVerb, tokenize, type Eojeol } from "./text";
 import { THINGS } from "./things";
 import { isVerbalWord } from "./vocabulary";
 
@@ -154,7 +154,8 @@ export function sixW(
   if (!how || (why && at < why.end)) {
     // From the first predicate after the participants (and after the reason) to the end of the sentence.
     const from = Math.max(why?.end ?? 0, main?.end ?? 0, ...(main ? [] : mentions.map((mention) => mention.end)));
-    const verb = tokens.find((token) => token.start >= from && !token.role && isVerbalWord(token.text));
+    // Not a verb quoted before a noun (해지된다는 통보를 받았어요): it tells what the noun holds, and the act comes after.
+    const verb = tokens.find((token) => token.start >= from && !token.role && !quotedVerb(token.text) && isVerbalWord(token.text));
     if (verb) [how, at] = [trimmed(sentence.slice(verb.start)), verb.start];
   }
   // "받지 못했어요", "갚지는 않았다", "안 갚았어요": the verb and the word that denies it are written apart, and

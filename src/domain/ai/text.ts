@@ -478,7 +478,8 @@ export function looksVerbal(eojeol: string) {
 export function retrievalTokens(text: string) {
   const out: string[] = [];
   for (const eojeol of tokenize(text.toLowerCase())) {
-    const base = eojeol.josa && eojeol.stem.length >= 2 ? eojeol.stem : eojeol.text;
+    // 뺐다는 기록, 온다는 얘기: a verb quoted before a noun is looked up as the verb it quotes (뺐다, 온다).
+    const base = eojeol.josa && eojeol.stem.length >= 2 ? eojeol.stem : quotedVerb(eojeol.text) ?? eojeol.text;
     const word = base.replace(/[^가-힣a-z0-9]/g, "");
     if (!word) continue;
     if (/^[a-z0-9]+$/.test(word)) {
