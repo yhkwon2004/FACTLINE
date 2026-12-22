@@ -18,7 +18,7 @@ import { findMentions, looksLikeName, participantName, suggestNames } from "./me
 import { sixW } from "./sixw";
 import { deserialize, predict, serialize, trainSoftmax, vectorize } from "./softmax";
 import { createEventParser, encodeEvent } from "./sse";
-import { splitJosa, splitSentences, tokenize } from "./text";
+import { quotedVerb, splitJosa, splitSentences, tokenize } from "./text";
 import { rankSentences, summarize } from "./textrank";
 
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -237,6 +237,13 @@ describe("softmax", () => {
   });
   it("is deterministic", () => {
     assert.deepEqual(featurize("김민수는 이서연에게 5만원을 송금했다."), featurize("김민수는 이서연에게 5만원을 송금했다."));
+  });
+  it("counts a verb quoted before a noun as the verb it quotes", () => {
+    // 밀쳤다는 말을 들었어요: the word the classifier weighs is 밀쳤다, as in 밀쳤다 itself, not a word of its own.
+    assert.equal(quotedVerb("밀쳤다는"), "밀쳤다");
+    assert.equal(quotedVerb("온다는"), "온다");
+    assert.equal(quotedVerb("싫어한다는"), "싫어한다");
+    for (const word of ["바다는", "판다는", "수다는", "밀쳤다", "밀쳤다는데", "학교는"]) assert.equal(quotedVerb(word), null, word);
   });
   it("holds its measured accuracy on the held-out splits", () => {
     const relation = json("../../../ai/data/relation-supervision.json").filter((r: { split: string }) => r.split === "test");

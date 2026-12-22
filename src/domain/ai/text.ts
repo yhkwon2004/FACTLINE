@@ -244,6 +244,9 @@ function quotedBeforeNoun(word: string): boolean {
   return !!parts && parts.final === "ㄴ" && ONE_SYLLABLE_VERBS.has(compose(parts.initial, parts.vowel)) && word !== "판다는";
 }
 
+/** 왔다는 → 왔다, 온다는 → 온다: the verb that a word quotes before a noun, or null for any other word. */
+export const quotedVerb = (word: string) => (quotedBeforeNoun(word) ? word.slice(0, -1) : null);
+
 function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
   if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word) || quotedBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;

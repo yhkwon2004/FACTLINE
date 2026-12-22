@@ -9,7 +9,7 @@
 import { CONCEPT_GROUP, conceptCounts } from "./lexicon";
 import { findMentions } from "./mentions";
 import { vectorize, type SparseVector } from "./softmax";
-import { tokenize } from "./text";
+import { quotedVerb, tokenize } from "./text";
 
 export const FEATURE_DIMENSION = 1 << 16;
 
@@ -36,7 +36,8 @@ export function featureList(sentence: string): Array<[string, number]> {
 
   const words = tokenize(masked);
   const eojeols = words.map((w) => w.text);
-  const stems = words.map((w) => (w.josa && w.stem.length >= 1 ? w.stem : w.text));
+  // 때렸다는 말, 온다는 얘기: a verb quoted before a noun counts as the verb it quotes (때렸다, 온다).
+  const stems = words.map((w) => (w.josa && w.stem.length >= 1 ? w.stem : quotedVerb(w.text) ?? w.text));
   const features: Array<[string, number]> = [["bias", 0.3]];
 
   const groups = new Map<string, number>();

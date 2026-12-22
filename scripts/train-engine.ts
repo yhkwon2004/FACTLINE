@@ -48,7 +48,11 @@ writeFileSync(
 //      cross-validation decides.
 //    - Settings are chosen by grouped five-fold cross-validation on the
 //      training data only. A group is one phrasing with all its variants, so
-//      a fold is always tested on wording it was not trained on.
+//      a fold is always tested on wording it was not trained on. The setting
+//      of the last run (read from the report) stays unless another is right
+//      on more of the same out-of-fold sentences by over one standard error
+//      of the difference: the settings score within a sentence or two of
+//      each other, and one sentence should not swap them at every retraining.
 //    - The weights are the mean over the second half of training.
 //    - A temperature is fitted on the out-of-fold predictions so the reported
 //      probability matches how often the model is right.
@@ -155,6 +159,31 @@ function score(model: SoftmaxModel, rows: Array<{ text: string; label: string }>
   };
 }
 
+// The setting each classifier was trained with last time, read from the report before this run rewrites it.
+const lastRuns: Array<{ name: string; optimizer?: Partial<Setting> }> = (() => {
+  try {
+    return read("ai/training/engine-run.json").runs ?? [];
+  } catch {
+    return [];
+  }
+})();
+const lastSetting = (name: string) => lastRuns.find((run) => run.name === name)?.optimizer;
+const sameSetting = (a: Setting, b: Partial<Setting> | undefined) =>
+  !!b && a.epochs === b.epochs && a.learningRate === b.learningRate && a.l2 === b.l2 && a.augment === b.augment;
+const isRight = (row: { gold: number; logits: number[] }) => row.logits.indexOf(Math.max(...row.logits)) === row.gold;
+/** How much more often one setting is right than another on the same out-of-fold sentences, and the standard error of that. */
+function pairedGain(a: Array<{ gold: number; logits: number[] }>, b: Array<{ gold: number; logits: number[] }>) {
+  const n = a.length;
+  let sum = 0, squares = 0;
+  for (let i = 0; i < n; i++) {
+    const d = Number(isRight(a[i])) - Number(isRight(b[i]));
+    sum += d;
+    squares += d * d;
+  }
+  const difference = sum / n;
+  return { difference, standardError: Math.sqrt(Math.max(squares - n * difference * difference, 0) / Math.max(n - 1, 1) / n) };
+}
+
 function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Setting[]) {
   const started = performance.now();
   const originals = all.filter((r) => r.split === "train" && !r.variant);
@@ -190,7 +219,13 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
   };
   const tried = grid.map((setting) => ({ setting, ...outOfFold(setting) }));
   // Highest cross-validated accuracy; ties go to the lower loss.
-  const chosen = tried.reduce((a, b) => (b.mean > a.mean + 1e-9 || (Math.abs(b.mean - a.mean) <= 1e-9 && b.loss < a.loss) ? b : a));
+  const best = tried.reduce((a, b) => (b.mean > a.mean + 1e-9 || (Math.abs(b.mean - a.mean) <= 1e-9 && b.loss < a.loss) ? b : a));
+  // The settings of the grid score within a sentence or two of each other, so which one is highest turns on a single
+  // sentence that a change elsewhere (a name read, a word spaced) happens to move. The setting of the last run stays
+  // unless the best is right on more of the same out-of-fold sentences by over one standard error of that difference.
+  const last = tried.find((t) => sameSetting(t.setting, lastSetting(name)));
+  const gain = last && last !== best ? pairedGain(best.rows, last.rows) : null;
+  const chosen = last && gain && gain.difference <= gain.standardError ? last : best;
 
   // One temperature for the out-of-fold predictions of the chosen setting.
   const nll = (t: number) => chosen.rows.reduce((sum, r) => sum - Math.log(Math.max(softmax(r.logits, t)[r.gold], 1e-12)), 0) / chosen.rows.length;
@@ -242,6 +277,12 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
       folds: K, grouping: "one phrasing with all its variants",
       accuracy: +chosen.mean.toFixed(4), deviation: +chosen.deviation.toFixed(4), loss: +chosen.loss.toFixed(4),
       tried: tried.map((t) => ({ ...t.setting, accuracy: +t.mean.toFixed(4), deviation: +t.deviation.toFixed(4), loss: +t.loss.toFixed(4) })),
+      selection: {
+        rule: "highest accuracy, ties to the lower loss; the setting of the last run stays unless the highest beats it on the same out-of-fold sentences by more than one standard error of the difference",
+        highest: { ...best.setting, accuracy: +best.mean.toFixed(4) },
+        keptLast: chosen !== best,
+        ...(gain ? { gainOverLast: +gain.difference.toFixed(4), standardError: +gain.standardError.toFixed(4) } : {}),
+      },
     },
     calibration: { temperature, fittedTemperature: fitted, errorBefore: +calibration(1).toFixed(4), errorAfter: +calibration(temperature).toFixed(4), measuredOn: "out-of-fold predictions" },
     activeFeatures: model.rows.length,
