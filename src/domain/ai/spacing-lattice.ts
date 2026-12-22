@@ -364,7 +364,12 @@ const UNKNOWN = { head: 1, syllable: 1 };
 /** 하, 되, 있, 없, 같, 않: the stems written most of all. */
 const LIGHTEST = syllables("하 되 있 없 같 않");
 const MAX_TAIL = 7;
-const COPULA_LESS = new Set(Array.from("다야예였라고지면니죠잖거냐네"));
+/**
+ * How an ending starts where the copula before it is left out after a vowel: 친구다, 친구야, 친구예요, 친구라서, 친구고,
+ * 친구지만, 친구면, 친구니까, 친구죠, 친구잖아, 친구거든, 친구냐, 친구네, and what was seen or heard (친구더라고요,
+ * 친구던데, 친구래요), 친구며 and 친구든.
+ */
+const COPULA_LESS = new Set(Array.from("다야예였라고지면니죠잖거냐네더던래며든"));
 const NUMERALS = new Set(Array.from("십백천만억조"));
 
 const isTwo = (first: string, second: string) => (WORDS.two[first]?.includes(second) ?? false) && !isForgotten(first + second, "noun");
@@ -383,6 +388,19 @@ function oneStemCost(written: string) {
   return cost === Infinity ? COST.oneStem : cost;
 }
 const LETTERS = /[A-Za-z]/, JAMO = /[ㄱ-ㅣ]/;
+/**
+ * The copula written as `tail` after a word, as the tier of its ending, or 0: 이 and an ending (학생|이에요), its ㄴ, ㄹ,
+ * ㅂ and ㅁ forms (학생|인, 학생|인데, 학생|일까, 학생|입니다, 학생|임), 이었 and 였, and after a word that ends in a vowel
+ * (`open`) the ending alone (친구|예요, 친구|다).
+ */
+const copula = (tail: string, open: boolean) =>
+  (tail[0] === "인" && (tail.length === 1 || AFTER_N.has(tail.slice(1)))) || (tail[0] === "일" && AFTER_L.has(tail.slice(1))) || (tail[0] === "입" && AFTER_B.has(tail.slice(1))) ||
+  (tail[0] === "임" && (tail.length === 1 || particles(tail.slice(1), "임") > 0))
+    ? 1
+    : (tail[0] === "이" && tail.length > 1 && ending(tail.slice(1))) || (tail.startsWith("이었") && ending(tail.slice(2))) ||
+      (open && tail[0] === "였" && ending(tail.slice(1))) || (open && COPULA_LESS.has(tail[0]) ? ending(tail, 0) : 0);
+/** 짜리, 가량, 끼리, 어치: written on to the word or the number before them (4시간짜리, 절반가량, 우리끼리, 만 원어치). */
+const WRITTEN_ON = set("짜리 가량 끼리 어치");
 
 /** The words that may start at `from`. */
 function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
@@ -398,9 +416,11 @@ function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
    * With `inner`, the head is two words read together, the second starting there (준기|형이). With `whole`, only the
    * readings that end the run.
    */
-  const nounTails = (joint: number, kind: WordKind, cost: number, light: boolean, inner?: number, whole = false) => {
+  const nounTails = (joint: number, kind: WordKind, cost: number, light: boolean, inner?: number, whole = false, suffixed = false) => {
     const add = whole ? (to: number, at: number, as: WordKind, price: number, second?: number) => void (to === n && push(to, at, as, price, second)) : push;
     add(joint, joint, kind, cost, inner);
+    // 4시간짜리, 절반가량이, 우리끼리만: the word with one of these written on to it is a word still, and takes what a noun takes.
+    if (!suffixed && joint + 2 <= n && WRITTEN_ON.has(text(joint, joint + 2))) nounTails(joint + 2, kind, cost + COST.suffix, false, inner, whole, true);
     const before = chars[joint - 1];
     const open = !syllable(before) || finalOf(before) === "";
     const named = kind === "p" || kind === "g" || kind === "u";
@@ -413,13 +433,7 @@ function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
       if (!count && nameable && (count = particles(tail, before, true))) extra = COST.nameSuffix;
       if (count) add(to, joint, kind, cost + extra + TAIL.particle * count, inner);
       else {
-        // The copula: 이 and an ending (학생|이에요), its ㄴ, ㄹ, ㅂ, ㅁ forms, 이었 and 였, and after a vowel the ending alone (친구|예요, 친구|다).
-        const tier =
-          (tail[0] === "인" && AFTER_N.has(tail.slice(1))) || (tail[0] === "일" && AFTER_L.has(tail.slice(1))) || (tail[0] === "입" && AFTER_B.has(tail.slice(1))) ||
-          (tail[0] === "임" && (tail.length === 1 || particles(tail.slice(1), "임") > 0))
-            ? 1
-            : (tail[0] === "이" && tail.length > 1 && ending(tail.slice(1))) || (tail.startsWith("이었") && ending(tail.slice(2))) ||
-              (open && tail[0] === "였" && ending(tail.slice(1))) || (open && COPULA_LESS.has(tail[0]) ? ending(tail, 0) : 0);
+        const tier = copula(tail, open);
         if (tier) add(to, joint, kind, cost + TAIL.copula + (tier === 2 ? TAIL.rareEnding : 0), inner);
       }
     }
@@ -434,6 +448,35 @@ function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
         }
       }
     }
+  };
+  /**
+   * 압도적, 압도적으로, 압도적인, 압도적이었어요: 적 written on to a noun ends at `joint`, and the word takes 으로 or the
+   * copula. Alone it is read where the run ends and before a noun the lists hold (정신적 피해, 경제적 이유), and 이 alone
+   * is not read as its particle: in 당한 적이 있어요 and 사람 적은 곳 the 적 is a word of its own.
+   */
+  const adjectiveTails = (joint: number, cost: number) => {
+    if (joint === n || nounAt(joint)) push(joint, joint, "n", cost);
+    for (let to = joint + 1; to <= Math.min(n, joint + MAX_TAIL); to++) {
+      if (!syllable(chars[to - 1])) break;
+      const tail = text(joint, to);
+      if (tail.startsWith("으로")) {
+        if (particles(tail, "적")) push(to, joint, "n", cost + TAIL.particle);
+      } else {
+        const tier = copula(tail, false);
+        if (tier) push(to, joint, "n", cost + TAIL.copula + (tier === 2 ? TAIL.rareEnding : 0));
+      }
+    }
+  };
+  /** Does a noun the lists hold, or a word the text taught (괴롭힘, 따돌림), of two to four syllables start at `at`? */
+  const nounAt = (at: number) => {
+    if (at + 2 > n || !syllable(chars[at]) || !syllable(chars[at + 1])) return false;
+    if (isTwoNoun(chars[at], chars[at + 1])) return true;
+    for (const size of [2, 3, 4]) {
+      if (at + size > n) break;
+      const word = text(at, at + size);
+      if (isSeen(word) || (size > 2 && (size === 3 ? THREE : FOUR).has(word) && !isForgotten(word, "noun"))) return true;
+    }
+    return false;
   };
   /** The verb and adjective words written from `at`. */
   const verbs = (at: number, each: (to: number, joint: number, cost: number, stem: string) => void) => {
@@ -488,6 +531,7 @@ function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
       const cost = size === 2 ? (isOften(first, chars[from + 1]) ? COST.common : COST.listed) : COST.long;
       nounTails(from + size, "n", cost, true);
       if (NOUN_SUFFIX.has(chars[from + size] ?? "")) nounTails(from + size + 1, "n", cost + COST.suffix, true);
+      if (chars[from + size] === "적") adjectiveTails(from + size + 1, cost + COST.suffix);
     } else if (COUNTERS.has(word)) nounTails(from + size, "n", COST.long, false);
     if (OTHERS.has(word)) nounTails(from + size, "f", COST.other, false);
   }

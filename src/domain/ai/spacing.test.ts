@@ -32,6 +32,30 @@ describe("spacing", () => {
       assert.deepEqual(words(text), text.replace(/[.]/g, "").split(" "), text);
   });
 
+  it("leaves a verb with 내 before it, a verb done to someone, 짜리, 가량 and 적 with the copula in one word", () => {
+    for (const text of [
+      "집에서 내쫓겼어요.",
+      "책임을 내맡겼어요.",
+      "범인이 붙들렸어요.",
+      "결국 따라잡혔어요.",
+      "얼마짜리인지 몰라요.",
+      "절반가량이 반대했어요.",
+      "분위기가 압도적이었어요.",
+      "말투가 공격적이었어요.",
+      // 내 before a noun, and 적 as a word of its own, stay words of their own.
+      "직장 내 괴롭힘을 당했어요.",
+      "그런 말을 한 적이 있어요.",
+    ])
+      assert.deepEqual(words(text), text.replace(/[.]/g, "").split(" "), text);
+    assert.deepEqual(words("집에서내쫓겼어요"), ["집에서", "내쫓겼어요"]);
+    assert.deepEqual(words("분위기가압도적이었어요"), ["분위기가", "압도적이었어요"]);
+  });
+
+  it("leaves 더라고요 and 던데요 on the word before them, whether or not a list holds that word", () => {
+    for (const text of ["알고 보니 의사더라고요.", "그 사람이 변호사던데요.", "옆에서 자꾸 깐족이더라고요.", "커피 더 주세요."])
+      assert.deepEqual(words(text), text.replace(/[.]/g, "").split(" "), text);
+  });
+
   it("keeps a word whole that ends in a noun that stands only after a verb (인기가수, not 인기가 수)", () => {
     assert.deepEqual(words("인기가수 공연에 갔어요"), ["인기가수", "공연에", "갔어요"]);
     assert.deepEqual(words("국민가수 무대를 봤어요"), ["국민가수", "무대를", "봤어요"]);

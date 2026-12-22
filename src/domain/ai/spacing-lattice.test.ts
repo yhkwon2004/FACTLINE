@@ -96,6 +96,51 @@ describe("spacing lattice", () => {
     assert.ok(margin[1] < 0);
   });
 
+  it("reads 짜리, 가량 and 어치 written on to a word as part of that word", () => {
+    assert.equal(read("얼마짜리인지"), "얼마짜리·인지");
+    assert.equal(read("반나절짜리"), "반나절짜리");
+    assert.equal(read("절반가량이"), "절반가량·이");
+    assert.equal(read("이틀가량을"), "이틀가량·을");
+    assert.deepEqual(headOf(Array.from("절반가량이")), { head: "절반가량", kind: "n", joint: 4 });
+  });
+
+  it("reads a verb that starts with 내, and a verb done to someone, as one word", () => {
+    assert.equal(read("내쫓겼어요"), "내쫓겼·어요");
+    assert.equal(read("내맡겼어요"), "내맡겼·어요");
+    assert.equal(read("붙들렸어요"), "붙들렸·어요");
+    assert.equal(read("따라잡혔어요"), "따라잡혔·어요");
+    assert.deepEqual(headOf(Array.from("내쫓겼어요")), { head: "내쫓기", kind: "v", joint: 3 });
+    // 내 before a noun stays a word of its own.
+    assert.equal(read("직장내괴롭힘"), "직장 | 내 | 괴롭힘");
+  });
+
+  it("reads 적 written on to a noun as one word with 으로 or the copula, and before a noun", () => {
+    assert.equal(read("압도적이었어요"), "압도적·이었어요");
+    assert.equal(read("공격적이에요"), "공격적·이에요");
+    assert.equal(read("개인적으로"), "개인적·으로");
+    assert.equal(read("일방적인통보였어요"), "일방적·인 | 통보·였어요");
+    assert.equal(read("정신적고통이커요"), "정신적 | 고통·이 | 커·요");
+    // 적 as a word of its own: the time something happened, and the verb 적다.
+    assert.equal(read("당한적이있어요"), "당한 | 적이 | 있·어요");
+    assert.equal(read("메모적어놨어요"), "메모 | 적·어 | 놨·어요");
+  });
+
+  it("reads 인 after a noun as the copula before the noun it describes", () => {
+    assert.equal(read("담임인"), "담임·인");
+    assert.equal(read("범인인줄몰랐어요"), "범인·인 | 줄 | 몰랐·어요");
+    assert.equal(read("거짓말인지몰라요"), "거짓말·인지 | 몰라·요");
+    assert.deepEqual(headOf(Array.from("담임인")), { head: "담임", kind: "n", joint: 2 });
+  });
+
+  it("reads 더, 던, 래 and 든 after a vowel as an ending with the copula left out", () => {
+    assert.equal(read("의사더라고요"), "의사·더라고요");
+    assert.equal(read("변호사던데요"), "변호사·던데요");
+    assert.equal(read("사기래요"), "사기·래요");
+    assert.equal(read("누구든"), "누구·든");
+    // 더 as a word of its own.
+    assert.equal(read("커피더주세요"), "커피 | 더 | 주·세요");
+  });
+
   it("reads a word it was told the text has", () => {
     assert.equal(read("스크린샷으로"), "스크린 | 샷으·로");
     learnWords(["스크린샷"]);

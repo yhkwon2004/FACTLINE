@@ -54,6 +54,8 @@ const ENDINGS_BY_HAND = [
   "잖아", "잖아요", "더라", "구나", "군요", "네요", "고요", "나요", "까요", "을까", "을게", "을래", "을게요", "을래요", "던데", "던데요", "는데요", "자", "냐", "니", "나", "라", "어라", "아라", "으니", "으면", "으며",
   "으나", "으러", "러", "며", "면", "서", "다", "아", "어", "아요", "어요", "습니다", "습니까",
 ];
+/** 이, 히, 리, 기, 우, 구, 추: what makes a verb the verb done to someone (쫓기, 잡히) or the verb someone is made to do (먹이, 태우). */
+const VOICE = new Set(Array.from("이히리기우구추"));
 /** Of the words no list holds that the dictionary has no count for, one in this many is kept, by the syllables of the word. */
 const UNLISTED_SHARE: Record<number, number> = { 3: 5, 4: 4, 5: 2, 6: 2 };
 /** FNV-1a over the UTF-16 units of a word: which of the uncounted words are kept does not change from run to run. */
@@ -141,9 +143,18 @@ export function spacingWords({ entries, nouns, stems, writtenOften, two, three, 
     const noun = stem.replace(/(?:하|되|시키|당하)$/, "");
     return noun !== stem && (twoSet.has(noun) || threeSet.has(noun) || nouns3Set.has(noun));
   };
+  // 내쫓기, 내맡기, 뒤덮이, 따라잡히: a verb the dictionary lists without a count is kept where it cannot be two words
+  // written together. No verb follows 내 as a word of its own (the 내 that is a word stands before a noun), and a verb
+  // either dictionary lists with 이, 히, 리, 기, 우, 구 or 추 after it is that verb as what is done to someone or what
+  // someone is made to do. Without them the lattice read 내쫓겼어요 as 내 and 쫓겼어요.
+  const isStem = (stem: string) => stemCosts.has(stem) || listedStems.has(stem);
+  const oneWord = (stem: string) => stem[0] === "내" || (VOICE.has(stem[stem.length - 1]) && isStem(stem.slice(0, -1)));
   const longStems = (size: number) =>
     [...stemCosts]
-      .filter(([stem, costs]) => stem.length === size && (costs.some((cost) => cost !== UNCOUNTED_VERB && cost !== UNCOUNTED_ADJECTIVE) || listedStems.has(stem)) && !onANoun(stem))
+      .filter(
+        ([stem, costs]) =>
+          stem.length === size && (costs.some((cost) => cost !== UNCOUNTED_VERB && cost !== UNCOUNTED_ADJECTIVE) || listedStems.has(stem) || oneWord(stem)) && !onANoun(stem),
+      )
       .map(([stem]) => stem)
       .sort();
   const stems3 = longStems(3), stems4 = longStems(4);

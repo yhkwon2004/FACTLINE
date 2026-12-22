@@ -191,14 +191,14 @@
    "sha256": "b7117f2819f688193a0dfc9d9e2e12946f742531ea222f415bbef1fe2ce6da78"
   },
   "spacing-words.json": {
-   "bytes": 156620,
-   "sha256": "0b80368a659902e2b8e393360941fb938386097dbee2854e3e33f8775c5ac3b9",
+   "bytes": 159926,
+   "sha256": "df67f50e2138104c17ea9ca296adb3446466233fa047bf15b955c38b8781b63c",
    "nouns3": 4943,
    "nouns4": 1975,
    "long": 505,
    "places": 423,
-   "stems3": 1307,
-   "stems4": 533,
+   "stems3": 1549,
+   "stems4": 627,
    "endings": 446,
    "rareEndings": 673,
    "often": 3136,
