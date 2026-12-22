@@ -56,19 +56,30 @@ const ENDINGS_BY_HAND = [
 ];
 /** 이, 히, 리, 기, 우, 구, 추: what makes a verb the verb done to someone (쫓기, 잡히) or the verb someone is made to do (먹이, 태우). */
 const VOICE = new Set(Array.from("이히리기우구추"));
-/** Of the words no list holds that the dictionary has no count for, one in this many is kept, by the syllables of the word. */
-const UNLISTED_SHARE: Record<number, number> = { 3: 5, 4: 4, 5: 2, 6: 2 };
-/** FNV-1a over the UTF-16 units of a word: which of the uncounted words are kept does not change from run to run. */
+/**
+ * Of the words no list holds that the dictionary has no count for, one in this many is kept, by the syllables of the
+ * word: about 1,400 of three and of four syllables, 300 of five and 140 of six.
+ */
+const UNLISTED_SHARE: Record<number, number> = { 3: 5, 4: 6, 5: 7, 6: 7 };
+/**
+ * FNV-1a over the UTF-16 units of a word, then mixed: which of the uncounted words are kept does not change from run
+ * to run. The mix is what makes the share a share of every kind of word. The code of a syllable is 28 times its first
+ * sound and vowel plus its final consonant, so the lowest bits of the plain hash follow the final consonants alone,
+ * and one word in four chosen by them left out every word of four open syllables (the shape of most loan words).
+ */
 const hashOfWord = (word: string) => {
   let hash = 0x811c9dc5;
   for (let i = 0; i < word.length; i++) hash = Math.imul(hash ^ word.charCodeAt(i), 0x01000193);
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x2c1b3c6d);
+  hash ^= hash >>> 12;
   return hash >>> 0;
 };
 /** A first syllable needs this many places before their costs say anything about the syllable. */
 const MANY_PLACES = 20;
 /**
  * Which places the dictionary has a count for. It gives every place it has none for one cost (the one most places
- * share: 43,857 of 49,566), and a lower cost means the corpus it was trained on spoke of the place. Not where the
+ * share: 42,433 of 48,133), and a lower cost means the corpus it was trained on spoke of the place. Not where the
  * cost comes from the first syllable: every one of the 263 places that begin with 내 (내가면, 내간리, 내원리) sits
  * far below the shared cost whether anyone wrote of it or not, where of the next syllable's places one in seven does.
  */
@@ -114,7 +125,12 @@ export function spacingWords({ entries, nouns, stems, writtenOften, two, three, 
   const listedNouns = new Set(nouns.filter((word) => HANGUL.test(word)));
   const listedStems = new Set(stems.filter((word) => HANGUL.test(word)));
   const twoSet = new Set(two), threeSet = new Set(three), fourSet = new Set(four);
-  // A noun the dictionary counted, or one open-korean-text lists and met written.
+  // A noun the dictionary has a count for, on either side of the cost it gives the ones it has none for, or one
+  // open-korean-text lists and met written. The 2,100 it prices above that cost and nothing else vouches for stay:
+  // some lie across two ordinary words (도금액 in 양도 금액, 전화통 in 전화 통화), and run together those two then
+  // stay one word. But most are words (자동화, 증가율, 가공식품, 모더니즘): without them one sentence in 28 that writes
+  // such a word whole has it cut, against one in 1,400 with them, and run together a word starts inside one in
+  // three, against one in 45.
   const longNouns = (size: number, have: ReadonlySet<string>) =>
     [
       ...new Set([
@@ -126,12 +142,13 @@ export function spacingWords({ entries, nouns, stems, writtenOften, two, three, 
       .sort();
   // Places: the ones written for this project and the ones the corpus of the dictionary speaks of (포르투갈, 우즈베키스탄).
   // The lists of words.json keep a place only where a name could be cut from it, so the lattice read 베트남 as 베 and
-  // 트남, and 인도네시아 as 인도네 and 시아.
+  // 트남, and 인도네시아 as 인도네 and 시아. A place a person is named after, or named after a person, is a place all the
+  // same (포르투갈, 요코하마, 핀란드, 시드니 are in the dictionary's list of people too).
   const people = new Set<string>();
   for (const entry of entries) if (entry.tag === "NNP" && entry.kind === "인명") people.add(entry.surface);
   const { isCounted } = countedPlaces(entries);
   const placeNames = new Set<string>(places.filter((word) => HANGUL.test(word)));
-  for (const entry of entries) if (entry.tag === "NNP" && entry.kind === "지명" && isCounted(entry.surface, entry.cost) && !people.has(entry.surface)) placeNames.add(entry.surface);
+  for (const entry of entries) if (entry.tag === "NNP" && entry.kind === "지명" && isCounted(entry.surface, entry.cost)) placeNames.add(entry.surface);
   const placesOf = (size: number) => [...placeNames].filter((word) => word.length === size);
   const withPlaces = (size: number, have: ReadonlySet<string>) => [...new Set([...longNouns(size, have), ...placesOf(size).filter((word) => !have.has(word))])].sort();
   const nouns3 = withPlaces(3, threeSet), nouns4 = withPlaces(4, fourSet);
@@ -226,9 +243,9 @@ export function spacingWords({ entries, nouns, stems, writtenOften, two, three, 
   const notNouns = two.filter((word) => tagsOf.get(word)?.every((tag) => NOT_A_NOUN.test(tag)) ?? false);
 
   // ---- single words no list holds -----------------------------------------------------------------------------------
-  // Nouns the dictionary lists whole (소믈리에, 스판덱스, 카타르시스: not as a compound of its entries) but has no count
+  // Nouns the dictionary lists whole (알고리즘, 디프테리아, 포메라니안: not as a compound of its entries) but has no count
   // for, of three to six syllables, that neither words.json nor the lists above hold. They stand in for the loan words,
-  // brands and places people write that no list ever will hold: the lattice reads each as shorter words (소믈 리에가),
+  // brands and places people write that no list ever will hold: the lattice reads each as shorter words (디프테 리아가),
   // and the model has to learn that such a reading is not to be trusted. No entry of the list of people is among
   // them. A share of the many there are is kept; the ones the dictionary counted are all in the lists above.
   const listedLong = new Set<string>([...three, ...four, ...nouns3, ...nouns4, ...long, ...others]);

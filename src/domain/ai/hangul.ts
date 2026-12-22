@@ -110,17 +110,24 @@ export function matchStem(surface: string, stem: string) {
  * The stem syllables a conjugated syllable can stand for, undoing what matchStem accepts: 켰 → 키, 줘 → 주, 했 → 하,
  * 냈 → 내, 갔 → 가, 갚 → 갚. A candidate is only a guess, to be checked against a list of stems.
  */
-export function stemSyllables(syllable: string) {
+export function stemSyllables(syllable: string): readonly string[] {
+  const known = STEM_SYLLABLES.get(syllable);
+  if (known) return known;
   const jamo = decompose(syllable);
-  if (!jamo) return [];
+  if (!jamo) return NO_STEMS;
   const vowels = new Set([jamo.vowel]);
   for (const [vowel, surfaces] of Object.entries(CONTRACTED)) if (surfaces.includes(jamo.vowel)) vowels.add(vowel);
   const finals = new Set([jamo.final]);
   if (FUSED_FINALS.includes(jamo.final)) finals.add("");
   const stems: string[] = [];
   for (const vowel of vowels) for (const final of finals) stems.push(compose(jamo.initial, vowel, final));
-  return stems.filter(Boolean);
+  const found: readonly string[] = stems.filter(Boolean);
+  STEM_SYLLABLES.set(syllable, found);
+  return found;
 }
+/** What stemSyllables found for a syllable: the word lattice asks for the same few thousand at every place of a run. */
+const STEM_SYLLABLES = new Map<string, readonly string[]>();
+const NO_STEMS: readonly string[] = [];
 
 /** True when a syllable carries the past/future marker final ㅆ (했, 었, 겠, 갔 …). */
 export function hasTenseFinal(char: string) {

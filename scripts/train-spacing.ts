@@ -33,11 +33,13 @@
  * written correctly is cut, which matters more there than finding every missing space; text with no space or few gets
  * its own, lower one (spacing.ts splitOf). Both are chosen on the dev half of
  * ai/data/spacing-eval.json when that file is there (its test half is never read here, but for its names, which are
- * left out of the sentences made up below), and on the held-out text.
+ * left out of the sentences made up below), and on the held-out text. The two of the run this one replaces
+ * (ai/training/spacing-run.json) are kept while they still meet their rules: see "the splits of the last run".
  *
- * Outputs src/domain/ai/models/spacing.json and ai/training/spacing-run.json. Deterministic.
+ * Outputs src/domain/ai/models/spacing.json and ai/training/spacing-run.json. Deterministic, given the two splits of
+ * the report it replaces.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { boundaryFeatures, boundaryPlace, splitOf, startsOf, type SpacingContext } from "../src/domain/ai/spacing";
 import { forgetting, learnWords, type WordList } from "../src/domain/ai/spacing-lattice";
@@ -54,8 +56,9 @@ console.log(`words of the text told to the lattice: ${seen.length}`);
 
 // ---- what the lattice forgets ------------------------------------------------------------------------------------
 /**
- * The lattice knows every word of this text: its words were just told to it, and the names put in its sentences are
- * all in the lists. Text people write has names no list holds and words no dictionary has, and there the lattice
+ * The lattice knows nearly every word of this text: its words were just told to it, and about half the names put in
+ * its sentences are in its lists of given names (the other half it reads by their looks, as it would a name it never
+ * met). Text people write has far more names no list holds and words no dictionary has, and there the lattice
  * misreads (예나톡 as 예나 and 톡, 군의원 as 군의 and 원). A model that never saw it misread trusts it everywhere. So
  * for every way a sentence is written here the lattice forgets part of what it knows: half the given names, and of the
  * other words the share below, less for a word the text writes more than RARE times, since a word written that often
@@ -240,6 +243,24 @@ const casual = [...heldOutSentences.written, ...heldOutSentences.conversation, .
 const dev: string[] = evalData ? evalData.dev.map((item: { text: string }) => clean(item.text)) : [];
 if (dev.length) used.set("ai/data/spacing-eval.json#dev", sha(JSON.stringify(dev)));
 
+// ---- the splits of the last run ----------------------------------------------------------------------------------
+/**
+ * The splits of the run this one replaces, where its report is there. Each split is chosen against a bound, and from
+ * one run to the next the same split falls a word or two on either side of it: of some 15,000 held-out words, one cut
+ * more or less. Chosen anew every time the splits move back and forth (1.75 and -0.25, then 1.5 and -0.75 after a
+ * change to the text that left the scores where they were), and the model cuts more words it never met for no gain.
+ * So a split stays while it still meets its rule, and moves where it no longer does or another is clearly better.
+ */
+const REPORT = "ai/training/spacing-run.json";
+function lastSplits(): Partial<Splits> {
+  const file = path.join(root, REPORT);
+  if (!existsSync(file)) return {};
+  const report = JSON.parse(readFileSync(file, "utf8")) as { split?: { chosen?: unknown }; glued?: { chosen?: unknown } };
+  const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+  return { split: number(report.split?.chosen), glued: number(report.glued?.chosen) };
+}
+const last = lastSplits();
+
 // The split for text with spaces: the lowest log-odds at which at most one correctly written word in 1,000 is cut, on
 // the dev text when there is one and on the casual and the official held-out text either way: the official text has
 // the long words of news and notices (신용평가사, 전국철도노동조합) that casual text lacks. Words people write
@@ -264,7 +285,15 @@ const sweep = CANDIDATES.filter((split) => split >= 0).map((split) => {
   return row;
 });
 const CUT_RATES = ["heldOutCut", "officialCut", "heldOutCutForgetful", "officialCutForgetful", "devCut", "devCutForgetful"];
-const split = (sweep.find((row) => CUT_RATES.every((rate) => row[rate] === undefined || (row[rate] as number) <= 0.001)) ?? sweep[sweep.length - 1]).split as number;
+const CUT_BOUND = 0.001;
+/** A lower split takes the place of the last one only where it cuts at most this share of the bound: clearly under it, not on its edge. */
+const CLEARLY = 0.75;
+const meets = (row: Record<string, unknown>, bound: number) => CUT_RATES.every((rate) => row[rate] === undefined || (row[rate] as number) <= bound);
+const lowestSplit = (sweep.find((row) => meets(row, CUT_BOUND)) ?? sweep[sweep.length - 1]).split as number;
+const clearSplit = (sweep.find((row) => meets(row, CLEARLY * CUT_BOUND)) ?? sweep[sweep.length - 1]).split as number;
+// The last split stays between the two: it still meets the bound, and no lower one is clearly under it.
+const keptSplit = last.split !== undefined && sweep.some((row) => row.split === last.split) && last.split >= lowestSplit && last.split <= clearSplit;
+const split = keptSplit ? last.split! : lowestSplit;
 console.log(sweep.map((row) => JSON.stringify(row)).join("\n"));
 
 // The split for text with no space at all, or with five or more syllables a word (spacing.ts splitOf): there every
@@ -298,7 +327,13 @@ function nearBest(rows: Array<Record<string, unknown>>, f1: (row: Record<string,
   return rows.find((row) => f1(row) >= best - NEAR_BEST);
 }
 const f1Of = (row: Record<string, unknown>) => ((dev.length ? row.devGlued : row.heldOutGlued) as { f1: number }).f1;
-const glued = (nearBest([...gluedSweep].reverse().filter((row) => (row.aloneCut as number) <= ALONE_CUT), f1Of) ?? gluedSweep[gluedSweep.length - 1]).glued as number;
+const allowed = [...gluedSweep].reverse().filter((row) => (row.aloneCut as number) <= ALONE_CUT);
+const bestGlued = (nearBest(allowed, f1Of) ?? gluedSweep[gluedSweep.length - 1]).glued as number;
+/** The last split for run-together text stays while its F1 is within a point of the best: of the 900 places of the dev text, nine. */
+const KEEP_NEAR = 0.01;
+const lastGlued = allowed.find((row) => row.glued === last.glued);
+const keptGlued = lastGlued !== undefined && f1Of(lastGlued) >= Math.max(...allowed.map(f1Of)) - KEEP_NEAR;
+const glued = keptGlued ? last.glued! : bestGlued;
 console.log(gluedSweep.map((row) => JSON.stringify(row)).join("\n"));
 
 const chosen: Splits = { split, glued };
@@ -330,16 +365,27 @@ const report = {
   weights: { kept: pruned.size },
   split: {
     chosen: chosen.split,
-    rule: dev.length
-      ? "lowest log-odds at which at most 0.1% of correctly written words are cut on the dev half of ai/data/spacing-eval.json, on the casual held-out text and on the official held-out text, each read with all the lattice knows and with part of it forgotten as in training"
-      : "lowest log-odds at which at most 0.1% of correctly written words of the casual and of the official held-out text are cut, each read with all the lattice knows and with part of it forgotten as in training",
+    rule:
+      (dev.length
+        ? `lowest log-odds at which at most ${CUT_BOUND * 100}% of correctly written words are cut on the dev half of ai/data/spacing-eval.json, on the casual held-out text and on the official held-out text, each read with all the lattice knows and with part of it forgotten as in training`
+        : `lowest log-odds at which at most ${CUT_BOUND * 100}% of correctly written words of the casual and of the official held-out text are cut, each read with all the lattice knows and with part of it forgotten as in training`) +
+      `; the split of the run this one replaces is kept while it meets that bound and no lower one cuts at most ${CLEARLY * 100}% of it`,
+    last: last.split ?? null,
+    lowest: lowestSplit,
+    lowestClearlyUnder: clearSplit,
+    keptLast: keptSplit,
     sweep,
   },
   glued: {
     chosen: chosen.glued,
-    rule: dev.length
-      ? `for text with no space at all or five or more syllables a word: the log-odds, at most the split above, with the best F1 (the highest within ${NEAR_BEST * 100} points of the best) on the dev half of ai/data/spacing-eval.json with its spaces taken out, among those that cut at most ${ALONE_CUT * 100}% of the words of 3+ syllables of the casual held-out text written alone`
-      : `for text with no space at all or five or more syllables a word: the log-odds, at most the split above, with the best F1 (the highest within ${NEAR_BEST * 100} points of the best) on the casual held-out text with its spaces taken out, among those that cut at most ${ALONE_CUT * 100}% of its words of 3+ syllables written alone`,
+    rule:
+      (dev.length
+        ? `for text with no space at all or five or more syllables a word: the log-odds, at most the split above, with the best F1 (the highest within ${NEAR_BEST * 100} points of the best) on the dev half of ai/data/spacing-eval.json with its spaces taken out, among those that cut at most ${ALONE_CUT * 100}% of the words of 3+ syllables of the casual held-out text written alone`
+        : `for text with no space at all or five or more syllables a word: the log-odds, at most the split above, with the best F1 (the highest within ${NEAR_BEST * 100} points of the best) on the casual held-out text with its spaces taken out, among those that cut at most ${ALONE_CUT * 100}% of its words of 3+ syllables written alone`) +
+      `; the one of the run this one replaces is kept while it is among those and its F1 is within ${KEEP_NEAR * 100} points of the best`,
+    last: last.glued ?? null,
+    best: bestGlued,
+    keptLast: keptGlued,
     alone: alone.length,
     sweep: gluedSweep,
   },

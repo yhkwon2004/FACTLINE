@@ -10,7 +10,7 @@
  * in its training text that no list has (learnWords). What is cheap or dear is set here by hand, not trained.
  */
 import { compose, decompose, stemSyllables } from "./hangul";
-import { COMPOUND_SURNAMES, SURNAMES } from "./lexicon";
+import { COMPOUND_SURNAMES, ROLE_NOUNS, SURNAMES } from "./lexicon";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES } from "./name-lists";
 import { shapeFeatures } from "./name-shape";
 import givenNames from "./models/given-names.json";
@@ -34,6 +34,9 @@ const THREE = new Set([...pieces(WORDS.three, 3), ...pieces(LISTS.nouns3, 3)]);
 const FOUR = new Set([...pieces(WORDS.four, 4), ...pieces(LISTS.nouns4, 4)]);
 /** Nouns and places of five and six syllables (아르바이트, 인도네시아). None in a spacing-words.json written before the list was. */
 const LONG = new Set((LISTS.long ?? "").split(" ").filter(Boolean));
+// 여자친구, 사촌동생, 담임선생님, 전남친: the words for who someone is that people write whole and no dictionary has as
+// one word. Cut, the reading of who it was keeps only the last piece (여자 친구가 → 친구).
+for (const word of ROLE_NOUNS) (word.length === 3 ? THREE : word.length === 4 ? FOUR : word.length <= 6 ? LONG : undefined)?.add(word);
 const STEMS3 = new Set([...pieces(LISTS.stems3, 3), ...pieces(WORDS.longStems, 3)]);
 const STEMS4 = pieces(LISTS.stems4, 4);
 const OTHERS = new Set(LISTS.others.split(" "));
@@ -52,8 +55,8 @@ export function learnWords(seen: Iterable<string>) {
 export type WordList = "name" | "noun" | "stem" | "seen";
 /**
  * For training only. The model has to learn what the lattice does with a word or a name it does not know, and its
- * training text has few of those: the words of that text were read into the lattice (learnWords) and the names put
- * in its sentences are all in the lists. So while scripts/train-spacing.ts makes its examples the lattice is told to
+ * training text has few of those: the words of that text were read into the lattice (learnWords) and about half the
+ * names put in its sentences are in the lists. So while scripts/train-spacing.ts makes its examples the lattice is told to
  * forget part of what it knows, another part for every sentence: `rule(word, list)` says whether the word is unknown
  * for now. Nothing forgets anything where the model runs.
  */
@@ -164,7 +167,10 @@ for (const kind of Object.keys(JOSA) as JosaClass[])
       JOSA_OF.set(piece, list);
     }
 const JOSA_LENGTHS = [4, 3, 2, 1];
-const finalOf = (syllable: string) => decompose(syllable)?.final ?? "";
+const LETTERS = /[A-Za-z]/, JAMO = /[ㄱ-ㅣ]/;
+/** The final consonant each digit is read with (영, 일, 이, 삼, 사, 오, 육, 칠, 팔, 구): the particle after a number follows it (3으로, 7로, 6을, 2를). */
+const DIGIT_FINALS = ["ㅇ", "ㄹ", "", "ㅁ", "", "", "ㄱ", "ㄹ", "ㄹ", ""];
+const finalOf = (char: string) => (char >= "0" && char <= "9" ? DIGIT_FINALS[Number(char)] : decompose(char)?.final ?? "");
 /**
  * How many particles `tail` is written in after a word ending in `before` (학교|에서|는 2, 사람|들|한테|도 3), or 0. With
  * `named`, the word is a name or a word no list has, and the 이 people add to a name counts (채율|이|가 2).
@@ -172,14 +178,18 @@ const finalOf = (syllable: string) => decompose(syllable)?.final ?? "";
 function particles(tail: string, before: string, named = false, after: JosaClass | "" = "", depth = 0): number {
   if (!tail || depth >= 4) return 0;
   const final = finalOf(before);
+  // DM으로, URL을, PC를: how a word in Latin letters is read is not written, so either form of a particle follows it.
+  const either = LETTERS.test(before);
   for (const length of JOSA_LENGTHS) {
     if (length > tail.length) continue;
     const piece = tail.slice(0, length);
     const kinds = JOSA_OF.get(piece);
     const rest = tail.slice(length);
+    // 연락이와요, 전화가와요: 와요 after a word is 오다 (연락이 와요), not 와 and 요.
+    if (piece === "요" && before === "와") continue;
     if (kinds)
       for (const josa of kinds) {
-        const fits = final === "" ? josa.open : josa.closed ? !(final === "ㄹ" && piece.startsWith("으로")) : final === "ㄹ" && piece[0] === "로" && josa.kind === "c";
+        const fits = either || (final === "" ? josa.open : josa.closed ? !(final === "ㄹ" && piece.startsWith("으로")) : final === "ㄹ" && piece[0] === "로" && josa.kind === "c");
         if (!fits) continue;
         if (after && !JOSA_NEXT[after].includes(josa.kind) && !(after === "c" && AFTER_CASE.has(piece)) && !(after === "x" && AFTER_STACK.has(piece))) continue;
         if (!rest) return 1;
@@ -387,18 +397,25 @@ function oneStemCost(written: string) {
   }
   return cost === Infinity ? COST.oneStem : cost;
 }
-const LETTERS = /[A-Za-z]/, JAMO = /[ㄱ-ㅣ]/;
 /**
  * The copula written as `tail` after a word, as the tier of its ending, or 0: 이 and an ending (학생|이에요), its ㄴ, ㄹ,
  * ㅂ and ㅁ forms (학생|인, 학생|인데, 학생|일까, 학생|입니다, 학생|임), 이었 and 였, and after a word that ends in a vowel
  * (`open`) the ending alone (친구|예요, 친구|다).
  */
 const copula = (tail: string, open: boolean) =>
-  (tail[0] === "인" && (tail.length === 1 || AFTER_N.has(tail.slice(1)))) || (tail[0] === "일" && AFTER_L.has(tail.slice(1))) || (tail[0] === "입" && AFTER_B.has(tail.slice(1))) ||
-  (tail[0] === "임" && (tail.length === 1 || particles(tail.slice(1), "임") > 0))
+  (tail[0] === "인" && (tail.length === 1 || AFTER_N.has(tail.slice(1)))) || (tail[0] === "일" && (tail.length === 1 || AFTER_L.has(tail.slice(1)))) ||
+  (tail[0] === "입" && AFTER_B.has(tail.slice(1))) || (tail[0] === "임" && (tail.length === 1 || particles(tail.slice(1), "임") > 0))
     ? 1
-    : (tail[0] === "이" && tail.length > 1 && ending(tail.slice(1))) || (tail.startsWith("이었") && ending(tail.slice(2))) ||
+    : (tail[0] === "이" && tail.length > 1 && copulaEnding(tail.slice(1))) || (tail.startsWith("이었") && ending(tail.slice(2))) ||
       (open && tail[0] === "였" && ending(tail.slice(1))) || (open && COPULA_LESS.has(tail[0]) ? ending(tail, 0) : 0);
+/**
+ * The ending written after the 이 of the copula. One that starts with 오 or 옵 (이오, 이옵니다) only where it is written
+ * often: after a noun, 이 오면 and 이 옵니다 are its particle and 오다 (연락이 오면, 소식이 옵니다).
+ */
+const copulaEnding = (tail: string) => {
+  const tier = ending(tail);
+  return tail[0] === "오" || tail[0] === "옵" ? (tier === 1 ? 1 : 0) : tier;
+};
 /** 짜리, 가량, 끼리, 어치: written on to the word or the number before them (4시간짜리, 절반가량, 우리끼리, 만 원어치). */
 const WRITTEN_ON = set("짜리 가량 끼리 어치");
 
@@ -495,6 +512,9 @@ function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
   };
   const first = chars[from];
   if (digit(first)) {
+    // A number is one word from its first digit: nothing ends inside it, so no word starts there either.
+    const before = chars[from - 1];
+    if (digit(before) || ((before === "," || before === ".") && digit(chars[from - 2]))) return;
     let end = from;
     while (digit(chars[end]) || (end > from && (chars[end] === "," || chars[end] === ".") && digit(chars[end + 1]))) end++;
     while (NUMERALS.has(chars[end] ?? "")) end++;
@@ -509,6 +529,8 @@ function wordsFrom(chars: readonly string[], from: number, out: LatticeWord[]) {
   if (!syllable(first)) {
     // Latin letters are one word and take particles (SNS에다); jamo (ㅋㅋ, ㅠㅠ) and marks stand alone.
     const kind = LETTERS.test(first) ? LETTERS : JAMO.test(first) ? JAMO : undefined;
+    // As with a number: a run of Latin letters or of jamo is one word from where it starts.
+    if (kind && from > 0 && kind.test(chars[from - 1])) return;
     let end = from + 1;
     if (kind) while (end < n && kind.test(chars[end])) end++;
     if (kind === LETTERS) nounTails(end, "u", COST.letters, false);

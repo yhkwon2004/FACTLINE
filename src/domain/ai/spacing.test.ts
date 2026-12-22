@@ -76,8 +76,29 @@ describe("spacing", () => {
     assert.deepEqual(words("그거말고는 없어요"), ["그거", "말고는", "없어요"]);
     assert.deepEqual(words("저빼고 다 갔어요"), ["저", "빼고", "다", "갔어요"]);
     assert.deepEqual(words("하지말고 가만히 있어"), ["하지", "말고", "가만히", "있어"]);
+    // 민수말고다른애들은: in a run that goes on, where the next word starts right after 말고.
+    assert.deepEqual(words("민수말고다른애들은몰랐어요"), ["민수", "말고", "다른", "애들은", "몰랐어요"]);
+    // 내빼고: the verb 내빼다, whole, not 내 and 빼고.
+    assert.deepEqual(words("돈만 챙겨서 내빼고 연락을 끊었어요"), ["돈만", "챙겨서", "내빼고", "연락을", "끊었어요"]);
+    // 막내빼고, 비용빼고: after a word the lists hold, 빼고 all the same.
+    assert.deepEqual(words("막내빼고 다 모였어요"), ["막내", "빼고", "다", "모였어요"]);
+    assert.deepEqual(words("비용빼고 얼마 남았어요"), ["비용", "빼고", "얼마", "남았어요"]);
     // 양말고리: the word goes on after 말고.
     assert.deepEqual(words("양말고리가 떨어졌어요"), ["양말고리가", "떨어졌어요"]);
+  });
+
+  it("leaves a word for who someone is whole where it starts what is written", () => {
+    for (const text of [
+      "여자친구가 연락을 끊었어요.",
+      "사촌동생이랑 같이 살아요.",
+      "담임선생님께 말씀드렸어요.",
+      "전남자친구한테 계속 연락이 와요.",
+      "직장상사가 폭언을 했어요.",
+      "새아버지랑 사이가 안 좋아요.",
+    ])
+      assert.deepEqual(words(text), text.replace(/[.]/g, "").split(" "), text);
+    // 다시 어머니한테: 시어머니 does not start the run, and 다시 is a word.
+    assert.deepEqual(words("다시 어머니한테 전화했어요"), ["다시", "어머니한테", "전화했어요"]);
   });
 
   it("leaves a long word whole, a country, a shop or a loanword, in text with spaces and without", () => {

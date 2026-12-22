@@ -197,9 +197,9 @@ const nameText = names.flatMap((name) => [
   pick(PLACED)(name), pick(PLACED)(name), pick(PLACED)(name),
 ]);
 
-// Words no list holds (ai/data/unlisted-words.json: 소믈리에, 스판덱스, 인도네시아), each once, the way a thing or a
+// Words no list holds (ai/data/unlisted-words.json: 알고리즘, 디프테리아, 포메라니안), each once, the way a thing or a
 // place is spoken of. They stand in for the loan words, brands and places people write: the lattice reads one as
-// shorter words it knows (인도네 시아에서, 애니 메이션을), and nowhere inside one does a word start.
+// shorter words it knows (디프테 리아가, 레디 메 이드를), and nowhere inside one does a word start.
 const rieul = (word: string) => (word.charCodeAt(word.length - 1) - 0xac00) % 28 === 8;
 const THING_FRAMES: Array<(w: string) => string> = [
   (w) => `${josa(w, "이", "가")} 뭔지 몰랐어요.`, (w) => `${josa(w, "을", "를")} 처음 봤어요.`, (w) => `그게 ${josa(w, "이라고", "라고")} 들었어요.`,
@@ -280,7 +280,9 @@ export const KEEPS = [0, 0.5, 0.8, 1];
  * the names put in sentences, not the official text) without its held-out sentences:
  *
  *   - a word no list has, written twice or more: the shortest head with what follows a noun after it (캡처|를,
- *     알바|하는, 단톡방|에서), since the dictionaries have no 알바, 캡처, 단톡방 or 회의록;
+ *     알바|하는, 단톡방|에서), since the dictionaries have no 알바, 캡처, 단톡방 or 회의록. Not a head the lattice reads
+ *     as a verb in one of its forms (좋아|요), nor a noun of one syllable with its particle (컵|을). A verb the lattice
+ *     cannot read is taken for a word all the same (없어져, 지워진, 보내줬어: it knows no verb written on to another);
  *   - a noun of one syllable no list has (앱, 법, 답), written five times or more before two or more different tails;
  *   - a listed noun of two syllables that is not among those written often, written three times or more (복도, 협박).
  *
@@ -327,7 +329,13 @@ export function seenWords(): string[] {
         joint = cut;
         break;
       }
-    if (joint <= 5) add(unknown, chars.slice(0, joint).join(""), chars.slice(joint).join(""));
+    if (joint > 5) continue;
+    // 멍이, 컵을, 팁이: a noun of one syllable and its particle, written too seldom to be told as that noun, is no word of two.
+    if (joint === chars.length && tailOf(chars.slice(0, 1), chars.slice(1))) continue;
+    // 좋아|요, 길어질|까, 없어져|서: the head is a verb in one of its forms, which the lattice reads from the stem.
+    const kind = headOf(chars.slice(0, joint))?.kind;
+    if (joint < chars.length && (kind === "v" || kind === "f")) continue;
+    add(unknown, chars.slice(0, joint).join(""), chars.slice(joint).join(""));
   }
   return [...new Set([
     ...ones,

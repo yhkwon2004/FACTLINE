@@ -5,10 +5,13 @@
  *   node --import tsx scripts/train-engine.ts
  *
  * Outputs src/domain/ai/models/*.json and ai/training/engine-run.json. The
- * run is deterministic: the same data and seed give byte-identical weights.
+ * weights follow from the data, the seed and the settings the last run chose,
+ * which this run reads from ai/training/engine-run.json before rewriting it
+ * (see "Settings" below): the same three give byte-identical weights. Each
+ * classifier's report names the setting it took as the last one.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { splitJosa } from "../src/domain/ai/text";
@@ -51,8 +54,10 @@ writeFileSync(
 //      a fold is always tested on wording it was not trained on. The setting
 //      of the last run (read from the report) stays unless another is right
 //      on more of the same out-of-fold sentences by over one standard error
-//      of the difference: the settings score within a sentence or two of
-//      each other, and one sentence should not swap them at every retraining.
+//      of the difference, and then the one with the largest lead replaces
+//      it: the settings score within a sentence or two of each other, and
+//      one sentence should not swap them at every retraining. With no last
+//      run, the highest accuracy is taken, ties to the lower loss.
 //    - The weights are the mean over the second half of training.
 //    - A temperature is fitted on the out-of-fold predictions so the reported
 //      probability matches how often the model is right.
@@ -159,30 +164,36 @@ function score(model: SoftmaxModel, rows: Array<{ text: string; label: string }>
   };
 }
 
-// The setting each classifier was trained with last time, read from the report before this run rewrites it.
-const lastRuns: Array<{ name: string; optimizer?: Partial<Setting> }> = (() => {
-  try {
-    return read("ai/training/engine-run.json").runs ?? [];
-  } catch {
-    return [];
-  }
-})();
+// The setting each classifier was trained with last time, read from the report before this run rewrites it. No report
+// means a first run; one that does not parse is an error, not a first run, since the weights depend on what it names.
+const lastRuns: Array<{ name: string; optimizer?: Partial<Setting> }> = existsSync(path.join(root, "ai/training/engine-run.json"))
+  ? read("ai/training/engine-run.json").runs ?? []
+  : [];
 const lastSetting = (name: string) => lastRuns.find((run) => run.name === name)?.optimizer;
 const sameSetting = (a: Setting, b: Partial<Setting> | undefined) =>
   !!b && a.epochs === b.epochs && a.learningRate === b.learningRate && a.l2 === b.l2 && a.augment === b.augment;
 const isRight = (row: { gold: number; logits: number[] }) => row.logits.indexOf(Math.max(...row.logits)) === row.gold;
-/** How much more often one setting is right than another on the same out-of-fold sentences, and the standard error of that. */
+/**
+ * How much more often one setting is right than another on the same out-of-fold sentences, and the standard error of
+ * that. `ahead` is the net number of sentences the first is right on and the second is not, `differing` the number of
+ * sentences on which only one of them is right.
+ */
 function pairedGain(a: Array<{ gold: number; logits: number[] }>, b: Array<{ gold: number; logits: number[] }>) {
   const n = a.length;
-  let sum = 0, squares = 0;
+  let ahead = 0, differing = 0;
   for (let i = 0; i < n; i++) {
     const d = Number(isRight(a[i])) - Number(isRight(b[i]));
-    sum += d;
-    squares += d * d;
+    ahead += d;
+    differing += d * d;
   }
-  const difference = sum / n;
-  return { difference, standardError: Math.sqrt(Math.max(squares - n * difference * difference, 0) / Math.max(n - 1, 1) / n) };
+  const difference = ahead / n;
+  return { ahead, differing, difference, standardError: Math.sqrt(Math.max(differing - n * difference * difference, 0) / Math.max(n - 1, 1) / n) };
 }
+/**
+ * The lead is over one standard error of the difference. In whole sentences that is ahead² > differing, whatever the
+ * number of sentences, so a lead of exactly one standard error (1 of 1, 2 of 4, 5 of 25) is no lead and rounding has no say.
+ */
+const leads = (gain: { ahead: number; differing: number }) => gain.ahead > 0 && gain.ahead * gain.ahead > gain.differing;
 
 function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Setting[]) {
   const started = performance.now();
@@ -222,10 +233,17 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
   const best = tried.reduce((a, b) => (b.mean > a.mean + 1e-9 || (Math.abs(b.mean - a.mean) <= 1e-9 && b.loss < a.loss) ? b : a));
   // The settings of the grid score within a sentence or two of each other, so which one is highest turns on a single
   // sentence that a change elsewhere (a name read, a word spaced) happens to move. The setting of the last run stays
-  // unless the best is right on more of the same out-of-fold sentences by over one standard error of that difference.
-  const last = tried.find((t) => sameSetting(t.setting, lastSetting(name)));
-  const gain = last && last !== best ? pairedGain(best.rows, last.rows) : null;
-  const chosen = last && gain && gain.difference <= gain.standardError ? last : best;
+  // unless another is right on more of the same out-of-fold sentences by over one standard error of that difference;
+  // of those that are, the one with the largest lead replaces it (then the higher accuracy, then the lower loss).
+  const named = lastSetting(name);
+  const last = tried.find((t) => sameSetting(t.setting, named));
+  const rivals = last
+    ? tried.filter((t) => t !== last).map((t) => ({ t, gain: pairedGain(t.rows, last.rows) })).filter(({ gain }) => leads(gain))
+        .sort((a, b) => b.gain.ahead - a.gain.ahead || b.t.mean - a.t.mean || a.t.loss - b.t.loss)
+    : [];
+  const chosen = last ? rivals[0]?.t ?? last : best;
+  // What is reported: the lead of the setting that replaced the last one, or of the highest one that did not.
+  const compared = last ? (rivals[0] ? rivals[0] : last !== best ? { t: best, gain: pairedGain(best.rows, last.rows) } : null) : null;
 
   // One temperature for the out-of-fold predictions of the chosen setting.
   const nll = (t: number) => chosen.rows.reduce((sum, r) => sum - Math.log(Math.max(softmax(r.logits, t)[r.gold], 1e-12)), 0) / chosen.rows.length;
@@ -278,10 +296,19 @@ function fit(name: string, all: Row[], chat: Record<string, string[]>, grid: Set
       accuracy: +chosen.mean.toFixed(4), deviation: +chosen.deviation.toFixed(4), loss: +chosen.loss.toFixed(4),
       tried: tried.map((t) => ({ ...t.setting, accuracy: +t.mean.toFixed(4), deviation: +t.deviation.toFixed(4), loss: +t.loss.toFixed(4) })),
       selection: {
-        rule: "highest accuracy, ties to the lower loss; the setting of the last run stays unless the highest beats it on the same out-of-fold sentences by more than one standard error of the difference",
+        rule: "the setting of the last run stays unless another is right on more of the same out-of-fold sentences by over one standard error of the difference (ahead² > differing), and then the one with the largest lead replaces it; with no last run, the highest accuracy, ties to the lower loss",
+        // The setting the report of the last run named, and whether this grid still has it.
+        last: named ? { epochs: named.epochs, learningRate: named.learningRate, l2: named.l2, augment: named.augment } : null,
+        ...(named && !last ? { lastNotInGrid: true } : {}),
         highest: { ...best.setting, accuracy: +best.mean.toFixed(4) },
-        keptLast: chosen !== best,
-        ...(gain ? { gainOverLast: +gain.difference.toFixed(4), standardError: +gain.standardError.toFixed(4) } : {}),
+        keptLast: !!last && chosen === last,
+        ...(compared
+          ? {
+              comparedWithLast: { ...compared.t.setting, accuracy: +compared.t.mean.toFixed(4) },
+              gainOverLast: +compared.gain.difference.toFixed(4), standardError: +compared.gain.standardError.toFixed(4),
+              sentencesAhead: compared.gain.ahead, sentencesDiffering: compared.gain.differing,
+            }
+          : {}),
       },
     },
     calibration: { temperature, fittedTemperature: fitted, errorBefore: +calibration(1).toFixed(4), errorAfter: +calibration(temperature).toFixed(4), measuredOn: "out-of-fold predictions" },
@@ -414,8 +441,12 @@ const replyDecision = {
   outOfFold: (({ said, precision, coverage, wrongAffirm }) => ({ said, precision: +precision.toFixed(4), coverage: +coverage.toFixed(4), wrongAffirm }))(sure(reply.outOfFold, reply.labels, threshold)),
   heldOut: { said: replyHeld.said, precision: +replyHeld.precision.toFixed(4), coverage: +replyHeld.coverage.toFixed(4), wrongAffirm: replyHeld.wrongAffirm },
 };
-writeFileSync(path.join(models, "reply.json"), JSON.stringify({ ...serialize(reply.model), threshold }));
-const runs = fitted.map(({ outOfFold: _o, model: _m, held: _h, ...run }) => (run.name === "reply" ? { ...run, decision: replyDecision } : run));
+// The file carries the threshold, so the report gives the size and the hash of the file as written.
+const replyBody = JSON.stringify({ ...serialize(reply.model), threshold });
+writeFileSync(path.join(models, "reply.json"), replyBody);
+const runs = fitted.map(({ outOfFold: _o, model: _m, held: _h, ...run }) =>
+  run.name === "reply" ? { ...run, bytes: Buffer.byteLength(replyBody), sha256: sha(replyBody), decision: replyDecision } : run,
+);
 
 const report = {
   engine: "eum-engine",

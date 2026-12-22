@@ -141,6 +141,47 @@ describe("spacing lattice", () => {
     assert.equal(read("커피더주세요"), "커피 | 더 | 주·세요");
   });
 
+  it("reads 와요, 오면 and 옵니다 after a noun and its particle as 오다", () => {
+    assert.equal(read("연락이와요"), "연락·이 | 와·요");
+    assert.equal(read("전화가와요"), "전화·가 | 와·요");
+    assert.equal(read("연락이오면"), "연락·이 | 오·면");
+    assert.equal(read("소식이옵니다"), "소식·이 | 옵·니다");
+    assert.equal(read("동생이와서"), "동생·이 | 와·서");
+    // 와 as the particle it is.
+    assert.equal(read("친구와저는"), "친구·와 | 저·는");
+    assert.equal(read("지훈이와저는"), "지훈·이와 | 저·는");
+  });
+
+  it("keeps a word for who someone is whole, though no dictionary has it as one word", () => {
+    assert.equal(read("여자친구가"), "여자친구·가");
+    assert.equal(read("사촌동생이랑"), "사촌동생·이랑");
+    assert.equal(read("담임선생님께"), "담임선생님·께");
+    assert.equal(read("전남친이"), "전남친·이");
+  });
+
+  it("reads 일 after a noun as the copula before 때", () => {
+    assert.equal(read("학생일때"), "학생·일 | 때");
+    assert.equal(read("직원일때는"), "직원·일 | 때·는");
+  });
+
+  it("reads the particle after a number by how the number is read, and either form after Latin letters", () => {
+    assert.equal(read("3으로"), "3·으로");
+    assert.equal(read("7로"), "7·로");
+    assert.equal(read("6을"), "6·을");
+    assert.equal(read("2를"), "2·를");
+    assert.equal(read("1234567890으로"), "1234567890·으로");
+    assert.equal(read("DM으로"), "DM·으로");
+    assert.equal(read("PC를"), "PC·를");
+    // No particle: 은 is not written after 3 (삼은 is), and 3은행 is three banks.
+    assert.equal(read("3은행에"), "3 | 은행·에");
+  });
+
+  it("reads a long run of digits or of letters as one word", () => {
+    assert.equal(read("7".repeat(4000) + "원을"), "7".repeat(4000) + "원·을");
+    assert.equal(read("z".repeat(4000) + "를"), "z".repeat(4000) + "·를");
+    assert.equal(read("ㅋ".repeat(4000)), "ㅋ".repeat(4000));
+  });
+
   it("reads a word it was told the text has", () => {
     assert.equal(read("스크린샷으로"), "스크린 | 샷으·로");
     learnWords(["스크린샷"]);

@@ -191,12 +191,12 @@
    "sha256": "b7117f2819f688193a0dfc9d9e2e12946f742531ea222f415bbef1fe2ce6da78"
   },
   "spacing-words.json": {
-   "bytes": 159926,
-   "sha256": "df67f50e2138104c17ea9ca296adb3446466233fa047bf15b955c38b8781b63c",
-   "nouns3": 4943,
-   "nouns4": 1975,
-   "long": 505,
-   "places": 423,
+   "bytes": 160455,
+   "sha256": "c0253d4db45a090c8c77076933462aaf0b61b200f128d606e84ab3a27779d120",
+   "nouns3": 4976,
+   "nouns4": 1989,
+   "long": 509,
+   "places": 489,
    "stems3": 1549,
    "stems4": 627,
    "endings": 446,
@@ -208,14 +208,14 @@
  },
  "trainingData": {
   "ai/data/unlisted-words.json": {
-   "bytes": 38775,
-   "sha256": "fbe75511ea37e212de0c16be871e91d5bfb1ebdbed890e30247bfa24619fd5a9",
-   "words": 3114,
+   "bytes": 39735,
+   "sha256": "52b6d81b1c4c9997eb3aa05f0421912eab14adcaea65d59de867caf07f88059c",
+   "words": 3192,
    "keptOneIn": {
     "3": 5,
-    "4": 4,
-    "5": 2,
-    "6": 2
+    "4": 6,
+    "5": 7,
+    "6": 7
    }
   }
  }

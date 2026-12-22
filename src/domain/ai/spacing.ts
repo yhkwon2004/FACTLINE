@@ -17,9 +17,9 @@
  * training text.
  */
 import { compose, decompose, stemSyllables } from "./hangul";
-import { COMPOUND_SURNAMES, SURNAMES } from "./lexicon";
+import { COMPOUND_SURNAMES, ROLE_NOUNS, SURNAMES } from "./lexicon";
 import { shapeFeatures } from "./name-shape";
-import { isForgotten, isGivenName, latticeOf, learnWords, titleAt } from "./spacing-lattice";
+import { headOf, isForgotten, isGivenName, latticeOf, learnWords, titleAt } from "./spacing-lattice";
 import shapeModel from "./models/name-shape.json";
 import model from "./models/spacing.json";
 import words from "./models/words.json";
@@ -314,11 +314,13 @@ const ROLE_LEADS = new Set(
   ).split(" "),
 );
 const ROLE_LENGTHS = [...new Set([...ROLE_LEADS].map((word) => word.length))].sort((a, b) => b - a);
+const LONGEST_LEAD = Math.max(...[...LEADS].map((word) => word.length));
 /** Is `chars[from..at)` a lead word, or does it end in a word for who someone is? */
 function leadsName(chars: readonly string[], from: number, at: number) {
   if (at - from < 2) return false;
-  const word = chars.slice(from, at).join("");
-  return LEADS.has(word) || ROLE_LENGTHS.some((length) => length <= word.length && ROLE_LEADS.has(word.slice(-length)));
+  // Only the end of a long run is looked at: no lead word and no word for who someone is is longer.
+  const word = chars.slice(Math.max(from, at - Math.max(LONGEST_LEAD, ROLE_LENGTHS[0])), at).join("");
+  return (at - from <= LONGEST_LEAD && LEADS.has(word)) || ROLE_LENGTHS.some((length) => length <= word.length && ROLE_LEADS.has(word.slice(-length)));
 }
 /** 이, 은, 가, 는, 도: a surname that may also be the particle of the word before it (동생이 준호가, not 동생 이준호가). */
 function particleOfWord(before: string, surname: string) {
@@ -363,17 +365,28 @@ const leadThenName = (chars: readonly string[], from: number, at: number) =>
  * people write whole and the word lists (dictionary words) do not hold. Cut, a piece of one reads as a name
  * (카카오톡으로협박했어 → 카카, 텔레그램방에서 → 텔레).
  */
-const LONG_WORDS = (
+const APPS =
   "인스타그램 에브리타임 카카오페이 카카오뱅크 카카오스토리 카카오택시 오픈채팅방 단체채팅방 단체카톡방 " +
-  "카카오톡 페이스북 텔레그램 디스코드 네이버밴드 당근마켓 번개장터 중고나라 로블록스 마인크래프트 메이플스토리 메이플 제페토"
-).split(" ").map((word) => Array.from(word));
-const SHORTEST_LONG_WORD = Math.min(...LONG_WORDS.map((word) => word.length));
+  "카카오톡 페이스북 텔레그램 디스코드 네이버밴드 당근마켓 번개장터 중고나라 로블록스 마인크래프트 메이플스토리 메이플 제페토";
+/**
+ * With them, the words for who someone is of four syllables and more (여자친구, 사촌동생, 담임선생님, 크리에이터): each
+ * is written whole too, and cut, the reading of who it was keeps only its last piece (여자 친구가 → 친구). Only where
+ * one starts what is written: further in, the same syllables may be the end of one word and another (다시 어머니가).
+ */
+const LONG_WORDS = new Map<string, Array<{ word: string[]; anywhere: boolean }>>();
+for (const [words, anywhere] of [[APPS.split(" "), true], [[...ROLE_NOUNS].filter((role) => role.length >= 4), false]] as const)
+  for (const text of words) {
+    const word = Array.from(text);
+    LONG_WORDS.set(word[0], [...(LONG_WORDS.get(word[0]) ?? []), { word, anywhere }]);
+  }
+const SHORTEST_LONG_WORD = 3;
 /** The places inside one of the long words in `chars`, where no word starts. */
 function insideLongWords(chars: readonly string[]): Set<number> {
   const inside = new Set<number>();
-  for (const word of LONG_WORDS)
-    for (let from = 0; from + word.length <= chars.length; from++)
-      if (word.every((char, i) => chars[from + i] === char)) for (let at = from + 1; at < from + word.length; at++) inside.add(at);
+  for (let from = 0; from + SHORTEST_LONG_WORD <= chars.length; from++)
+    for (const { word, anywhere } of LONG_WORDS.get(chars[from]) ?? [])
+      if ((anywhere || from === 0) && from + word.length <= chars.length && word.every((char, i) => chars[from + i] === char))
+        for (let at = from + 1; at < from + word.length; at++) inside.add(at);
   return inside;
 }
 
@@ -387,11 +400,28 @@ const afterNounOnly = (chars: readonly string[], at: number) =>
 
 /**
  * 민수말고, 그거말고는, 로하빼고: 말고 and 빼고, which leave out what stands before them, end what is written as words of
- * their own, after a noun and after a verb alike (하지말고 is 하지 말고), so a word starts there however the text is spaced.
+ * their own, after a noun and after a verb alike (하지말고 is 하지 말고), so a word starts there however the text is spaced:
+ * where they end the run, and where the run goes on with a word the model starts (민수말고다른사람은). Not in 양말고리,
+ * where no word starts after 말고, nor in 내빼고 and 살빼고, which are verbs of their own.
  */
 const LEAVING_OUT = /^(?:말고|말구|말고는|말곤|말고도|빼고|빼고는|빼곤|빼고도)$/;
-const leavesOut = (chars: readonly string[], at: number) =>
-  at >= 1 && (chars[at] === "말" || chars[at] === "빼") && /[가-힣]/.test(chars[at - 1]) && chars.length - at <= 3 && LEAVING_OUT.test(chars.slice(at).join(""));
+/** 막내|빼고, 비용|빼고, 지용|빼고: does a noun or a given name the lists hold, of two to four syllables, end at `at`? */
+const wordEndsAt = (chars: readonly string[], at: number) =>
+  [2, 3, 4].some((size) => {
+    if (at < size) return false;
+    const word = headOf(chars.slice(at - size, at));
+    return !!word && word.joint === size && (word.kind === "n" || word.kind === "p");
+  });
+function leavesOut(chars: readonly string[], at: number, starts: (at: number) => boolean): boolean {
+  if (at < 1 || (chars[at] !== "말" && chars[at] !== "빼") || !/[가-힣]/.test(chars[at - 1])) return false;
+  for (const size of [3, 2]) {
+    const end = at + size;
+    if (end > chars.length || !LEAVING_OUT.test(chars.slice(at, end).join(""))) continue;
+    if (chars[at] === "빼" && headOf(chars.slice(at - 1, end))?.kind === "v" && !wordEndsAt(chars, at)) return false;
+    if (end === chars.length || starts(end)) return true;
+  }
+  return false;
+}
 
 /** 때|문에, 덕|분에: no word starts inside 때문 or 덕분 where its particle or the copula follows. */
 const insideNounOnly = (chars: readonly string[], at: number) =>
@@ -406,7 +436,7 @@ export function startsOf(chars: readonly string[], score: (at: number) => number
   const inside = chars.length >= SHORTEST_LONG_WORD ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
     if (inside.has(at) || insideLastOfTwo(chars, at) || insideNounOnly(chars, at)) continue;
-    if (afterNounOnly(chars, at) || leavesOut(chars, at)) {
+    if (afterNounOnly(chars, at) || leavesOut(chars, at, reaches)) {
       starts.push(at);
       continue;
     }
