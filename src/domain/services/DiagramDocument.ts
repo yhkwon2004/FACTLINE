@@ -12,7 +12,9 @@ export const diagramRelations=["payment","violence","threat","communication","fa
 export const PORTRAIT_LIMIT=64000;
 const portrait=z.string().max(PORTRAIT_LIMIT).regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/);
 const nodePatch=z.object({x:coordinate,y:coordinate,label:z.string().max(80).optional(),subtitle:z.string().max(240).optional(),color:color.optional(),shape:z.enum(["person","organization","note"]).optional(),groupId:id.nullable().optional(),portraitEvidenceId:z.string().uuid().nullable().optional(),portrait:portrait.nullable().optional(),role:z.enum(diagramRoles).optional(),silhouette:z.enum(diagramSilhouettes).optional(),hidden:z.boolean().optional()}).strict();
-const edgePatch=z.object({label:z.string().max(120).optional(),detail:z.string().max(160).optional(),color:color.optional(),dashed:z.boolean().optional(),route:z.enum(["elbow","straight"]).optional(),labelX:coordinate.optional(),labelY:coordinate.optional(),viaX:coordinate.optional(),viaY:coordinate.optional(),relation:z.enum(diagramRelations).optional(),/** Drawn on a line of its own, not with the other statements between the same two. */apart:z.boolean().optional(),hidden:z.boolean().optional()}).strict();
+/** The most corners a line drawn by hand can have. */
+export const LINE_CORNERS=16;
+const edgePatch=z.object({label:z.string().max(120).optional(),detail:z.string().max(160).optional(),color:color.optional(),dashed:z.boolean().optional(),route:z.enum(["elbow","straight"]).optional(),labelX:coordinate.optional(),labelY:coordinate.optional(),viaX:coordinate.optional(),viaY:coordinate.optional(),/** The corners a hand gave the line, from its first card to its second. */points:z.array(z.object({x:coordinate,y:coordinate}).strict()).min(1).max(LINE_CORNERS).optional(),relation:z.enum(diagramRelations).optional(),/** Drawn on a line of its own, not with the other statements between the same two. */apart:z.boolean().optional(),hidden:z.boolean().optional()}).strict();
 export const diagramSchema=z.object({schemaVersion:z.literal(1),title:z.string().min(1).max(120),nodes:z.record(id,nodePatch).refine(v=>Object.keys(v).length<=180),edges:z.record(id,edgePatch).refine(v=>Object.keys(v).length<=240),manualNodes:z.array(z.object({id:id.refine(v=>v.startsWith("manual:")),label:z.string().min(1).max(80),kind:z.enum(["person","organization","note"])}).strict()).max(60),manualEdges:z.array(z.object({id:id.refine(v=>v.startsWith("manual:")),source:id,target:id,label:z.string().min(1).max(120),directed:z.boolean()}).strict()).max(120),groups:z.array(z.object({id:id.refine(v=>v.startsWith("group:")),label:z.string().min(1).max(80),x:coordinate,y:coordinate,width:z.number().finite().min(180).max(10000),height:z.number().finite().min(150).max(10000),color:color}).strict()).max(30)}).strict().superRefine((d,ctx)=>{
  for(const values of [d.manualNodes,d.manualEdges,d.groups])if(new Set(values.map(x=>x.id)).size!==values.length)ctx.addIssue({code:z.ZodIssueCode.custom,message:"중복된 요소 ID입니다."});
  if(d.manualEdges.some(e=>e.source===e.target))ctx.addIssue({code:z.ZodIssueCode.custom,message:"다른 인물이나 요소를 연결해 주세요."});
@@ -27,6 +29,28 @@ export type DiagramSilhouette=(typeof diagramSilhouettes)[number];
 export type DiagramRelation=(typeof diagramRelations)[number];
 export type DiagramSnapshot={revision:number;updatedAt:string|null;document:DiagramDocument};
 export const emptyDiagram=():DiagramDocument=>({schemaVersion:1,title:"사건 관계도",nodes:{},edges:{},manualNodes:[],manualEdges:[],groups:[]});
+/** Whether a hand put the line's caption or its corners where they are. */
+export const isPlaced=(patch?:DiagramEdgePatch)=>!!patch&&(patch.points!==undefined||[patch.labelX,patch.labelY,patch.viaX,patch.viaY].some(value=>value!==undefined));
+/** The line with its way and its caption left to the app again. */
+export function loosened(patch:DiagramEdgePatch|undefined):DiagramEdgePatch{const {labelX:_x,labelY:_y,viaX:_a,viaY:_b,points:_p,...rest}=patch??{};return rest;}
+/** The line with what a hand put in its place moved along with its cards. */
+export function shifted(patch:DiagramEdgePatch,dx:number,dy:number):DiagramEdgePatch{
+ const x=(value:number)=>Math.max(-20000,Math.min(20000,value+dx)),y=(value:number)=>Math.max(-20000,Math.min(20000,value+dy)),next={...patch};
+ if(next.labelX!==undefined)next.labelX=x(next.labelX);if(next.labelY!==undefined)next.labelY=y(next.labelY);
+ if(next.viaX!==undefined)next.viaX=x(next.viaX);if(next.viaY!==undefined)next.viaY=y(next.viaY);
+ if(next.points)next.points=next.points.map(p=>({x:x(p.x),y:y(p.y)}));
+ return next;
+}
+/** Moves what a hand put on a line along with the line's two cards; when they no longer lie as they did on `board`, the line finds its own way again. */
+export function carryLines(board:{nodes:Array<{id:string;x:number;y:number}>;edges:Array<{id:string;source:string;target:string}>},next:DiagramDocument,settled?:ReadonlySet<string>){
+ const before=new Map(board.nodes.map(n=>[n.id,n]));
+ for(const {id,source,target} of board.edges){
+  const patch=next.edges[id];if(!isPlaced(patch)||settled?.has(id))continue;
+  const [a,b]=[source,target].map(card=>{const old=before.get(card),at=next.nodes[card];return old&&at?{x:at.x-old.x,y:at.y-old.y}:null;});
+  if(!a||!b||!(a.x||a.y||b.x||b.y))continue;
+  next.edges[id]=Math.abs(a.x-b.x)<=1&&Math.abs(a.y-b.y)<=1?shifted(patch,a.x,a.y):loosened(patch);
+ }
+}
 export function nextDiagram(current:DiagramSnapshot,revision:number,document:DiagramDocument):DiagramSnapshot{
  if(current.revision!==revision)throw Object.assign(new Error("다른 화면에서 저장한 변경이 있습니다. 새 버전을 불러온 뒤 다시 편집해 주세요."),{code:"DIAGRAM_CONFLICT"});
  return {revision:current.revision+1,updatedAt:new Date().toISOString(),document};

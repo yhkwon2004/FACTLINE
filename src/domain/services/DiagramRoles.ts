@@ -5,7 +5,7 @@
  * none of them except "나" for the first person of the user's own records, and
  * a role changes how a card looks, not what any record says or who is liable.
  */
-import type { DiagramColor, DiagramDocument, DiagramRelation, DiagramRole, DiagramSilhouette } from "./DiagramDocument";
+import { loosened, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
 import { placeCards } from "./StructureLayout";
 
@@ -81,9 +81,7 @@ export function meCentredDocument(board: { nodes: BoardNode[]; edges: BoardEdge[
   const centre = centreOf(board.nodes, board.edges);
   if (!centre) return next;
   for (const edge of board.edges) {
-    const patch = { ...next.edges[edge.id], route: "straight" as const };
-    delete patch.labelX; delete patch.labelY; delete patch.viaX; delete patch.viaY;
-    next.edges[edge.id] = patch;
+    next.edges[edge.id] = { ...loosened(next.edges[edge.id]), route: "straight" };
   }
   const tied = new Set(board.edges.flatMap((edge) => (edge.source === centre.id ? [edge.target] : edge.target === centre.id ? [edge.source] : [])));
   // A card with a role has a side, most of all when it is tied to the centre; a note sits below with the evidence.

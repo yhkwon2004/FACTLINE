@@ -1,65 +1,37 @@
 "use client";
 import {useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent,type KeyboardEvent as ReactKeyboardEvent} from "react";
 import Link from "next/link";
-import {ArrowUpRight,MousePointer2,Hand,UserRound,StickyNote,Link2,Group,Undo2,Redo2,Maximize2,Minimize2,Download,Save,Sparkles,ZoomIn,ZoomOut,Focus,Trash2,X,AlignHorizontalJustifyCenter,AlignVerticalJustifyCenter,Grid2X2,Network,Building2,FileText,Layers,CircleUserRound,ImagePlus,Paperclip,Flag} from "lucide-react";
-import {emptyDiagram,diagramColors,diagramRelations,diagramSchema,diagramSilhouettes,PORTRAIT_LIMIT,type DiagramDocument,type DiagramRelation,type DiagramRole,type DiagramSnapshot} from "../../domain/services/DiagramDocument";
-import {boardBounds,boardPalette,arrangeDiagram,composeBoard,proposeLayouts,type Point,type BoardNode,type BoardEdge} from "../../domain/services/DiagramLayout";
-import {boardRoutes,cardBox,cardText,type Route} from "../../domain/services/DiagramRouting";
+import {ArrowUpRight,MousePointer2,Hand,UserRound,StickyNote,Link2,Group,Undo2,Redo2,Maximize2,Minimize2,Save,Sparkles,ZoomIn,ZoomOut,Focus,Trash2,X,AlignHorizontalJustifyCenter,AlignVerticalJustifyCenter,Grid2X2,Network,Building2,FileText,Layers,CircleUserRound,ImagePlus,Paperclip,Flag} from "lucide-react";
+import {carryLines,emptyDiagram,diagramColors,diagramRelations,diagramSchema,diagramSilhouettes,isPlaced,loosened,shifted,type DiagramDocument,type DiagramRelation,type DiagramRole,type DiagramSnapshot} from "../../domain/services/DiagramDocument";
+import {boardBounds,boardPalette,arrangeDiagram,composeBoard,lineInk,proposeLayouts,type Point,type BoardNode,type BoardEdge} from "../../domain/services/DiagramLayout";
+import {bent,boardRoutes,cardText,drawingBounds,gripsOf,type Grip} from "../../domain/services/DiagramRouting";
+import {drawioFile,READING_NOTE} from "../../domain/services/DiagramDrawio";
+import {drawioNotice,mergeDrawio} from "../../domain/services/DiagramDrawioMerge";
+import {legendOf} from "../../domain/services/DiagramLegend";
 import {statementNotes,wrapDiagramText} from "../../domain/services/DiagramText";
 import {meCentredDocument,noteRoles,personRoles,placeAround,relationInfo,roleInfo,silhouetteLabels} from "../../domain/services/DiagramRoles";
 import type {RelationshipMap} from "../../domain/services/RelationshipGraph";
 import {AudioTranscript} from "./AudioTranscript";
-import {Arrowheads,CaptionBox,RouteLine,inkOf,lineInk} from "./DiagramLines";
+import {Arrowheads,CaptionBox,LineGrips,RouteLine,inkOf} from "./DiagramLines";
+import {anonymous,DiagramFileMenu,DiagramLegend,embedPhotos,legendMarkup,pictureOf,saveFile,squarePhoto} from "./DiagramFiles";
 import {Silhouette} from "./DiagramSilhouette";
 import {Button,Field,Input,Textarea} from "./UI";
 
 type Tool="select"|"hand"|"person"|"note"|"connect"|"group";
 type Selection={kind:"node"|"edge"|"group";ids:string[]}|null;
 type Camera={x:number;y:number;scale:number};
-type Gesture={mode:"node"|"label"|"bend"|"group"|"resize"|"pan"|"marquee"|"frame"|"pinch";start:Point;screen:Point;before:DiagramDocument;camera:Camera;selection:Selection;id?:string;distance?:number;anchor?:Point;moved?:boolean};
+type Gesture={mode:"node"|"label"|"bend"|"group"|"resize"|"pan"|"marquee"|"frame"|"pinch";start:Point;screen:Point;before:DiagramDocument;camera:Camera;selection:Selection;id?:string;/** The part of a line that is dragged. */grip?:Grip;distance?:number;anchor?:Point;moved?:boolean};
 const clone=(d:DiagramDocument)=>structuredClone(d);
 const snap=(v:number)=>Math.round(v/20)*20;
 const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
-function drawingBounds(nodes:BoardNode[],groups:DiagramDocument["groups"],routes:Route[]) {
- const rects=[
-   ...nodes.map(cardBox).map(box=>({x:box.left,y:box.top,w:box.right-box.left,h:box.bottom-box.top})),
-   ...groups.map(g=>({x:g.x,y:g.y,w:g.width,h:g.height})),
-   ...routes.flatMap(r=>[{x:r.label.x-r.caption.width/2,y:r.label.y-r.caption.height/2,w:r.caption.width,h:r.caption.height},
-     ...r.points.map(p=>({x:p.x-9,y:p.y-9,w:18,h:18}))]),
- ];
- if(!rects.length)return boardBounds([]);
- const x=Math.min(...rects.map(r=>r.x))-30,y=Math.min(...rects.map(r=>r.y))-30;
- return {x,y,width:Math.max(...rects.map(r=>r.x+r.w))-x+30,height:Math.max(...rects.map(r=>r.y+r.h))-y+30};
-}
 const colorNames={mint:"초록",slate:"회색",blue:"파랑",rose:"빨강",amber:"노랑",violet:"보라",teal:"청록",orange:"주황"};
 const STARTER_ROLES:DiagramRole[]=["perpetrator","victim","witness","helper","related","evidence","incident"];
 const statement={...statementNotes,reported:"원문 진술"};
 const toolItems:Array<{id:Tool;label:string;Icon:typeof Hand;key:string}>=[
  {id:"select",label:"선택",Icon:MousePointer2,key:"V"},{id:"hand",label:"화면 이동",Icon:Hand,key:"H"},{id:"person",label:"인물 추가",Icon:UserRound,key:"P"},{id:"note",label:"설명 카드",Icon:StickyNote,key:"T"},{id:"connect",label:"연결선",Icon:Link2,key:"C"},{id:"group",label:"묶음 영역",Icon:Group,key:"G"}
 ];
-function download(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-/**
- * A photo for a card: the middle square of the picture, redrawn at 160 pixels and saved as a small JPEG.
- * Redrawing drops what the file carried besides the picture (where and when it was taken).
- */
-async function portraitFrom(file:File):Promise<string>{
- if(!file.type.startsWith("image/"))throw Error("사진 파일을 골라 주세요.");
- if(file.size>20*1024*1024)throw Error("사진은 20MB 이하만 올릴 수 있어요.");
- let picture:ImageBitmap;
- try{picture=await createImageBitmap(file);}catch{throw Error("이 사진은 열 수 없어요. JPG나 PNG 사진으로 다시 해 주세요.");}
- try{
-  const side=Math.min(picture.width,picture.height);
-  for(const [size,quality] of [[160,.86],[160,.7],[128,.7],[96,.6]] as const){
-   const canvas=globalThis.document.createElement("canvas");canvas.width=canvas.height=size;
-   const context=canvas.getContext("2d");if(!context)break;
-   // A tall picture is cut a little above the middle, where a face usually is.
-   context.drawImage(picture,(picture.width-side)/2,(picture.height-side)*.3,side,side,0,0,size,size);
-   const url=canvas.toDataURL("image/jpeg",quality);
-   if(url.startsWith("data:image/jpeg;base64,")&&url.length<=PORTRAIT_LIMIT)return url;
-  }
-  throw Error("사진을 줄이지 못했어요. 다른 사진으로 해 주세요.");
- }finally{picture.close();}
-}
+/** A photo for a card. A tall picture is cut a little above the middle, where a face usually is. */
+const portraitFrom=(file:File)=>squarePhoto(file,[[160,.86],[160,.7],[128,.7],[96,.6]],.3);
 export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,busy,imageEvidence=[],materials=[],transport,mediaUrl,legalHref,browseFirst=false,mobile=false}:{graph:RelationshipMap;caseId:string;onSelect:(id:string)=>void;onAccept:(evidenceId:string,candidateId:string)=>void;syncError:string;busy:boolean;transport?:(url:string,init?:RequestInit)=>Promise<Response>;mediaUrl?:(id:string)=>string|undefined;legalHref?:string;browseFirst?:boolean;mobile?:boolean;imageEvidence?:Array<{id:string;name:string}>;/** Stored files that can be put on the map as evidence cards. */materials?:Array<{id:string;name:string}>}){
  const [stored,setDocument]=useState<DiagramDocument>(emptyDiagram),[revision,setRevision]=useState(0),[saved,setSaved]=useState(""),[loaded,setLoaded]=useState(false),[readOnly,setReadOnly]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[remote,setRemote]=useState(false),[tool,setTool]=useState<Tool>("select"),[selection,setSelection]=useState<Selection>(null),[camera,setCamera]=useState<Camera>({x:0,y:0,scale:1}),[size,setSize]=useState({width:800,height:620}),[fullscreen,setFullscreen]=useState(false),[grid,setGrid]=useState(true),[connectFrom,setConnectFrom]=useState<string|null>(null),[marquee,setMarquee]=useState<{a:Point;b:Point}|null>(null),[guides,setGuides]=useState<{x?:number;y?:number}>({}),[historyTick,setHistoryTick]=useState(0);
  // Only an edit materializes the initial structural drawing.
@@ -94,13 +66,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  const nodeNames=useMemo(()=>new Map(board.nodes.map(node=>[node.id,node.label])),[board]);
  const actionIds=useMemo(()=>new Set(graph.nodes.filter(node=>node.kind==="action").map(node=>node.id)),[graph]);
  const displayName=(id:string)=>nodeNames.get(id)??"";
- // What the colours on this map mean: only the kinds and roles that are on it. A line whose colour was picked by
- // hand, or that takes the colour of the role it ties to "나", is not listed as a kind.
- const legend=useMemo(()=>{
-   const kinds=diagramRelations.filter(kind=>board.edges.some(edge=>edge.relation===kind&&edge.color===relationInfo[kind].color&&document.edges[edge.id]?.color===undefined));
-   const roles=[...personRoles,...noteRoles].filter(role=>board.nodes.some(node=>node.role===role));
-   return {lines:kinds.map(kind=>({label:relationInfo[kind].label,color:relationInfo[kind].color})),roles};
- },[board,document]);
+ const legend=useMemo(()=>legendOf(board.nodes,routes,document),[board,routes,document]);
  // A statement can be the destination itself when no recipient was named.
  function participants(edge:BoardEdge) {
    if(actionIds.has(edge.target)&&displayName(edge.target)===edge.label) return displayName(edge.source);
@@ -206,6 +172,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
        const at=layout.positions[n.id];
        next.nodes[n.id]={...next.nodes[n.id],x:at.x*scale,y:at.y*scale};
      }
+     carryLines(board,next);
    }
    if (!diagramSchema.safeParse(next).success) {setError("현재 묶음 크기로는 이 배치를 적용할 수 없습니다.");return;}
    if (JSON.stringify(next)!==JSON.stringify(storeRef.current)) {remember(storeRef.current);raw(next);}
@@ -215,16 +182,21 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  }
  function startPointer(e:ReactPointerEvent<SVGSVGElement>){if(e.button!==0&&e.button!==1)return;editor.current?.focus({preventScroll:true});if(!pointers.current.size){gestureStart.current=storeRef.current;gestureBoard.current=board;gestureRoutes.current=routeOf;}const client={x:e.clientX,y:e.clientY};pointers.current.set(e.pointerId,client);e.currentTarget.setPointerCapture(e.pointerId);
  if(pointers.current.size===2){if(gesture.current?.moved)remember(gestureStart.current);const [a,b]=[...pointers.current.values()],mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};gesture.current={mode:"pinch",start:worldPoint(mid),screen:mid,before:clone(docRef.current),camera,distance:Math.hypot(a.x-b.x,a.y-b.y),selection:null};return;}
- const p=worldPoint(client),target=e.target as Element,nodeId=target.closest("[data-node]")?.getAttribute("data-node"),labelId=target.closest("[data-label]")?.getAttribute("data-label"),bendId=target.closest("[data-bend]")?.getAttribute("data-bend"),groupId=target.closest("[data-group]")?.getAttribute("data-group"),resizeId=target.closest("[data-resize]")?.getAttribute("data-resize"),edgeId=target.closest("[data-edge]")?.getAttribute("data-edge");
+ const p=worldPoint(client),target=e.target as Element,nodeId=target.closest("[data-node]")?.getAttribute("data-node"),labelId=target.closest("[data-label]")?.getAttribute("data-label"),grip=target.closest("[data-grip]")?.getAttribute("data-grip"),groupId=target.closest("[data-group]")?.getAttribute("data-group"),resizeId=target.closest("[data-resize]")?.getAttribute("data-resize"),edgeId=target.closest("[data-edge]")?.getAttribute("data-edge");
  if(tool==="hand"||e.button===1){gesture.current={mode:"pan",start:p,screen:client,before:clone(docRef.current),camera,selection:null};return;}
  if(nodeId){if(tool==="connect"&&editable){connect(nodeId);return;}let picked:Selection={kind:"node",ids:[nodeId]};if(e.shiftKey&&selection?.kind==="node")picked={kind:"node",ids:selection.ids.includes(nodeId)?selection.ids.filter(id=>id!==nodeId):[...selection.ids,nodeId]};else if(selection?.kind==="node"&&selection.ids.includes(nodeId))picked=selection;setSelection(picked);if(editable)gesture.current={mode:"node",start:p,screen:client,before:clone(docRef.current),camera,selection:picked};return;}
- if(labelId||bendId||edgeId){
+ if(grip&&editable){
+   const route=routeOf.get(selection!.ids[0])!;
+   gesture.current={mode:"bend",start:p,screen:client,before:clone(docRef.current),camera,selection,id:route.id,grip:gripsOf(route)[Number(grip)]};
+   return;
+ }
+ if(labelId||edgeId){
    // A line can carry several statements: its caption's rows pick one, the line keeps the one being read.
-   const route=routeOf.get(labelId??bendId??edgeId!);if(!route)return;
+   const route=routeOf.get(labelId??edgeId!);if(!route)return;
    const reading=selection?.kind==="edge"?selection.ids[0]:undefined;
    const id=labelId&&target.closest("rect[data-label]")===null?labelId:route.edges.find(edge=>edge.id===reading)?.id??labelId??route.edges[0].id,picked:Selection={kind:"edge",ids:[id]};
    setSelection(picked);
-   if(editable&&(labelId||bendId))gesture.current={mode:bendId?"bend":"label",start:p,screen:client,before:clone(docRef.current),camera,selection:picked,id:route.id};
+   if(editable&&labelId)gesture.current={mode:"label",start:p,screen:client,before:clone(docRef.current),camera,selection:picked,id:route.id};
    return;
  }
  if(resizeId||groupId){const id=resizeId??groupId!;setSelection({kind:"group",ids:[id]});if(editable)gesture.current={mode:resizeId?"resize":"group",start:p,screen:client,before:clone(docRef.current),camera,selection:{kind:"group",ids:[id]},id};return;}
@@ -242,9 +214,9 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  if(moving.length===1&&!e.altKey){const n=moving[0],other=before.nodes.filter(v=>!ids.includes(v.id)),x=other.find(v=>Math.abs(v.x-n.x-dx)<8),y=other.find(v=>Math.abs(v.y-n.y-dy)<8);if(x)delta.x=x.x-n.x;if(y)delta.y=y.y-n.y;setGuides({x:x?.x,y:y?.y});}
  for(const n of moving)next.nodes[n.id]={x:n.x+delta.x,y:n.y+delta.y,...next.nodes[n.id]};for(const n of moving){next.nodes[n.id].x=clamp(n.x+delta.x,-19000,19000);next.nodes[n.id].y=clamp(n.y+delta.y,-19000,19000);}
  if(g.mode==="group"){const frame=next.groups.find(v=>v.id===g.id)!;frame.x+=delta.x;frame.y+=delta.y;}
- for(const edge of before.edges)if(ids.includes(edge.source)&&ids.includes(edge.target)){const patch=next.edges[edge.id];if(patch){if(patch.labelX!==undefined)patch.labelX+=delta.x;if(patch.labelY!==undefined)patch.labelY+=delta.y;if(patch.viaX!==undefined)patch.viaX+=delta.x;if(patch.viaY!==undefined)patch.viaY+=delta.y;}}
+ for(const edge of before.edges)if(ids.includes(edge.source)&&ids.includes(edge.target)){if(next.edges[edge.id])next.edges[edge.id]=shifted(next.edges[edge.id],delta.x,delta.y);}
  }else if(g.mode==="resize"){const frame=next.groups.find(v=>v.id===g.id)!;frame.width=clamp(frame.width+delta.x,180,10000);frame.height=clamp(frame.height+delta.y,150,10000);
- }else{const route=gestureRoutes.current.get(g.id!)!;next.edges[g.id!]={...next.edges[g.id!]};if(g.mode==="label"){next.edges[g.id!].labelX=clamp(route.label.x+delta.x,-19000,19000);next.edges[g.id!].labelY=clamp(route.label.y+delta.y,-19000,19000);}else{next.edges[g.id!].viaX=clamp(route.handle.x+delta.x,-19000,19000);next.edges[g.id!].viaY=clamp(route.handle.y+delta.y,-19000,19000);}}
+ }else{const route=gestureRoutes.current.get(g.id!)!;next.edges[g.id!]={...next.edges[g.id!]};if(g.mode==="label"){next.edges[g.id!].labelX=clamp(route.label.x+delta.x,-19000,19000);next.edges[g.id!].labelY=clamp(route.label.y+delta.y,-19000,19000);}else{const {viaX:_x,viaY:_y,points:_p,...patch}=next.edges[g.id!],points=bent(route,g.grip!,{x:clamp(g.grip!.at.x+delta.x,-19000,19000),y:clamp(g.grip!.at.y+delta.y,-19000,19000)});next.edges[g.id!]=points.length?{...patch,points}:patch;}}
  raw(next);
  }
  function endPointer(e:ReactPointerEvent<SVGSVGElement>,cancelled=false){pointers.current.delete(e.pointerId);const g=gesture.current;if(!g)return;if(g.mode==="pinch"){if(pointers.current.size===1){const p=[...pointers.current.values()][0];gesture.current={...g,mode:"pan",screen:p,camera};}else gesture.current=null;return;}
@@ -258,15 +230,20 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();removeSelection();return;}
  if(selection?.kind==="node"&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)&&editable){e.preventDefault();const next=clone(docRef.current),amount=e.shiftKey?20:1;for(const n of board.nodes.filter(n=>selection.ids.includes(n.id)))next.nodes[n.id]={x:n.x,y:n.y,...next.nodes[n.id],[e.key==="ArrowLeft"||e.key==="ArrowRight"?"x":"y"]:(e.key==="ArrowLeft"||e.key==="ArrowRight"?n.x:n.y)+(["ArrowLeft","ArrowUp"].includes(e.key)?-amount:amount)};apply(next);return;}
  const t=toolItems.find(t=>t.key.toLowerCase()===e.key.toLowerCase());if(t){setTool(t.id);setConnectFrom(null);}if(e.key==="0"){e.preventDefault();fit();}}
+ const readPhoto=(href:string)=>href.startsWith("blob:")?fetch(href):request(href);
+ const fileName=()=>(document.title.replace(/[\\/:*?"<>|]+/g," ").trim()||"관계도");
  async function exportSvg(){if(!svg.current)return;setError("");try{
    const copy=svg.current.cloneNode(true) as SVGSVGElement;
    copy.querySelectorAll("[data-editor-only]").forEach(element=>element.remove());
    copy.removeAttribute("role");copy.removeAttribute("class");
    const group=copy.querySelector("[data-world]")!;
    group.removeAttribute("transform");
+   await embedPhotos(copy,readPhoto);
+   anonymous(copy,caseId);
    const width=Math.max(470,bounds.width);
    const titles=wrapDiagramText(document.title,Math.floor((width-52)/24),8);
-   const top=bounds.y-28*titles.length-10, height=bounds.height+28*titles.length+48;
+   const key=legendMarkup(legend,bounds.x+24,bounds.y+bounds.height+6,width-48);
+   const top=bounds.y-28*titles.length-10, height=bounds.height+28*titles.length+48+key.height;
    copy.setAttribute("viewBox",[bounds.x,top,width,height].join(" "));
    copy.setAttribute("width",String(width));copy.setAttribute("height",String(height));
    const ns="http://www.w3.org/2000/svg";
@@ -276,9 +253,25 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
      const line=globalThis.document.createElementNS(ns,"text");line.setAttribute("x",String(bounds.x+24));line.setAttribute("y",String(y));line.setAttribute("font-size",String(size));line.setAttribute("font-weight",weight);line.setAttribute("fill",color);line.textContent=text;group.append(line);
    }
    titles.forEach((line,i)=>caption(line,top+30+28*i,24,"700","#182435"));
-   caption("관계도를 해석할 때는 연결된 원문과 진술 방식을 함께 확인하세요.",top+height-16,12,"400","#475569");
- let imageBytes=0;for(const image of Array.from(copy.querySelectorAll("image"))){const href=image.getAttribute("href");if(!href||(!href.startsWith("blob:")&&!href.startsWith("/api/cases/"+caseId+"/evidence/")))continue;const r=href.startsWith("blob:")?await fetch(href):await request(href);if(!r.ok)throw Error("사진 원본을 읽지 못했습니다.");const data=new Uint8Array(await r.arrayBuffer());imageBytes+=data.length;if(imageBytes>30*1024*1024)throw Error("사진을 포함한 SVG는 총 30MB까지 내보낼 수 있어요.");let binary="";for(let i=0;i<data.length;i+=8192)binary+=String.fromCharCode(...data.subarray(i,i+8192));image.setAttribute("href","data:"+r.headers.get("content-type")+";base64,"+btoa(binary));}
- download(new Blob([new XMLSerializer().serializeToString(copy)],{type:"image/svg+xml;charset=utf-8"}),(document.title||"관계도")+".svg");setNotice("요소를 편집할 수 있는 SVG로 저장했어요.");}catch(e){setError(e instanceof Error?e.message:"내보내기 실패");}}
+   group.insertAdjacentHTML("beforeend",key.markup);
+   caption(READING_NOTE,top+height-16,12,"400","#475569");
+   saveFile(new XMLSerializer().serializeToString(copy),"image/svg+xml;charset=utf-8",fileName()+".svg");setNotice("요소를 편집할 수 있는 SVG로 저장했어요.");
+ }catch(e){setError(e instanceof Error?e.message:"내보내기 실패");}}
+ async function exportDrawio(){if(!svg.current)return;setError("");try{
+   const pictures=new Map<string,string>();
+   for(const group of Array.from(svg.current.querySelectorAll("[data-picture]")))pictures.set(group.getAttribute("data-picture")!,await pictureOf(group,caseId,readPhoto));
+   saveFile(await drawioFile({caseId,nodes:board.nodes,routes,document,pictures}),"application/xml",fileName()+".drawio");
+   setNotice("draw.io 파일로 저장했어요. draw.io에서 고친 뒤 ‘파일’에서 다시 가져오면 이 관계도에 반영돼요.");
+ }catch(e){setError(e instanceof Error?e.message:"내보내기 실패");}}
+ async function importDrawio(file:File){setError("");try{
+   if(file.size>20*1024*1024)throw Error("파일이 너무 커요. 10MB 이하의 draw.io 파일을 골라 주세요.");
+   const {document:next,changes}=await mergeDrawio(await file.text(),{caseId,nodes:board.nodes,edges:board.edges,routes,document});
+   if(docRef.current!==document)throw Error("파일을 읽는 사이에 관계도가 바뀌었어요. 다시 골라 주세요.");
+   apply(next);setSelection(null);
+   const updated=composeBoard(graph,next);
+   if(updated.nodes.length)fit(drawingBounds(updated.nodes,next.groups,boardRoutes(updated.nodes,updated.edges,next)));
+   setNotice(drawioNotice(changes)+(JSON.stringify(next)===JSON.stringify(document)?"":" 저장해야 남아요. 실행 취소로 되돌릴 수 있어요."));
+ }catch(e){setError(e instanceof Error?e.message:"파일을 가져오지 못했어요.");}}
  const starter=<div className="diagram-starter"><h4><CircleUserRound size={15}/>나와 연결해 그리기</h4>
    {meNode?<p>‘나’와 이어질 카드를 고르면 선으로 이어서 놓아요.</p>:<button type="button" className="diagram-starter-me" disabled={!editable} onClick={addMe}>‘나’ 카드 놓기</button>}
    <div className="diagram-starter-roles" role="group" aria-label="나와 연결할 카드 추가">{STARTER_ROLES.map(role=><button type="button" key={role} disabled={!editable} onClick={()=>addLinked(role)}><i style={{background:lineInk[roleInfo[role].color]}}/>{roleInfo[role].label}</button>)}</div>
@@ -288,7 +281,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  const toolHint=readOnly?"잠긴 사건 · 관계도 읽기 전용":tool==="connect"?(connectFrom?"도착할 인물을 선택하세요.":"출발할 인물 → 도착할 인물을 선택하세요."):tool==="group"?"배경을 드래그해 묶음 영역을 그려 주세요.":tool==="person"||tool==="note"?"캔버스를 눌러 추가하세요.":"끌어서 배치하세요.";
  const colorControls=(value:string,onChange:(value:string)=>void)=><div className="diagram-swatches" aria-label="색상">{diagramColors.map(c=><button type="button" key={c} title={colorNames[c]} aria-label={colorNames[c]+" 색상"} aria-pressed={value===c} disabled={!editable} style={{background:boardPalette[c].fill,borderColor:boardPalette[c].stroke}} onClick={()=>onChange(c)}/>)}</div>;
  return <section ref={editor} tabIndex={-1} onKeyDown={keyDown} className={"diagram-editor"+(browsing?" is-reading":"")+(fullscreen?" is-fullscreen":"")} aria-label="관계도 편집기" data-history={historyTick}>
- <header className="diagram-header"><div className="min-w-0">{browsing?<h2>{document.title}</h2>:<input aria-label="관계도 제목" value={document.title} disabled={!editable} maxLength={120} onChange={e=>{const next=clone(document);next.title=e.target.value||"사건 관계도";apply(next);}}/>}<span className="diagram-save-status" role="status">{!loaded?"불러오는 중":saving?"저장 중":dirty?"저장하지 않은 변경":revision?"저장됨 · v"+revision:"새 관계도"}{syncError?" · 연결 확인 중":""}</span></div><div className="diagram-header-actions">{browseFirst&&<button className="diagram-mode" disabled={!loaded||dirty} title={dirty?"편집을 저장하면 관계를 읽을 수 있어요.":undefined} onClick={()=>{setBrowsing(!browsing);setTool("select");setSelection(null);}}>{browsing?"관계도 편집":"읽기 화면"}</button>}<button type="button" onClick={()=>void exportSvg()} disabled={!loaded} title="편집 가능한 SVG 저장" aria-label="SVG 내보내기"><Download size={17}/><span>SVG</span></button><button type="button" onClick={()=>setFullscreen(v=>!v)} title="넓게 편집" aria-label={fullscreen?"전체 화면 닫기":"전체 화면 편집"}>{fullscreen?<Minimize2 size={18}/>:<Maximize2 size={18}/>}</button><Button onClick={()=>void save()} disabled={!editable||!dirty||saving}><Save size={16}/><span>저장</span></Button></div></header>
+ <header className="diagram-header"><div className="min-w-0">{browsing?<h2>{document.title}</h2>:<input aria-label="관계도 제목" value={document.title} disabled={!editable} maxLength={120} onChange={e=>{const next=clone(document);next.title=e.target.value||"사건 관계도";apply(next);}}/>}<span className="diagram-save-status" role="status">{!loaded?"불러오는 중":saving?"저장 중":dirty?"저장하지 않은 변경":revision?"저장됨 · v"+revision:"새 관계도"}{syncError?" · 연결 확인 중":""}</span></div><div className="diagram-header-actions">{browseFirst&&<button className="diagram-mode" disabled={!loaded||dirty} title={dirty?"편집을 저장하면 관계를 읽을 수 있어요.":undefined} onClick={()=>{setBrowsing(!browsing);setTool("select");setSelection(null);}}>{browsing?"관계도 편집":"읽기 화면"}</button>}<DiagramFileMenu disabled={!loaded||!board.nodes.length} onPicture={()=>void exportSvg()} onDrawio={()=>void exportDrawio()} onImport={editable&&loaded?file=>void importDrawio(file):undefined}/><button type="button" onClick={()=>setFullscreen(v=>!v)} title="넓게 편집" aria-label={fullscreen?"전체 화면 닫기":"전체 화면 편집"}>{fullscreen?<Minimize2 size={18}/>:<Maximize2 size={18}/>}</button><Button onClick={()=>void save()} disabled={!editable||!dirty||saving}><Save size={16}/><span>저장</span></Button></div></header>
  <div className="diagram-toolbar" aria-label="관계도 도구"><div className="diagram-toolset">{toolItems.map(({id,label,Icon,key})=><button type="button" key={id} aria-label={label} title={label+" ("+key+")"} aria-pressed={tool===id} disabled={!loaded||(!editable&&!["select","hand"].includes(id))} onClick={()=>{setTool(id);setConnectFrom(null);}}><Icon size={19}/><span>{label}</span></button>)}</div><div className="diagram-toolset"><button type="button" aria-label="실행 취소" title="실행 취소 (Ctrl+Z)" disabled={!editable||!history.current.past.length} onClick={undo}><Undo2 size={18}/></button><button type="button" aria-label="다시 실행" title="다시 실행 (Ctrl+Shift+Z)" disabled={!editable||!history.current.future.length} onClick={redo}><Redo2 size={18}/></button><button type="button" className="diagram-ai" disabled={!editable||!board.nodes.length} onClick={()=>arrange()}><Sparkles size={16}/><span>AI 정렬</span></button><button type="button" className="diagram-ai" disabled={!editable||!board.nodes.length} title={meNode?"‘나’를 가운데 두고 역할별로 둘러 놓아요":"연결이 가장 많은 인물을 가운데 두고 둘러 놓아요"} onClick={()=>arrange("나 중심")}><CircleUserRound size={16}/><span>나 중심</span></button></div></div>
  {(error||remote)&&<div className="diagram-banner" role="alert"><span>{error||(remote?"다른 화면에서 새 버전을 저장했어요. 현재 편집은 보존하고 있습니다.":"")}</span><button type="button" onClick={()=>void reload()}>저장된 버전 불러오기</button></div>}
  {notice&&<div className="diagram-banner is-notice" role="status"><span>{notice}</span><button type="button" aria-label="알림 닫기" onClick={()=>setNotice("")}><X size={14}/></button></div>}
@@ -317,7 +310,6 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
    return <g key={route.id}>
      <RouteLine route={route} scope={caseId} selected={selected} title={route.edges.map(edgeTitle).join("\n")}/>
      {route.anchor&&<line aria-hidden="true" pointerEvents="none" x1={route.anchor.x} y1={route.anchor.y} x2={route.label.x} y2={route.label.y} stroke={inkOf(route.color)} strokeWidth="1.3" strokeOpacity=".55"/>}
-     {selected&&editable&&route.edges[0].route==="elbow"&&<circle data-editor-only="" data-bend={route.id} cx={route.handle.x} cy={route.handle.y} r="10" fill="#fff" stroke="#195bb6" strokeWidth="2" style={{cursor:"move"}}/>}
    </g>;
  })}
  {board.nodes.map((node,index)=>{
@@ -333,6 +325,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
      <title>{[node.label,badge,node.subtitle,group?.label].filter(Boolean).join(" · ")}</title>
      {node.role==="me"&&<rect x="-96" y="-72" width="192" height={height+12} rx="19" fill={fill} stroke={ink} strokeOpacity=".35" strokeWidth="1.5"/>}
      <rect x="-90" y="-66" width="180" height={height} rx={node.kind==="note"?8:14} fill="#ffffff" stroke={ink} strokeWidth={node.role==="me"?2.6:1.7}/>
+     <g data-picture={node.id}>
      {node.kind==="person"?<circle cy="-30" r="26" fill={fill} stroke={ink} strokeWidth="1.5"/>:
        <rect x="-24" y="-54" width="48" height="48" rx={node.kind==="organization"?10:6} fill={fill}/>}
      {node.kind==="person"?<>
@@ -340,6 +333,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
        {portrait?<image href={portrait} x="-25" y="-55" width="50" height="50" preserveAspectRatio="xMidYMid slice" clipPath={"url(#"+clipId+")"}/>
          :<g clipPath={"url(#"+clipId+")"}><g transform="translate(0,-30)"><Silhouette kind={node.silhouette} ink={ink}/></g></g>}
      </>:<Icon x={-17} y={-47} width={34} height={34} stroke={ink} strokeWidth={1.9}/>}
+     </g>
      {badge&&<g transform="translate(-84,-60)"><rect width={badgeWidth} height="21" rx="10.5" fill={ink}/><text x={badgeWidth/2} y="15" textAnchor="middle" fill="#ffffff" fontSize="12.5" fontWeight="700">{badge}</text></g>}
      {text.names.map((line,i)=><text key={i} textAnchor="middle" y={text.nameY+i*text.step} fill="#182435" fontSize={text.size} fontWeight="750">{line}</text>)}
      {text.info.map((line,i)=><text key={i} textAnchor="middle" y={text.infoY+i*17} fill="#475569" fontSize="14">{line}</text>)}
@@ -347,16 +341,13 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
    </g>;
  })}
  {routes.map(route=><CaptionBox key={route.id} route={route} selected={displayedEdge?.id} movable={editable}/>)}
+ {editable&&selectedEdge&&<LineGrips route={routeOf.get(selectedEdge.id)!} size={1/clamp(camera.scale,.35,1)}/>}
  {(guides.x!==undefined||guides.y!==undefined)&&<g data-editor-only="" pointerEvents="none" stroke="#59aa91" strokeWidth="1" strokeDasharray="4 4">{guides.x!==undefined&&<line x1={guides.x} x2={guides.x} y1="-20000" y2="20000"/>}{guides.y!==undefined&&<line x1="-20000" x2="20000" y1={guides.y} y2={guides.y}/>}</g>}
  {marquee&&<rect data-editor-only="" x={Math.min(marquee.a.x,marquee.b.x)} y={Math.min(marquee.a.y,marquee.b.y)} width={Math.abs(marquee.a.x-marquee.b.x)} height={Math.abs(marquee.a.y-marquee.b.y)} fill="#cce9df" fillOpacity=".4" stroke="#2d8c74" strokeDasharray="5 4"/>}
  </g></svg>
  {!board.nodes.length&&!document.groups.length&&<div className="diagram-empty"><Network size={35}/><h3>사람과 사건을 한눈에</h3><p>자료에서 추출한 관계가 여기에 나타나요.<br/>인물과 설명 카드를 직접 추가할 수도 있어요.</p>{editable&&<p className="diagram-empty-actions"><button type="button" className="is-primary" onClick={addMe}>‘나’부터 시작하기</button><button type="button" onClick={()=>addNode("person",worldPoint({x:stage.current!.getBoundingClientRect().left+size.width/2,y:stage.current!.getBoundingClientRect().top+size.height/2}))}>첫 인물 추가</button></p>}</div>}
 <div className="diagram-camera" aria-label="확대와 이동"><button type="button" aria-label="축소" onClick={()=>zoom(1/1.2)}><ZoomOut size={17}/></button><span>{Math.round(camera.scale*100)}%</span><button type="button" aria-label="확대" onClick={()=>zoom(1.2)}><ZoomIn size={17}/></button><button type="button" className={mobile&&browsing?"diagram-overview":undefined} aria-label={mobile&&browsing?"전체 보기":"전체 맞춤"} title="전체 맞춤 (0)" onClick={()=>fit()}><Focus size={17}/>{mobile&&browsing&&"전체 보기"}</button>{!browsing&&<button type="button" aria-label="격자 맞춤" aria-pressed={grid} onClick={()=>setGrid(v=>!v)}><Grid2X2 size={16}/></button>}</div>
- </div>{legend.lines.length+legend.roles.length>0&&<div className="diagram-legend" role="group" aria-label="범례">
-   {legend.lines.length>0&&<p><span>연결선</span>{legend.lines.map(item=><em key={item.label+item.color}><i style={{background:lineInk[item.color as keyof typeof lineInk]}}/>{item.label}</em>)}</p>}
-   {legend.roles.length>0&&<p><span>내가 고른 역할</span>{legend.roles.map(role=><em key={role}><b style={{background:boardPalette[roleInfo[role].color].fill,borderColor:lineInk[roleInfo[role].color]}}/>{roleInfo[role].label}</em>)}</p>}
-   <small>점선은 직접 그렸거나 아직 확인하지 않은 연결이에요.</small>
- </div>}<footer className="diagram-stage-footer"><span>{toolHint}</span><span>{board.nodes.length} 요소 · {board.edges.length} 연결</span></footer></div>
+ </div><DiagramLegend legend={legend}/><footer className="diagram-stage-footer"><span>{toolHint}</span><span>{board.nodes.length} 요소 · {board.edges.length} 연결</span></footer></div>
  {browsing?<aside className="relation-reader" aria-label="관계 원문">
    <label>연결 살펴보기<select aria-label="확인할 연결" value={displayedEdge?.id??""} onChange={e=>setSelection({kind:"edge",ids:[e.target.value]})}>
      <option value="" disabled>연결을 선택하세요</option>
@@ -394,7 +385,8 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  <div className="diagram-position">{(["x","y"] as const).map(axis=><Field key={axis} label={axis.toUpperCase()}><Input type="number" aria-label={axis.toUpperCase()+" 좌표"} value={Math.round(selectedNode[axis])} min={-19000} max={19000} disabled={!editable} onChange={e=>patchNode(selectedNode.id,{[axis]:clamp(Number(e.target.value),-19000,19000)})}/></Field>)}</div><p className="diagram-note">{selectedNode.manual?"직접 추가한 설명 요소입니다. 사실 확인과 구분해 주세요.":"원문 이름: "+selectedNode.originalLabel+". 표시 이름을 바꿔도 원본 사실은 유지됩니다."}{" 역할·실루엣·사진은 내가 고른 표시이며, 기록의 내용이나 책임을 판단하지 않아요."}</p></div>
  :selectedEdge?<div className="diagram-fields"><p className="diagram-connection-names">{board.nodes.find(n=>n.id===selectedEdge.source)?.label} → {board.nodes.find(n=>n.id===selectedEdge.target)?.label}</p><Field label="행위·관계"><Input aria-label="행위·관계" value={selectedEdge.label} maxLength={120} disabled={!editable} onChange={e=>patchEdge(selectedEdge.id,{label:e.target.value})}/></Field><Field label="금액·부연 설명"><Input aria-label="금액·부연 설명" value={selectedEdge.detail} maxLength={160} disabled={!editable} onChange={e=>patchEdge(selectedEdge.id,{detail:e.target.value})}/></Field><Field label="관계 종류"><select aria-label="관계 종류" value={selectedEdge.relation} disabled={!editable} onChange={e=>setRelation(selectedEdge.id,e.target.value as DiagramRelation)}>{diagramRelations.map(kind=><option key={kind} value={kind}>{relationInfo[kind].label}</option>)}</select></Field>{colorControls(selectedEdge.color,color=>patchEdge(selectedEdge.id,{color:color as DiagramDocument["edges"][string]["color"]}))}<Field label="연결선 모양"><select aria-label="연결선 모양" value={selectedEdge.route} disabled={!editable} onChange={e=>setShape(selectedEdge.id,e.target.value as "elbow"|"straight")}><option value="elbow">꺾은선</option><option value="straight">직선</option></select></Field><label className="diagram-check"><input type="checkbox" checked={selectedEdge.dashed} disabled={!editable} onChange={e=>patchEdge(selectedEdge.id,{dashed:e.target.checked})}/>점선으로 표시</label>
  {(document.edges[selectedEdge.id]?.apart||routeOf.get(selectedEdge.id)!.edges.length>1)&&<label className="diagram-check"><input type="checkbox" checked={!!document.edges[selectedEdge.id]?.apart} disabled={!editable} onChange={e=>patchEdge(selectedEdge.id,{apart:e.target.checked})}/>이 진술만 다른 선으로 그리기</label>}
- <details className="diagram-options"><summary>라벨·꺾임 위치</summary><div className="diagram-position">{(["labelX","labelY","viaX","viaY"] as const).filter(key=>selectedEdge.route==="elbow"||!key.startsWith("via")).map(key=>{const route=routeOf.get(selectedEdge.id)!,value=document.edges[route.id]?.[key]??(key==="labelX"?route.label.x:key==="labelY"?route.label.y:key==="viaX"?route.handle.x:route.handle.y);return <Field key={key} label={{labelX:"라벨 X",labelY:"라벨 Y",viaX:"꺾임 X",viaY:"꺾임 Y"}[key]}><Input type="number" aria-label={key+" 좌표"} value={Math.round(value)} disabled={!editable} onChange={e=>patchEdge(route.id,{[key]:clamp(Number(e.target.value),-19000,19000)})}/></Field>;})}</div></details><div className="diagram-source"><strong>{selectedEdge.manual?"직접 작성 · 근거 미연결":statement[selectedEdge.polarity]+" · "+(selectedEdge.confirmed?"사용자 확인":"자동 추출")}</strong>{selectedEdge.quote?<><blockquote>{selectedEdge.quote}</blockquote><p>표시 문구와 색은 원문이나 확인 상태를 변경하지 않습니다.</p></>:<p>직접 연결한 선은 원문에서 확인된 사실로 처리되지 않습니다.</p>}{selectedEdge.evidenceId&&<button type="button" onClick={()=>onSelect(selectedEdge.evidenceId!)}>근거 원본 선택 <ArrowUpRight size={13}/></button>}{selectedEdge.evidenceId&&selectedEdge.candidateId&&!selectedEdge.confirmed&&<Button disabled={busy||dirty} title={dirty?"관계도 편집을 먼저 저장해 주세요.":undefined} onClick={()=>onAccept(selectedEdge.evidenceId!,selectedEdge.candidateId!)}>원문 확인·반영</Button>}{selectedEdge.audioRange&&selectedEdge.evidenceId&&<AudioTranscript src={sourceUrl(selectedEdge.evidenceId)??""} segments={[{...selectedEdge.audioRange,text:"근거 녹음 재생"}]}/>}</div><Link href={legalHref??"/cases/"+caseId+"/legal-reference"} className="diagram-legal">법령·판례 보기 <ArrowUpRight size={14}/></Link></div>
+ <p className="diagram-note">선에 보이는 손잡이를 끌면 그 부분이 옮겨지고, 문구는 끌어서 놓은 자리에 남아요.</p>{isPlaced(document.edges[routeOf.get(selectedEdge.id)!.id])&&<button type="button" className="diagram-loosen" disabled={!editable} onClick={()=>{const {id}=routeOf.get(selectedEdge.id)!,next=clone(docRef.current);next.edges[id]=loosened(next.edges[id]);apply(next);}}><Undo2 size={14}/>선과 문구를 자동 위치로</button>}
+ <details className="diagram-options"><summary>라벨·꺾임 위치</summary><div className="diagram-position">{(["labelX","labelY","viaX","viaY"] as const).filter(key=>!key.startsWith("via")||selectedEdge.route==="elbow"&&!document.edges[routeOf.get(selectedEdge.id)!.id]?.points).map(key=>{const route=routeOf.get(selectedEdge.id)!,value=document.edges[route.id]?.[key]??(key==="labelX"?route.label.x:key==="labelY"?route.label.y:key==="viaX"?route.handle.x:route.handle.y);return <Field key={key} label={{labelX:"라벨 X",labelY:"라벨 Y",viaX:"꺾임 X",viaY:"꺾임 Y"}[key]}><Input type="number" aria-label={key+" 좌표"} value={Math.round(value)} disabled={!editable} onChange={e=>patchEdge(route.id,{[key]:clamp(Number(e.target.value),-19000,19000)})}/></Field>;})}</div></details><div className="diagram-source"><strong>{selectedEdge.manual?"직접 작성 · 근거 미연결":statement[selectedEdge.polarity]+" · "+(selectedEdge.confirmed?"사용자 확인":"자동 추출")}</strong>{selectedEdge.quote?<><blockquote>{selectedEdge.quote}</blockquote><p>표시 문구와 색은 원문이나 확인 상태를 변경하지 않습니다.</p></>:<p>직접 연결한 선은 원문에서 확인된 사실로 처리되지 않습니다.</p>}{selectedEdge.evidenceId&&<button type="button" onClick={()=>onSelect(selectedEdge.evidenceId!)}>근거 원본 선택 <ArrowUpRight size={13}/></button>}{selectedEdge.evidenceId&&selectedEdge.candidateId&&!selectedEdge.confirmed&&<Button disabled={busy||dirty} title={dirty?"관계도 편집을 먼저 저장해 주세요.":undefined} onClick={()=>onAccept(selectedEdge.evidenceId!,selectedEdge.candidateId!)}>원문 확인·반영</Button>}{selectedEdge.audioRange&&selectedEdge.evidenceId&&<AudioTranscript src={sourceUrl(selectedEdge.evidenceId)??""} segments={[{...selectedEdge.audioRange,text:"근거 녹음 재생"}]}/>}</div><Link href={legalHref??"/cases/"+caseId+"/legal-reference"} className="diagram-legal">법령·판례 보기 <ArrowUpRight size={14}/></Link></div>
  :selectedGroup?<div className="diagram-fields"><Field label="묶음 이름"><Input value={selectedGroup.label} aria-label="묶음 이름" maxLength={80} disabled={!editable} onChange={e=>{const next=clone(document);next.groups.find(g=>g.id===selectedGroup.id)!.label=e.target.value||"관계 묶음";apply(next);}}/></Field>{colorControls(selectedGroup.color,color=>{const next=clone(document);next.groups.find(g=>g.id===selectedGroup.id)!.color=color as typeof selectedGroup.color;apply(next);})}<details className="diagram-options"><summary>크기·위치</summary><div className="diagram-position">{(["x","y","width","height"] as const).map(key=><Field key={key} label={{x:"X",y:"Y",width:"너비",height:"높이"}[key]}><Input type="number" aria-label={"묶음 "+key} value={Math.round(selectedGroup[key])} disabled={!editable} onChange={e=>patchGroup(selectedGroup.id,key,Number(e.target.value))}/></Field>)}</div></details><p className="diagram-note">배경을 옮기면 묶음에 속한 요소가 함께 이동합니다. 오른쪽 아래 손잡이로 크기를 조절하세요.</p></div>
  :selection?.kind==="node"&&selection.ids.length>1?<div className="diagram-fields"><p>{selection.ids.length}개 요소 선택</p><Button disabled={!editable} variant="outline" onClick={makeGroup}><Group size={16}/>묶음 만들기</Button><div className="diagram-align"><button type="button" disabled={!editable} onClick={()=>align("x")}><AlignHorizontalJustifyCenter size={16}/>세로 정렬</button><button type="button" disabled={!editable} onClick={()=>align("y")}><AlignVerticalJustifyCenter size={16}/>가로 정렬</button></div></div>
  :<>{starter}

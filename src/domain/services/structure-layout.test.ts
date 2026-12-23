@@ -54,13 +54,16 @@ test("arrange preserves hand-drawn frame size, offsets, explicit ungrouping and 
   original.nodes.d={x:400,y:410,groupId:null};
   original.groups.push({id:"group:own",label:"확인할 자료",color:"rose",x:10,y:20,width:580,height:280});
   original.edges.r0={labelX:180,labelY:140,viaX:200,dashed:false,label:"직접 작성"};
+  original.edges.r2={points:[{x:500,y:300}],color:"rose"};
   const next=arrangeDiagram(graph,original);
   const g=next.groups.find(frame=>frame.id==="group:own")!;
   assert.deepEqual([g.label,g.color,g.width,g.height],["확인할 자료","rose",580,280]);
   assert.deepEqual([next.nodes.a.x-g.x,next.nodes.a.y-g.y,next.nodes.b.x-g.x,next.nodes.b.y-g.y],[65,75,415,115]);
   assert.equal(next.nodes.d.groupId,null);
   assert.equal(next.nodes.a.subtitle,"직접 적은 설명");
-  assert.deepEqual(next.edges,original.edges);
+  // What was put in its place by hand goes along with its cards; a line whose cards part finds its own way again.
+  const [dx,dy]=[next.nodes.a.x-75,next.nodes.a.y-95];
+  assert.deepEqual(next.edges,{r0:{...original.edges.r0,labelX:180+dx,labelY:140+dy,viaX:200+dx},r2:{color:"rose"}});
   assert.equal(composeBoard(graph,original).nodes[0].x,75);
 });
 

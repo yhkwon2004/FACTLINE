@@ -986,6 +986,9 @@ button {
 .diagram-swatches button{height:24px;width:24px;border-radius:50%;border:1px solid}
 .diagram-swatches button[aria-pressed=true]{outline:2px solid #315d47;outline-offset:3px}
 .diagram-note{font-size:10px!important;color:#8a978e;line-height:1.8}
+.diagram-loosen{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 12px;border:1px solid #cfdcee;border-radius:10px;background:#fff;color:#25496f;font-size:11px;font-weight:600}
+.diagram-loosen:hover:not(:disabled){background:#f1f5fc}
+.diagram-loosen:disabled{opacity:.5}
 .diagram-connection-names{font-size:12px;font-weight:650;line-height:1.7}
 .diagram-check{display:flex;align-items:center;gap:8px;color:#66786c}
 .diagram-check input{width:16px!important;min-height:16px!important;height:16px;accent-color:#356b55}
@@ -1197,7 +1200,21 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .diagram-legend em{display:inline-flex;align-items:center;gap:6px;font-style:normal}
 .diagram-legend em i{width:20px;height:4px;border-radius:2px;flex:none}
 .diagram-legend em b{width:13px;height:13px;border-radius:50%;border:1.5px solid;flex:none}
-.diagram-legend small{color:#7b8794}
+.diagram-legend em svg{flex:none}
+.diagram-files{position:relative}
+.diagram-files>summary{display:flex;align-items:center;gap:5px;min-height:40px;padding:10px 12px;border-radius:20px;font-size:12px;color:#334155;list-style:none;cursor:pointer;white-space:nowrap}
+.diagram-files>summary::-webkit-details-marker{display:none}
+.diagram-files>summary:hover,.diagram-files[open]>summary{background:#eef3fb}
+.diagram-files>div{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(320px,calc(100vw - 48px));padding:8px;border:1px solid #dfe5ee;border-radius:16px;background:#fff;box-shadow:0 12px 32px #0f172a24}
+.diagram-files>div>button{display:flex;align-items:flex-start;gap:10px;width:100%;min-height:44px;padding:10px;border-radius:10px;text-align:left;color:#1f2f46}
+.diagram-files>div>button:hover:not(:disabled){background:#f1f5fc}
+.diagram-files>input{display:none}
+.diagram-files>div>button>svg{flex:none;margin-top:2px;color:#356aa8}
+.diagram-files strong{display:block;font-size:13px;font-weight:650}
+.diagram-files small{display:block;margin-top:2px;font-size:11px;line-height:1.5;color:#5b6b80}
+.diagram-files p{margin:6px 4px 2px;padding:8px 6px 2px;border-top:1px solid #edf0f4;font-size:11px;line-height:1.6;color:#5b6b80;word-break:keep-all}
+/* On a narrow screen the menu hangs from the header, so that it does not run off the left edge. */
+@media(max-width:767px){.diagram-header{position:relative}.diagram-files{position:static}.diagram-files>div{right:12px;top:calc(100% - 6px);width:min(320px,calc(100% - 24px))}}
 .diagram-fields .diagram-starter{margin-bottom:0}
 .diagram-empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px}
 .diagram-empty-actions button{margin-top:0}

@@ -7,7 +7,7 @@
  * by the shortest path over the cards' corners. Every line is then drawn again knowing all the others and their
  * captions, and where two still cross, the one below is broken.
  */
-import type { DiagramDocument } from "./DiagramDocument";
+import { isPlaced, LINE_CORNERS, type DiagramDocument } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
 import { statementNotes, textWidth, wrapDiagramText } from "./DiagramText";
 
@@ -22,6 +22,9 @@ export type Route = {
   edges: BoardEdge[];
   points: Point[];
   segments: Segment[];
+  /** The outlines of the cards it joins. */
+  ends: [Rect, Rect];
+  shape: BoardEdge["route"];
   /** The line as drawn: rounded corners, breaks under crossing lines, and an end that stops inside the arrowhead. */
   path: string;
   handle: Point;
@@ -119,6 +122,8 @@ type Way = {
   to: Rect;
   straight: boolean;
   via: Partial<Point>;
+  /** The corners a hand gave the line. */
+  corners?: Point[];
   pinned: Partial<Point>;
   caption: Caption;
   /** How far from the line between the two cards this way runs, to leave room for the others between them. */
@@ -151,7 +156,7 @@ function waysOf(nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocumen
   const bundles = new Map<string, BoardEdge[]>(), leads = new Map<string, BoardEdge>();
   for (const edge of edges) {
     if (edge.source === edge.target || !cards.has(edge.source) || !cards.has(edge.target)) continue;
-    const patch = document.edges[edge.id], placed = !!patch && [patch.labelX, patch.labelY, patch.viaX, patch.viaY].some((value) => value !== undefined);
+    const patch = document.edges[edge.id], placed = isPlaced(patch);
     const ends = edge.directed || edge.source < edge.target ? [edge.source, edge.target] : [edge.target, edge.source];
     let key = JSON.stringify([...ends, edge.directed, edge.manual, edge.route]);
     // A second statement the user put in its place stays there, on a line of its own.
@@ -165,7 +170,7 @@ function waysOf(nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocumen
     const lead = leads.get(key) ?? statements[0], patch = document.edges[lead.id], a = cards.get(lead.source)!, b = cards.get(lead.target)!;
     return {
       id: lead.id, edges: statements, a: a.node, b: b.node, from: a.box, to: b.box, straight: lead.route === "straight",
-      via: { x: patch?.viaX, y: patch?.viaY }, pinned: { x: patch?.labelX, y: patch?.labelY }, caption: captionOf(statements, b.node), shift: { x: 0, y: 0 }, offset: 0,
+      via: { x: patch?.viaX, y: patch?.viaY }, corners: patch?.points, pinned: { x: patch?.labelX, y: patch?.labelY }, caption: captionOf(statements, b.node), shift: { x: 0, y: 0 }, offset: 0,
     };
   });
   // Lines between the same two cards run side by side, far enough apart for their captions where the cards allow it.
@@ -491,6 +496,83 @@ function straight(way: Way, scene: Scene, taken: { from: Point[]; to: Point[] })
   return tidy([leave(path[0], path[1], start), ...path.slice(1, -1), leave(path[path.length - 1], path[path.length - 2], end)]);
 }
 
+/** A line through the corners a hand gave it, or null when its cards now cover them all. */
+function through(way: Way): Point[] | null {
+  const covered = (p: Point, box: Rect) => overlaps(around(p, 1, 1), grow(box, TIP + 3)), corners = [...(way.corners ?? [])];
+  while (corners.length && covered(corners[0], way.from)) corners.shift();
+  while (corners.length && covered(corners[corners.length - 1], way.to)) corners.pop();
+  if (!corners.length) return null;
+  /** Where the line meets a card on its way from `next`; an elbow line turns once more to meet it square. */
+  const meet = (box: Rect, next: Point, after: Point): Point[] => {
+    const edge = grow(box, TIP), centre = middleOf(box);
+    if (way.straight) return [leave(centre, next, edge)];
+    const beside: Point = { x: next.x < centre.x ? edge.left : edge.right, y: centre.y }, above: Point = { x: centre.x, y: next.y < centre.y ? edge.top : edge.bottom };
+    if (next.y > box.top + 6 && next.y < box.bottom - 6) return [{ x: beside.x, y: next.y }];
+    if (next.x > box.left + 6 && next.x < box.right - 6) return [{ x: next.x, y: above.y }];
+    return Math.abs(after.y - next.y) < Math.abs(after.x - next.x) ? [above, { x: centre.x, y: next.y }] : [beside, { x: next.x, y: centre.y }];
+  };
+  const points = [...meet(way.from, corners[0], corners[1] ?? middleOf(way.to)), ...corners, ...meet(way.to, corners[corners.length - 1], corners[corners.length - 2] ?? middleOf(way.from)).reverse()];
+  if (way.straight) return tidy(points);
+  // An elbow line has only level and upright stretches: between two corners that are not in line it turns once more.
+  const square = [points[0]];
+  for (const point of points.slice(1)) {
+    const last = square[square.length - 1], before = square[square.length - 2];
+    if (Math.abs(last.x - point.x) > 0.5 && Math.abs(last.y - point.y) > 0.5) square.push(before && Math.abs(before.x - last.x) < 0.5 ? { x: last.x, y: point.y } : { x: point.x, y: last.y });
+    square.push(point);
+  }
+  return tidy(square);
+}
+
+/** A part of a line to take hold of: a stretch between two corners, or a corner of a line that is not made of elbows. */
+export type Grip = { at: Point; /** The number of the stretch, or of the corner. */ index: number; corner: boolean; /** Whether the stretch runs up and down, so that it moves sideways. */ upright: boolean };
+
+/** Where a line can be taken hold of, clear of its caption and of the cross on it. */
+export function gripsOf(route: Route): Grip[] {
+  const grips: Grip[] = [], STEPS = 60;
+  const taken = [...(route.caption.width ? [grow(around(route.label, route.caption.width, route.caption.height), 8)] : []), ...(route.struck ? [around(route.struck, 24, 24)] : [])];
+  route.segments.forEach(({ a, b }, index) => {
+    const at = (step: number): Point => ({ x: a.x + ((b.x - a.x) * step) / STEPS, y: a.y + ((b.y - a.y) * step) / STEPS });
+    // The middle of the longest part of the stretch that nothing covers.
+    let from = 0, best = [0, 0];
+    for (let step = 0; step <= STEPS; step++) {
+      if (taken.some((box) => overlaps(box, around(at(step), 0.1, 0.1)))) from = step + 1;
+      else if (step - from > best[1] - best[0]) best = [from, step];
+    }
+    if (((best[1] - best[0]) / STEPS) * distance(a, b) >= 26) grips.push({ at: at((best[0] + best[1]) / 2), index, corner: false, upright: Math.abs(b.y - a.y) > Math.abs(b.x - a.x) });
+  });
+  if (route.shape === "straight") route.points.slice(1, -1).forEach((at, index) => grips.push({ at, index, corner: true, upright: false }));
+  return grips;
+}
+
+/** The corners of a line once `grip` is dragged to `to`. An empty list leaves the line to the app. */
+export function bent(route: Route, grip: Pick<Grip, "index" | "corner">, to: Point): Point[] {
+  const corners = route.points.slice(1, -1), { index } = grip, last = route.segments.length - 1;
+  if (route.shape === "straight") {
+    if (grip.corner) corners[index] = to;
+    else corners.splice(index, 0, to);
+    // A corner put back in line with its neighbours is no corner any more. The ends turn with it, so a card counts by its middle.
+    const whole = [middleOf(route.ends[0]), ...corners, middleOf(route.ends[1])];
+    if (distance(nearest(to, whole[index], whole[index + 2]), to) < 9) corners.splice(index, 1);
+  } else {
+    const { a, b } = route.segments[index], upright = a.x === b.x, along = upright ? "x" : "y", across = upright ? "y" : "x";
+    // Close to the next stretch that runs the same way, the two become one.
+    const level = [route.segments[index - 2], route.segments[index + 2]].find((line) => line && Math.abs(line.a[along] - to[along]) < 8);
+    if (level) to = { ...to, [along]: level.a[along] };
+    /** What the stretch needs at a card: nothing when it still meets the card's side, else a turn into the next side. */
+    const turn = (box: Rect): Point[] => {
+      const low = upright ? box.left : box.top, high = upright ? box.right : box.bottom, centre = middleOf(box);
+      return to[along] > low + 6 && to[along] < high - 6 ? [] : [{ ...centre, [along]: to[along] }];
+    };
+    const start = index ? [{ ...a, [along]: to[along] }] : turn(route.ends[0]), end = index < last ? [{ ...b, [along]: to[along] }] : turn(route.ends[1]);
+    const held = [...start, ...end];
+    // A line of one stretch needs a point to hold it where it was put.
+    if (!held.length) held.push({ ...a, [along]: to[along], [across]: (a[across] + b[across]) / 2 });
+    corners.splice(Math.max(0, index - 1), (index ? 1 : 0) + (index < last ? 1 : 0), ...held);
+  }
+  const rounded = corners.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+  return rounded.length > LINE_CORNERS ? route.points.slice(1, -1).slice(0, LINE_CORNERS) : rounded;
+}
+
 /**
  * A place for every caption: on its line where there is room to see the line on both sides, else beside it, clear of
  * cards, headings, other captions and arrowheads, and over as few other lines as can be.
@@ -505,7 +587,9 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
     const { width, height } = way.caption;
     if (!width) continue;
     const own = segments.get(way.id)!, total = own.reduce((sum, line) => sum + distance(line.a, line.b), 0), list: Spot[] = [];
-    const pin = way.pinned, pinned = pin.x !== undefined && pin.y !== undefined;
+    const pin = way.pinned, pinned = pin.x !== undefined && pin.y !== undefined, corners = own.slice(1).map((line) => line.a);
+    // The arrowhead shows, and before it the cross on a line that says something did not happen.
+    const headRoom = way.edges.every((edge) => edge.polarity === "denied") ? 48 : 26;
     let run = 0;
     const consider = (x: number, y: number, along: number, line: Segment, beside: number, aside = 0) => {
       const at = { x: pin.x ?? x, y: pin.y ?? y }, box = around(at, width, height), foot = nearest(at, line.a, line.b);
@@ -517,13 +601,13 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
           for (const [id, segmentsHere] of segments) if (id !== way.id) for (const other of segmentsHere) if (inside(other.a, other.b, box) > 0) cost += 170;
           // Its own line shows on both sides of it, the arrowhead most of all.
           const first = own[0], last = own[own.length - 1];
-          const head = { x: last.b.x - ((last.b.x - last.a.x) / (distance(last.a, last.b) || 1)) * 26, y: last.b.y - ((last.b.y - last.a.y) / (distance(last.a, last.b) || 1)) * 26 };
+          const head = { x: last.b.x - ((last.b.x - last.a.x) / (distance(last.a, last.b) || 1)) * headRoom, y: last.b.y - ((last.b.y - last.a.y) / (distance(last.a, last.b) || 1)) * headRoom };
           if (inside(head, last.b, room) > 0) cost += 700;
           if (inside(first.a, { x: first.a.x + ((first.b.x - first.a.x) / (distance(first.a, first.b) || 1)) * 14, y: first.a.y + ((first.b.y - first.a.y) / (distance(first.a, first.b) || 1)) * 14 }, room) > 0) cost += 160;
           const covered = own.reduce((sum, one) => sum + inside(one.a, one.b, box), 0);
           if (covered > total * 0.72) cost += 90;
           // A caption on a corner hides where its line turns.
-          if (own.filter((one) => inside(one.a, one.b, room) > 0).length > 1) cost += 70;
+          if (corners.some((corner) => overlaps(box, around(corner, 24, 24)))) cost += 70;
         }
       }
       list.push({ at, box, foot, cost });
@@ -665,8 +749,8 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
     const line = way === but ? undefined : lines.get(way.id);
     return !line ? [] : [...(way.a.id === card ? [line[0]] : []), ...(way.b.id === card ? [line[line.length - 1]] : [])];
   });
-  // Short lines have the least choice, so they go first.
-  const order = [...ways].sort((p, q) => Number(q.straight) - Number(p.straight) || distance(middleOf(p.from), middleOf(p.to)) - distance(middleOf(q.from), middleOf(q.to)));
+  // The lines drawn by hand stay where they are; of the others, short ones have the least choice, so they go first.
+  const order = [...ways].sort((p, q) => Number(!!q.corners) - Number(!!p.corners) || Number(q.straight) - Number(p.straight) || distance(middleOf(p.from), middleOf(p.to)) - distance(middleOf(q.from), middleOf(q.to)));
   let captions = placeCaptions([], lines, scene.solid);
   for (let round = 0; round < rounds; round++) {
     let moved = false;
@@ -679,7 +763,7 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
     };
     for (const way of order) {
       const taken = { from: endsAt(way.a.id, way), to: endsAt(way.b.id, way) };
-      draw(way, (way.straight ? null : elbow(way, scene, taken)) ?? straight(way, scene, taken));
+      draw(way, through(way) ?? (way.straight ? null : elbow(way, scene, taken)) ?? straight(way, scene, taken));
     }
     if (!moved) break;
     captions = placeCaptions(ways, lines, scene.solid);
@@ -706,11 +790,22 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
     const every = (test: (edge: BoardEdge) => boolean) => way.edges.every(test);
     const struck = every((edge) => edge.polarity === "denied") ? strikeAt(points, caption) : null;
     return {
-      id: way.id, edges: way.edges, points, segments, handle, caption: way.caption, label: caption ? label : handle, anchor,
+      id: way.id, edges: way.edges, points, segments, ends: [way.from, way.to], shape: way.straight ? "straight" : "elbow", handle, caption: way.caption, label: caption ? label : handle, anchor,
       path: pathOf(points, way.straight ? 46 : 14, breaks.get(way.id)!, directed ? ARROW_BACK : 0),
       // A line that carries more than one kind of tie takes none of their colours; its caption shows them.
       color: every((edge) => edge.color === way.edges[0].color) ? way.edges[0].color : "slate",
       directed, dashed: every((edge) => edge.dashed), open: every((edge) => edge.polarity === "uncertain" || edge.polarity === "planned"), struck,
     };
   });
+}
+
+/** The paper a drawing needs: its cards, frames, lines and captions with a margin round them. */
+export function drawingBounds(nodes: BoardNode[], groups: DiagramDocument["groups"], routes: Route[]) {
+  const boxes: Rect[] = [
+    ...nodes.map(cardBox), ...groups.map((group) => ({ left: group.x, top: group.y, right: group.x + group.width, bottom: group.y + group.height })),
+    ...routes.flatMap((route) => [around(route.label, route.caption.width, route.caption.height), ...route.points.map((point) => around(point, 18, 18))]),
+  ];
+  if (!boxes.length) return { x: 0, y: 0, width: 1100, height: 720 };
+  const x = Math.min(...boxes.map((box) => box.left)) - 30, y = Math.min(...boxes.map((box) => box.top)) - 30;
+  return { x, y, width: Math.max(...boxes.map((box) => box.right)) - x + 30, height: Math.max(...boxes.map((box) => box.bottom)) - y + 30 };
 }

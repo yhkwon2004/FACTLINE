@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { emptyDiagram } from "./DiagramDocument";
 import { arrangeDiagram, composeBoard, type BoardEdge, type BoardNode } from "./DiagramLayout";
 import { meCentredDocument } from "./DiagramRoles";
-import { boardRoutes, cardBox, type Rect, type Route } from "./DiagramRouting";
+import { bent, boardRoutes, cardBox, gripsOf, type Rect, type Route } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
 
 const card = (id: string, x: number, y: number, more: Partial<BoardNode> = {}): BoardNode =>
@@ -78,6 +78,54 @@ test("hearsay has an empty arrowhead and a denied act is struck through", () => 
   // One line for an act both told and denied keeps its plain look; the rows tell the two apart.
   const [mixed] = boardRoutes(nodes, [said("1", "a", "b", "때렸어요"), said("2", "a", "b", "안 때렸어요", { polarity: "denied" })], emptyDiagram());
   assert.deepEqual([mixed.open, mixed.struck, mixed.caption.rows.map((row) => row.note)], [false, null, ["", "부인 진술"]]);
+});
+
+test("a line runs through the corners a hand gave it, until a card covers them all", () => {
+  const nodes = [card("a", 0, 0), card("b", 700, 0)], edges = [said("1", "a", "b", "전화했어요", { route: "elbow" })], document = emptyDiagram();
+  document.edges["1"] = { points: [{ x: 160, y: 300 }, { x: 540, y: 300 }] };
+  const [route] = boardRoutes(nodes, edges, document);
+  for (const x of [160, 540]) assert.ok(through(route, { left: x - 3, right: x + 3, top: 297, bottom: 303 }));
+  assert.ok(route.segments.every(({ a, b }) => a.x === b.x || a.y === b.y), "an elbowed line stays square");
+  // With both corners under a card nothing of the line would show: it finds its own way.
+  const [covered] = boardRoutes(nodes, edges, { ...emptyDiagram(), edges: { "1": { points: [{ x: 10, y: 10 }, { x: 690, y: 10 }] } } });
+  const [free] = boardRoutes(nodes, edges, emptyDiagram());
+  assert.deepEqual(covered.points, free.points);
+  // A straight line passes its corners as they are.
+  const [slanted] = boardRoutes(nodes, [said("1", "a", "b", "전화했어요")], { ...emptyDiagram(), edges: { "1": { points: [{ x: 350, y: 260 }] } } });
+  assert.deepEqual(slanted.points.slice(1, -1), [{ x: 350, y: 260 }]);
+});
+
+test("dragging a part of a line moves that part and nothing else", () => {
+  const nodes = [card("a", 0, 0), card("b", 700, 320)], drawn = (points: Array<{ x: number; y: number }>, route: "elbow" | "straight" = "elbow") =>
+    boardRoutes(nodes, [said("1", "a", "b", "전화했어요", { route })], { ...emptyDiagram(), edges: { "1": points.length ? { points } : {} } })[0];
+  const route = drawn([{ x: 350, y: 0 }, { x: 350, y: 320 }]), grips = gripsOf(route);
+  // No grip lies under the caption, and each sits on its own stretch.
+  for (const { at, index, upright } of grips) {
+    const { a, b } = route.segments[index];
+    assert.equal(upright, a.x === b.x);
+    assert.ok(at.x >= Math.min(a.x, b.x) && at.x <= Math.max(a.x, b.x) && at.y >= Math.min(a.y, b.y) && at.y <= Math.max(a.y, b.y));
+    assert.ok(apart({ left: at.x, right: at.x, top: at.y, bottom: at.y }, box(route)));
+  }
+  const upright = grips.find((grip) => grip.upright)!, moved = drawn(bent(route, upright, { x: 450, y: 999 }));
+  assert.deepEqual(moved.points.slice(1, -1), [{ x: 450, y: moved.points[0].y }, { x: 450, y: moved.points.at(-1)!.y }]);
+  assert.deepEqual([moved.points[0].y, moved.points.at(-1)!.y], [route.points[0].y, route.points.at(-1)!.y]);
+  // A stretch at a card moves along the card's side, and past its end leaves by the next side.
+  const first = grips.find((grip) => grip.index === 0)!, along = drawn(bent(route, first, { x: 200, y: 30 })), past = drawn(bent(route, first, { x: 200, y: -200 }));
+  assert.equal(along.points[0].y, 30);
+  assert.deepEqual([past.points[0].x, past.points[1].y], [0, -200]);
+  assert.ok([along, past].every((one) => one.segments.every(({ a, b }) => a.x === b.x || a.y === b.y)));
+});
+
+test("a corner of a straight line can be pulled out and pushed back in", () => {
+  const nodes = [card("a", 0, 0), card("b", 800, 0)], drawn = (points: Array<{ x: number; y: number }>) =>
+    boardRoutes(nodes, [said("1", "a", "b", "전화했어요")], { ...emptyDiagram(), edges: { "1": points.length ? { points } : {} } })[0];
+  const line = drawn([]), pulled = bent(line, gripsOf(line)[0], { x: 400, y: 180 });
+  assert.deepEqual(pulled, [{ x: 400, y: 180 }]);
+  const corner = gripsOf(drawn(pulled)).find((grip) => grip.corner)!;
+  assert.deepEqual(corner.at, { x: 400, y: 180 });
+  assert.deepEqual(bent(drawn(pulled), corner, { x: 500, y: 240 }), [{ x: 500, y: 240 }]);
+  const { top, bottom } = cardBox(nodes[0]);
+  assert.deepEqual(bent(drawn(pulled), corner, { x: 400, y: (top + bottom) / 2 + 5 }), []);
 });
 
 // People and acts of three made-up cases, drawn both ways the app draws them.

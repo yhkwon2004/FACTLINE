@@ -1,5 +1,5 @@
 import orderModel from "./structure-order.json";
-import {diagramSchema, type DiagramDocument} from "./DiagramDocument";
+import {carryLines, diagramSchema, type DiagramDocument} from "./DiagramDocument";
 import {arrangeBlocks, type Block, type Tie} from "./DiagramArrange";
 import type {BoardEdge, BoardNode, Point} from "./DiagramLayout";
 import {boardTies, cardBox} from "./DiagramRouting";
@@ -193,6 +193,7 @@ export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, d
     const p=points[next.groups.length+i];
     next.nodes[n.id]={...next.nodes[n.id],x:p.x+n.x-cards[i].left,y:p.y+n.y-cards[i].top};
   });
+  carryLines(board,next);
   // Do not replace a valid hand-edited board if large pre-existing frames exceed editor limits.
   return diagramSchema.safeParse(next).success ? next : structuredClone(document);
 }

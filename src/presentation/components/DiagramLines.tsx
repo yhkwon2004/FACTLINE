@@ -1,9 +1,7 @@
-import { ARROW_BACK, type Route } from "../../domain/services/DiagramRouting";
+import { ARROW_BACK, gripsOf, type Route } from "../../domain/services/DiagramRouting";
 import { diagramColors } from "../../domain/services/DiagramDocument";
-import { boardPalette } from "../../domain/services/DiagramLayout";
+import { boardPalette, lineInk } from "../../domain/services/DiagramLayout";
 
-/** The dark ink of every diagram colour: lines, outlines and coloured text. */
-export const lineInk = { mint: "#226653", slate: "#465d77", blue: "#325e98", rose: "#9c4650", amber: "#845724", violet: "#695186", teal: "#1f6f7a", orange: "#a4521f" };
 export const inkOf = (color: string) => lineInk[color as keyof typeof lineInk];
 
 const HEAD = 17;
@@ -29,6 +27,18 @@ export function RouteLine({ route, scope, selected, title }: { route: Route; sco
       strokeDasharray={route.dashed ? "8 5" : undefined} markerEnd={route.directed ? "url(#" + headId(route.color, route.open, scope) + ")" : undefined} />
     {struck && <path d={`M${struck.x - 7},${struck.y - 7}l14,14M${struck.x + 7},${struck.y - 7}l-14,14`} fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />}
   </g>;
+}
+
+/** What a chosen line can be taken hold of by: its stretches, and the corners of a line that is not made of elbows. `size` keeps them the same on a small map. */
+export function LineGrips({ route, size }: { route: Route; size: number }) {
+  return <g data-editor-only="">{gripsOf(route).map((grip, index) => {
+    const elbow = route.shape === "elbow";
+    return <g key={index} data-grip={index} transform={`translate(${grip.at.x},${grip.at.y}) scale(${size})`} style={{ cursor: !elbow ? "move" : grip.upright ? "ew-resize" : "ns-resize" }}>
+      <circle r="15" fill="transparent" />
+      {elbow ? <rect x={grip.upright ? -4 : -11} y={grip.upright ? -11 : -4} width={grip.upright ? 8 : 22} height={grip.upright ? 22 : 8} rx="4" fill="#ffffff" stroke="#195bb6" strokeWidth="2" />
+        : <circle r={grip.corner ? 6.5 : 5} fill={grip.corner ? "#195bb6" : "#ffffff"} stroke={grip.corner ? "#ffffff" : "#195bb6"} strokeWidth="2" />}
+    </g>;
+  })}</g>;
 }
 
 /** What the statements of a line say. Two or more are listed, each with the colour of its kind. */

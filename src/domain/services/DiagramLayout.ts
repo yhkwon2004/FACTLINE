@@ -8,6 +8,8 @@ export type Point={x:number;y:number};
 export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;/** A photo the user put on the card. */portrait?:string|null;role?:DiagramRole;silhouette:DiagramSilhouette;groupId?:string|null};
 export type BoardEdge=RelationshipEdge&{label:string;detail:string;color:string;manual:boolean;dashed:boolean;route:"elbow"|"straight";/** What kind of tie the line shows; its colour follows from it. */relation:DiagramRelation};
 export const boardPalette={mint:{fill:"#eaf3ef",stroke:"#3d7d69"},slate:{fill:"#f0f1f3",stroke:"#718095"},blue:{fill:"#edf2fb",stroke:"#5379a7"},rose:{fill:"#fbefed",stroke:"#b95c58"},amber:{fill:"#fff7df",stroke:"#bb8b45"},violet:{fill:"#f2eef8",stroke:"#8974ac"},teal:{fill:"#e6f4f5",stroke:"#3c8791"},orange:{fill:"#fdeee2",stroke:"#c2703a"}};
+/** The dark ink of every diagram colour: lines, outlines and coloured text. */
+export const lineInk={mint:"#226653",slate:"#465d77",blue:"#325e98",rose:"#9c4650",amber:"#845724",violet:"#695186",teal:"#1f6f7a",orange:"#a4521f"};
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 function orientation(a:Point,b:Point,c:Point){return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
 export function layoutFeatures(points:Point[],edges:Array<[number,number]>):number[]{
