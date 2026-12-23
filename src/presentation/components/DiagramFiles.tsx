@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { Download, FileDown, FolderInput, Image as ImageIcon } from "lucide-react";
+import { Download, FileDown, FolderInput, Image as ImageIcon, PenTool } from "lucide-react";
 import { PORTRAIT_LIMIT } from "../../domain/services/DiagramDocument";
 import { PICTURE_BOX } from "../../domain/services/DiagramDrawio";
 import { boardPalette, lineInk } from "../../domain/services/DiagramLayout";
@@ -11,7 +11,7 @@ import { textWidth } from "../../domain/services/DiagramText";
 export type Legend = ReturnType<typeof legendOf>;
 
 /** Saves `content` as a file on this device. */
-export function saveFile(content: string, type: string, name: string) {
+export function saveFile(content: string | Blob, type: string, name: string) {
   const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -74,6 +74,44 @@ export async function pictureOf(group: Element, caseId: string, read: (href: str
   return "data:image/svg+xml;base64," + btoa(binary);
 }
 
+const asDataUrl = (blob: Blob) => new Promise<string>((done, fail) => {
+  const reader = new FileReader();
+  reader.onload = () => done(String(reader.result));
+  reader.onerror = () => fail(reader.error);
+  reader.readAsDataURL(blob);
+});
+/** The app's own letters, for a picture: an image that is drawn on a canvas cannot fetch them. */
+async function lettersFor(drawing: string) {
+  try {
+    const response = await fetch("/fonts/PretendardVariable.woff2");
+    if (!response.ok) return drawing;
+    const data = await asDataUrl(await response.blob());
+    return drawing.replace(/^<svg[^>]*>/, (open) => `${open}<style>@font-face{font-family:Pretendard;font-weight:100 900;src:url(${data}) format("woff2")}</style>`);
+  } catch { return drawing; }
+}
+/** The drawing as a PNG, twice its size unless that is more than a phone's browser can hold. */
+export async function pngOf(drawing: string, width: number, height: number) {
+  const scale = Math.min(2, Math.sqrt(16_000_000 / (width * height)), 8000 / Math.max(width, height));
+  const url = URL.createObjectURL(new Blob([await lettersFor(drawing)], { type: "image/svg+xml;charset=utf-8" }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas"), pen = canvas.getContext("2d");
+    canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+    if (!pen) throw Error("이 브라우저에서는 사진으로 저장할 수 없어요.");
+    // Safari draws an image's own fonts and photos only the second time.
+    for (let round = 0; round < 2; round++) {
+      if (round) await new Promise((done) => setTimeout(done, 80));
+      pen.fillStyle = "#ffffff"; pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+    }
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+    if (!blob) throw Error("이 브라우저에서는 사진으로 저장할 수 없어요.");
+    return blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+
 const MARK = "#475569";
 /** A sample of a line mark, 30 wide and 12 high. */
 const markPath = (kind: LineMark["kind"]) => ({
@@ -112,7 +150,7 @@ export function DiagramLegend({ legend }: { legend: Legend }) {
 }
 
 /** Saving the map as a picture or a draw.io file. */
-export function DiagramFileMenu({ disabled, onPicture, onDrawio, onImport }: { disabled: boolean; onPicture: () => void; onDrawio: () => void; onImport?: (file: File) => void }) {
+export function DiagramFileMenu({ disabled, onPicture, onDrawio, onImport }: { disabled: boolean; onPicture: (kind: "png" | "svg") => void; onDrawio: () => void; onImport?: (file: File) => void }) {
   const menu = useRef<HTMLDetailsElement>(null), input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const close = (event: Event) => {
@@ -127,7 +165,8 @@ export function DiagramFileMenu({ disabled, onPicture, onDrawio, onImport }: { d
   return <details className="diagram-files" ref={menu}>
     <summary aria-label="관계도 파일" title="파일로 저장하기"><Download size={17} /><span>파일</span></summary>
     <div>
-      <button type="button" disabled={disabled} onClick={choose(onPicture)} aria-label="SVG 내보내기"><ImageIcon size={17} /><span><strong>그림으로 저장</strong><small>SVG · 보거나 인쇄할 때</small></span></button>
+      <button type="button" disabled={disabled} onClick={choose(() => onPicture("png"))} aria-label="PNG 내보내기"><ImageIcon size={17} /><span><strong>사진으로 저장</strong><small>PNG · 메신저로 보내거나 문서에 붙일 때</small></span></button>
+      <button type="button" disabled={disabled} onClick={choose(() => onPicture("svg"))} aria-label="SVG 내보내기"><PenTool size={17} /><span><strong>그림 파일로 저장</strong><small>SVG · 크게 인쇄할 때</small></span></button>
       <button type="button" disabled={disabled} onClick={choose(onDrawio)} aria-label="draw.io 파일 내보내기"><FileDown size={17} /><span><strong>draw.io 파일로 저장</strong><small>카드와 화살표를 draw.io에서 옮기고 고칠 때</small></span></button>
       {onImport && <button type="button" onClick={choose(() => input.current?.click())} aria-label="draw.io 파일 가져오기"><FolderInput size={17} /><span><strong>draw.io에서 고친 파일 가져오기</strong><small>옮긴 자리와 새로 그린 것을 이 관계도에 반영해요</small></span></button>}
       <p>파일은 이 기기에서 만들고 어디에도 올리지 않아요. 파일에는 카드의 이름과 화살표의 문구가 그대로 들어 있어요.</p>

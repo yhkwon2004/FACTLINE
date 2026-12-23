@@ -1,4 +1,5 @@
-import { ARROW_BACK, gripsOf, type Route } from "../../domain/services/DiagramRouting";
+import { ARROW_BACK, gripsOf, type Rect, type Route } from "../../domain/services/DiagramRouting";
+import type { CardSide } from "../../domain/services/DiagramRoles";
 import { diagramColors } from "../../domain/services/DiagramDocument";
 import { boardPalette, lineInk } from "../../domain/services/DiagramLayout";
 
@@ -39,6 +40,43 @@ export function LineGrips({ route, size }: { route: Route; size: number }) {
         : <circle r={grip.corner ? 6.5 : 5} fill={grip.corner ? "#195bb6" : "#ffffff"} stroke={grip.corner ? "#ffffff" : "#195bb6"} strokeWidth="2" />}
     </g>;
   })}</g>;
+}
+
+const SIDES: Array<{ side: CardSide; name: string; turn: number }> = [{ side: "right", name: "오른쪽", turn: 0 }, { side: "bottom", name: "아래쪽", turn: 90 }, { side: "left", name: "왼쪽", turn: 180 }, { side: "top", name: "위쪽", turn: 270 }];
+/** Where the handle on one side of a card stands. */
+const besideCard = (box: Rect, side: CardSide, out: number) => ({
+  x: side === "left" ? box.left - out : side === "right" ? box.right + out : (box.left + box.right) / 2,
+  y: side === "top" ? box.top - out : side === "bottom" ? box.bottom + out : (box.top + box.bottom) / 2,
+});
+/** An arrow on each side of a chosen card: dragged to another card it ties the two, let go elsewhere or only pressed it makes a new card there. */
+export function LinkHandles({ box, size }: { box: Rect; size: number }) {
+  return <g data-editor-only="">{SIDES.map(({ side, name, turn }) => {
+    const at = besideCard(box, side, 10 + 13 * size);
+    return <g key={side} data-link={side} transform={`translate(${at.x},${at.y}) scale(${size})`} style={{ cursor: "crosshair" }}>
+      <title>{name + "으로 끌어 다른 카드에 이으세요. 누르면 새 인물이 이어져요."}</title>
+      <circle r="17" fill="transparent" />
+      <circle r="10" fill="#ffffff" stroke="#195bb6" strokeWidth="1.8" />
+      <path d="M-4.2 0H3.6M.4 -3.6L4 0L.4 3.6" transform={`rotate(${turn})`} fill="none" stroke="#195bb6" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </g>;
+  })}</g>;
+}
+
+/** A line while it is drawn from a card to the pointer, with an outline round the card it would be tied to. */
+export function LinkPreview({ from, to, over }: { from: Rect; to: { x: number; y: number }; over: Rect | null }) {
+  const middle = (box: Rect) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+  /** Where the way from the middle of a card to `goal` leaves the card. */
+  const edge = (box: Rect, goal: { x: number; y: number }) => {
+    const { x, y } = middle(box), dx = goal.x - x, dy = goal.y - y;
+    const t = Math.min(1, dx ? (box.right - x + 4) / Math.abs(dx) : Infinity, dy ? (box.bottom - y + 4) / Math.abs(dy) : Infinity);
+    return { x: x + dx * t, y: y + dy * t };
+  };
+  const goal = over ? middle(over) : to, a = edge(from, goal), b = over ? edge(over, middle(from)) : to, angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  return <g data-editor-only="" pointerEvents="none">
+    {over && <rect x={over.left - 5} y={over.top - 5} width={over.right - over.left + 10} height={over.bottom - over.top + 10} rx="18" fill="#195bb6" fillOpacity=".08" stroke="#195bb6" strokeWidth="2.5" />}
+    <path d={`M${a.x},${a.y}L${b.x},${b.y}`} stroke="#195bb6" strokeWidth="2.6" strokeDasharray="7 5" />
+    <path d="M-13 -6.5L1 0L-13 6.5L-10 0Z" transform={`translate(${b.x},${b.y}) rotate(${angle})`} fill="#195bb6" />
+    {!over && <rect x={to.x - 90} y={to.y - 66} width="180" height="108" rx="14" fill="#ffffff" fillOpacity=".5" stroke="#195bb6" strokeOpacity=".45" strokeDasharray="6 5" />}
+  </g>;
 }
 
 /** What the statements of a line say. Two or more are listed, each with the colour of its kind. */

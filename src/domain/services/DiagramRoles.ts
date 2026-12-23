@@ -7,7 +7,8 @@
  */
 import { loosened, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
-import { placeCards } from "./StructureLayout";
+import { cardBox } from "./DiagramRouting";
+import { frameAround, isSourceFrame, placeCards } from "./StructureLayout";
 
 type RoleInfo = {
   label: string;
@@ -90,21 +91,39 @@ export function meCentredDocument(board: { nodes: BoardNode[]; edges: BoardEdge[
   const at = placeCards(board.nodes, board.edges.map((edge) => ({ ...edge, route: "straight" as const })), next, centre, side);
   for (const node of board.nodes) next.nodes[node.id] = { ...next.nodes[node.id], ...at.get(node.id)! };
   // A frame keeps its cards; one whose cards now lie far apart would cover the whole map, so it lets them go.
+  const boxes = new Map(board.nodes.map((node) => [node.id, cardBox({ ...node, ...at.get(node.id)! })]));
   next.groups = next.groups.filter((group) => {
-    const members = board.nodes.filter((node) => next.nodes[node.id]?.groupId === group.id).map((node) => at.get(node.id)!);
+    const members = board.nodes.filter((node) => next.nodes[node.id]?.groupId === group.id);
     if (!members.length) return true;
-    const left = Math.min(...members.map((p) => p.x)) - 130, right = Math.max(...members.map((p) => p.x)) + 130;
-    const top = Math.min(...members.map((p) => p.y)) - 130, bottom = Math.max(...members.map((p) => p.y)) + 120;
-    const others = board.nodes.some((node) => next.nodes[node.id]?.groupId !== group.id &&
-      at.get(node.id)!.x > left && at.get(node.id)!.x < right && at.get(node.id)!.y > top && at.get(node.id)!.y < bottom);
-    if (others || right - left > 10000 || bottom - top > 10000) {
-      for (const patch of Object.values(next.nodes)) if (patch.groupId === group.id) patch.groupId = null;
+    const frame = frameAround(members.map((node) => boxes.get(node.id)!));
+    // The structure chart frames what one file says; round one person those frames only stand in the way.
+    const own = isSourceFrame(group) && !members.some((node) => node.manual), others = board.nodes.some((node) => {
+      const box = boxes.get(node.id)!;
+      return next.nodes[node.id]?.groupId !== group.id && box.right > frame.x && box.left < frame.x + frame.width && box.bottom > frame.y && box.top < frame.y + frame.height;
+    });
+    if (own || others || frame.width > 10000 || frame.height > 10000) {
+      for (const patch of Object.values(next.nodes)) if (patch.groupId === group.id) {
+        // Cards of a frame made for the structure chart can be framed by it again.
+        if (own) delete patch.groupId;
+        else patch.groupId = null;
+      }
       return false;
     }
-    Object.assign(group, { x: left, y: top, width: Math.max(180, right - left), height: Math.max(150, bottom - top) });
+    Object.assign(group, { ...frame, width: Math.max(180, frame.width), height: Math.max(150, frame.height) });
     return true;
   });
   return next;
+}
+
+export type CardSide = "left" | "right" | "top" | "bottom";
+/** A free place for a new card on one side of another: straight out from it, else a little to either side of that. */
+export function placeBeside(card: Point, side: CardSide, taken: Point[]): Point {
+  const level = side === "left" || side === "right", out = side === "left" || side === "top" ? -1 : 1;
+  for (let step = 1; step <= 6; step++) for (const across of [0, 1, -1, 2, -2, 3, -3]) {
+    const far = (level ? 360 : 240) * step * out, by = (level ? 200 : 240) * across, point = level ? { x: card.x + far, y: card.y + by } : { x: card.x + by, y: card.y + far };
+    if (!taken.some((other) => Math.abs(other.x - point.x) < CARD.width - 30 && Math.abs(other.y - point.y) < CARD.height - 35)) return point;
+  }
+  return { x: card.x + (level ? out * 360 : 0), y: card.y + (level ? 0 : out * 240) };
 }
 
 /** A free place for a new card in `role` around the centre card: its role's side first, then round the ring. */

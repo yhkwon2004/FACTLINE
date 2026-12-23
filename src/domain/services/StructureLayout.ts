@@ -81,6 +81,9 @@ const categories:Record<string,string>={
   violence:"신체 관련 진술", threat:"위협 관련 진술",
 };
 type Frame=DiagramDocument["groups"][number];
+const MIXED="함께 언급된 항목", OWN="group:source-";
+/** Whether the app made a frame and nobody has renamed it since. */
+export const isSourceFrame=(frame:Frame)=>frame.id.startsWith(OWN) && [MIXED,...Object.values(categories)].includes(frame.label);
 const colors:Frame["color"][]=["blue","mint","violet","amber","rose","slate"];
 
 /** Only group participants joined by an actual source sentence in the same evidence file. */
@@ -113,9 +116,9 @@ function addSourceFrames(doc:DiagramDocument, nodes:BoardNode[], edges:BoardEdge
       const kinds=new Set(edges.filter(e=>members.includes(e.source)&&members.includes(e.target)).map(e=>e.kind));
       const label=kinds.size===1?categories[[...kinds][0]]:undefined;
       let serial=doc.groups.length+1;
-      while(doc.groups.some(g=>g.id==="group:source-"+serial)) serial++;
-      const id="group:source-"+serial;
-      doc.groups.push({id,label:label??"함께 언급된 항목",color:colors[doc.groups.length%colors.length],x:0,y:0,width:200,height:200});
+      while(doc.groups.some(g=>g.id===OWN+serial)) serial++;
+      const id=OWN+serial;
+      doc.groups.push({id,label:label??MIXED,color:colors[doc.groups.length%colors.length],x:0,y:0,width:200,height:200});
       generated.add(id);
       for (const member of members) {
         const n=positions.get(member)!;
@@ -128,6 +131,12 @@ function addSourceFrames(doc:DiagramDocument, nodes:BoardNode[], edges:BoardEdge
 
 /** The room between a frame made here and its cards; the heading takes 48 pixels of the top. */
 const FRAME={side:46,top:88,bottom:40};
+
+/** A frame with its cards inside it. */
+export function frameAround(cards:Array<{left:number;top:number;right:number;bottom:number}>) {
+  const x=Math.min(...cards.map(c=>c.left))-FRAME.side, y=Math.min(...cards.map(c=>c.top))-FRAME.top;
+  return {x,y,width:Math.max(...cards.map(c=>c.right))+FRAME.side-x,height:Math.max(...cards.map(c=>c.bottom))+FRAME.bottom-y};
+}
 
 /** The searches start from the learned layer order and, for comparison, a plain square of the blocks. */
 function startsOf(blocks:Block[], ties:Tie[]):Point[][] {
@@ -162,9 +171,7 @@ export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, d
     if (generated.has(g.id)) {
       const at=placeCards(members,board.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)),next);
       for (const n of members) Object.assign(next.nodes[n.id],at.get(n.id));
-      const cards=outline();
-      g.x=Math.min(...cards.map(c=>c.left))-FRAME.side; g.y=Math.min(...cards.map(c=>c.top))-FRAME.top;
-      g.width=Math.max(...cards.map(c=>c.right))+FRAME.side-g.x; g.height=Math.max(...cards.map(c=>c.bottom))+FRAME.bottom-g.y;
+      Object.assign(g,frameAround(outline()));
     }
     // Members can have been manually dragged across a frame edge; reserve space for both.
     const cards=outline();

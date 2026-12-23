@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { emptyDiagram } from "./DiagramDocument";
 import { arrangeDiagram, composeBoard, type BoardEdge, type BoardNode } from "./DiagramLayout";
 import { meCentredDocument } from "./DiagramRoles";
-import { bent, boardRoutes, cardBox, gripsOf, type Rect, type Route } from "./DiagramRouting";
+import { bent, boardRoutes, cardBox, cardText, gripsOf, type Rect, type Route } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
 
 const card = (id: string, x: number, y: number, more: Partial<BoardNode> = {}): BoardNode =>
@@ -114,6 +114,39 @@ test("dragging a part of a line moves that part and nothing else", () => {
   assert.equal(along.points[0].y, 30);
   assert.deepEqual([past.points[0].x, past.points[1].y], [0, -200]);
   assert.ok([along, past].every((one) => one.segments.every(({ a, b }) => a.x === b.x || a.y === b.y)));
+});
+
+test("an elbow line leads straight into its arrowhead and never doubles back", () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let round = 0; round < 25; round++) {
+    const count = 4 + Math.floor(random() * 6), nodes = Array.from({ length: count }, (_, i) => card("p" + i, (i % 3) * 340 + Math.round(random() * 60), Math.floor(i / 3) * 230 + Math.round(random() * 40)));
+    const edges = Array.from({ length: count + 3 }, (_, i) => {
+      const from = Math.floor(random() * count), to = (from + 1 + Math.floor(random() * (count - 1))) % count;
+      return said("e" + i, "p" + from, "p" + to, "전화했어요", { route: "elbow" });
+    });
+    for (const route of boardRoutes(nodes, edges, emptyDiagram())) {
+      const steps = route.segments.map(({ a, b }) => ({ x: b.x - a.x, y: b.y - a.y })), last = steps[steps.length - 1];
+      if (steps.length > 1) assert.ok(Math.hypot(last.x, last.y) >= 17.9, route.id + " turns under its arrowhead");
+      steps.slice(1).forEach((step, i) => assert.ok(step.x * steps[i].x + step.y * steps[i].y > -1e-6, route.id + " doubles back"));
+    }
+  }
+  // Where there is room, the last turn stands clear of the head.
+  const [route] = boardRoutes([card("a", 0, 0), card("b", 520, 420)], [said("1", "a", "b", "전화했어요", { route: "elbow" })], emptyDiagram());
+  const { a, b } = route.segments.at(-1)!;
+  assert.ok(route.segments.length > 1 && Math.hypot(b.x - a.x, b.y - a.y) >= 40);
+});
+
+test("a long name is set in smaller letters before it is cut", () => {
+  const text = (label: string, kind: "person" | "note" = "person") => cardText({ label, subtitle: "", kind });
+  assert.deepEqual([text("김민수").size, text("김민수").names], [23, ["김민수"]]);
+  const long = text("서울동부지방법원 민사 담당 직원"), longest = text("가나다라마바사아자차카타파하".repeat(4));
+  assert.ok(long.size < 23 && long.names.join("").replace(/\s/g, "") === "서울동부지방법원민사담당직원");
+  assert.ok(longest.size === 17 && longest.names.at(-1)!.endsWith("…"));
+  const note = text("계약서를 다시 써 주지 않으면 신고하겠다고 말한 다음 날 연락이 끊겼다", "note");
+  assert.ok(note.size < 17 && !note.names.at(-1)!.endsWith("…"));
+  // The card grows with its text.
+  assert.ok(note.bottom > text("짧은 메모", "note").bottom);
 });
 
 test("a corner of a straight line can be pulled out and pushed back in", () => {
