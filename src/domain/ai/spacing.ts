@@ -19,7 +19,7 @@
 import { compose, decompose, stemSyllables } from "./hangul";
 import { COMPOUND_SURNAMES, ROLE_NOUNS, SURNAMES } from "./lexicon";
 import { shapeFeatures } from "./name-shape";
-import { headOf, isForgotten, isGivenName, latticeOf, learnWords, titleAt } from "./spacing-lattice";
+import { headOf, isBorneByFew, isForgotten, isFunctionWord, isGivenName, isListedNoun, latticeOf, learnWords, particleAfter, titleAt } from "./spacing-lattice";
 import shapeModel from "./models/name-shape.json";
 import model from "./models/spacing.json";
 import words from "./models/words.json";
@@ -323,11 +323,7 @@ function leadsName(chars: readonly string[], from: number, at: number) {
   return (at - from <= LONGEST_LEAD && LEADS.has(word)) || ROLE_LENGTHS.some((length) => length <= word.length && ROLE_LEADS.has(word.slice(-length)));
 }
 /** 이, 은, 가, 는, 도: a surname that may also be the particle of the word before it (동생이 준호가, not 동생 이준호가). */
-function particleOfWord(before: string, surname: string) {
-  const code = before.charCodeAt(0) - 0xac00;
-  const closed = code >= 0 && code < 11172 && code % 28 !== 0;
-  return surname === "도" || ((surname === "이" || surname === "은") && closed) || ((surname === "가" || surname === "는") && !closed);
-}
+const particleOfWord = particleAfter;
 /**
  * Two syllables a particle or the copula is written in, which a list of names may also have (에만, 이든): after a
  * word they are its particle (작년에만, 뭐든), not a name.
@@ -356,9 +352,43 @@ function withinName(chars: readonly string[], from: number, at: number) {
 }
 /** Does a surname and a given name people bear stand at `at` (이준호가, 최현수씨)? */
 const fullNameAt = (chars: readonly string[], at: number) => SURNAMES.has(chars[at]) && givenNameAt(chars, at + 1);
+/**
+ * 동생이|돈을, 엄마가|키를: the first syllable of a given name few bear (이돈, 가키) is the particle of the word before it
+ * where the lattice reads it so with all it knows: no word at `at`, and one right after. A name many bear stays the
+ * name after a word for who someone is (동생|이안이, 친구|은서가).
+ */
+function particleBeforeWord(chars: readonly string[], at: number) {
+  if (!particleOfWord(chars[at - 1], chars[at]) || !isBorneByFew(chars[at] + (chars[at + 1] ?? ""))) return false;
+  const { pass } = latticeOf(chars);
+  return pass[at] !== "B" && pass[at + 1] === "B";
+}
 /** 어제|민수가, 동생|라희가, 오빠|지호형이, 친구|이준호가: a lead word from `from`, then a name. */
 const leadThenName = (chars: readonly string[], from: number, at: number) =>
-  leadsName(chars, from, at) && (givenNameAt(chars, at) || (fullNameAt(chars, at) && !particleOfWord(chars[at - 1], chars[at])));
+  leadsName(chars, from, at) &&
+  ((givenNameAt(chars, at) && !particleBeforeWord(chars, at)) || (fullNameAt(chars, at) && !particleOfWord(chars[at - 1], chars[at])));
+
+/** 왜|민수가, 또|지훈이가, 막|유나한테: adverbs and a question word of one syllable that open a clause before who does it. */
+const ONE_OPENERS = new Set(Array.from("왜또막꼭딱늘곧좀걍"));
+/**
+ * 누가|민수한테, 우리|민재가, 왜|서연이만: an adverb, a pronoun, a determiner or a question word and then a given name many
+ * bear with its particle, where the lattice reads the run so with all it knows. 학교에서|도윤이가, 제가|주원이한테,
+ * 그랬더니|서연이가: or a word with its particle or its ending, and then such a name. 누가|김민수한테: the name with its
+ * surname too, where the surname is no particle of the word before. A verb form whose stem is a dear reading is no sure
+ * word (시에라리온에 is no 시에라), and a name with nothing written on to it is left (좋아하진). The word before the name
+ * starts no earlier than `from`, the last place a word was found to start.
+ */
+function wordThenName(chars: readonly string[], from: number, at: number) {
+  const given = givenNameAt(chars, at) ? at : fullNameAt(chars, at) && !particleOfWord(chars[at - 1], chars[at]) ? at + 1 : -1;
+  if (given < 0 || chars[given + 2] === undefined || isBorneByFew(chars[given] + chars[given + 1])) return false;
+  const { pass, kinds, dear } = latticeOf(chars);
+  if (pass[at] !== "B" || kinds[at][2] !== "p" || !"nfv".includes(kinds[at][0])) return false;
+  // Where the word before starts, and where its head ends if something is written on to it.
+  let first = at - 1, joint = at;
+  for (; first > 0 && pass[first] !== "B"; first--) if (pass[first] === "J") joint = first;
+  if (first < from) return false;
+  if (joint < at) return at - first >= 2 && (kinds[at][0] !== "v" || dear[at][0] === "0");
+  return first === at - 1 ? kinds[at][0] === "f" && ONE_OPENERS.has(chars[first]) : isFunctionWord(chars.slice(first, at).join(""));
+}
 
 /**
  * 인스타그램, 카카오톡, 디스코드, 제페토: names of the apps and sites where evidence is kept, posted or traded, which
@@ -371,7 +401,8 @@ const APPS =
 /**
  * With them, the words for who someone is of four syllables and more (여자친구, 사촌동생, 담임선생님, 크리에이터): each
  * is written whole too, and cut, the reading of who it was keeps only its last piece (여자 친구가 → 친구). Only where
- * one starts what is written: further in, the same syllables may be the end of one word and another (다시 어머니가).
+ * one starts what is written: further in, the same syllables may be the end of one word and another (다시 어머니가). And
+ * not where the lattice, which holds these words too, reads two others in them (대학원|생활비가, 성범죄|자료를).
  */
 const LONG_WORDS = new Map<string, Array<{ word: string[]; anywhere: boolean }>>();
 for (const [words, anywhere] of [[APPS.split(" "), true], [[...ROLE_NOUNS].filter((role) => role.length >= 4), false]] as const)
@@ -386,7 +417,7 @@ function insideLongWords(chars: readonly string[]): Set<number> {
   for (let from = 0; from + SHORTEST_LONG_WORD <= chars.length; from++)
     for (const { word, anywhere } of LONG_WORDS.get(chars[from]) ?? [])
       if ((anywhere || from === 0) && from + word.length <= chars.length && word.every((char, i) => chars[from + i] === char))
-        for (let at = from + 1; at < from + word.length; at++) inside.add(at);
+        for (let at = from + 1; at < from + word.length; at++) if (anywhere || latticeOf(chars).pass[at] !== "B") inside.add(at);
   return inside;
 }
 
@@ -402,7 +433,8 @@ const afterNounOnly = (chars: readonly string[], at: number) =>
  * 민수말고, 그거말고는, 로하빼고: 말고 and 빼고, which leave out what stands before them, end what is written as words of
  * their own, after a noun and after a verb alike (하지말고 is 하지 말고), so a word starts there however the text is spaced:
  * where they end the run, and where the run goes on with a word the model starts (민수말고다른사람은). Not in 양말고리,
- * where no word starts after 말고, nor in 내빼고 and 살빼고, which are verbs of their own.
+ * where no word starts after 말고, nor in 거짓말고치라고, where the word before it goes on to 말, nor in the verbs 내빼고
+ * and 살빼고.
  */
 const LEAVING_OUT = /^(?:말고|말구|말고는|말곤|말고도|빼고|빼고는|빼곤|빼고도)$/;
 /** 막내|빼고, 비용|빼고, 지용|빼고: does a noun or a given name the lists hold, of two to four syllables, end at `at`? */
@@ -412,13 +444,19 @@ const wordEndsAt = (chars: readonly string[], at: number) =>
     const word = headOf(chars.slice(at - size, at));
     return !!word && word.joint === size && (word.kind === "n" || word.kind === "p");
   });
-function leavesOut(chars: readonly string[], at: number, starts: (at: number) => boolean): boolean {
+/** 7살, 두살, 여섯살, 스무살, 몇살: the last syllable of what counts years. */
+const COUNTS_YEARS = /[0-9한두세네섯곱덟홉열물무른흔몇]/;
+/** 내빼고, 살빼고: is the 빼 at `at` the end of one of these two verbs? Not in 막내빼고 and 화살빼고, nor in 7살빼고. */
+const takesOff = (chars: readonly string[], at: number) =>
+  (chars[at - 1] === "내" || (chars[at - 1] === "살" && !COUNTS_YEARS.test(chars[at - 2] ?? ""))) && !wordEndsAt(chars, at);
+function leavesOut(chars: readonly string[], from: number, at: number, starts: (at: number) => boolean): boolean {
   if (at < 1 || (chars[at] !== "말" && chars[at] !== "빼") || !/[가-힣]/.test(chars[at - 1])) return false;
   for (const size of [3, 2]) {
     const end = at + size;
     if (end > chars.length || !LEAVING_OUT.test(chars.slice(at, end).join(""))) continue;
-    if (chars[at] === "빼" && headOf(chars.slice(at - 1, end))?.kind === "v" && !wordEndsAt(chars, at)) return false;
-    if (end === chars.length || starts(end)) return true;
+    if (chars[at] === "빼" && takesOff(chars, at)) return false;
+    if (end === chars.length) return true;
+    if (starts(end) && !(chars[at] === "말" && isListedNoun(chars.slice(from, at + 1).join("")) && latticeOf(chars).pass[at] !== "J")) return true;
   }
   return false;
 }
@@ -436,12 +474,12 @@ export function startsOf(chars: readonly string[], score: (at: number) => number
   const inside = chars.length >= SHORTEST_LONG_WORD ? insideLongWords(chars) : new Set<number>();
   for (let at = 1; at < chars.length; at++) {
     if (inside.has(at) || insideLastOfTwo(chars, at) || insideNounOnly(chars, at)) continue;
-    if (afterNounOnly(chars, at) || leavesOut(chars, at, reaches)) {
+    const from = starts.at(-1) ?? 0;
+    if (afterNounOnly(chars, at) || leavesOut(chars, from, at, reaches)) {
       starts.push(at);
       continue;
     }
-    const from = starts.at(-1) ?? 0;
-    if (boundaryPlace(chars, at) && leadThenName(chars, from, at)) {
+    if (boundaryPlace(chars, at) && (leadThenName(chars, from, at) || wordThenName(chars, from, at))) {
       starts.push(at);
       continue;
     }

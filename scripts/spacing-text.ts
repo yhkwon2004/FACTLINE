@@ -37,7 +37,7 @@ export const hashOf = (text: string) => parseInt(sha(text).slice(0, 8), 16);
 
 // ---- text ------------------------------------------------------------------------------------------------------
 /** Every string under `value`, leaving out the keys that hold no sentence. */
-function strings(value: unknown, skip = new Set(["provenance", "purpose", "written", "labels", "split", "family", "label", "id", "keywords", "output", "synthetic", "group"])): string[] {
+function strings(value: unknown, skip = new Set(["provenance", "purpose", "written", "labels", "split", "label", "id", "keywords", "output", "synthetic", "group"])): string[] {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.flatMap((item) => strings(item, skip));
   if (value && typeof value === "object")
@@ -123,11 +123,13 @@ const agreeingPattern = (pattern: string) =>
   pattern
     .replace(/\((이|을|은|과|으로|이나)\/(가|를|는|와|로|나)\)/g, "{$1|$2}")
     .replace(/\}(으로|이|가|을|를|로)(?=[\s,.?!])/g, (_, particle: string) => "}" + AFTER_CHOICE[particle]);
+/** 뭘 is 무엇을 already: a pattern whose word for what is chosen writes 뭘을. */
+const drawnIn = (sentence: string) => sentence.replace(/뭘[을를](?![가-힣])/g, "뭘");
 const knowledge = (await import("../src/domain/ai/llm/knowledge")) as Record<string, unknown>;
 readText("src/domain/ai/llm/knowledge.ts");
 const knowledgeText = Object.values(knowledge).flatMap((value) => strings(value)).flatMap((pattern) => {
   const out = new Set<string>();
-  for (let k = 0; k < 5; k++) out.add(expand(agreeingPattern(pattern), random, VALUES));
+  for (let k = 0; k < 5; k++) out.add(drawnIn(expand(agreeingPattern(pattern), random, VALUES)));
   return [...out];
 });
 
@@ -197,9 +199,9 @@ const nameText = names.flatMap((name) => [
   pick(PLACED)(name), pick(PLACED)(name), pick(PLACED)(name),
 ]);
 
-// Words no list holds (ai/data/unlisted-words.json: 알고리즘, 디프테리아, 포메라니안), each once, the way a thing or a
-// place is spoken of. They stand in for the loan words, brands and places people write: the lattice reads one as
-// shorter words it knows (디프테 리아가, 레디 메 이드를), and nowhere inside one does a word start.
+// Words the lists of the lattice do not hold (ai/data/unlisted-words.json: 알고리즘, 디프테리아, 포메라니안), each once,
+// the way a thing or a place is spoken of. They stand in for the loan words, brands and places people write: the
+// lattice reads one as shorter words it knows (디프테 리아가, 레디 메 이드를), and nowhere inside one does a word start.
 const rieul = (word: string) => (word.charCodeAt(word.length - 1) - 0xac00) % 28 === 8;
 const THING_FRAMES: Array<(w: string) => string> = [
   (w) => `${josa(w, "이", "가")} 뭔지 몰랐어요.`, (w) => `${josa(w, "을", "를")} 처음 봤어요.`, (w) => `그게 ${josa(w, "이라고", "라고")} 들었어요.`,
@@ -213,7 +215,9 @@ const THING_FRAMES: Array<(w: string) => string> = [
   (w) => `${w}에서 만났어요.`, (w) => `${w}에 올린 글을 봤어요.`, (w) => `${w}도 같이 보냈어요.`,
   (w) => `다들 ${josa(w, "을", "를")} 알아요.`, (w) => `전부 ${w} 때문이에요.`, (w) => `${w} 아세요?`,
 ];
-const unlistedWords = (JSON.parse(readText("ai/data/unlisted-words.json")) as { words: string }).words.split(" ");
+// One the text above writes (체크카드) is left out: the lattice is told the words of that text (seenWords).
+const aboveText = [...written, ...conversation, ...knowledgeText].join("\n");
+const unlistedWords = (JSON.parse(readText("ai/data/unlisted-words.json")) as { words: string }).words.split(" ").filter((word) => !aboveText.includes(word));
 const unlistedText = unlistedWords.map((word) => pick(THING_FRAMES)(word));
 
 // The official texts in ai/data, cut into sentences; a heading or a list of numbers is not a sentence.
@@ -280,10 +284,11 @@ export const KEEPS = [0, 0.5, 0.8, 1];
  * the names put in sentences, not the official text) without its held-out sentences:
  *
  *   - a word no list has, written twice or more: the shortest head with what follows a noun after it (캡처|를,
- *     알바|하는, 단톡방|에서), since the dictionaries have no 알바, 캡처, 단톡방 or 회의록. Not a head the lattice reads
- *     as a verb in one of its forms (좋아|요), nor a noun of one syllable with its particle (컵|을). A verb the lattice
- *     cannot read is taken for a word all the same (없어져, 지워진, 보내줬어: it knows no verb written on to another);
- *   - a noun of one syllable no list has (앱, 법, 답), written five times or more before two or more different tails;
+ *     알바|하는, 단톡방|에서), since the dictionaries have no 알바, 캡처, 단톡방 or 회의록. A verb the lattice cannot read
+ *     is taken for a word all the same (보내줬어: 주다 after another verb it reads as a word of its own). So is a noun of
+ *     one syllable with its particle, where the text writes no other after it: the everyday ones (멍, 컵, 팁) are in the
+ *     lattice's own list;
+ *   - a noun of one syllable no list has, written five times or more before two or more different tails;
  *   - a listed noun of two syllables that is not among those written often, written three times or more (복도, 협박).
  *
  * The lattice reads the text having learned nothing, so the list does not depend on the model there was before.
@@ -330,11 +335,6 @@ export function seenWords(): string[] {
         break;
       }
     if (joint > 5) continue;
-    // 멍이, 컵을, 팁이: a noun of one syllable and its particle, written too seldom to be told as that noun, is no word of two.
-    if (joint === chars.length && tailOf(chars.slice(0, 1), chars.slice(1))) continue;
-    // 좋아|요, 길어질|까, 없어져|서: the head is a verb in one of its forms, which the lattice reads from the stem.
-    const kind = headOf(chars.slice(0, joint))?.kind;
-    if (joint < chars.length && (kind === "v" || kind === "f")) continue;
     add(unknown, chars.slice(0, joint).join(""), chars.slice(joint).join(""));
   }
   return [...new Set([

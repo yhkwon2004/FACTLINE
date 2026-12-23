@@ -121,7 +121,7 @@ describe("spacing lattice", () => {
     assert.equal(read("일방적인통보였어요"), "일방적·인 | 통보·였어요");
     assert.equal(read("정신적고통이커요"), "정신적 | 고통·이 | 커·요");
     // 적 as a word of its own: the time something happened, and the verb 적다.
-    assert.equal(read("당한적이있어요"), "당한 | 적이 | 있·어요");
+    assert.equal(read("당한적이있어요"), "당한 | 적·이 | 있·어요");
     assert.equal(read("메모적어놨어요"), "메모 | 적·어 | 놨·어요");
   });
 
@@ -146,6 +146,9 @@ describe("spacing lattice", () => {
     assert.equal(read("전화가와요"), "전화·가 | 와·요");
     assert.equal(read("연락이오면"), "연락·이 | 오·면");
     assert.equal(read("소식이옵니다"), "소식·이 | 옵·니다");
+    // 사실이옵니다, 부탁이오니: the humble copula after what does not come.
+    assert.equal(read("사실이옵니다"), "사실·이옵니다");
+    assert.equal(read("부탁이오니"), "부탁·이오니");
     assert.equal(read("동생이와서"), "동생·이 | 와·서");
     // 와 as the particle it is.
     assert.equal(read("친구와저는"), "친구·와 | 저·는");
@@ -171,6 +174,9 @@ describe("spacing lattice", () => {
     assert.equal(read("2를"), "2·를");
     assert.equal(read("1234567890으로"), "1234567890·으로");
     assert.equal(read("DM으로"), "DM·으로");
+    // MP3가, EV6를: the digit after letters may be read in English.
+    assert.equal(read("MP3가"), "MP | 3·가");
+    assert.equal(read("EV6를"), "EV | 6·를");
     assert.equal(read("PC를"), "PC·를");
     // No particle: 은 is not written after 3 (삼은 is), and 3은행 is three banks.
     assert.equal(read("3은행에"), "3 | 은행·에");
@@ -182,12 +188,128 @@ describe("spacing lattice", () => {
     assert.equal(read("ㅋ".repeat(4000)), "ㅋ".repeat(4000));
   });
 
+  it("keeps the ㅂ of a stem that keeps it, and reads short forms without another particle", () => {
+    // 입다 keeps its ㅂ (입어요), so 이왔 is no form of it; 와 stands for the ㅂ of 돕다 and 곱다 only.
+    assert.equal(read("주인이왔어요"), "주인·이 | 왔·어요");
+    assert.equal(read("도와주세요").startsWith("도와"), true);
+    assert.equal(read("고마워요"), "고마워·요");
+    // 건을: of the noun 건, not 건 for 것은.
+    assert.equal(read("노무사건을"), "노무 | 사건·을");
+  });
+
+  it("gives a word for who someone is only the endings such a word takes", () => {
+    assert.equal(read("동아리장소가"), "동아리 | 장소·가");
+    assert.equal(read("성범죄자료를"), "성범죄 | 자료·를");
+    assert.equal(read("대학생용으로"), "대학생용·으로");
+    assert.equal(read("변호사비가"), "변호사비·가");
+  });
+
+  it("reads 말고 after a word, but not out of 거짓말 and a verb", () => {
+    assert.equal(read("현우말고"), "현우·말고");
+    assert.equal(read("거짓말고치라고"), "거짓말 | 고치·라고");
+  });
+
+  it("reads a noun of one syllable with the particle it takes", () => {
+    assert.equal(read("팔에멍이들었어요"), "팔·에 | 멍·이 | 들·었어요");
+    assert.equal(read("물컵을던졌어요"), "물컵·을 | 던졌·어요");
+    assert.equal(read("남탓만해요"), "남 | 탓·만 | 해·요");
+  });
+
+  it("reads what 지다 and 하다 are written on to as one word", () => {
+    assert.equal(read("사이가멀어졌어요"), "사이·가 | 멀어졌·어요");
+    assert.equal(read("분위기가험악해졌어요"), "분위기·가 | 험악·해졌어요");
+    assert.equal(read("동생이무서워했어요"), "동생·이 | 무서워했·어요");
+    assert.equal(read("많이힘들어하세요"), "많이 | 힘들어하·세요");
+  });
+
+  it("reads the honorific copula after someone, and 놓다 drawn into one syllable", () => {
+    assert.equal(read("이분이누구세요"), "이분·이 | 누구·세요");
+    assert.equal(read("제어머니세요"), "제 | 어머니·세요");
+    assert.equal(read("칼을내려놨어요"), "칼·을 | 내려놨·어요");
+    assert.equal(read("다털어놨대요"), "다 | 털어놨·대요");
+  });
+
+  it("knows the verbs of the dictionary that are made of two", () => {
+    assert.equal(read("집에들이닥쳤어요"), "집·에 | 들이닥쳤·어요");
+    assert.equal(read("사건에휘말렸어요"), "사건·에 | 휘말렸·어요");
+    assert.equal(read("죄를뒤집어씌웠어요"), "죄·를 | 뒤집어씌웠·어요");
+    assert.equal(read("소문을퍼뜨렸대요"), "소문·을 | 퍼뜨렸·대요");
+    assert.equal(read("돈을돌려받았어요"), "돈·을 | 돌려받·았어요");
+    assert.equal(read("소문내겠대요"), "소문내·겠대요");
+  });
+
+  it("does not take the first syllable of the next word for a particle", () => {
+    assert.equal(read("언니만났어요"), "언니 | 만났·어요");
+    assert.equal(read("언니만울었어요"), "언니·만 | 울·었어요");
+    assert.equal(read("화면만만졌어요"), "화면·만 | 만졌·어요");
+    assert.equal(read("돈이나갔어요"), "돈·이 | 나갔·어요");
+    assert.equal(read("짐을들고나갔어요"), "짐·을 | 들·고 | 나갔·어요");
+    assert.equal(read("집에서나왔어요"), "집·에서 | 나왔·어요");
+    assert.equal(read("오늘서윤이가왔어요"), "오늘 | 서윤·이가 | 왔·어요");
+    assert.equal(read("여기서기다렸어요"), "여기·서 | 기다렸·어요");
+    assert.equal(read("누가서아를때렸어요"), "누가 | 서아·를 | 때렸·어요");
+    assert.equal(read("걸로고쳐주세요"), "걸로 | 고쳐 | 주·세요");
+    assert.equal(read("중재를요청했어요"), "중재·를 | 요청·했어요");
+    assert.equal(read("비밀이지켜지나요"), "비밀·이 | 지켜지·나요");
+    assert.equal(read("달마다만원씩냈어요"), "달·마다 | 만원·씩 | 냈·어요");
+  });
+
+  it("does not read a verb and its ending as the copula or as a noun", () => {
+    assert.equal(read("소문이나서힘들어요"), "소문·이 | 나·서 | 힘들·어요");
+    assert.equal(read("기분이좋아서웃었어요"), "기분·이 | 좋·아서 | 웃·었어요");
+    assert.equal(read("안주면신고한대요"), "안주·면 | 신고·한대요");
+    assert.equal(read("친구가발로찼어요"), "친구·가 | 발·로 | 찼·어요");
+    assert.equal(read("끌고가서때렸어요"), "끌·고 | 가·서 | 때렸·어요");
+    assert.equal(read("와서장을봤어요"), "와·서 | 장·을 | 봤·어요");
+    assert.equal(read("이상한글을올렸어요"), "이상한 | 글·을 | 올렸·어요");
+    assert.equal(read("눈물이나요"), "눈물·이 | 나·요");
+    // 만든, 가서: a stem in ㄹ takes no 은, and one in ㅏ no 아.
+    assert.equal(read("말로만들은얘기예요"), "말로·만 | 들·은 | 얘기·예요");
+    assert.equal(read("제가아는사람이에요"), "제·가 | 아·는 | 사람·이에요");
+  });
+
+  it("reads 해 before 주다 and 보다 as the end of the word before it, and 한 before a counter as a number", () => {
+    assert.equal(read("확인해주세요"), "확인·해 | 주·세요");
+    assert.equal(read("친구한명이봤어요"), "친구 | 한 | 명·이 | 봤·어요");
+    assert.equal(read("여러번말했어요"), "여러 | 번 | 말했·어요");
+    assert.equal(read("방금한말이에요"), "방금·한 | 말·이에요");
+    assert.equal(read("막을수없었어요"), "막·을 | 수 | 없·었어요");
+  });
+
+  it("reads 이 as a particle before 제, and an adverb without the particles it does not take", () => {
+    assert.equal(read("사람이제가방을가져갔어요"), "사람·이 | 제 | 가방·을 | 가져갔·어요");
+    assert.equal(read("너무지쳐서누웠어요"), "너무 | 지쳐·서 | 누웠·어요");
+    assert.equal(read("이제지쳤어요"), "이제 | 지쳤·어요");
+    assert.equal(read("그날이먼저예요"), "그날·이 | 먼저·예요");
+  });
+
+  it("reads a root with 하다, and the adverbs made of roots and nouns", () => {
+    assert.equal(read("허리가뻐근해서요"), "허리·가 | 뻐근·해서요");
+    assert.equal(read("말투가뻣뻣했어요"), "말투·가 | 뻣뻣·했어요");
+    assert.equal(read("이유가분명하지않아요"), "이유·가 | 분명·하지 | 않·아요");
+    assert.equal(read("기억이또렷치않아요"), "기억·이 | 또렷·치 | 않·아요");
+    assert.equal(read("걱정스레물었어요"), "걱정스레 | 물·었어요");
+    assert.equal(read("힐끔힐끔쳐다봤어요"), "힐끔힐끔 | 쳐다봤·어요");
+  });
+
+  it("reads the copula after a particle", () => {
+    assert.equal(read("학교에서였어요"), "학교·에서였어요");
+    assert.equal(read("두시쯤이었어요"), "두 | 시·쯤이었어요");
+  });
+
+  it("reads words of every day and of the law though the newspapers seldom had them", () => {
+    assert.equal(read("경찰에고소했어요"), "경찰·에 | 고소·했어요");
+    assert.equal(read("통장에입금했어요"), "통장·에 | 입금·했어요");
+    assert.equal(read("단톡방에초대했어요"), "단톡방·에 | 초대·했어요");
+  });
+
   it("reads a word it was told the text has", () => {
-    assert.equal(read("스크린샷으로"), "스크린 | 샷으·로");
-    learnWords(["스크린샷"]);
-    assert.equal(read("스크린샷으로"), "스크린샷·으로");
+    const unread = read("마이크로칩으로");
+    assert.notEqual(unread, "마이크로칩·으로");
+    learnWords(["마이크로칩"]);
+    assert.equal(read("마이크로칩으로"), "마이크로칩·으로");
     learnWords([]);
-    assert.equal(read("스크린샷으로"), "스크린 | 샷으·로");
+    assert.equal(read("마이크로칩으로"), unread);
   });
 
   it("forgets a name, a noun or a stem only while it is told to", () => {

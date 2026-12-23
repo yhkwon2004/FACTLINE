@@ -80,6 +80,13 @@ describe("spacing", () => {
     assert.deepEqual(words("민수말고다른애들은몰랐어요"), ["민수", "말고", "다른", "애들은", "몰랐어요"]);
     // 내빼고: the verb 내빼다, whole, not 내 and 빼고.
     assert.deepEqual(words("돈만 챙겨서 내빼고 연락을 끊었어요"), ["돈만", "챙겨서", "내빼고", "연락을", "끊었어요"]);
+    // 3조빼고, 7살빼고, 우리조빼고: a group and an age left out. 급히 살빼고: losing weight, the verb.
+    assert.deepEqual(words("3조빼고 다 냈어요"), ["3조", "빼고", "다", "냈어요"]);
+    assert.deepEqual(words("7살빼고 다 데려왔어요"), ["7살", "빼고", "다", "데려왔어요"]);
+    assert.deepEqual(words("우리조빼고 다 냈어요"), ["우리조", "빼고", "다", "냈어요"]);
+    assert.deepEqual(words("급히 살빼고 왔어요"), ["급히", "살빼고", "왔어요"]);
+    // 막말고함: 막말 and 고함, not 막 and 말고.
+    assert.equal(words("욕설과막말고함까지질렀어요").includes("말고"), false);
     // 막내빼고, 비용빼고: after a word the lists hold, 빼고 all the same.
     assert.deepEqual(words("막내빼고 다 모였어요"), ["막내", "빼고", "다", "모였어요"]);
     assert.deepEqual(words("비용빼고 얼마 남았어요"), ["비용", "빼고", "얼마", "남았어요"]);
@@ -155,6 +162,23 @@ describe("spacing", () => {
   it("reads 라도 as a particle, not as part of a name", () => {
     assert.deepEqual(people("이제라도 제발 사과해."), []);
     assert.deepEqual(tokenize("지금이라도 사과해").map((token) => `${token.stem}+${token.josa}`), ["지금+이라도", "사과해+"]);
+  });
+
+  it("starts a word inside a word for who someone is where the syllables are two other words", () => {
+    // 대학원생 + 활비 is 대학원 생활비, 성범죄자 + 료 is 성범죄 자료.
+    assert.deepEqual(words("대학원생활비가부족해요"), ["대학원", "생활비가", "부족해요"]);
+    assert.deepEqual(words("성범죄자료를제출했어요"), ["성범죄", "자료를", "제출했어요"]);
+    assert.deepEqual(words("여자친구가화냈어요"), ["여자친구가", "화냈어요"]);
+    assert.deepEqual(words("담임선생님이전화했어요"), ["담임선생님이", "전화했어요"]);
+  });
+
+  it("starts a name after a word that opens a clause and after a word with its particle", () => {
+    assert.deepEqual(words("누가현우한테 그랬어요"), ["누가", "현우한테", "그랬어요"]);
+    assert.deepEqual(words("왜민지가 화났어요"), ["왜", "민지가", "화났어요"]);
+    assert.deepEqual(words("학교에서현우가 저를 때렸어요"), ["학교에서", "현우가", "저를", "때렸어요"]);
+    assert.deepEqual(words("누가김현우한테 말했어요"), ["누가", "김현우한테", "말했어요"]);
+    // 막내가, 좋아하진, 누구한테도: words of their own.
+    for (const text of ["막내가 울었어요", "좋아하진 않아요", "누구한테도 말 안 했어요", "막대한 피해예요"]) assert.deepEqual(words(text), text.split(" "), text);
   });
 
   it("reads names in a sentence typed without spaces", () => {

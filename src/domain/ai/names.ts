@@ -23,7 +23,7 @@ export { idiomApart, idiomJoined };
 const SHAPE = shapeModel as { bias: number; weights: Record<string, number> };
 type Pairs = Record<string, string>;
 const LISTS = wordLists as unknown as { two: Pairs; three: string; four: string; stems: Pairs; stem: string; longStems: string; adverbs?: Pairs; adverbNames?: Pairs };
-const NAMES = givenNames as unknown as { known: Pairs; widely: Pairs; shared: Pairs; wordlike: Pairs };
+const NAMES = givenNames as unknown as { known: Pairs; few: Pairs; widely: Pairs; shared: Pairs; wordlike: Pairs };
 
 /** Two-syllable words are stored by their first syllable: { 가: "게격결…" }. */
 const paired = (table: Pairs, word: string) => word.length === 2 && !!table[word[0]]?.includes(word[1]);
@@ -72,6 +72,7 @@ export function nameShape(word: string) {
   return 1 / (1 + Math.exp(-z));
 }
 
+const POINTED_THING = /^[이그저내제네니](?:돈|키|폰|칸|코|집|방|차|땅|옷|글|말|짐|책|톡)$/;
 /**
  * What the lists say about a two-syllable word.
  * - listed: a given name of the hand list; a name wherever it stands.
@@ -89,7 +90,10 @@ export function wordClass(word: string, unlisted?: ReadonlySet<string>): WordCla
   if (isCommonWord(word) || isDictionaryWord(word)) return paired(NAMES.wordlike, word) && !unlisted?.has(word) ? "wordlike" : "dictionary";
   // The evaluation reads its names as if no list had them.
   if (unlisted?.has(word)) return "unknown";
-  if (paired(NAMES.known, word)) return "known";
+  // 이돈을, 제키가, 내폰은: this or my and a thing one has, written as one word, though a few people bear 이돈 and 제돈.
+  if (POINTED_THING.test(word)) return "dictionary";
+  // The names few bear are known ones all the same: who bears a name is for the sentence to show.
+  if (paired(NAMES.known, word) || paired(NAMES.few, word)) return "known";
   if (paired(NAMES.widely, word)) return "widely";
   if (paired(NAMES.shared, word)) return "shared";
   return "unknown";
@@ -434,8 +438,11 @@ const AFFAIR_APART: ReadonlyArray<readonly [RegExp, RegExp]> = [
 ];
 /** 안, 몰래, 계속: what may stand between the one it is had with, the noun of the idiom and its verb. */
 const AFFAIR_ADVERB = /^(?:안|못|몰래|또|계속|자꾸|진짜|결국|절대)$/;
-/** Where the noun of the idiom stands whose verb is the word at `index`; -1 if that word is no such verb. */
-function affairNoun(tokens: Eojeol[], index: number): number {
+/** 바람피웠대요, 바람났어요, 썸타는: the same idioms written as one word. */
+const AFFAIR_JOINED = "바람나 바람피우 바람피 썸타".split(" ");
+/** Where the idiom starts whose verb is the word at `index`: at its noun, or at the verb itself where the two are one word; -1 if there is none. */
+function affairStart(tokens: Eojeol[], index: number): number {
+  if (AFFAIR_JOINED.some((stem) => matchVerb(tokens[index].text, stem))) return index;
   for (let k = index - 1; k >= 0 && index - k <= 3; k--) {
     const noun = tokens[k];
     const word = /^(?:을|를|이|가|도|은|는|만)$/.test(noun.josa) ? noun.stem : noun.text;
@@ -444,22 +451,28 @@ function affairNoun(tokens: Eojeol[], index: number): number {
   }
   return -1;
 }
+/** How far on the idiom may be told: 로하랑 우리 팀 과장님이 작년 봄부터 회사에서 몰래 바람 피웠대요. */
+const AFFAIR_REACH = 14;
 /**
- * 로하랑 바람 피웠대요, 로하랑 제 남편이 바람 났어요, 로하랑 계속 바람 피우고: the idiom written apart right after the
- * one it is had with (the word at `at`, with 랑), with nothing between but who has it (제 남편이) and an adverb. Not
- * 민증이랑 등본 떼러 갔다가 남편이 바람 피운 걸, nor 로하랑 히터 틀었는데 바람이 안 나서: other things were done between,
- * and the one with 랑 belongs to those.
+ * 로하랑 바람 피웠대요, 로하랑 그 사람이 작년부터 바람났어요, 로하랑 출장 가서 바람 피웠어요: the word at `at`, with 랑, 와 or
+ * 하고, is the one an affair is had with, however the idiom is spaced: who has it, since when, where and what was done on
+ * the way may stand between. Not in 민증이랑 등본 떼러 갔다가 남편이 바람피운 걸, where someone else comes in once the
+ * things with 랑 were dealt with, nor in 등본이랑 사진 보고 바람 피운 걸 알았어요 (what was found out from them) and
+ * 로하랑 히터 틀었는데 바람이 안 나서 (the wind, which 바람 and 나다 written apart are as often).
  */
-function affairAfter(tokens: Eojeol[], at: number): boolean {
-  for (let verb = at + 2; verb <= at + 6 && verb < tokens.length; verb++) {
-    const noun = affairNoun(tokens, verb);
-    if (noun <= at) continue;
-    let k = at + 1;
-    // 제 남편이, 우리 사장님이: who has it.
-    if (k + 1 < noun && !tokens[k].josa && /^(?:제|내|우리|저희)$/.test(tokens[k].text) && /^[이가]$/.test(tokens[k + 1].josa)) k++;
-    if (k < noun && /^[이가]$/.test(tokens[k].josa)) k++;
-    while (k < noun && !tokens[k].josa && AFFAIR_ADVERB.test(tokens[k].text)) k++;
-    return k === noun;
+function affairAfter(tokens: Eojeol[], closes: boolean[], at: number): boolean {
+  for (let verb = at + 1; verb <= at + AFFAIR_REACH && verb < tokens.length; verb++) {
+    const start = affairStart(tokens, verb);
+    if (start <= at) continue;
+    let done = false, who = false;
+    for (let k = at + 1; k < start; k++) {
+      if (/^(?:이|가|께서)$/.test(tokens[k].josa)) {
+        if (done || who) return false;
+        who = true;
+      } else if (closes[k] || /^(?:보고|들고|갖고|가지고|보다가?)$/.test(tokens[k].text)) done = true;
+    }
+    const wind = start < verb && /^[나났난날남]/.test(tokens[verb].text);
+    return !done || (!wind && !modifiesNext(tokens[verb].text));
   }
   return false;
 }
@@ -1206,10 +1219,11 @@ function sentenceFacts(tokens: Eojeol[]): Facts {
     if (token.closesQuote || /["”'’」』]/.test(token.text.slice(1))) inside = false;
   }
   const first = tokens.map((token, index) => !quoted[index] && !!token.role && (FIRST_PERSON.has(token.stem) || FIRST_PERSON.has(token.text)));
+  // An affair is looked for from the one it is had with (affairAfter).
   const nextTogether = new Int32Array(size + 1).fill(size);
   for (let index = size - 1; index >= 0; index--)
     nextTogether[index] =
-      WITH_SOMEONE.some((stem) => matchVerb(tokens[index].text, stem)) || FRIENDS_WITH.test(tokens[index].text) || sealed(tokens, index) ? index : nextTogether[index + 1];
+      WITH_SOMEONE.some((stem) => !AFFAIR_JOINED.includes(stem) && matchVerb(tokens[index].text, stem)) || FRIENDS_WITH.test(tokens[index].text) || sealed(tokens, index) ? index : nextTogether[index + 1];
   const facts = { acts, closes, when, target, first, nextTogether };
   FACTS.set(tokens, facts);
   return facts;
@@ -1707,9 +1721,8 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
     role === "comitative" && /^(?:와|과|랑|이랑|하고)$/.test(token.josa) &&
     (next?.role === "subject" || (!!next && !next.josa && /^(?:그|이|저|다른|그런)$/.test(next.text) && tokens[at + 2]?.role === "subject"));
   const meeting = facts.nextTogether[at + 1];
-  // 로하랑 바람 피웠대요: the idiom written apart counts for the one named with 랑 right before it, not for a word with 랑
-  // some clauses back.
-  const affairWith = role === "comitative" && affairAfter(tokens, at);
+  // 로하랑 바람 피웠대요: the idiom counts for the one named with 랑 in its own clause, not for a word with 랑 some clauses back.
+  const affairWith = role === "comitative" && affairAfter(tokens, facts.closes, at);
   // 라온들끼리: among themselves, a group of people as much as 랑 with them is.
   const together = (role === "comitative" && meeting < tokens.length && meeting <= at + REACH) || affairWith || !!found.among;
   const romance =

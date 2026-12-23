@@ -238,12 +238,22 @@ describe("softmax", () => {
   it("is deterministic", () => {
     assert.deepEqual(featurize("김민수는 이서연에게 5만원을 송금했다."), featurize("김민수는 이서연에게 5만원을 송금했다."));
   });
+  it("cuts 대로 off as a particle after a word or a verb, not out of a name with 로", () => {
+    const cut = (word: string) => tokenize(word).map((token) => token.stem + (token.josa ? "·" + token.josa : "")).join(" ");
+    for (const [word, read] of [
+      ["예정대로", "예정·대로"], ["약속대로는", "약속·대로는"], ["법대로", "법·대로"], ["말한대로", "말한·대로"], ["시키는대로", "시키는·대로"],
+      // 제대로, 그대로: words of their own. 상대로, 침대로: 로 after 상대 and 침대. 김영대로: 로 after a name.
+      ["제대로", "제대로"], ["그대로", "그대로"], ["상대로", "상대·로"], ["침대로", "침대·로"], ["김영대로", "김영대·로"],
+    ])
+      assert.equal(cut(word), read, word);
+  });
   it("counts a verb quoted before a noun as the verb it quotes", () => {
     // 밀쳤다는 말을 들었어요: the word the classifier weighs is 밀쳤다, as in 밀쳤다 itself, not a word of its own.
     assert.equal(quotedVerb("밀쳤다는"), "밀쳤다");
     assert.equal(quotedVerb("온다는"), "온다");
     assert.equal(quotedVerb("싫어한다는"), "싫어한다");
-    for (const word of ["바다는", "판다는", "수다는", "밀쳤다", "밀쳤다는데", "학교는"]) assert.equal(quotedVerb(word), null, word);
+    for (const word of ["돌아온다", "떠난다", "그만둔다", "산다"]) assert.equal(quotedVerb(`${word}는`), word);
+    for (const word of ["바다는", "판다는", "수다는", "캐나다는", "밀쳤다", "밀쳤다는데", "학교는"]) assert.equal(quotedVerb(word), null, word);
   });
   it("holds its measured accuracy on the held-out splits", () => {
     const relation = json("../../../ai/data/relation-supervision.json").filter((r: { split: string }) => r.split === "test");

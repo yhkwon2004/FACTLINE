@@ -7,6 +7,7 @@
 import { isSavedChatLine } from "./chat";
 import { compose, decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
 import { isOrdinaryWord, spacingContext, wordStarts } from "./spacing";
+import { headOf } from "./spacing-lattice";
 
 export type Span = { start: number; end: number };
 export type Sentence = Span & { text: string };
@@ -159,6 +160,8 @@ const BASE_RULES: JosaRule[] = [
   ...rule("에", "locative"),
   // 김민수까지도, 로하조차도, 해솔마저도: 도 or 는 after a particle that already stands in for the case.
   ...rule("까지도 조차도 마저도 부터도 까지는 부터는 까지만", null),
+  // 약속대로, 예정대로는, 시킨대로만: see takesDaero for the words it is written on to.
+  ...rule("대로 대로는 대로도 대로만", null),
   // 헤어진 뒤로는, 사람으로는, 김민수로도: 는, 도 or 만 after 로, not a word that ends in 로 (도로는, 과로도).
   ...rule("로는 으로는 로도 으로도 로만 으로만 로선 으로선 로서는 으로서는", null),
   ...rule("에서 에서는 에서도 에선 으로 로 으로서 로서 으로써 로써 부터 까지 처럼 보다 보단 만큼 마다 조차 마저 밖에 이나 나 이든 든 이며 이라고 라고 이라는 라는 이라도 라도 이야말로 야말로 이나마 나마 이라 도 만 뿐 이야 야 요 는커녕 은커녕 커녕", null),
@@ -208,12 +211,24 @@ export function splitJosa(word: string): { stem: string; josa: string; role: Rol
  * 누나, 그야말로, 그나마: words whose last syllables are also a particle (나, 야말로, 나마), never cut. 나가 is the verb (얼른
  * 나가, 옷 입고 나가): the speaker as a subject is 내가. 하는 is the verb before a noun (하는 소리, 하는 말).
  */
-const WHOLE_WORDS = new Set(["누나", "그야말로", "그나마", "이나마", "나가", "하는", "같은"]);
+const WHOLE_WORDS = new Set([
+  "누나", "그야말로", "그나마", "이나마", "나가", "하는", "같은",
+  "그대로", "이대로", "저대로", "제대로", "멋대로", "제멋대로", "맘대로", "마음대로", "그런대로",
+]);
+/** 말대로, 법대로, 뜻대로: the words of one syllable 대로 is written on to. */
+const ONE_SYLLABLE_DAERO = new Set(Array.from("말법뜻"));
+/**
+ * 약속대로, 예정대로, 하라는대로, 말한대로: is the 대로 after `stem` the particle, "as (promised, planned)"? After a word of
+ * the dictionary or a verb before a noun, unless the word goes on to 대 (무한대로, 상대로). In 김영대로 it is the end of a
+ * name and its 로.
+ */
+const takesDaero = (stem: string) =>
+  stem.length === 1 ? ONE_SYLLABLE_DAERO.has(stem) : !isOrdinaryWord(stem + "대") && (isOrdinaryWord(stem) || /(?:는|던|한|된|킨|본|은)$/.test(stem));
 /** 공부하는, 운동하는: a noun of the dictionary and 하는, the verb before a noun, not a word and its 는. */
 const doingBeforeNoun = (word: string) => word.endsWith("하는") && word.length >= 4 && isOrdinaryWord(word.slice(0, -2));
 
 /** 먹, 놀, 보: verbs of one syllable people go on from with 다가 (먹다가, 보다가). */
-const ONE_SYLLABLE_VERBS = new Set(Array.from("하가오자먹놀보서울웃살타사주쓰읽듣찾걷뛰앉씻입벗열닫켜끄자졸쉬눕돕묻팔갚빌받치차밀잡들알모없나지쏘싸뺏때"));
+const ONE_SYLLABLE_VERBS = new Set(Array.from("하되가오자먹놀보서울웃살타사주쓰읽듣찾걷뛰앉씻입벗열닫켜끄자졸쉬눕돕묻팔갚빌받치차밀잡들알모없나지쏘싸뺏때"));
 /** 보, 하, 가, 주: a syllable that is the stem of a verb by itself (보는, 하는, 가는 are the verb, not a word and its 는). */
 export const isOneSyllableVerb = (syllable: string) => ONE_SYLLABLE_VERBS.has(syllable);
 /**
@@ -232,16 +247,20 @@ function goesOnWithDaga(word: string): boolean {
 
 /**
  * 왔다는 얘기, 하겠다는 말, 온다는 소문, 싫어한다는 걸: a verb in the form that quotes it before a noun, not a word and its
- * 는. After 았, 었 or 겠 no noun ends in 다, and none ends in 한다, 된다 or 는다; a verb of one syllable with ㄴ under it
- * (온다, 간다, 본다) is read so too, but for 판다, which is the panda as well.
+ * 는. After 았, 었 or 겠 no noun ends in 다, and none ends in 한다, 된다 or 는다. Any other word with ㄴ before the 다
+ * (온다는, 돌아온다는, 떠난다는) is read so where the word lattice reads a verb in it and the dictionary has no such word:
+ * 판다 is the panda as well.
  */
 function quotedBeforeNoun(word: string): boolean {
   if (word.length < 3 || !word.endsWith("다는")) return false;
   const before = word[word.length - 3];
   if (hasTenseFinal(before)) return true;
-  if (word.length >= 4) return /[한된는]/.test(before);
+  if (word.length >= 4 && /[한된는]/.test(before)) return true;
   const parts = decompose(before);
-  return !!parts && parts.final === "ㄴ" && ONE_SYLLABLE_VERBS.has(compose(parts.initial, parts.vowel)) && word !== "판다는";
+  if (parts?.final !== "ㄴ" || word === "판다는") return false;
+  if (word.length === 3 && ONE_SYLLABLE_VERBS.has(compose(parts.initial, parts.vowel))) return true;
+  const quoted = word.slice(0, -1);
+  return !isOrdinaryWord(quoted) && headOf(Array.from(quoted))?.kind === "v";
 }
 
 /** 왔다는 → 왔다, 온다는 → 온다: the verb that a word quotes before a noun, or null for any other word. */
@@ -255,6 +274,7 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
     const stem = word.slice(0, -candidate.form.length);
     // 도로는, 경로도, 과로만: the 로 belongs to the word when the dictionary has the word with it.
     if (/^으?로./.test(candidate.form) && isOrdinaryWord(stem + candidate.form.slice(0, candidate.form.indexOf("로") + 1))) continue;
+    if (candidate.form.startsWith("대로") && !takesDaero(stem)) continue;
     // 한태, mistyped for 한테, after a word of two syllables or 걔, 나 and their like. Not 김한태, a name, nor 무례한태도,
     // an adjective and 태도 written together.
     if (candidate.form.startsWith("한태") && ((stem.length < 2 && !ONE_SYLLABLE_WITH.has(stem)) || (candidate.form === "한태도" && isOrdinaryWord(stem)))) continue;
@@ -437,7 +457,8 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const opens = OPENING_QUOTE.test(piece.text.slice(0, lead));
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
-      const cuts = TAGGED_WORD.test(bare) ? [] : wordStarts(bare, context).filter((cut) => !withinBrackets(bare, cut) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
+      const bracketed = bare.includes("(");
+      const cuts = TAGGED_WORD.test(bare) ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
       const starts = [0, ...joinParticles(bare, cuts), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);

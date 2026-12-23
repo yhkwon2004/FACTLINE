@@ -2057,18 +2057,25 @@ describe("an idiom written apart, and a word that is two words as written", () =
     ] as const)
       assert.deepEqual(given(text), names, text);
   });
-  it("counts the idiom written apart for the one named right before it, not for a word with 랑 some clauses back", () => {
-    // 민증이랑 통장 들고 … 남편이 바람 난 걸: what was carried is no one the husband had an affair with.
-    assert.deepEqual(given("민증이랑 통장 들고 은행 갔다가 남편이 바람 난 걸 알았어요."), []);
+  it("counts the idiom for the one it is had with, however it is spaced, not for a word with 랑 some clauses back", () => {
+    // 민증이랑 통장 들고 … 남편이 바람 난 걸: what was carried is no one the husband had an affair with, nor is what it was
+    // found out from.
+    for (const text of [
+      "민증이랑 통장 들고 은행 갔다가 남편이 바람 난 걸 알았어요.", "민증이랑 인감 챙겨서 나왔는데 아내가 바람피운 걸 들었어요.", "민증이랑 사진첩 보고 바람 피운 걸 알았어요.",
+    ])
+      assert.deepEqual(given(text), [], text);
     // The wind of a heater or a fan, some words after the one who was there too, leaves the name a guess.
     for (const [text, names] of [
       ["채율이랑 독서실 갔는데 히터 바람 안 나서 추웠어요.", ["채율?"]], ["해솔이랑 선풍기 틀었는데 바람이 안 나서 더웠어요.", ["해솔?"]],
     ] as const)
       assert.deepEqual(given(text), names, text);
-    // Who has the affair, and an adverb, may stand between the two.
+    // Who has the affair, since when, where, and what was done on the way may stand between the two.
     for (const [text, names] of [
       ["로하랑 제 남편이 바람 났어요.", ["로하"]], ["해솔이랑 우리 사장님이 몰래 바람 피우고 있었어요.", ["해솔"]],
       ["남편이 작년부터 채율이랑 계속 바람 피우고 있었대요.", ["채율"]],
+      ["해솔이랑 전 여친이 바람 났대요.", ["해솔"]], ["채율이랑 그 남자가 바람 피웠어요.", ["채율"]], ["로하랑 우리 부서 부장님도 바람 났어요.", ["로하"]],
+      ["아내는 해솔과 약 6개월간 바람을 피웠습니다.", ["해솔"]], ["남편이 채율이랑 3년 넘게 바람피운 걸 알았어요.", ["채율"]],
+      ["남편이 보람이랑 재작년부터 바람 피웠어요.", ["보람"]], ["아내가 로하랑 헬스장에서 바람났어요.", ["로하"]], ["해솔이랑 캠핑 가서 바람 피웠대요.", ["해솔"]],
     ] as const)
       assert.deepEqual(given(text), names, text);
   });
@@ -2095,13 +2102,19 @@ describe("an idiom written apart, and a word that is two words as written", () =
     // lists hold for few people, and the dictionary too, is the name where the sentence tells of a person there: what they
     // have, who is theirs, what they do, whose name a title is in, what is said about them.
     for (const [text, names] of [
-      ["이하정의 가방이 없어졌어요.", ["이하정"]], ["이하정의 언니가 학교로 찾아왔어요.", ["이하정"]], ["전세연도 같이 봤어요.", ["전세연"]],
+      ["이하정의 가방이 없어졌어요.", ["이하정"]], ["이하정의 언니가 학교로 찾아왔어요.", ["이하정"]], ["이하정의 폭언을 녹음해 뒀어요.", ["이하정"]],
       ["전세연도 단톡방에서 저를 욕했어요.", ["전세연"]], ["이용남은 약속을 어겼어요.", ["이용남"]],
       ["보증금 계좌 예금주가 유효주로 돼 있었어요.", ["유효주"]], ["유효주에 대해 다들 수군거렸어요.", ["유효주"]],
     ] as const)
       assert.deepEqual(named(text), names, text);
     // With nothing told of a person, the two words: 조세 정의, 채용 제도, 이유 중의, 전세 연도, 유효 주로.
     for (const text of ["조세정의 실현이 목표예요.", "회사 채용제도 개선안을 냈어요.", "그게 이유중의 하나였어요.", "전세연도 계약서에 적혀 있어요.", "유효주로 돌려서 말했어요."])
+      assert.deepEqual(named(text), [], text);
+    // What two such words have said of them as well tells of no one: a message, a time, what is changed or gone over together.
+    for (const text of [
+      "전세문의 문자가 또 왔어요.", "이용동의 번호로 연락했어요.", "사용전에 비해 많이 닳았어요.", "변경후에 대한 설명이 없었어요.", "채용제도 같이 고치자고 했어요.",
+      "부장님이 채용제도 저한테 설명했어요.", "이용대가 저한테 청구됐대요.", "조치경과 상의하고 연락 주세요.", "잔금은 약속대로 확인됐어요.", "범인은 예상대로 밝혀졌어요.",
+    ])
       assert.deepEqual(named(text), [], text);
     // 임명동이, 임명동 씨가: a name where the particle makes no word with the last syllable, or a title follows.
     assert.deepEqual(named("임명동이 왔어요."), ["임명동"]);
@@ -2139,15 +2152,24 @@ describe("a name before 말고 or 빼고 written on to it, and before a verb quo
     for (const [text, names] of [
       // 전학 갔다는 서연, 그만뒀다는 민수: who is said to have done it, then what the speaker did.
       ["전학 갔다는 서연 다시 봤어요.", ["서연"]], ["그만뒀다는 민수 어제 만났어요.", ["민수"]], ["온다는 지훈 아직 안 왔어요.", ["지훈"]],
+      // 갚겠다는 준서 결국 잠적했어요: past an adverb that may stand before a noun too, what only a person does.
+      ["갚겠다는 준서 결국 잠적했어요.", ["준서"]], ["사과한다는 유진 끝내 거짓말했어요.", ["유진"]], ["자퇴했다는 해솔 결국 전학 갔어요.", ["해솔?"]],
+      // 돌아온다는, 떠난다는: a verb of more than one syllable, quoted in the present.
+      ["돌아온다는 준서 아직 안 왔어요.", ["준서"]], ["떠난다는 유진 또 만났어요.", ["유진"]],
     ] as const)
       assert.deepEqual(given(text), names, text);
     // 온다는 택배, 받았다는 영수증: a thing that is said to come or to have been received.
-    for (const text of ["온다는 택배 아직 안 왔어요.", "받았다는 영수증 못 찾았어요."]) assert.deepEqual(given(text), [], text);
+    for (const text of ["온다는 택배 아직 안 왔어요.", "받았다는 영수증 못 찾았어요.", "끝난다는 인수 아직 안 끝났어요.", "떠난다는 얘기만 하고 있어요."]) assert.deepEqual(given(text), [], text);
   });
   it("reads a word that is a place as well, right before a quoted going there, as the place", () => {
     // 성수 간다는 얘기, 수지 간다는 문자: where someone is going, as in 성수 갔다가. With 가 it is who comes.
     for (const text of ["주말에 성수 간다는 얘기 들었어요.", "퇴근하고 수지 간다는 문자를 받았어요."]) assert.deepEqual(given(text), [], text);
     assert.deepEqual(given("수지가 온다는 얘기 들었어요."), ["수지"]);
+    // 지훈 수지 간다는 얘기: who goes stays read before the place. 수지 온다는데: who is said to come is a person.
+    for (const [text, names] of [
+      ["현우 성수 간다는 얘기 들었어요.", ["현우"]], ["어제 현우 성수 갔다가 왔대요.", ["현우"]], ["서현 온다는데 자리 있어요?", ["서현"]], ["현우랑 서현 온다는 연락 받았어요.", ["현우", "서현"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
   });
   it("leaves a thing that came, and a word that ends in 다 with its 는, what they are", () => {
     // 택배 왔다는 문자: what came is no one. 바다는, 판다는, 수다는: a noun and its 는. 린다는, 아만다는: names no list has.

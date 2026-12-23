@@ -44,10 +44,10 @@
   }
  },
  "words": {
-  "total": 75338,
-  "ordinary": 29471,
-  "uncounted": 54226,
-  "uncountedShapedLikeANameLeftOut": 710,
+  "total": 75585,
+  "ordinary": 29929,
+  "uncounted": 54018,
+  "uncountedShapedLikeANameLeftOut": 709,
   "adverbs": 1174,
   "adverbNames": [
    "금자",
@@ -85,13 +85,13 @@
   "writtenInTweets": {
    "list": "freq/entity-freq.txt.gz (open-korean-text)",
    "confirmedAt": 0.1,
-   "confirmed": 1057,
-   "confirmedOfThreeSyllables": 980,
+   "confirmed": 1053,
+   "confirmedOfThreeSyllables": 929,
    "addedAt": 0.2,
-   "added": 1269
+   "added": 1265
   }
  },
- "features": 11387,
+ "features": 11403,
  "optimizer": {
   "method": "full-batch AdaGrad, balanced classes",
   "epochs": 400,
@@ -109,8 +109,8 @@
   "compared": [
    {
     "l2": 0.00001,
-    "auc": 0.963,
-    "namesAboveWords99": 0.516,
+    "auc": 0.964,
+    "namesAboveWords99": 0.517,
     "namesAboveWords95": 0.808,
     "modernNamesAboveWords95": 0.925,
     "wordsAboveHalf": 0.083
@@ -119,7 +119,7 @@
     "l2": 0.00003,
     "auc": 0.963,
     "namesAboveWords99": 0.519,
-    "namesAboveWords95": 0.808,
+    "namesAboveWords95": 0.809,
     "modernNamesAboveWords95": 0.932,
     "wordsAboveHalf": 0.087
    },
@@ -134,9 +134,9 @@
    {
     "l2": 0.0003,
     "auc": 0.949,
-    "namesAboveWords99": 0.435,
-    "namesAboveWords95": 0.733,
-    "modernNamesAboveWords95": 0.938,
+    "namesAboveWords99": 0.437,
+    "namesAboveWords95": 0.734,
+    "modernNamesAboveWords95": 0.939,
     "wordsAboveHalf": 0.109
    },
    {
@@ -145,13 +145,13 @@
     "namesAboveWords99": 0.343,
     "namesAboveWords95": 0.627,
     "modernNamesAboveWords95": 0.928,
-    "wordsAboveHalf": 0.133
+    "wordsAboveHalf": 0.132
    }
   ],
   "selected": {
    "l2": 0.00001,
-   "auc": 0.963,
-   "namesAboveWords99": 0.516,
+   "auc": 0.964,
+   "namesAboveWords99": 0.517,
    "namesAboveWords95": 0.808,
    "modernNamesAboveWords95": 0.925,
    "wordsAboveHalf": 0.083
@@ -160,9 +160,11 @@
  "givenNames": {
   "nameLikeAbove": 0.5,
   "widelyBorneFrom": 20,
-  "known": 8505,
+  "borneByFewUpTo": 2,
+  "known": 8503,
+  "knownBorneByFew": 5292,
   "widely": 427,
-  "shared": 6751,
+  "shared": 6720,
   "wordlike": 241,
   "heldOutAmongKnown": 23,
   "heldOutAmongWidely": 2,
@@ -171,46 +173,53 @@
  },
  "files": {
   "name-shape.json": {
-   "bytes": 179521,
-   "sha256": "b3a7d26405425b2a2de609f4e88472479d1f873fdff72250571b30793417bd4e",
-   "weights": 10883
+   "bytes": 179790,
+   "sha256": "45a9424a487de2acb1c6a1804e6b3d5c91159af1da4cea17b572e1b41b2763c3",
+   "weights": 10899
   },
   "words.json": {
-   "bytes": 306081,
-   "sha256": "d2cdd46486e7f18e69685844234d27227c4d1e49778251c6467697eb7bc5da32",
-   "two": 29471,
-   "three": 19016,
-   "threeUncountedNouns": 12769,
-   "four": 260,
+   "bytes": 312039,
+   "sha256": "f489059a28d1416a67daba9db52cbe78749f4f1c247c551a5204c80440facf08",
+   "two": 29929,
+   "three": 19461,
+   "threeUncountedNouns": 12759,
+   "four": 294,
    "stems": 2966,
    "stem": 510,
    "longStems": 524
   },
   "given-names.json": {
-   "bytes": 55563,
-   "sha256": "b7117f2819f688193a0dfc9d9e2e12946f742531ea222f415bbef1fe2ce6da78"
+   "bytes": 57510,
+   "sha256": "1d5161899f1edfc6b58c16390394abb841fd32f26a88568e484249c4589fbab5"
   },
   "spacing-words.json": {
-   "bytes": 160455,
-   "sha256": "c0253d4db45a090c8c77076933462aaf0b61b200f128d606e84ab3a27779d120",
-   "nouns3": 4976,
-   "nouns4": 1989,
-   "long": 509,
+   "bytes": 290008,
+   "sha256": "569d6410afa5397c82c8c8c4716eede80bb474e0e020093d5b7880bcb8ab3ead",
+   "nouns3": 7008,
+   "nouns4": 2838,
+   "long": 858,
+   "everyday": 2946,
    "places": 489,
-   "stems3": 1549,
-   "stems4": 627,
-   "endings": 446,
-   "rareEndings": 673,
-   "often": 3136,
-   "others": 2002,
-   "notNouns": 4162
+   "stems3": 3152,
+   "stems4": 1807,
+   "stemsLong": 438,
+   "endings": 411,
+   "rareEndings": 187,
+   "often": 3150,
+   "seldom": 2917,
+   "seldomStems": 595,
+   "oftenStems": 314,
+   "others": 2617,
+   "adverbs": 1754,
+   "notNouns": 4324,
+   "roots": 2007
   }
  },
  "trainingData": {
   "ai/data/unlisted-words.json": {
-   "bytes": 39735,
-   "sha256": "52b6d81b1c4c9997eb3aa05f0421912eab14adcaea65d59de867caf07f88059c",
-   "words": 3192,
+   "bytes": 38836,
+   "sha256": "63109853fe793b1d02c1e7e4895513faf2698857e7e2b8bb3eab9edc00871f62",
+   "words": 3108,
    "keptOneIn": {
     "3": 5,
     "4": 6,

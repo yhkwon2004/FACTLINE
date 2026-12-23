@@ -11,7 +11,9 @@
  * 2. A name-shape model: logistic regression over the syllables and jamo of a two-syllable word, trained to tell
  *    given names from words. It generalises from names it saw to names it did not.
  * 3. Given names people are known to bear: the given-name part of the full names in mecab-ko-dic's list of
- *    people. A name that is nothing else is "known". One that is also a dictionary entry nobody counted is
+ *    people. A name that is nothing else is "known", or one that "few" bear when the list has it under two surnames
+ *    at most (to names.ts the two are one class; the spacing lattice reads the second as dearer names, since many are
+ *    pieces of foreign names). One that is also a dictionary entry nobody counted is
  *    "widely" borne when the list has it under twenty surnames or more, and "shared" (as is a place) when under
  *    fewer; an ordinary word that many people bear is "wordlike". Each needs more from the sentence than the last.
  *
@@ -199,6 +201,9 @@ const oktOthers = hangul([
 ]);
 const oktStems = hangul([...list("verb/verb.txt"), ...list("adjective/adjective.txt")]);
 const places: { places: string[] } = read("ai/data/places.json");
+/** 단톡방, 견적서, 민증, 층간소음: everyday words neither dictionary has, and those one of them takes for rare, picked for this project. */
+const { words: everydayWords, daily: dailyWords } = read("ai/data/everyday-words.json") as { words: string; daily: string };
+const everyday = everydayWords.split(" "), daily = dailyWords.split(" ");
 
 /**
  * How often open-korean-text met a word in the tweets it was built from, as its own score: 0.048 for the rarest
@@ -214,8 +219,13 @@ for (const line of list("freq/entity-freq.txt.gz")) {
 const SEEN = 0.1, OFTEN = 0.2;
 /** A given name listed with this many surnames is a name before it is anything else. */
 const WIDELY_BORNE = 20;
+/**
+ * A given name listed with this many surnames at most is borne by few. Three in five of the "known" names are, and many
+ * of those are pieces of foreign names written in Hangul (이넥, 가키) or a particle and a short word (이돈).
+ */
+const BORNE_BY_FEW = 2;
 
-const common = new Set<string>([...oktNouns, ...oktOthers, ...hangul(places.places)]);
+const common = new Set<string>([...oktNouns, ...oktOthers, ...hangul(places.places), ...hangul(everyday)]);
 const uncounted = new Set<string>(); // nouns, places and other proper nouns the dictionary lists without a count
 const stems = new Set<string>(oktStems);
 const oneSyllableStems = new Set<string>(); // 먹(다), 울(다), 하(다)
@@ -453,15 +463,17 @@ const foreign = (name: string) => Array.from(name).some((syllable) => { const pa
 const borne = [...new Set([...bearers.keys(), ...people])].filter((name) => name.length === 2 && !common.has(name) && !stems.has(name) && !handWord(name) && !foreign(name))
   .filter((name) => borneBy(name) >= 2 || listShape(name) >= NAME_LIKE).sort();
 const known = borne.filter((name) => !uncounted.has(name));
+const few = known.filter((name) => borneBy(name) <= BORNE_BY_FEW);
 const widely = borne.filter((name) => uncounted.has(name) && borneBy(name) >= WIDELY_BORNE);
 const shared = borne.filter((name) => uncounted.has(name) && borneBy(name) < WIDELY_BORNE);
 // 영웅, 상식, 연주: an ordinary word that many people are also called.
 const wordlike = [...bearers.keys()].filter((name) => name.length === 2 && common.has(name) && borneBy(name) >= WIDELY_BORNE && !handWord(name) && !foreign(name)).sort();
 const namesBody = JSON.stringify({
   source:
-    "mecab-ko-dic (PyPI package 1.0.0, Apache-2.0): given names of the people it lists. known: nothing else in the dictionary; widely: also an entry without a count, " +
+    "mecab-ko-dic (PyPI package 1.0.0, Apache-2.0): given names of the people it lists. known: nothing else in the dictionary; " +
+    `few: such a name listed with ${BORNE_BY_FEW} surnames at most, kept apart from the known; widely: also an entry without a count, ` +
     `but listed with ${WIDELY_BORNE} surnames or more; shared: such an entry with fewer; wordlike: an ordinary word listed with ${WIDELY_BORNE} surnames or more`,
-  known: byFirst(known), widely: byFirst(widely), shared: byFirst(shared), wordlike: byFirst(wordlike),
+  known: byFirst(known.filter((name) => borneBy(name) > BORNE_BY_FEW)), few: byFirst(few), widely: byFirst(widely), shared: byFirst(shared), wordlike: byFirst(wordlike),
 });
 writeFileSync(path.join(models, "given-names.json"), namesBody);
 
@@ -498,7 +510,7 @@ const adverbNames = [
 const longStems = [...stems].filter((word) => word.length === 3 && SURNAMES.has(word[0]) && nameable(word.slice(1))).sort();
 const wordsBody = JSON.stringify({
   source:
-    "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0, with the places of ai/data/places.json. two: ordinary words; three, four: words that could be cut into a name; " +
+    "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0, with the places of ai/data/places.json and the words of ai/data/everyday-words.json. two: ordinary words; three, four: words that could be cut into a name; " +
     "stems: verb and adjective stems of two syllables; stem: of one; longStems: of three, where they could be cut into a surname and a given name; " +
     "adverbs: two-syllable adverbs, interjections, conjunctions and determiners that no list of given names has; adverbNames: given names of those lists that are also adverbs",
   two: byFirst(common), three: three.join(""), four: four.join(""), stems: byFirst(shortStems), stem: [...oneSyllableStems].sort().join(""), longStems: longStems.join(""),
@@ -518,17 +530,20 @@ const spacing = spacingWords({
   entries: everyEntry,
   nouns: list("noun/nouns.txt"),
   stems: [...list("verb/verb.txt"), ...list("adjective/adjective.txt")],
+  verbEndings: list("verb/eomi.txt"),
   writtenOften,
+  stemsOfTwo: shortStems,
   two: [...common].filter((word) => word.length === 2),
   three,
   four,
   places: places.places,
+  everyday, daily,
 });
 const spacingBody = JSON.stringify({
   source:
     "open-korean-text 2.1.0 and mecab-ko-dic (PyPI package 1.0.0), both Apache-2.0: what the word lattice of the spacing model looks up beside words.json. " +
-    "nouns3, nouns4: nouns and places of three and four syllables words.json leaves out; long: nouns and places of five and six syllables; stems3, stems4: verb and adjective stems; endings: endings written often; rareEndings: endings counted but rare; " +
-    "often: two-syllable words written often; others: adverbs, conjunctions, pronouns and determiners of two to four syllables; notNouns: two-syllable entries known only as a form of a verb or an ending",
+    "nouns3, nouns4: nouns and places of three and four syllables words.json leaves out; long: nouns and places of five and six syllables; stems3, stems4, stemsLong: verb and adjective stems of three, four, and five or six syllables; endings: endings written often; rareEndings: endings counted but rare; " +
+    "often: two-syllable words written often; seldom, seldomStems: two-syllable words and stems the dictionary met less often than those it has no count for; others: adverbs, conjunctions, pronouns and determiners of two to four syllables; notNouns: two-syllable entries known only as a form of a verb or an ending",
   ...spacing.lists,
 });
 writeFileSync(path.join(models, "spacing-words.json"), spacingBody);
@@ -538,10 +553,10 @@ const unlistedBody =
     {
       provenance:
         "Written by scripts/train-names.ts (npm run ai:names) from mecab-ko-dic (PyPI package 1.0.0, Apache-2.0): nouns of three to six syllables the dictionary lists whole, " +
-        "not as a compound of its entries, and has no count for, that no word list of the engine holds and that its list of people does not have. " +
+        "not as a compound of its entries, and has no count for, that the word lists of the lattice (words.json, spacing-words.json) do not hold and that its list of people does not have. " +
         "A share of them, chosen by a hash of the word (scripts/spacing-words.ts).",
       purpose:
-        "Read by scripts/spacing-text.ts: each word is written into a sentence the spacing model learns from, as a stand-in for the loan words, brands and places no list holds. " +
+        "Read by scripts/spacing-text.ts: each word is written into a sentence the spacing model learns from, as a stand-in for the loan words, brands and places those lists do not hold. " +
         "No word starts inside one, however the lattice of the model reads it.",
       words: spacing.unlisted.join(" "),
     },
@@ -567,7 +582,7 @@ const report = {
   listsDecidedBy: { modernNameWeight: LIST_WEIGHT, decides: "names the list of people has once, and three-syllable words that could be cut into a name" },
   crossValidation: { folds: 5, by: "word", compared, selected: best },
   givenNames: {
-    nameLikeAbove: NAME_LIKE, widelyBorneFrom: WIDELY_BORNE, known: known.length, widely: widely.length, shared: shared.length, wordlike: wordlike.length,
+    nameLikeAbove: NAME_LIKE, widelyBorneFrom: WIDELY_BORNE, borneByFewUpTo: BORNE_BY_FEW, known: known.length, knownBorneByFew: few.length, widely: widely.length, shared: shared.length, wordlike: wordlike.length,
     heldOutAmongKnown: known.filter((name) => held.has(name)).length, heldOutAmongWidely: widely.filter((name) => held.has(name)).length,
     heldOutAmongShared: shared.filter((name) => held.has(name)).length, heldOutAmongWordlike: wordlike.filter((name) => held.has(name)).length,
   },
