@@ -50,7 +50,8 @@ const newsroomDoc=emptyDiagram();
 newsroomDoc.groups.push({id:"group:test",label:"확인한 기록",x:170,y:220,width:460,height:500,color:"blue"});
 const newsroom=boardRoutes(newsroomNodes,newsroomEdges,newsroomDoc);
 const boxes=newsroomNodes.map(cardBox);
-boxes.push({left:170,right:630,top:220,bottom:268});
+// The heading is as wide as its words: beside them a line may pass.
+boxes.push({left:170,right:170+58+5.68*19,top:220,bottom:268});
 assert.deepEqual(newsroom.map(r=>r.edges.map(e=>e.id)),[["r0","r2"],["r1"],["r3"],["r4"],["r5"],["r6"],["r7"]],"Two records of one direction share a line");
 for(const [i,r] of newsroom.entries()){
   for(const {a,b} of r.segments) for(const box of boxes){

@@ -32,7 +32,8 @@ test("shared evidence gets editable non-overlapping frames and keeps isolated pe
   assert.equal(next.nodes.d.groupId,next.nodes.e.groupId);
   assert.notEqual(next.nodes.a.groupId,next.nodes.d.groupId);
   assert.equal(next.nodes.solo.groupId,undefined);
-  assert.equal(new Set(next.groups.map(g=>g.color)).size,2);
+  // A frame the app made stays behind its cards; only the user gives one a colour.
+  assert.deepEqual(next.groups.map(g=>g.color),["slate","slate"]);
   const [a,b]=next.groups;
   assert(a.x+a.width<=b.x || b.x+b.width<=a.x || a.y+a.height<=b.y || b.y+b.height<=a.y);
   assert.deepEqual(arrangeDiagram(graph,next),next);

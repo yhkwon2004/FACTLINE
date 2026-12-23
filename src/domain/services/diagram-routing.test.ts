@@ -5,6 +5,7 @@ import { arrangeDiagram, composeBoard, type BoardEdge, type BoardNode } from "./
 import { meCentredDocument } from "./DiagramRoles";
 import { bent, boardRoutes, cardBox, cardText, gripsOf, type Rect, type Route } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
+import { TOLD_AS } from "../ai/labels";
 
 const card = (id: string, x: number, y: number, more: Partial<BoardNode> = {}): BoardNode =>
   ({ id, x, y, label: id, originalLabel: id, subtitle: "", kind: "person", color: "mint", manual: false, ...more }) as BoardNode;
@@ -26,7 +27,7 @@ test("statements of one direction share a line whose caption lists them", () => 
   assert.deepEqual([there.edges.map((edge) => edge.id), back.edges.map((edge) => edge.id)], [["1", "3"], ["2"]]);
   assert.deepEqual(there.caption.rows.map((row) => [row.lines.join(" "), row.note]), [["밀쳤어요", ""], ["돈을 가져갔어요", "30만 원"]]);
   // Two kinds of act on one line: the rows carry the colours, the line none.
-  assert.deepEqual([there.color, back.color], ["slate", "slate"]);
+  assert.deepEqual([there.color, back.color], ["mixed", "slate"]);
   // The two directions run side by side and both captions sit on their own line.
   assert.notEqual(there.points[0].y, back.points.at(-1)!.y);
   assert.deepEqual([there.anchor, back.anchor], [null, null]);
@@ -62,7 +63,8 @@ test("a straight line goes round a card that stands in its way", () => {
 
 test("where two lines cross, the dashed one is broken under the solid one", () => {
   const nodes = [card("a", 0, 0), card("b", 700, 500), card("c", 700, 0), card("d", 0, 500)];
-  const breaks = (route: Route) => route.path.split("M").length - 2;
+  // A line breaks at its caption too; the arrowhead stays on its last piece.
+  const breaks = (route: Route) => { assert.deepEqual(route.pieces.map((piece) => piece.head), route.pieces.map((_, index) => index === route.pieces.length - 1)); return route.pieces.length - 2; };
   const routes = (first: boolean, second: boolean) => boardRoutes(nodes, [said("1", "a", "b", "전화했어요", { dashed: first }), said("2", "c", "d", "말했어요", { dashed: second })], emptyDiagram()).map(breaks);
   assert.deepEqual(routes(true, false), [1, 0]);
   assert.deepEqual(routes(false, true), [0, 1]);
@@ -74,10 +76,10 @@ test("hearsay has an empty arrowhead and a denied act is struck through", () => 
   const [heard, denied] = boardRoutes(nodes, [said("1", "a", "b", "때렸대요", { polarity: "uncertain" }), said("2", "a", "c", "안 때렸어요", { polarity: "denied" })], emptyDiagram());
   assert.deepEqual([heard.open, heard.struck, denied.open], [true, null, false]);
   assert.ok(denied.struck && apart({ left: denied.struck.x - 1, right: denied.struck.x + 1, top: denied.struck.y - 1, bottom: denied.struck.y + 1 }, box(denied)));
-  assert.deepEqual([heard.caption.rows[0].note, denied.caption.rows[0].note], ["전언·불확실", "부인 진술"]);
+  assert.deepEqual([heard.caption.rows[0].note, denied.caption.rows[0].note], [TOLD_AS.uncertain, TOLD_AS.denied]);
   // One line for an act both told and denied keeps its plain look; the rows tell the two apart.
   const [mixed] = boardRoutes(nodes, [said("1", "a", "b", "때렸어요"), said("2", "a", "b", "안 때렸어요", { polarity: "denied" })], emptyDiagram());
-  assert.deepEqual([mixed.open, mixed.struck, mixed.caption.rows.map((row) => row.note)], [false, null, ["", "부인 진술"]]);
+  assert.deepEqual([mixed.open, mixed.struck, mixed.caption.rows.map((row) => row.note)], [false, null, ["", TOLD_AS.denied]]);
 });
 
 test("a line runs through the corners a hand gave it, until a card covers them all", () => {

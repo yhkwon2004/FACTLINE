@@ -5,6 +5,9 @@ import { wordClass } from "../ai/names";
 import { tokenize } from "../ai/text";
 import { isCommonWord } from "../ai/vocabulary";
 import { personKind } from "../ai/people";
+import { predicatesOf } from "../ai/acts";
+import { chatLine } from "../ai/chat";
+import { finalOf } from "../ai/hangul";
 export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;
  /** Not written in the sentence: worked out from the clauses around the act (때려서 신고했어요: who hit is the one told of before, who was hit the writer). */actorImplied?:boolean;targetImplied?:boolean;
  /** Whom the word of the sentence points at among the people the record told of before it (걔 → 채율, 오빠 → 둘째 오빠): worked out, too. */actorIs?:string;targetIs?:string;
@@ -17,7 +20,9 @@ export type RelationshipNode={id:string;label:string;kind:"person"|"organization
 export type RelationshipEdge={id:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;
  /** Its sentence does not say who, or points at them with a word such as 걔: worked out from what is told around it. */sourceImplied?:boolean;targetImplied?:boolean;
  quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
-export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number};
+/** A sentence of a record that the map has no line for. */
+export type OffMap={evidenceId:string;candidateId:string;quote:string};
+export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number;/** What the records tell besides. */offMap?:OffMap[]};
 type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;audioRange?:{start:number;end:number}};
 type Input={id:string;name:string;/** The user's own account (a text record from the conversation), so its "저" and "나" are the user. */own?:boolean;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
 /** The one card every first-person word of the user's own records points to. */
@@ -175,10 +180,27 @@ export function cardOf(label:string,kind:"person"|"organization",file:{id:string
 /** The people a record gives by name. */
 export const namesIn=(relations:Iterable<Partial<Pick<SourceRelation,"mentions">>>)=>
  new Set([...relations].flatMap(r=>(r.mentions??[]).filter(m=>m.kind==="person"&&!m.ambiguous).map(m=>m.text)));
+/** 어떻게 해야 할까요?, 알려 주세요, 돌려받고 싶어요: asks or wishes instead of telling. */
+const ASKING=/[?？]\s*$|(?:나요|[은는인던]가요|주세요|주십시오|싶(?:어요?|습니다|다|네요?|은데요?|음))[\s.!~…ㅠㅜㅋㅎ]*$/, WONDERING=/([가-힣])까요?[\s.!~…ㅠㅜㅋㅎ]*$/;
+/** 무섭다, 너무 힘들어요: how one feels and nothing else. */
+const FEELING=/^(?:(?:너무|정말|진짜|많이|아주|계속|그냥|요즘|지금|아직도?|매일|저는|나는|전|난|마음이|기분이)\s*)*(?:무섭|무서|힘들|힘듭|슬프|슬퍼|괴롭|괴로|우울|불안|답답|억울|속상|서럽|서러|외롭|외로|두렵|두려|막막|지쳤|지치|미치겠|죽겠|짜증|화가\s*[나났]|눈물이?\s*[나났])\S*[\s.!~…ㅠㅜㅋㅎ]*$/;
+const told=new Map<string,boolean>();
+/** Whether a sentence tells something that a reader of the map would miss: no question, no wish, no bare feeling and no line of a saved conversation. */
+export function tellsSomething(quote:string){
+ let known=told.get(quote);
+ if(known===undefined){
+  // 어떻게 할까요, but not 제가 봤으니까요.
+  const wonders=WONDERING.exec(quote);
+  known=!ASKING.test(quote)&&!(wonders&&finalOf(wonders[1])==="ㄹ")&&!FEELING.test(quote)&&!chatLine(quote)&&predicatesOf(tokenize(quote)).length>0;
+  if(told.size>4000)told.clear();
+  told.set(quote,known);
+ }
+ return known;
+}
 /** A map holds no more statements than can be read: files first told of, and their first statements. */
 const MOST_FILES=60,MOST_EDGES=120;
 export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=casePeople(files.slice(0,MOST_FILES).flatMap(file=>file.analysis?.relations??[]))):RelationshipMap {
- const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[];let total=0;
+ const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[],read=new Set<string>();let total=0;
  function entity(label:string,kind:"person"|"organization",file:{id:string;own?:boolean},ambiguous=false,tentative?:boolean){
   const card=cardOf(label,kind,file,ambiguous,people),existing=nodes.get(card.id);
   if(existing){
@@ -194,7 +216,7 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
   for(const stored of told) {
    const relation=repairRelation(stored,people.vouched);
    if(!relation||!isGrounded(relation,record))continue;
-   total++;if(edges.length>=MOST_EDGES)continue;
+   total++;if(edges.length>=MOST_EDGES){read.add(file.id+"\n"+relation.quote);continue;}
    // 걔가 때렸어요: on the card of whom the record told of before, as long as it does.
    const stands=(label:string,kind:"person"|"organization",ambiguous:boolean|undefined,is:string|undefined)=>is&&record.includes(is)?entity(is,"person",file,!byName.has(is)):entity(label,kind,file,ambiguous,guessed(relation,label));
    const source=stands(relation.actor,relation.actorKind,relation.actorAmbiguous,relation.actorIs);
@@ -215,5 +237,8 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
   nodes.set(target,{id:target,label:fact.title,kind:"action",evidenceIds:fact.evidenceIds,quote:fact.rawStatement});
   edges.push({id:"approved:"+fact.id,source,target,action:"확인한 원문",kind:"other",amount:null,polarity:"reported",directed:true,confirmed:true,quote:fact.rawStatement,evidenceId:fact.evidenceIds[0]??null,candidateId:null,score:0});
  }
- return {nodes:[...nodes.values()],edges,totalRelations:Math.max(total,edges.length),shownRelations:edges.length};
+ for(const edge of edges)read.add(edge.evidenceId+"\n"+edge.quote);
+ const offMap:OffMap[]=[];
+ for(const file of files)for(const {id,quote} of file.analysis?.candidates??[])if(!read.has(file.id+"\n"+quote)&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote});
+ return {nodes:[...nodes.values()],edges,totalRelations:Math.max(total,edges.length),shownRelations:edges.length,...(offMap.length?{offMap}:{})};
 }

@@ -6,6 +6,7 @@ import type { DiagramDocument } from "./DiagramDocument";
 import { composeBoard, patchOf, type BoardNode, type Point } from "./DiagramLayout";
 import { boardTies, cardBox, crossing, inside, type Rect, type Segment } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
+import { unstretched } from "./StructureLayout";
 
 /** The least room between two cards, and the line that has to show on either side of a caption. */
 const GAP = { x: 104, y: 84 }, ARM = { x: 46, y: 36 }, APART = 34;
@@ -16,7 +17,7 @@ const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a
 /** The document with a place for every card that has none; the same document when each has one, or none has. */
 export function placeNewCards(graph: RelationshipMap, document: DiagramDocument): DiagramDocument {
   const unplaced = new Set(graph.nodes.filter((node) => !patchOf(document, node)).map((node) => node.id));
-  const { nodes, edges } = composeBoard(graph, document), fresh = nodes.filter((node) => unplaced.has(node.id)), placed = nodes.filter((node) => !unplaced.has(node.id));
+  const board = composeBoard(graph, document), { edges } = board, nodes = unstretched(board).nodes, fresh = nodes.filter((node) => unplaced.has(node.id)), placed = board.nodes.filter((node) => !unplaced.has(node.id));
   if (!fresh.length || !placed.length) return document;
   const next = structuredClone(document), ties = boardTies(nodes, edges, document), at = new Map<string, BoardNode>(placed.map((node) => [node.id, node]));
   const frames = document.groups.map((group): Rect => ({ left: group.x, right: group.x + group.width, top: group.y, bottom: group.y + group.height }));

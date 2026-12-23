@@ -2,7 +2,7 @@ import orderModel from "./structure-order.json";
 import {carryLines, diagramSchema, type DiagramDocument} from "./DiagramDocument";
 import {arrangeBlocks, type Block, type Tie} from "./DiagramArrange";
 import type {BoardEdge, BoardNode, Point} from "./DiagramLayout";
-import {boardTies, cardBox} from "./DiagramRouting";
+import {boardRoutes, boardTies, cardBox, type Rect} from "./DiagramRouting";
 
 type Link = [number, number];
 const sum = (values:number[]) => values.reduce((a,b) => a+b, 0);
@@ -84,8 +84,6 @@ type Frame=DiagramDocument["groups"][number];
 const MIXED="함께 언급된 항목", OWN="group:source-";
 /** Whether the app made a frame and nobody has renamed it since. */
 export const isSourceFrame=(frame:Frame)=>frame.id.startsWith(OWN) && [MIXED,...Object.values(categories)].includes(frame.label);
-const colors:Frame["color"][]=["blue","mint","violet","amber","rose","slate"];
-
 /** Only group participants joined by an actual source sentence in the same evidence file. */
 function addSourceFrames(doc:DiagramDocument, nodes:BoardNode[], edges:BoardEdge[]) {
   const byEvidence=new Map<string, BoardEdge[]>();
@@ -118,7 +116,7 @@ function addSourceFrames(doc:DiagramDocument, nodes:BoardNode[], edges:BoardEdge
       let serial=doc.groups.length+1;
       while(doc.groups.some(g=>g.id===OWN+serial)) serial++;
       const id=OWN+serial;
-      doc.groups.push({id,label:label??MIXED,color:colors[doc.groups.length%colors.length],x:0,y:0,width:200,height:200});
+      doc.groups.push({id,label:label??MIXED,color:"slate",x:0,y:0,width:200,height:200});
       generated.add(id);
       for (const member of members) {
         const n=positions.get(member)!;
@@ -129,13 +127,14 @@ function addSourceFrames(doc:DiagramDocument, nodes:BoardNode[], edges:BoardEdge
   return generated;
 }
 
-/** The room between a frame made here and its cards; the heading takes 48 pixels of the top. */
-const FRAME={side:46,top:88,bottom:40};
+/** The room between a frame made here and its cards, and that round the captions of the lines among them; the heading takes 48 pixels of the top. */
+const FRAME={side:46,top:88,bottom:40}, CAPTION={side:16,top:62,bottom:16};
 
-/** A frame with its cards inside it. */
-export function frameAround(cards:Array<{left:number;top:number;right:number;bottom:number}>) {
-  const x=Math.min(...cards.map(c=>c.left))-FRAME.side, y=Math.min(...cards.map(c=>c.top))-FRAME.top;
-  return {x,y,width:Math.max(...cards.map(c=>c.right))+FRAME.side-x,height:Math.max(...cards.map(c=>c.bottom))+FRAME.bottom-y};
+/** A frame with its cards, and the captions of their lines, inside it. */
+export function frameAround(cards:Rect[], captions:Rect[]=[]) {
+  const all=[...cards.map(box=>({box,room:FRAME})),...captions.map(box=>({box,room:CAPTION}))];
+  const x=Math.min(...all.map(({box,room})=>box.left-room.side)), y=Math.min(...all.map(({box,room})=>box.top-room.top));
+  return {x,y,width:Math.max(...all.map(({box,room})=>box.right+room.side))-x,height:Math.max(...all.map(({box,room})=>box.bottom+room.bottom))-y};
 }
 
 /** The searches start from the learned layer order and, for comparison, a plain square of the blocks. */
@@ -145,6 +144,9 @@ function startsOf(blocks:Block[], ties:Tie[]):Point[][] {
   rows.forEach((row,y)=>row.forEach((i,k)=>{layered[i]={x:k+Math.floor((widest-row.length)/2),y};}));
   return [layered,blocks.map((_,i)=>({x:i%across,y:Math.floor(i/across)}))];
 }
+
+/** The board as it is arranged: rows leave room for the captions stacked in them, so no card counts as taller than what it shows. */
+export const unstretched=<T extends {nodes:BoardNode[]}>(board:T):T=>({...board,nodes:board.nodes.map(({spare:_,...node})=>node)});
 
 /** Where each card goes when the ties between them decide, with `centre` as the origin if there is one. */
 export function placeCards(nodes:BoardNode[], edges:BoardEdge[], document:DiagramDocument, centre?:BoardNode, side?:(node:BoardNode)=>Block["side"]) {
@@ -157,8 +159,8 @@ export function placeCards(nodes:BoardNode[], edges:BoardEdge[], document:Diagra
   return new Map(nodes.map((node,i)=>[node.id,{x:Math.round(at[i].x-origin.x),y:Math.round(at[i].y-origin.y)}]));
 }
 
-export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, document:DiagramDocument):DiagramDocument {
-  const next=structuredClone(document);
+export function structureDocument(drawn:{nodes:BoardNode[];edges:BoardEdge[]}, document:DiagramDocument):DiagramDocument {
+  const board=unstretched(drawn), next=structuredClone(document);
   const generated=addSourceFrames(next,board.nodes,board.edges);
   const frameIds=new Set(next.groups.map(g=>g.id));
   const unitFor=(id:string)=>{const group=next.nodes[id]?.groupId;return group && frameIds.has(group)?group:id;};
@@ -169,9 +171,10 @@ export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, d
     const members=board.nodes.filter(n=>unitFor(n.id)===g.id), ids=new Set(members.map(n=>n.id));
     const outline=()=>members.map(n=>cardBox({...n,...next.nodes[n.id]}));
     if (generated.has(g.id)) {
-      const at=placeCards(members,board.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)),next);
+      const inside=board.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)), at=placeCards(members,inside,next);
       for (const n of members) Object.assign(next.nodes[n.id],at.get(n.id));
-      Object.assign(g,frameAround(outline()));
+      const captions=boardRoutes(members.map(n=>({...n,...at.get(n.id)!})),inside,{...next,groups:[]}).map(({label:{x,y},caption:{width,height}})=>({left:x-width/2,top:y-height/2,right:x+width/2,bottom:y+height/2}));
+      Object.assign(g,frameAround(outline(),captions));
     }
     // Members can have been manually dragged across a frame edge; reserve space for both.
     const cards=outline();

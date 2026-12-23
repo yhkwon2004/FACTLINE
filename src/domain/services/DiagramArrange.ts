@@ -235,6 +235,13 @@ export function arrangeBlocks(blocks: Block[], ties: Tie[], startsOf: (blocks: B
       if (cost < least) { least = cost; best = { x, y }; }
     }
     Object.assign(part, best);
+    // Rows and columns that almost meet those already drawn are made to meet them.
+    const near = (own: number[], others: number[]) => own.flatMap((value) => others.map((other) => other - value)).filter((away) => Math.abs(away) <= 40).sort((p, q) => Math.abs(p) - Math.abs(q));
+    const placed = set.flatMap((other) => other.members.map((i) => middles[i])), clear = (x: number, y: number) => !set.some((other) => x < other.x + other.width + APART / 2 && other.x < x + part.width + APART / 2 && y < other.y + other.height + APART / 2 && other.y < y + part.height + APART / 2);
+    const across = near(part.points.map((p) => p.x + part.x), placed.map((p) => p.x)).find((away) => clear(part.x + away, part.y));
+    if (across) part.x += across;
+    const down = near(part.points.map((p) => p.y + part.y), placed.map((p) => p.y)).find((away) => clear(part.x, part.y + away));
+    if (down) part.y += down;
     part.members.forEach((i, k) => { middles[i] = { x: part.points[k].x + part.x, y: part.points[k].y + part.y }; });
   });
   return middles;

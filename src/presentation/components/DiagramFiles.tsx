@@ -3,12 +3,11 @@ import { useEffect, useRef } from "react";
 import { Download, FileDown, FolderInput, Image as ImageIcon, PenTool } from "lucide-react";
 import { PORTRAIT_LIMIT } from "../../domain/services/DiagramDocument";
 import { PICTURE_BOX } from "../../domain/services/DiagramDrawio";
-import { boardPalette, lineInk } from "../../domain/services/DiagramLayout";
-import type { legendOf, LineMark } from "../../domain/services/DiagramLegend";
+import { inkOf, tintOf } from "../../domain/services/DiagramLayout";
+import { MIXED_LABEL, type Legend, type LineMark } from "../../domain/services/DiagramLegend";
+import { MIXED } from "../../domain/services/DiagramRouting";
 import { relationInfo, roleInfo } from "../../domain/services/DiagramRoles";
 import { textWidth } from "../../domain/services/DiagramText";
-
-export type Legend = ReturnType<typeof legendOf>;
 
 /** Saves `content` as a file on this device. */
 export function saveFile(content: string | Blob, type: string, name: string) {
@@ -113,38 +112,42 @@ export async function pngOf(drawing: string, width: number, height: number) {
 }
 
 const MARK = "#475569";
-/** A sample of a line mark, 30 wide and 12 high. */
-const markPath = (kind: LineMark["kind"]) => ({
-  solid: `<path d="M1 6H29" stroke="${MARK}" stroke-width="2.4"/>`,
-  dashed: `<path d="M1 6H29" stroke="${MARK}" stroke-width="2.4" stroke-dasharray="6 4"/>`,
-  open: `<path d="M1 6H18" stroke="${MARK}" stroke-width="2.4"/><path d="M18 1.2L28.5 6L18 10.8Z" fill="#fff" stroke="${MARK}" stroke-width="1.6" stroke-linejoin="round"/>`,
-  struck: `<path d="M1 6H29M10.5 1.5l9 9M19.5 1.5l-9 9" stroke="${MARK}" stroke-width="2.2" fill="none"/>`,
+/** A sample of a line mark, 30 wide and 12 high. An empty arrowhead and a cross stand on the dashes most lines have. */
+const markPath = (kind: LineMark["kind"] | "mixed") => ({
+  mixed: `<path d="M1 6H29" stroke="${inkOf(MIXED)}" stroke-width="3" stroke-dasharray="6 5"/>`,
+  solid: `<path d="M1 6H29" stroke="${MARK}" stroke-width="3"/>`,
+  dashed: `<path d="M1 6H29" stroke="${MARK}" stroke-width="2.4" stroke-dasharray="6 5"/>`,
+  open: `<path d="M1 6H18" stroke="${MARK}" stroke-width="2.4" stroke-dasharray="6 5"/><path d="M18 1.2L28.5 6L18 10.8Z" fill="#fff" stroke="${MARK}" stroke-width="1.6" stroke-linejoin="round"/>`,
+  struck: `<path d="M1 6H29" stroke="${MARK}" stroke-width="2.4" stroke-dasharray="6 5"/><path d="M10.5 1.5l9 9M19.5 1.5l-9 9" stroke="${MARK}" stroke-width="2.2" fill="none"/>`,
+  guess: `<path d="M15 1.6V10.4M11.2 3.8L18.8 8.2M18.8 3.8L11.2 8.2" stroke="${MARK}" stroke-width="1.7" stroke-linecap="round"/>`,
 })[kind];
 
 /** The legend under a drawing that leaves the app, laid out in rows no wider than `width`. */
 export function legendMarkup(legend: Legend, x: number, y: number, width: number) {
   const items = [
-    ...legend.kinds.map((kind) => ({ label: relationInfo[kind].label, sample: `<rect y="4" width="22" height="4" rx="2" fill="${lineInk[relationInfo[kind].color]}"/>`, room: 22 })),
-    ...legend.roles.map((role) => ({ label: roleInfo[role].label, sample: `<circle cx="6" cy="6" r="5.4" fill="${boardPalette[roleInfo[role].color].fill}" stroke="${lineInk[roleInfo[role].color]}" stroke-width="1.5"/>`, room: 12 })),
-    ...legend.marks.map((mark) => ({ label: mark.label, sample: markPath(mark.kind), room: 30 })),
+    ...legend.kinds.map((kind) => ({ label: relationInfo[kind].label, sample: `<rect y="3.8" width="22" height="4.4" rx="2.2" fill="${inkOf(relationInfo[kind].color)}"/>`, room: 22 })),
+    ...(legend.mixed ? [{ label: MIXED_LABEL, sample: `<rect y="3.8" width="22" height="4.4" rx="2.2" fill="${inkOf(MIXED)}"/>`, room: 22 }] : []),
+    ...legend.roles.map((role) => ({ label: roleInfo[role].label, sample: `<circle cx="6" cy="6" r="5.4" fill="${tintOf(roleInfo[role].color)}" stroke="${inkOf(roleInfo[role].color)}" stroke-width="1.5"/>`, room: 12 })),
+    ...legend.marks.map((mark, index) => ({ label: mark.label, sample: markPath(mark.kind), room: 30, first: !index })),
   ];
   let across = 0, row = 0;
-  const markup = items.map(({ label, sample, room }) => {
-    const wide = room + 7 + textWidth(label, 13, 500);
-    if (across && across + wide > width) { across = 0; row++; }
+  const markup = items.map(({ label, sample, room, ...rest }) => {
+    const wide = room + 7 + textWidth(label, 14, 500);
+    // What the marks say starts on a row of its own, under what the colours say.
+    if (across && (across + wide > width || ("first" in rest && rest.first))) { across = 0; row++; }
     const at = across;
-    across += wide + 20;
-    return `<g transform="translate(${x + at},${y + row * 22})">${sample}<text x="${room + 7}" y="10.5" font-size="13" font-weight="500" fill="#475569">${label}</text></g>`;
+    across += wide + 22;
+    return `<g transform="translate(${x + at},${y + row * 24})">${sample}<text x="${room + 7}" y="11" font-size="14" font-weight="500" fill="#475569">${label}</text></g>`;
   }).join("");
-  return { markup, height: items.length ? (row + 1) * 22 : 0 };
+  return { markup, height: items.length ? (row + 1) * 24 : 0 };
 }
 
 /** What the colours and marks on the map mean. */
 export function DiagramLegend({ legend }: { legend: Legend }) {
-  if (!legend.kinds.length && !legend.roles.length && !legend.marks.length) return null;
+  if (!legend.kinds.length && !legend.mixed && !legend.roles.length && !legend.marks.length) return null;
   return <div className="diagram-legend" role="group" aria-label="범례">
-    {legend.kinds.length > 0 && <p><span>연결선</span>{legend.kinds.map((kind) => <em key={kind}><i style={{ background: lineInk[relationInfo[kind].color] }} />{relationInfo[kind].label}</em>)}</p>}
-    {legend.roles.length > 0 && <p><span>내가 고른 역할</span>{legend.roles.map((role) => <em key={role}><b style={{ background: boardPalette[roleInfo[role].color].fill, borderColor: lineInk[roleInfo[role].color] }} />{roleInfo[role].label}</em>)}</p>}
+    {(legend.kinds.length > 0 || legend.mixed) && <p><span>연결선</span>{legend.kinds.map((kind) => <em key={kind}><i style={{ background: inkOf(relationInfo[kind].color) }} />{relationInfo[kind].label}</em>)}{legend.mixed && <em><i style={{ background: inkOf(MIXED) }} />{MIXED_LABEL}</em>}</p>}
+    {legend.roles.length > 0 && <p><span>내가 고른 역할</span>{legend.roles.map((role) => <em key={role}><b style={{ background: tintOf(roleInfo[role].color), borderColor: inkOf(roleInfo[role].color) }} />{roleInfo[role].label}</em>)}</p>}
     {legend.marks.length > 0 && <p>{legend.marks.map((mark) => <em key={mark.kind}><svg viewBox="0 0 30 12" width="30" height="12" aria-hidden="true" dangerouslySetInnerHTML={{ __html: markPath(mark.kind) }} />{mark.label}</em>)}</p>}
   </div>;
 }

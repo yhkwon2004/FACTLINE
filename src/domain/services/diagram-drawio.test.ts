@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { diagramColors, diagramSchema, emptyDiagram, type DiagramDocument } from "./DiagramDocument";
-import { drawioFile, drawioTags, readNote } from "./DiagramDrawio";
+import { DRAWIO_FACTS, drawioFile, drawioTags, readNote } from "./DiagramDrawio";
 import { carriedOver, drawioNotice, kindOfCard, mergeDrawio, nearestColour } from "./DiagramDrawioMerge";
 import { labelRows, readDrawio } from "./DiagramDrawioRead";
 import { boardPalette, composeBoard, lineInk } from "./DiagramLayout";
 import { boardRoutes } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
+import { TOLD_AS } from "../ai/labels";
 
 const CASE = "6b1c0a52-7a0e-4f5e-9d53-0f5a1f0a9b11";
 const person = (id: string, label: string, more = {}) => ({ id, label, kind: "person" as const, evidenceIds: ["f1"], ...more });
@@ -78,6 +79,25 @@ test("a file nobody changed changes nothing", async () => {
   assert.equal(drawioNotice(result.changes), "파일에서 바뀐 내용이 없어요.");
 });
 
+test("what the map draws of itself comes back as it was", async () => {
+  // Two kinds on one line, lines both ways between two cards that stand taller for them, and a grey frame.
+  const told = { ...graph, edges: [
+    statement("r0", "p:서하", "p:나", "밀쳤어요", { kind: "violence" }), statement("r2", "p:서하", "p:나", "돈을 빌려 갔어요", { kind: "payment", amount: "30만 원" }),
+    statement("r3", "p:서하", "p:나", "휴대폰을 가져갔어요", { when: "3월 2일" }), statement("r1", "p:나", "p:서하", "그만하라고 했어요", { kind: "communication", polarity: "uncertain" }),
+  ] } as unknown as RelationshipMap;
+  const document = start(), facts = ["2026년 3월 4일에 만듦", "진술 4개 모두 원문 확인 전"];
+  document.groups[0].color = "slate";
+  const at = now(document, told), file = await drawioFile({ ...at, pictures: new Map(), facts });
+  assert.ok(at.nodes.filter((node) => node.spare).length === 2 && at.routes.some((route) => route.edges.length === 3));
+  assert.deepEqual((await mergeDrawio(file, at)).document, document);
+  // The words under the title are the map's own: written over or taken away, they say nothing about the case.
+  for (const revise of [(xml: string) => xml.replace("3월 4일", "5월 5일"), () => ""])
+    assert.deepEqual((await mergeDrawio(change(file, DRAWIO_FACTS, revise), at)).document, document);
+  // A card that stands taller lies where its middle was put.
+  const moved = await mergeDrawio(change(file, cell("card", "p:서하"), (xml) => slide(xml, 120, 40)), at);
+  assert.deepEqual([moved.document.nodes["p:서하"].x, moved.document.nodes["p:서하"].y], [720, 40]);
+});
+
 test("cards go where they were put, and moving everything moves nothing", async () => {
   const document = start(), file = await save(document);
   const moved = await mergeDrawio(change(file, cell("card", "p:서하"), (xml) => slide(xml, 140, -60)), now(document));
@@ -139,8 +159,8 @@ test("a caption can be moved and reworded, each statement in it for itself", asy
   assert.deepEqual([moved.document.edges.r0.labelX! - route.label.x, moved.document.edges.r0.labelY! - route.label.y].map(Math.round), [40, -70]);
   const reworded = await mergeDrawio(change(file, text, (xml) => xml.replace("욕했어요", "욕을 했어요").replace("30만 원", "50만 원")), now(document));
   assert.deepEqual(reworded.document.edges, { r2: { label: "욕을 했어요", detail: "50만 원" } });
-  // "부인 진술" under a statement comes from the record; only what stands before it is a detail.
-  const noted = await mergeDrawio(change(file, cell("text", "r1"), (xml) => xml.replace("부인 진술", "종례 뒤 · 부인 진술")), now(document));
+  // How a statement was made, written under it, comes from the record; only what stands before it is a detail.
+  const noted = await mergeDrawio(change(file, cell("text", "r1"), (xml) => xml.replace(TOLD_AS.denied, "종례 뒤 · " + TOLD_AS.denied)), now(document));
   assert.deepEqual(noted.document.edges, { r1: { detail: "종례 뒤" } });
 });
 
@@ -148,8 +168,11 @@ test("colours and strokes follow the drawing", async () => {
   const document = start(), file = await save(document);
   const painted = change(change(change(file, cell("card", "p:서하"), (xml) => xml.replace("fillColor=#ffffff", "fillColor=#f8cecc").replace(/strokeColor=#\w+/, "strokeColor=#b85450")),
     cell("line", "r1"), (xml) => xml.replace(/strokeColor=#\w+/, "strokeColor=#6c8ebf").replace("dashed=1;", "")), cell("frame", "group:곁"), (xml) => xml.replace(/;fillColor=#\w+/, ";fillColor=#d5e8d4"));
-  const { document: merged } = await mergeDrawio(painted, now(document));
-  assert.deepEqual([merged.nodes["p:서하"].color, merged.edges.r1, merged.groups[0].color], ["rose", { color: "blue", dashed: false }, "mint"]);
+  const { document: merged, changes } = await mergeDrawio(painted, now(document));
+  assert.deepEqual([merged.nodes["p:서하"].color, merged.edges.r1, merged.groups[0].color], ["rose", { color: "blue" }, "mint"]);
+  // A solid line would say that the statement was checked: that is not for a drawing to say.
+  assert.equal(changes.strokes, 1);
+  assert.match(drawioNotice(changes), /원문을 확인했는지/);
   for (const color of diagramColors) assert.deepEqual([boardPalette[color].fill, boardPalette[color].stroke, lineInk[color]].map(nearestColour), [color, color, color]);
   assert.deepEqual(["#dae8fc", "#d5e8d4", "#ffe6cc", "#fff2cc", "#f8cecc", "#e1d5e7", "#f5f5f5", "#ffffff", "none", "default", "light-dark(#dae8fc, #1d293b)", "rgb(204, 0, 0)"].map(nearestColour),
     ["blue", "mint", "orange", "amber", "rose", "violet", "slate", undefined, undefined, undefined, "blue", "rose"]);
@@ -166,7 +189,7 @@ test("new shapes and lines come in as drawn by hand", async () => {
   // An arrowhead at the start alone: the line runs the other way.
   const [, scolded, proof] = merged.manualEdges;
   assert.deepEqual([scolded.source, scolded.target, scolded.label, scolded.directed, merged.edges[scolded.id].color], ["p:나", boss.id, "야단쳤어요", true, "rose"]);
-  assert.deepEqual([proof.target, proof.label, proof.directed, merged.edges[proof.id].dashed, merged.edges[proof.id].route], [paper.id, "증거", false, true, "straight"]);
+  assert.deepEqual([proof.target, proof.label, proof.directed, merged.edges[proof.id].route], [paper.id, "증거", false, "straight"]);
   assert.equal(drawioNotice(changes), "draw.io 파일을 반영했어요. 카드 2장과 선 2개를 새로 넣었어요. 옮길 수 없는 도형이나 선 2개는 가져오지 않았어요.");
   // Smaller shapes become cards of the map's size, which lie clear of the others.
   const crowded = await mergeDrawio(draw(file, shape("n1", "박지후", "html=1;", 120, 90) + shape("n2", "최유나", "html=1;", 250, 90)), now(document));

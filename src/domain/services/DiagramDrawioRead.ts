@@ -126,7 +126,7 @@ export function labelRows(label: string, markup: boolean): DrawioRow[] {
         for (let at = open.length - 1; at >= 0; at--) if (open[at].name === name) { open.length = at; break; }
       } else if (!/^(?:img|input|wbr|col)$/.test(name) && open.length < 200) {
         const size = /font-size:\s*(\d+(?:\.\d+)?)px/i.exec(attributes);
-        open.push({ name, small: size ? Number(size[1]) <= 14 : open[open.length - 1]?.small ?? false });
+        open.push({ name, small: size ? Number(size[1]) <= 15 : open[open.length - 1]?.small ?? false });
       }
     }
   }
@@ -139,11 +139,12 @@ export function cardWords({ rows, style }: DrawioCell): [name: string, info: str
   const small = rows.findIndex((row) => row.small), names = rows.slice(0, small >= 0 ? small : style.get(DRAWIO_KIND) === "note" ? rows.length : 1);
   return [names.map((row) => row.text).join(" "), rows.slice(names.length).map((row) => row.text).join("\n")];
 }
-/** The statements in a caption, each with the note set small under it. */
+/** The statements in a caption, each with the note set small under it, and without the mark of a person taken from the sentences around it (GUESS). */
 export function captionWords({ rows }: DrawioCell): Array<[label: string, note: string]> {
   const mark = /^[●○]\s*/, said = rows.filter((row) => !(row.small && /^외 \d+건$/.test(row.text))), listed = said.some((row) => mark.test(row.text));
   const statements: Array<[string, string]> = [];
-  for (const { text, small } of said) {
+  for (const { text: whole, small } of said) {
+    const text = whole.replace(/\s*\*$/, "");
     if (!statements.length || (listed && mark.test(text))) statements.push(["", ""]);
     const last = statements[statements.length - 1], part = small ? 1 : 0;
     last[part] = [last[part], listed ? text.replace(mark, "") : text].filter(Boolean).join(small ? " · " : " ");

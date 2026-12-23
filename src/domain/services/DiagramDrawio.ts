@@ -8,18 +8,18 @@
  * digests alone, what it said, so that what was changed in draw.io can be told from what the app has changed since.
  */
 import { z } from "zod";
-import type { DiagramColor, DiagramDocument } from "./DiagramDocument";
-import { boardPalette, lineInk, type BoardNode, type Point } from "./DiagramLayout";
-import { legendOf } from "./DiagramLegend";
+import type { DiagramDocument } from "./DiagramDocument";
+import { faded, frameLook, inkOf, rimOf, tintOf, type BoardNode, type Point } from "./DiagramLayout";
+import { legendOf, MIXED_LABEL } from "./DiagramLegend";
 import { relationInfo, roleInfo } from "./DiagramRoles";
 import { captionWords, cardWords, DRAWIO_KIND, DRAWIO_NOTE, readDrawio, type DrawioCell, type DrawioPage } from "./DiagramDrawioRead";
-import { cardText, drawingBounds, type Rect, type Route } from "./DiagramRouting";
+import { cardText, DASHES, drawingBounds, GUESS, MIXED, outlineOf, type Rect, type Route } from "./DiagramRouting";
 import { wrapDiagramText } from "./DiagramText";
 
 /** What the map says about reading it; it goes with every copy that leaves the app. */
 export const READING_NOTE = "관계도를 해석할 때는 연결된 원문과 진술 방식을 함께 확인하세요.";
-/** The id of the text that explains the colours and the marks, and of the title. Neither comes back as a card. */
-export const DRAWIO_TITLE = "map-title", DRAWIO_LEGEND = "map-legend";
+/** The ids of the title, of what stands under it and of the text that explains the colours and the marks. None comes back as a card. */
+export const DRAWIO_TITLE = "map-title", DRAWIO_LEGEND = "map-legend", DRAWIO_FACTS = "map-facts";
 const FONT = "Pretendard, Malgun Gothic, Apple SD Gothic Neo, sans-serif";
 const TEXT = "#182435", QUIET = "#475569";
 
@@ -36,10 +36,6 @@ const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 const attribute = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "").replace(/[&<>"\n\r\t]/g, (letter) => entities[letter]);
 const html = (text: string) => text.replace(/[&<>"]/g, (letter) => entities[letter]);
 const number = (value: number) => String(Math.round(value * 100) / 100);
-const inkOf = (color: string) => lineInk[color as DiagramColor];
-const tintOf = (color: string) => boardPalette[color as DiagramColor].fill;
-/** `color` seen through at `share` over white paper. */
-const faded = (color: string, share: number) => "#" + [1, 3, 5].map((at) => Math.round(255 + (parseInt(color.slice(at, at + 2), 16) - 255) * share).toString(16).padStart(2, "0")).join("");
 
 type Style = Record<string, string | number>;
 const styled = (style: Style) => Object.entries(style).map(([key, value]) => (value === "" ? key : key + "=" + value) + ";").join("");
@@ -54,9 +50,7 @@ function vertex(id: string, parent: string, value: string, style: Style, geometr
 }
 
 /** The inner outline of a card; "나" has a ring round it that draw.io's card goes without. */
-export function shapeBox(node: BoardNode): Rect {
-  return { left: node.x - 90, right: node.x + 90, top: node.y - 66, bottom: node.y + cardText(node).bottom };
-}
+export const shapeBox = (node: BoardNode): Rect => outlineOf(node, 0);
 
 /** Where a line that ran from `inner` to `end` meets the outline of `box`. */
 function onto(inner: Point, end: Point, box: Rect): Point {
@@ -89,11 +83,11 @@ function cardLabel(node: BoardNode) {
 function captionLabel(route: Route) {
   const listed = route.caption.rows.length > 1;
   const rows = route.caption.rows.map((row) => {
-    const ink = inkOf(row.edge.color), mark = listed ? `<span style="color:${ink}">${row.edge.polarity === "denied" ? "○" : "●"}</span> ` : "";
-    const note = row.note ? `<div style="font-size:13px;font-weight:${row.edge.detail ? 600 : 400};color:${row.edge.detail ? ink : QUIET};line-height:17px${listed ? ";padding-left:16px" : ""}">${html(row.note)}</div>` : "";
-    return `<div style="line-height:${listed ? 20 : 22}px${listed ? ";margin-bottom:6px" : ""}">${mark}${rowsOf(row.lines, row.edge.label).replaceAll("<br>", listed ? "<br>&nbsp;&nbsp;&nbsp;&nbsp;" : "<br>")}${note}</div>`;
+    const ink = inkOf(row.edge.color), mark = listed ? `<span style="color:${ink}">●</span> ` : "", guess = row.guess ? `<span style="color:#64748b">${GUESS}</span>` : "";
+    const note = row.note ? `<div style="font-size:15px;font-weight:${row.edge.detail ? 600 : 500};color:${row.edge.detail ? ink : QUIET};line-height:19px${listed ? ";padding-left:16px" : ""}">${html(row.note)}${row.lines.length ? "" : guess}</div>` : "";
+    return `<div style="line-height:${listed ? 20 : 22}px${listed ? ";margin-bottom:6px" : ""}">${mark}${rowsOf(row.lines, row.edge.label).replaceAll("<br>", listed ? "<br>&nbsp;&nbsp;&nbsp;&nbsp;" : "<br>")}${row.lines.length ? guess : ""}${note}</div>`;
   });
-  if (route.caption.more) rows.push(`<div style="font-size:13px;color:${QUIET}">외 ${route.caption.more}건</div>`);
+  if (route.caption.more) rows.push(`<div style="font-size:14px;color:${QUIET}">외 ${route.caption.more}건</div>`);
   return rows.join("");
 }
 
@@ -105,6 +99,8 @@ const noteSchema = z.object({
   cells: z.record(z.string(), z.object({
     /** Its box; on a line, its share of the way along it and its distance from there. */
     box: z.array(measure).length(4).optional(),
+    /** How much taller a card is drawn than what it shows. */
+    spare: measure.optional(),
     /** Digests of its texts. */
     words: z.array(z.string()).optional(),
     look: z.array(z.string()).optional(),
@@ -135,12 +131,12 @@ export async function digestsOf(caseId: string, texts: Iterable<string>) {
   const digests = await drawioTags(caseId, texts);
   return (text: string) => (text && digests.has(text) ? digests.get(text)!.slice(0, 12) : "");
 }
-async function noteOn(page: DrawioPage, caseId: string, at: Point, says: Map<string, string[]>): Promise<string> {
+async function noteOn(page: DrawioPage, caseId: string, at: Point, says: Map<string, string[]>, spare: Map<string, number>): Promise<string> {
   const cells = page.cells.filter((cell) => cell.id === DRAWIO_TITLE || /^(?:frame|card|line|text)$/.test(drawioElement(cell.id)?.[1] ?? ""));
   const digest = await digestsOf(caseId, cells.flatMap(wordsOf));
   const note: DrawioNote = { v: 1, at: [at.x, at.y], cells: Object.fromEntries(cells.map((cell): [string, DrawioMark] => [cell.id, cell.kind === "line"
     ? { look: lookOf(cell), points: cell.points.flatMap((p) => [p.x, p.y]), says: says.get(cell.id) }
-    : { box: cell.relative ? [cell.box.x, cell.box.y, cell.offset.x, cell.offset.y] : [cell.at.x, cell.at.y, cell.at.width, cell.at.height], words: wordsOf(cell).map(digest), ...(cell.relative ? {} : { look: lookOf(cell) }) }])) };
+    : { box: cell.relative ? [cell.box.x, cell.box.y, cell.offset.x, cell.offset.y] : [cell.at.x, cell.at.y, cell.at.width, cell.at.height], words: wordsOf(cell).map(digest), ...(cell.relative ? {} : { look: lookOf(cell) }), ...(spare.get(cell.id) ? { spare: spare.get(cell.id) } : {}) }])) };
   return btoa(JSON.stringify(note));
 }
 /** The app's note on a page, or null when there is none it can use. */
@@ -154,6 +150,8 @@ export type DrawioMap = {
   nodes: BoardNode[];
   routes: Route[];
   document: DiagramDocument;
+  /** What the sheet says of itself under its title (factsOf). */
+  facts?: string[];
   /** The picture on each card (a silhouette, a photo, a sign) as an SVG in a data URI, by the card's id. */
   pictures: Map<string, string>;
 };
@@ -161,10 +159,11 @@ export type DrawioMap = {
 /** The picture's box above the origin of a card: what `pictures` have to be drawn in. */
 export const PICTURE_BOX = { x: -27, y: -57, width: 54, height: 54 };
 
-export async function drawioFile({ caseId, nodes, routes, document, pictures }: DrawioMap): Promise<string> {
+export async function drawioFile({ caseId, nodes, routes, document, pictures, facts = [] }: DrawioMap): Promise<string> {
   const tags = await drawioTags(caseId, [...nodes, ...document.groups, ...routes.flatMap((route) => [route, ...route.edges])].map(({ id }) => id));
   const bounds = drawingBounds(nodes, document.groups, routes), titles = wrapDiagramText(document.title, Math.max(16, Math.floor(bounds.width / 24)), 3);
-  const heading = titles.length * 32 + 14, tens = (value: number) => Math.round(value / 10) * 10;
+  const said = facts.length ? wrapDiagramText(facts.join(" · "), Math.max(24, Math.floor(Math.max(320, bounds.width - 40) / 15)), 3) : [];
+  const heading = titles.length * 32 + 14 + said.length * 20, tens = (value: number) => Math.round(value / 10) * 10;
   // The sheet starts at the paper's corner; draw.io prints it as one page.
   const dx = tens(20 - bounds.x), dy = tens(20 + heading - bounds.y);
   const tagOf = (id: string) => tags.get(id) ?? "", moved = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
@@ -175,11 +174,13 @@ export async function drawioFile({ caseId, nodes, routes, document, pictures }: 
 
   cells.push(vertex(DRAWIO_TITLE, "1", html(document.title), { text: "", html: 1, align: "left", verticalAlign: "middle", whiteSpace: "wrap", fontFamily: FONT, fontSize: 24, fontStyle: 1, fontColor: TEXT, connectable: 0 },
     geometry({ x: 40, y: 20, width: Math.max(320, bounds.width - 40), height: titles.length * 32 })));
+  if (said.length) cells.push(vertex(DRAWIO_FACTS, "1", said.map(html).join("<br>"), { text: "", html: 1, align: "left", verticalAlign: "top", whiteSpace: "wrap", fontFamily: FONT, fontSize: 14, fontColor: QUIET, connectable: 0 },
+    geometry({ x: 40, y: 20 + titles.length * 32, width: Math.max(320, bounds.width - 40), height: said.length * 20 })));
   for (const group of document.groups) {
-    const ink = inkOf(group.color), tint = faded(tintOf(group.color), 0.64), { cell, at } = frames.get(group.id)!;
+    const { ink, rim, fill: tint } = frameLook(group.color), { cell, at } = frames.get(group.id)!;
     cells.push(vertex(cell, "1", html(group.label), {
       swimlane: "", html: 1, startSize: 48, horizontal: 1, rounded: 1, absoluteArcSize: 1, arcSize: 28, container: 1, collapsible: 0, recursiveResize: 0,
-      fillColor: tint, swimlaneFillColor: tint, strokeColor: faded(ink, 0.32), strokeWidth: 1.6, fontFamily: FONT, fontSize: 20, fontStyle: 1, fontColor: ink, align: "left", spacingLeft: 14,
+      fillColor: tint, swimlaneFillColor: tint, strokeColor: rim, strokeWidth: 1.4, fontFamily: FONT, fontSize: 20, fontStyle: 1, fontColor: ink, align: "left", spacingLeft: 14,
     }, geometry({ ...at, width: group.width, height: group.height })));
   }
 
@@ -196,7 +197,7 @@ export async function drawioFile({ caseId, nodes, routes, document, pictures }: 
     const style: Style = {
       edgeStyle: lead.route === "elbow" ? "orthogonalEdgeStyle" : "none", rounded: 1, arcSize: lead.route === "elbow" ? 28 : 92, orthogonalLoop: 1, jettySize: "auto", html: 1,
       exitX, exitY, exitDx: 0, exitDy: 0, exitPerimeter: 0, entryX, entryY, entryDx: 0, entryDy: 0, entryPerimeter: 0,
-      strokeColor: ink, strokeWidth: 2.6, ...(route.dashed ? { dashed: 1, fixDash: 1, dashPattern: "8 5" } : {}),
+      strokeColor: ink, strokeWidth: route.dashed ? 2.5 : 3.1, ...(route.dashed ? { dashed: 1, fixDash: 1, dashPattern: DASHES } : {}),
       startArrow: "none", endArrow: !route.directed ? "none" : route.open ? "block" : "classic", endFill: route.open ? 0 : 1, endSize: 9,
       jumpStyle: "gap", jumpSize: 14, fontFamily: FONT, fontSize: 15, fontColor: TEXT,
     };
@@ -231,14 +232,15 @@ export async function drawioFile({ caseId, nodes, routes, document, pictures }: 
   cells.push(...lines.filter((line) => line.inside).map((line) => line.xml));
 
   for (const node of nodes) {
-    const frame = frameOf(node), group = document.groups.find((one) => one.id === node.groupId), color = document.nodes[node.id]?.color ?? group?.color ?? node.color, ink = inkOf(color);
+    const frame = frameOf(node), { color } = node, ink = inkOf(color);
     const box = boxed(shapeBox(node)), at = frame ? { ...box, x: box.x + dx - frame.at.x, y: box.y + dy - frame.at.y } : { ...box, x: box.x + dx, y: box.y + dy };
-    const text = cardText(node), picture = pictures.get(node.id), tag = tagOf(node.id), me = node.role === "me";
+    const text = cardText(node), picture = pictures.get(node.id), tag = tagOf(node.id), me = node.role === "me", spare = (node.spare ?? 0) / 2;
     const whole = [node.label, node.subtitle].filter(Boolean).join("\n"), cut = [...text.names, ...text.info].join("").replace(/\s/g, "") !== whole.replace(/\s/g, "");
     cells.push(vertex("card-" + tag, frame ? frame.cell : "1", cardLabel(node), {
       shape: "label", [DRAWIO_KIND]: node.kind, rounded: 1, absoluteArcSize: 1, arcSize: node.kind === "note" ? 16 : 28, whiteSpace: "wrap", html: 1, container: 0, collapsible: 0, recursiveResize: 0,
-      fillColor: me ? tintOf(color) : "#ffffff", strokeColor: ink, strokeWidth: me ? 3 : 1.7, fontFamily: FONT, fontSize: text.size, fontStyle: 1, fontColor: TEXT,
-      verticalAlign: "top", spacing: 4, spacingTop: 64, imageAlign: "center", imageVerticalAlign: "top", imageWidth: PICTURE_BOX.width, imageHeight: PICTURE_BOX.height,
+      fillColor: me ? tintOf(color) : "#ffffff", strokeColor: rimOf(color), strokeWidth: me ? 3 : 1.7, fontFamily: FONT, fontSize: text.size, fontStyle: 1, fontColor: TEXT,
+      // A card that stands taller for its lines keeps what it shows in its middle.
+      verticalAlign: "top", spacing: 4 + spare, ...(spare ? { spacingLeft: -spare, spacingRight: -spare } : {}), spacingTop: 64, imageAlign: "center", imageVerticalAlign: "top", imageWidth: PICTURE_BOX.width, imageHeight: PICTURE_BOX.height,
       // A style is a list parted by semicolons, so draw.io writes a data URI without its ";base64".
       ...(picture ? { image: picture.replace(";base64,", ",") } : {}),
     }, geometry(at), cut ? whole : ""));
@@ -253,18 +255,19 @@ export async function drawioFile({ caseId, nodes, routes, document, pictures }: 
   const dot = (mark: string, color: string, text: string) => `<span style="color:${color}">${mark}</span> ${html(text)}`;
   const explained = [
     ...legend.kinds.map((kind) => dot("━", inkOf(relationInfo[kind].color), relationInfo[kind].label)),
+    ...(legend.mixed ? [dot("━", inkOf(MIXED), MIXED_LABEL)] : []),
     ...legend.roles.map((role) => dot("●", inkOf(roleInfo[role].color), roleInfo[role].label)),
-    ...legend.marks.map((mark) => dot({ solid: "──", dashed: "- -", open: "▷", struck: "✕" }[mark.kind], QUIET, mark.label)),
+    ...legend.marks.map((mark) => dot({ solid: "──", dashed: "- -", open: "▷", struck: "✕", guess: "*" }[mark.kind], QUIET, mark.label)),
   ].join(" &nbsp;&nbsp; ");
-  const width = Math.max(520, bounds.width - 40), rows = Math.ceil(explained.replace(/<[^>]*>|&nbsp;/g, "").length * 12 / width) + 1;
-  cells.push(vertex(DRAWIO_LEGEND, "1", (explained ? explained + "<br>" : "") + html(READING_NOTE), { text: "", html: 1, align: "left", verticalAlign: "top", whiteSpace: "wrap", fontFamily: FONT, fontSize: 12, fontColor: QUIET, connectable: 0 },
-    geometry({ x: 40, y: tens(bounds.y + bounds.height + dy), width, height: rows * 18 + 8 })));
+  const width = Math.max(520, bounds.width - 40), rows = Math.ceil(explained.replace(/<[^>]*>|&nbsp;/g, "").length * 14 / width) + 1;
+  cells.push(vertex(DRAWIO_LEGEND, "1", (explained ? explained + "<br>" : "") + html(READING_NOTE), { text: "", html: 1, align: "left", verticalAlign: "top", whiteSpace: "wrap", fontFamily: FONT, fontSize: 14, fontColor: QUIET, connectable: 0 },
+    geometry({ x: 40, y: tens(bounds.y + bounds.height + dy), width, height: rows * 21 + 8 })));
 
-  const paper = { width: tens(Math.max(bounds.width, width + 40) + 60), height: tens(bounds.y + bounds.height + dy + rows * 18 + 50) };
+  const paper = { width: tens(Math.max(bounds.width, width + 40) + 60), height: tens(bounds.y + bounds.height + dy + rows * 21 + 50) };
   const file = (note: string) => `<mxfile host="eumlog" type="device"><diagram id="eumlog-map" name="${attribute(document.title)}">` +
     `<mxGraphModel dx="${paper.width}" dy="${paper.height}" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${paper.width}" pageHeight="${paper.height}" math="0" shadow="0">` +
     `<root><object label="" ${DRAWIO_NOTE}="${note}" id="0"><mxCell/></object><mxCell id="1" parent="0"/>${cells.join("")}</root></mxGraphModel></diagram></mxfile>\n`;
   // The note is made of the file as it will be read, so that a file nobody touched always reads as unchanged.
   const [page] = await readDrawio(file(""));
-  return file(await noteOn(page, caseId, { x: dx, y: dy }, new Map(routes.map((route) => ["line-" + tagOf(route.id), route.edges.map((edge) => tagOf(edge.id))]))));
+  return file(await noteOn(page, caseId, { x: dx, y: dy }, new Map(routes.map((route) => ["line-" + tagOf(route.id), route.edges.map((edge) => tagOf(edge.id))])), new Map(nodes.map((node) => ["card-" + tagOf(node.id), node.spare ?? 0]))));
 }

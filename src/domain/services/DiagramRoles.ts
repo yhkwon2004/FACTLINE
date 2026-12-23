@@ -8,7 +8,7 @@
 import { loosened, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
 import { cardBox } from "./DiagramRouting";
-import { frameAround, isSourceFrame, placeCards } from "./StructureLayout";
+import { frameAround, isSourceFrame, placeCards, unstretched } from "./StructureLayout";
 
 type RoleInfo = {
   label: string;
@@ -77,8 +77,8 @@ export function centreOf(nodes: BoardNode[], edges: Array<Pick<BoardEdge, "sourc
  * (가해자 to the right, 피해자 to the left, 증인 above, 증거 and 사건 below), and everything further out near the card
  * it hangs from. Lines are drawn straight, and frames are refitted to their cards.
  */
-export function meCentredDocument(board: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument): DiagramDocument {
-  const next = structuredClone(document);
+export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument): DiagramDocument {
+  const board = unstretched(drawn), next = structuredClone(document);
   const centre = centreOf(board.nodes, board.edges);
   if (!centre) return next;
   for (const edge of board.edges) {

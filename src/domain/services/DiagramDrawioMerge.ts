@@ -9,13 +9,13 @@
  */
 import { participantName, findMentions } from "../ai/mentions";
 import { ORGANIZATION_SUFFIX } from "../ai/lexicon";
-import { carryLines, diagramRoles, diagramSchema, LINE_CORNERS, type DiagramColor, type DiagramDocument, type DiagramEdgePatch, type DiagramRole } from "./DiagramDocument";
-import { digestsOf, DRAWIO_LEGEND, DRAWIO_TITLE, drawioElement, drawioFile, drawioTags, lookOf, readNote, wordsOf, type DrawioMark } from "./DiagramDrawio";
+import { carryLines, diagramColors, diagramRoles, diagramSchema, LINE_CORNERS, type DiagramColor, type DiagramDocument, type DiagramEdgePatch, type DiagramRole } from "./DiagramDocument";
+import { digestsOf, DRAWIO_FACTS, DRAWIO_LEGEND, DRAWIO_TITLE, drawioElement, drawioFile, drawioTags, lookOf, readNote, wordsOf, type DrawioMark } from "./DiagramDrawio";
 import { captionWords, cardWords, DRAWIO_KIND, readDrawio, type DrawioBox, type DrawioCell, type DrawioPage } from "./DiagramDrawioRead";
-import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
+import { boardPalette, frameLook, lineInk, type BoardEdge, type BoardNode, type Point } from "./DiagramLayout";
 import { relationInfo, roleInfo } from "./DiagramRoles";
 import { cardText, drawingBounds, type Rect, type Route } from "./DiagramRouting";
-import { statementNotes } from "./DiagramText";
+import { withoutNotes } from "./DiagramText";
 
 export type DrawioCurrent = { caseId: string; nodes: BoardNode[]; edges: BoardEdge[]; routes: Route[]; document: DiagramDocument };
 /** What came of a file, counted for the person who chose it. */
@@ -32,6 +32,8 @@ export type DrawioChanges = {
   removed: number;
   /** Lines of a record whose ends were changed in the file and stay as the record has them. */
   kept: number;
+  /** Lines made solid or dashed in the file: here that says whether the user checked the statement. */
+  strokes: number;
   /** In the file but not on the map any more. */
   gone: number;
   /** Shapes and lines that have no place here: without a text, without two ends, or beyond the limits. */
@@ -52,8 +54,14 @@ function rgbOf(value: string): [number, number, number] | null {
   if (hex) return (hex.length === 3 ? [...hex].map((digit) => digit + digit) : hex.match(/../g)!).map((pair) => parseInt(pair, 16)) as [number, number, number];
   return parts ? [Number(parts[1]), Number(parts[2]), Number(parts[3])] : null;
 }
+/** The map's own colours, by how each of them is drawn; none for a card that has no colour. */
+const OWN = new Map<string, DiagramColor | undefined>([
+  ...diagramColors.flatMap((color) => [boardPalette[color].fill, boardPalette[color].stroke, lineInk[color], frameLook(color).fill, frameLook(color).rim].map((shade) => [shade, color] as const)),
+  ...[boardPalette.plain.fill, boardPalette.plain.stroke, lineInk.plain, lineInk.mixed].map((shade) => [shade, undefined] as const),
+]);
 /** The colour of the map nearest to one chosen in draw.io; none for black, white and no colour at all. */
 export function nearestColour(value: string): DiagramColor | undefined {
+  if (OWN.has(value.toLowerCase())) return OWN.get(value.toLowerCase());
   const rgb = rgbOf(value);
   if (!rgb) return;
   const [r, g, b] = rgb, high = Math.max(r, g, b), low = Math.min(r, g, b), spread = high - low;
@@ -101,7 +109,7 @@ function shapesOf(page: DrawioPage, here: Map<string, DrawioCell>) {
     const own = drawioElement(cell.id)?.[1], parent = here.get(cell.parent), held = under.get(cell.id)?.some((one) => one.kind === "shape");
     const outer = parent && parent.kind !== "layer" && depth < 50 ? (parent.kind === "line" ? "part" : shapeOf(parent, depth + 1)) : undefined;
     const shape: Shape = own ? (own === "frame" ? "frame" : own === "card" ? "card" : "part")
-      : cell.id === DRAWIO_TITLE || cell.id === DRAWIO_LEGEND || outer === "card" || outer === "part" ? "part"
+      : cell.id === DRAWIO_TITLE || cell.id === DRAWIO_FACTS || cell.id === DRAWIO_LEGEND || outer === "card" || outer === "part" ? "part"
       : cell.style.has("group") || (held && !cell.rows.length && cell.style.get("fillColor") === "none" && cell.style.get("strokeColor") === "none") ? "glass"
       // A table or a class box is one thing with rows, not a frame round several.
       : !cell.style.has("childLayout") && (cell.style.has("swimlane") || (cell.style.get("container") === "1" && held)) ? "frame" : "card";
@@ -167,7 +175,7 @@ export async function mergeDrawio(source: string, { caseId, nodes, edges, routes
   const base = note ?? readNote(now)!, was = (id: string): DrawioMark | undefined => base.cells[id];
   const here = new Map(page.cells.map((cell) => [cell.id, cell])), today = new Map(now.cells.map((cell) => [cell.id, cell]));
   const digest = await digestsOf(caseId, [...page.cells, ...now.cells].flatMap((cell) => (cell.kind === "shape" ? wordsOf(cell) : [])));
-  const next = structuredClone(document), changes: DrawioChanges = { moved: 0, bent: 0, texts: 0, looks: 0, cards: 0, lines: 0, frames: 0, hidden: 0, removed: 0, kept: 0, gone: 0, left: 0 };
+  const next = structuredClone(document), changes: DrawioChanges = { moved: 0, bent: 0, texts: 0, looks: 0, cards: 0, lines: 0, frames: 0, hidden: 0, removed: 0, kept: 0, strokes: 0, gone: 0, left: 0 };
   /** The text at `index` of an element, if it was changed in draw.io, whole again where the drawing had cut it. */
   const rewritten = (cell: DrawioCell, index: number, whole: string, own = (line: string) => line): string | undefined => {
     const text = wordsOf(cell)[index] ?? "", before = was(cell.id)?.words?.[index] ?? "", shown = today.has(cell.id) ? wordsOf(today.get(cell.id)!)[index] ?? "" : "";
@@ -239,7 +247,7 @@ export async function mergeDrawio(source: string, { caseId, nodes, edges, routes
     if (!cell) { later.push(node); continue; }
     cards.set(id, node.id);
     // A card has the size its text needs: resized in draw.io, it keeps its middle.
-    const centre = local(middle(cell.at)), at = { x: place(centre.x), y: place(centre.y + 66 - (mark?.box?.[3] ?? cell.at.height) / 2) };
+    const centre = local(middle(cell.at)), at = { x: place(centre.x), y: place(centre.y + 66 - ((mark?.box?.[3] ?? cell.at.height) - (mark?.spare ?? 0)) / 2) };
     if (!same(at, node)) { Object.assign(patch, at); moved.add(node.id); }
     const [name, info] = [rewritten(cell, 0, node.label), rewritten(cell, 1, node.subtitle)], color = recoloured(cell);
     if (name) { patch.label = name.slice(0, 80); changes.texts++; }
@@ -315,7 +323,7 @@ export async function mergeDrawio(source: string, { caseId, nodes, edges, routes
     const left = Math.min(...sides.map((box) => box.left)), top = Math.min(...sides.map((box) => box.top));
     next.groups.push({
       id, label: (cell.rows.map((row) => row.text).join(" ") || "관계 묶음").slice(0, 80), x: place(left), y: place(top), width: Math.round(clamp(Math.max(...sides.map((box) => box.right)) - left, 180, 10000)), height: Math.round(clamp(Math.max(...sides.map((box) => box.bottom)) - top, 150, 10000)),
-      color: nearestColour(fill) ?? nearestColour(stroke) ?? "amber",
+      color: nearestColour(fill) ?? nearestColour(stroke) ?? "slate",
     });
     frames.set(cell.id, id);
     for (const one of members) next.nodes[one].groupId = id;
@@ -392,8 +400,7 @@ export async function mergeDrawio(source: string, { caseId, nodes, edges, routes
       const label = rewritten(text, index * 2, edge.label);
       if (label !== undefined) { revise(edge, { label: label.slice(0, 120) }); changes.texts++; }
       // Under it the note gives the detail and, after it, how the statement was made, which is not for a hand to change.
-      const status = edge.manual ? "직접 작성" : statementNotes[edge.polarity];
-      const detail = rewritten(text, index * 2 + 1, edge.detail, (line) => (status && line.endsWith(status) ? line.slice(0, -status.length).replace(/\s*·\s*$/, "") : line));
+      const detail = rewritten(text, index * 2 + 1, edge.detail, withoutNotes);
       if (detail !== undefined) { revise(edge, { detail: detail.slice(0, 160) }); changes.texts++; }
     } else if (note && told && !text && said.length === 1) {
       // Its words deleted, or typed on the line itself.
@@ -403,7 +410,7 @@ export async function mergeDrawio(source: string, { caseId, nodes, edges, routes
     // Its colour and its stroke.
     const colour = look[0] !== old[0] ? nearestColour(look[0]) : undefined;
     if (colour && said.some((edge) => edge.color !== colour)) { for (const edge of said) revise(edge, { color: colour }); changes.looks++; }
-    if (look[1] !== old[1]) { for (const edge of said) revise(edge, { dashed: !!look[1] }); changes.looks++; }
+    if (look[1] !== old[1]) changes.strokes++;
   }
 
   // New lines.
@@ -411,20 +418,20 @@ export async function mergeDrawio(source: string, { caseId, nodes, edges, routes
     if (cell.kind !== "line" || drawioElement(cell.id)) continue;
     const [from, to] = [cards.get(cell.source ?? "") ?? (cell.source ? undefined : near(cell.from)), cards.get(cell.target ?? "") ?? (cell.target ? undefined : near(cell.to))];
     if (!from || !to || from === to || next.manualEdges.length >= LINES) { changes.left++; continue; }
-    const id = "manual:" + crypto.randomUUID(), [stroke, dashed, route, start, end] = lookOf(cell), back = !!start && !end, colour = nearestColour(stroke);
+    const id = "manual:" + crypto.randomUUID(), [stroke, , route, start, end] = lookOf(cell), back = !!start && !end, colour = nearestColour(stroke);
     const riders = (under.get(cell.id) ?? []).flatMap((part) => (part.style.get(DRAWIO_KIND) === "caption" ? captionWords(part).map(([label]) => label) : part.rows.map((row) => row.text)));
-    const label = [...cell.rows.map((row) => row.text), ...riders].filter(Boolean).join(" ").slice(0, 120) || "연결";
-    next.manualEdges.push({ id, source: back ? to : from, target: back ? from : to, label, directed: !!start !== !!end });
+    const label = [...cell.rows.map((row) => row.text), ...riders].filter(Boolean).join(" ").slice(0, 120);
+    next.manualEdges.push({ id, source: back ? to : from, target: back ? from : to, label: label || "연결", directed: !!start !== !!end });
     const settledEnds = !alien && [cell.source, cell.target].every((one) => one && (drawioElement(one) || settled.has(one))), points = settledEnds ? cell.points.map(local).map((p) => ({ x: place(p.x), y: place(p.y) })) : [];
     if (back) points.reverse();
-    next.edges[id] = { route: route as "elbow" | "straight", dashed: !!dashed, ...(colour && colour !== relationInfo.other.color ? { color: colour } : {}), ...(points.length && points.length <= LINE_CORNERS ? { points } : {}) };
+    next.edges[id] = { route: route as "elbow" | "straight", ...(label ? {} : { label }), ...(colour && colour !== relationInfo.other.color ? { color: colour } : {}), ...(points.length && points.length <= LINE_CORNERS ? { points } : {}) };
     changes.lines++;
   }
 
   carryLines({ nodes, edges }, next, placed);
 
   // A map that takes nothing over is left as it was, its cards not even pinned where they are.
-  const { gone: _gone, left: _left, kept: _kept, ...taken } = changes;
+  const { gone: _gone, left: _left, kept: _kept, strokes: _strokes, ...taken } = changes;
   if (!Object.values(taken).some(Boolean)) return { document, changes };
   const result = diagramSchema.safeParse(next);
   if (!result.success) throw Error("파일의 내용이 관계도에 담을 수 있는 크기를 넘어요. 카드와 선을 줄인 뒤 다시 골라 주세요.");
@@ -443,6 +450,7 @@ export function drawioNotice(changes: DrawioChanges): string {
     edited.length ? `${objects(edited)} 바꾸었어요.` : "", added.length ? `${objects(added)} 새로 넣었어요.` : "",
     changes.hidden ? `파일에서 지운 기록 요소 ${changes.hidden}개는 숨겼어요. ‘정렬·버전’에서 다시 표시할 수 있어요.` : "", changes.removed ? `직접 그린 요소 ${changes.removed}개를 지웠어요.` : "",
     changes.kept ? `기록에서 온 선 ${changes.kept}개는 잇는 대상과 방향을 그대로 두었어요.` : "",
+    changes.strokes ? "실선과 점선은 원문을 확인했는지를 나타내므로 바꾸지 않았어요." : "",
   ].filter(Boolean);
   const aside = [changes.gone ? `지금 관계도에 없는 요소 ${changes.gone}개` : "", changes.left ? `옮길 수 없는 도형이나 선 ${changes.left}개` : ""].filter(Boolean);
   if (aside.length) said.push(`${aside.join("와 ")}는 가져오지 않았어요.`);

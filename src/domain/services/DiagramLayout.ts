@@ -1,15 +1,26 @@
 import model from "./layout-ranker.json";
 import coordinates from "./layout-generator.json";
 import {structureDocument} from "./StructureLayout";
+import {boardTies,cardBox,outlineOf} from "./DiagramRouting";
 import type {DiagramDocument,DiagramRelation,DiagramRole,DiagramSilhouette} from "./DiagramDocument";
 import {relationInfo,relationOf,roleInfo} from "./DiagramRoles";
 import type {RelationshipMap,RelationshipEdge} from "./RelationshipGraph";
 export type Point={x:number;y:number};
-export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;/** A photo the user put on the card. */portrait?:string|null;role?:DiagramRole;silhouette:DiagramSilhouette;groupId?:string|null};
-export type BoardEdge=RelationshipEdge&{label:string;detail:string;color:string;manual:boolean;dashed:boolean;route:"elbow"|"straight";/** What kind of tie the line shows; its colour follows from it. */relation:DiagramRelation};
-export const boardPalette={mint:{fill:"#eaf3ef",stroke:"#3d7d69"},slate:{fill:"#f0f1f3",stroke:"#718095"},blue:{fill:"#edf2fb",stroke:"#5379a7"},rose:{fill:"#fbefed",stroke:"#b95c58"},amber:{fill:"#fff7df",stroke:"#bb8b45"},violet:{fill:"#f2eef8",stroke:"#8974ac"},teal:{fill:"#e6f4f5",stroke:"#3c8791"},orange:{fill:"#fdeee2",stroke:"#c2703a"}};
-/** The dark ink of every diagram colour: lines, outlines and coloured text. */
-export const lineInk={mint:"#226653",slate:"#465d77",blue:"#325e98",rose:"#9c4650",amber:"#845724",violet:"#695186",teal:"#1f6f7a",orange:"#a4521f"};
+export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";/** Of its role or picked by the user; every other card is `plain`. */color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;/** A photo the user put on the card. */portrait?:string|null;role?:DiagramRole;silhouette:DiagramSilhouette;groupId?:string|null;
+ /** How much taller the card is than what it shows, half above and half below: room for three or more lines to the card beside it. */spare?:number};
+export type BoardEdge=RelationshipEdge&{label:string;/** How much, and when. */detail:string;color:string;manual:boolean;/** Not yet checked against the original by the user, or drawn by hand. */dashed:boolean;route:"elbow"|"straight";/** What kind of tie the line shows; its colour follows from it. */relation:DiagramRelation;
+ /** The words the record gives the line, where the user put others in their place. */reworded?:{label:string;detail:string}};
+export const boardPalette={/** A card nobody gave a role or a colour. */plain:{fill:"#eef1f5",stroke:"#8593a5"},mint:{fill:"#eaf3ef",stroke:"#3d7d69"},slate:{fill:"#f0f1f3",stroke:"#718095"},blue:{fill:"#edf2fb",stroke:"#5379a7"},rose:{fill:"#fbefed",stroke:"#b95c58"},amber:{fill:"#fff7df",stroke:"#bb8b45"},violet:{fill:"#f2eef8",stroke:"#8974ac"},teal:{fill:"#e6f4f5",stroke:"#3c8791"},orange:{fill:"#fdeee2",stroke:"#c2703a"}};
+/** The dark ink of every diagram colour: lines, outlines and coloured text. Told apart by those who see few colours too, and dark enough to read on white. */
+export const lineInk={plain:"#64748b",/** A line that carries statements of more than one kind. */mixed:"#1f2937",mint:"#3c805d",slate:"#5e6064",blue:"#376ec3",rose:"#82163b",amber:"#9e680c",violet:"#5f3481",teal:"#1e7f8e",orange:"#8e3c1e"};
+export const inkOf=(color:string)=>lineInk[color as keyof typeof lineInk]??lineInk.slate;
+export const tintOf=(color:string)=>(boardPalette[color as keyof typeof boardPalette]??boardPalette.slate).fill;
+/** The outline of a card. */
+export const rimOf=(color:string)=>color==="plain"?boardPalette.plain.stroke:inkOf(color);
+/** `color` seen through at `share` over white paper. */
+export const faded=(color:string,share:number)=>"#"+[1,3,5].map(at=>Math.round(255+(parseInt(color.slice(at,at+2),16)-255)*share).toString(16).padStart(2,"0")).join("");
+/** How a frame is drawn. Unless the user gave it a colour it stays behind its cards and lines. */
+export const frameLook=(color:string)=>color==="slate"?{fill:"#f6f8fb",rim:"#cbd5e1",ink:"#475569"}:{fill:faded(tintOf(color),.64),rim:faded(inkOf(color),.32),ink:inkOf(color)};
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 function orientation(a:Point,b:Point,c:Point){return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
 export function layoutFeatures(points:Point[],edges:Array<[number,number]>):number[]{
@@ -47,7 +58,7 @@ export function proposeLayouts(nodes:Array<{id:string}>,edges:Array<{source:stri
  if(!nodes.length)return [];
  const indexes=new Map(nodes.map((n,i)=>[n.id,i])),links=edges.filter(e=>indexes.has(e.source)&&indexes.has(e.target)).map(e=>[indexes.get(e.source)!,indexes.get(e.target)!] as [number,number]),degree=Array(nodes.length).fill(0);
  for(const [a,b] of links){degree[a]++;degree[b]++;}
- const order=nodes.map((_,i)=>i).sort((a,b)=>degree[b]-degree[a]||a-b),cols=Math.max(2,Math.ceil(Math.sqrt(nodes.length))),names=["인물 중심","사건 흐름","균등 격자","원형 연결","두 줄 구성","가로 흐름"];
+ const order=nodes.map((_,i)=>i).sort((a,b)=>degree[b]-degree[a]||a-b),cols=Math.max(2,Math.ceil(Math.sqrt(nodes.length))),names=["인물 중심","세 칸 구성","균등 격자","원형 연결","두 줄 구성","세로 흐름"];
  const layouts=names.map((name,mode)=>{const points:Point[]=Array(nodes.length);order.forEach((i,rank)=>{let x:number,y:number;
  if(mode===0){x=rank===0?650:230+((rank-1)%3)*360;y=rank===0?160:470+Math.floor((rank-1)/3)*330;}
  else if(mode===1){x=210+(rank%3)*380;y=180+Math.floor(rank/3)*310;}
@@ -84,7 +95,7 @@ export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
  const nodes:BoardNode[]=visible.map(n=>{const patch=known(n),kind=patch?.shape??n.kind;
   // The first person of the user's own records is "나"; every other role is the user's to choose.
   const role=patch?.role??(n.self?"me" as const:undefined),info=role?roleInfo[role]:undefined;
-  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??(n.kind==="organization"?"blue":n.kind==="note"?"amber":"mint"),manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
+  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??"plain",manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
  // Keep saved positions fixed while new evidence nodes find an unoccupied nearby slot.
  const saved=new Set(visible.filter(n=>known(n)).map(n=>n.id));
  const placed=nodes.filter(n=>saved.has(n.id));for(const n of nodes.filter(n=>!saved.has(n.id))){let tries=0;while(placed.some(p=>Math.abs(p.x-n.x)<210&&Math.abs(p.y-n.y)<230)&&tries++<180){n.x+=260;if(tries%4===0){n.x-=1040;n.y+=260;}}placed.push(n);}
@@ -93,8 +104,37 @@ export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
   // A line drawn by hand from "나" to a card with a role takes that role's colour until a kind is chosen for it.
   const from=roles.get(e.source),to=roles.get(e.target),tied=manual&&!p?.relation?(from==="me"?to:to==="me"?from:undefined):undefined;
   const relation=p?.relation??(manual?"other":relationOf(e.kind));
-  return {...e,label:p?.label??("label" in e&&e.label?e.label:e.action),detail:p?.detail??[e.amount,"when" in e?e.when:undefined].filter(Boolean).join(" · "),relation,color:p?.color??(tied&&tied!=="me"?roleInfo[tied].color:relationInfo[relation].color),manual,dashed:p?.dashed??(!e.confirmed||e.polarity!=="reported"),route:p?.route??"elbow"};});
- return {nodes,edges};
+  // What the words of the line already say is not said again under them.
+  const words="label" in e&&e.label?e.label:e.action,bare=(text:string)=>text.replace(/[\s,]/g,""),told={label:words,detail:[e.amount,"when" in e?e.when:undefined].filter(part=>part&&!bare(words).includes(bare(part))).join(" · ")},detail=p?.detail??told.detail;
+  let label=p?.label??told.label;
+  // What earlier versions wrote on a line that nobody had named yet.
+  if(manual&&label==="관계 입력")label="";
+  // A solid line says that the user checked the statement against the original. No setting of the line can say it instead.
+  return {...e,label,detail,...(!manual&&(label!==told.label||detail!==told.detail)?{reworded:told}:{}),relation,color:p?.color??(tied&&tied!=="me"?roleInfo[tied].color:relationInfo[relation].color),manual,dashed:!e.confirmed,route:p?.route??"elbow"};});
+ return {nodes:roomy(nodes,edges,document),edges};
+}
+/** Cards that share several lines with the one beside them stand taller, so that each line keeps its caption on it, where nothing is in the way. */
+function roomy(nodes:BoardNode[],edges:BoardEdge[],document:DiagramDocument):BoardNode[]{
+ const between=new Map<string,Set<string>>();
+ for(const e of edges){if(e.source===e.target)continue;const pair=JSON.stringify([e.source,e.target].sort());between.set(pair,(between.get(pair)??new Set()).add(document.edges[e.id]?.apart?e.id:JSON.stringify([e.directed?e.source:"",e.manual,e.route])));}
+ if(![...between.values()].some(lines=>lines.size>1))return nodes;
+ const at=new Map(nodes.map(n=>[n.id,n])),frames=new Map(document.groups.map(g=>[g.id,g])),spare=new Map<string,number>();
+ for(const tie of boardTies(nodes,edges,document)){
+  const pair=[at.get(tie.a)!,at.get(tie.b)!];
+  if(tie.lines<2||Math.abs(pair[0].y-pair[1].y)>40)continue;
+  // The two are drawn equally tall, whatever ring one of them has.
+  const wanted=pair.map(n=>{const box=outlineOf(n,0);return Math.max(spare.get(n.id)??0,2*Math.ceil((tie.stack+30-(box.bottom-box.top))/2));});
+  if(Math.max(...wanted)<10)continue;
+  const free=pair.every((n,i)=>{
+   if(wanted[i]<=0)return true;
+   const box=cardBox({...n,spare:wanted[i]}),own=n.groupId?frames.get(n.groupId):undefined;
+   if(own&&(box.top<own.y+56||box.bottom>own.y+own.height-8))return false;
+   const clear=(left:number,top:number,right:number,bottom:number)=>box.right+24<=left||box.left-24>=right||box.bottom+24<=top||box.top-24>=bottom;
+   return nodes.every(other=>{if(other===n)return true;const {left,top,right,bottom}=cardBox(other);return clear(left,top,right,bottom);})&&document.groups.every(g=>g===own||clear(g.x,g.y,g.x+g.width,g.y+g.height));
+  });
+  if(free)pair.forEach((n,i)=>{if(wanted[i]>0)spare.set(n.id,wanted[i]);});
+ }
+ return spare.size?nodes.map(n=>spare.has(n.id)?{...n,spare:spare.get(n.id)}:n):nodes;
 }
 export function arrangeDiagram(graph:RelationshipMap, document:DiagramDocument):DiagramDocument {
  return structureDocument(composeBoard(graph,document),document);

@@ -1201,6 +1201,13 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .diagram-legend em i{width:20px;height:4px;border-radius:2px;flex:none}
 .diagram-legend em b{width:13px;height:13px;border-radius:50%;border:1.5px solid;flex:none}
 .diagram-legend em svg{flex:none}
+.diagram-offmap{border-top:1px solid #e6ebe5;background:#fff;font-size:13px;color:#334155}
+.diagram-offmap>summary{padding:11px 16px;font-weight:650;cursor:pointer}
+.diagram-offmap>p{padding:0 16px 8px;font-size:12px;line-height:1.7;color:#475569}
+.diagram-offmap>ul{max-height:216px;overflow-y:auto;margin:0 0 10px;border-top:1px solid #eef1ee}
+.diagram-offmap li+li{border-top:1px solid #eef1ee}
+.diagram-offmap button{display:block;width:100%;min-height:40px;padding:9px 16px;text-align:left;line-height:1.6;overflow-wrap:anywhere}
+.diagram-offmap button:hover{background:#f1f5fc}
 .diagram-files{position:relative}
 .diagram-files>summary{display:flex;align-items:center;gap:5px;min-height:40px;padding:10px 12px;border-radius:20px;font-size:12px;color:#334155;list-style:none;cursor:pointer;white-space:nowrap}
 .diagram-files>summary::-webkit-details-marker{display:none}

@@ -9,13 +9,17 @@
  */
 import { isPlaced, LINE_CORNERS, type DiagramDocument } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
-import { statementNotes, textWidth, wrapDiagramText } from "./DiagramText";
+import { captionLines, DRAWN_NOTE, REWORDED_NOTE, statementNotes, textWidth, wrapDiagramText } from "./DiagramText";
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 export type Segment = { a: Point; b: Point };
-/** One statement in a caption; `y` is measured from the caption's top. */
-export type CaptionRow = { edge: BoardEdge; lines: string[]; note: string; y: number; height: number };
+/** One statement in a caption; `y` is measured from the caption's top. `guess`: its sentence does not say who or whom, and the user has not checked it. */
+export type CaptionRow = { edge: BoardEdge; lines: string[]; note: string; guess: boolean; y: number; height: number };
 export type Caption = { rows: CaptionRow[]; /** Statements there is no room to list. */ more: number; width: number; height: number };
+/** A stretch of a line that shows. `head`: it ends where the arrowhead stands. */
+export type Piece = { path: string; length: number; head: boolean };
+/** The colour of a line that carries statements of more than one kind. */
+export const MIXED = "mixed";
 export type Route = {
   /** The statement whose patch places the line. */
   id: string;
@@ -25,17 +29,19 @@ export type Route = {
   /** The outlines of the cards it joins. */
   ends: [Rect, Rect];
   shape: BoardEdge["route"];
-  /** The line as drawn: rounded corners, breaks under crossing lines, and an end that stops inside the arrowhead. */
+  /** The whole line: rounded corners, and an end that stops inside the arrowhead. */
   path: string;
+  /** What shows of it: it breaks at captions and under the lines that cross over it. */
+  pieces: Piece[];
   handle: Point;
   caption: Caption;
   label: Point;
   /** Where a caption that could not sit on its line points to; null when it touches the line. */
   anchor: Point | null;
-  color: BoardEdge["color"];
+  color: BoardEdge["color"] | typeof MIXED;
   directed: boolean;
   dashed: boolean;
-  /** An empty arrowhead: every statement of the line is hearsay or yet to happen. */
+  /** An empty arrowhead: every statement of the line is hearsay. */
   open: boolean;
   /** Where the line is struck through: every statement of the line says that it did not happen. */
   struck: Point | null;
@@ -44,6 +50,8 @@ export type Route = {
 const TIP = 4, STUB = 22, CLEAR = 9, AROUND = 24;
 /** Between two lines side by side. */
 const LANE = 20;
+/** The gap between the captions of two lines that run one above the other. */
+const STACK = 12;
 /** How far short of its tip a line with an arrowhead stops. */
 export const ARROW_BACK = 9;
 /** An arrowhead and the straight run that has to lead into it, from the tip. */
@@ -53,6 +61,10 @@ const TURNS = { headed: [44, 34, 27, STUB], plain: [32, 27, STUB] };
 const COST = { bend: 64, cross: 130, beside: 4, caption: 5, hug: 0.12 };
 /** The statements one caption lists; the rest are counted in its last row. */
 const LISTED = 5;
+/** What follows a statement whose sentence does not say who, or whom: worked out from what is told around it. */
+export const GUESS = " *";
+/** Dashes and the gaps between them. */
+const DASH = 7, DASH_GAP = 4;
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -77,24 +89,31 @@ export function cardText(node: Pick<BoardNode, "label" | "subtitle" | "kind">) {
   const infoY = last + 21, bottom = info.length ? infoY + (info.length - 1) * 17 + 14 : last + 20;
   return { names, info, nameY, infoY, step, size, bottom };
 }
-/** The drawn outline of a card. */
-export function cardBox(node: BoardNode): Rect {
-  const edge = node.role === "me" ? 6 : 0;
-  return { left: node.x - 90 - edge, right: node.x + 90 + edge, top: node.y - 66 - edge, bottom: node.y + cardText(node).bottom + edge };
+/** The outline of a card, `ring` pixels out from it. */
+export function outlineOf(node: BoardNode, ring: number): Rect {
+  const edge = ring + (node.spare ?? 0) / 2;
+  return { left: node.x - 90 - ring, right: node.x + 90 + ring, top: node.y - 66 - edge, bottom: node.y + cardText(node).bottom + edge };
 }
+/** What a card takes up: "나" has a ring round it. */
+export const cardBox = (node: BoardNode): Rect => outlineOf(node, node.role === "me" ? 6 : 0);
 
-/** The length of the part of a-b inside `box`. */
-export function inside(a: Point, b: Point, box: Rect) {
+/** Which part of a-b lies inside `box`, as shares of a-b; null when none does. */
+function within(a: Point, b: Point, box: Rect): [number, number] | null {
   const dx = b.x - a.x, dy = b.y - a.y;
   let from = 0, to = 1;
   for (const [step, room] of [[-dx, a.x - box.left], [dx, box.right - a.x], [-dy, a.y - box.top], [dy, box.bottom - a.y]]) {
     if (step === 0) {
-      if (room <= 0) return 0;
+      if (room <= 0) return null;
     } else if (step < 0) from = Math.max(from, room / step);
     else to = Math.min(to, room / step);
-    if (from >= to) return 0;
+    if (from >= to) return null;
   }
-  return (to - from) * Math.hypot(dx, dy);
+  return [from, to];
+}
+/** The length of the part of a-b inside `box`. */
+export function inside(a: Point, b: Point, box: Rect) {
+  const part = within(a, b, box);
+  return part ? (part[1] - part[0]) * Math.hypot(b.x - a.x, b.y - a.y) : 0;
 }
 /** Where a-b crosses c-d, as the share of a-b already run; null when they do not cross. */
 export function crossing(a: Point, b: Point, c: Point, d: Point) {
@@ -148,15 +167,18 @@ function captionOf(edges: BoardEdge[], target: BoardNode): Caption {
   const rows = shown.map((edge): CaptionRow => {
     // A card that states the act itself says it already.
     const said = target.kind === "note" && target.label === edge.label ? "" : edge.label;
-    const lines = said ? wrapDiagramText(said, listed ? 14 : 11, 2) : [];
-    const note = [edge.detail && wrapDiagramText(edge.detail, 18, 1)[0], edge.manual ? "직접 작성" : statementNotes[edge.polarity]].filter(Boolean).join(" · ");
-    const height = lines.length * (listed ? 20 : 22) + (note ? 17 : 0), row = { edge, lines, note, y, height };
+    const lines = said ? captionLines(said, listed ? 14 : 11, listed ? 2 : 3) : [];
+    const note = [edge.detail && wrapDiagramText(edge.detail, 18, 1)[0], edge.manual ? DRAWN_NOTE : edge.reworded ? REWORDED_NOTE : "", statementNotes[edge.polarity]].filter(Boolean).join(" · ");
+    const guess = !edge.confirmed && !!(edge.sourceImplied || edge.targetImplied);
+    const height = lines.length * (listed ? 20 : 22) + (note ? 19 : 0), row = { edge, lines, note, guess, y, height };
     y += height + (listed ? 7 : 0);
     return row;
   });
   const more = edges.length - shown.length;
   if (more) y += 20;
-  const widest = Math.max(0, ...rows.flatMap((row) => [...row.lines.map((line) => textWidth(line, listed ? 15.5 : 17.5, 700)), textWidth(row.note, 13)]));
+  const widest = Math.max(0, ...rows.flatMap(({ lines, note, guess }) => [
+    ...lines.map((line, at) => textWidth(line + (guess && at === lines.length - 1 ? GUESS : ""), listed ? 15.5 : 17.5, 700)), note ? textWidth(note + (guess && !lines.length ? GUESS : ""), 15) : 0,
+  ]));
   if (!widest) return { rows, more, width: 0, height: 0 };
   return { rows, more, width: Math.ceil(widest) + (listed ? 34 : 24), height: Math.ceil(y + (listed ? 1 : 6)) };
 }
@@ -201,7 +223,7 @@ function waysOf(nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocumen
       return at.map((value) => value - across / 2);
     };
     // Side by side cards have room for one caption above the other; elsewhere a caption keeps off the next line.
-    const stacked = spread((one, two) => (one.height + two.height) / 2 + 8);
+    const stacked = spread((one, two) => (one.height + two.height) / 2 + STACK);
     const upright = spread((one, two) => Math.max(one.width, two.width) / 2 + 12);
     const slanted = ny > 0.93 ? stacked : spread((one, two) => Math.max(one.width * nx + one.height * ny, two.width * nx + two.height * ny) / 2 + 12);
     beside.forEach((way, index) => { way.shift = { x: upright[index], y: stacked[index] }; way.offset = slanted[index]; });
@@ -209,13 +231,19 @@ function waysOf(nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocumen
   return ways;
 }
 
-/** What joins each two cards, and the room their captions need: side by side across a gap, or stacked down one. */
+/**
+ * What joins each two cards, and the room their captions need: side by side across a gap, or stacked down one. `stack` is
+ * how far apart that sets the first and the last line of cards that stand side by side.
+ */
 export function boardTies(nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocument) {
-  const ties = new Map<string, { a: string; b: string; weight: number; lines: number; width: number; height: number }>();
+  const ties = new Map<string, { a: string; b: string; weight: number; lines: number; width: number; height: number; stack: number; last: number }>();
   for (const { a, b, edges: statements, caption } of waysOf(nodes, edges, document)) {
     const key = JSON.stringify([a.id, b.id].sort()), tie = ties.get(key), weight = 0.8 + 0.2 * Math.min(4, statements.length);
-    if (!tie) ties.set(key, { a: a.id, b: b.id, weight, lines: 1, width: caption.width, height: caption.height });
-    else Object.assign(tie, { weight: tie.weight + weight / 3, lines: tie.lines + 1, width: Math.max(tie.width, caption.width), height: tie.height + caption.height + 8 });
+    if (!tie) ties.set(key, { a: a.id, b: b.id, weight, lines: 1, width: caption.width, height: caption.height, stack: 0, last: caption.height });
+    else Object.assign(tie, {
+      weight: tie.weight + weight / 3, lines: tie.lines + 1, width: Math.max(tie.width, caption.width), height: tie.height + caption.height + 8,
+      stack: tie.stack + Math.max(26, (tie.last + caption.height) / 2 + STACK), last: caption.height,
+    });
   }
   return [...ties.values()];
 }
@@ -229,8 +257,9 @@ function portsOf(box: Rect, other: Rect, way: Way, taken: Point[], walls: Rect[]
   const ports: Port[] = [], centre = middleOf(box), facing = middleOf(other), turns = TURNS[headed ? "headed" : "plain"], near = walls.filter((wall) => wall !== box && overlaps(wall, grow(box, 2 * turns[0])));
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const sideways = dx !== 0, middle = sideways ? centre.y : centre.x;
-    const reach = sideways ? (box.bottom - box.top) / 2 - 15 : (box.right - box.left) / 2 - 22;
-    const lane = clamp(sideways ? way.shift.y : way.shift.x, -reach, reach);
+    const room = (card: Rect) => sideways ? (card.bottom - card.top) / 2 - 15 : (card.right - card.left) / 2 - 22;
+    // As far from the middle as both cards have room for, so that the line can meet them level.
+    const reach = room(box), shared = Math.min(reach, room(other)), lane = clamp(sideways ? way.shift.y : way.shift.x, -shared, shared);
     const low = sideways ? Math.max(box.top, other.top) : Math.max(box.left, other.left);
     const high = sideways ? Math.min(box.bottom, other.bottom) : Math.min(box.right, other.right);
     // Level with the other card, the line runs straight.
@@ -471,8 +500,12 @@ function leave(from: Point, out: Point, box: Rect): Point {
 }
 
 /** Where a straight line can end on a card: where it would meet it anyway, a little along that side, or elsewhere on a side that faces the other card. */
-function endsOf(box: Rect, at: Point, other: Point) {
-  const ends = [{ at, cost: 0 }], edge = grow(box, TIP), centre = middleOf(box);
+function endsOf(box: Rect, met: Point, other: Point) {
+  const edge = grow(box, TIP), centre = middleOf(box);
+  // A slanted line that would meet the card at its corner meets it on the side beside it.
+  const slanted = Math.min(Math.abs(other.x - centre.x), Math.abs(other.y - centre.y)) > 40, beside = Math.min(Math.abs(met.x - edge.left), Math.abs(met.x - edge.right)) < 0.5;
+  const at = !slanted ? met : beside ? { x: met.x, y: clamp(met.y, box.top + 26, box.bottom - 26) } : { x: clamp(met.x, box.left + 26, box.right - 26), y: met.y };
+  const ends = [{ at, cost: 0 }];
   const add = (x: number, y: number, extra: number) => ends.push({ at: { x, y }, cost: extra + Math.hypot(x - at.x, y - at.y) * 0.3 });
   for (const [x, facing] of [[edge.left, other.x < box.left], [edge.right, other.x > box.right]] as const) if (facing) {
     for (const y of [centre.y, centre.y - 28, centre.y + 28]) add(x, y, 4);
@@ -615,6 +648,12 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
     if (!width) continue;
     const own = segments.get(way.id)!, total = own.reduce((sum, line) => sum + distance(line.a, line.b), 0), list: Spot[] = [];
     const pin = way.pinned, pinned = pin.x !== undefined && pin.y !== undefined, corners = own.slice(1).map((line) => line.a);
+    // Everything a caption of this line can touch lies round the line, unless a hand holds it to a row or a column.
+    const ends = lines.get(way.id)!, held = pin.x !== undefined || pin.y !== undefined;
+    const reach = grow({ left: Math.min(...ends.map((p) => p.x)), right: Math.max(...ends.map((p) => p.x)), top: Math.min(...ends.map((p) => p.y)), bottom: Math.max(...ends.map((p) => p.y)) }, held ? Infinity : 3 * (width + height) + 40);
+    const walls = solid.filter((wall) => overlaps(wall, reach));
+    const passing = [...segments].filter(([id]) => id !== way.id).flatMap(([, all]) => all)
+      .map(({ a, b }) => ({ a, b, box: { left: Math.min(a.x, b.x) - 0.5, right: Math.max(a.x, b.x) + 0.5, top: Math.min(a.y, b.y) - 0.5, bottom: Math.max(a.y, b.y) + 0.5 } })).filter((line) => overlaps(line.box, reach));
     // The arrowhead shows, and before it the cross on a line that says something did not happen.
     const headRoom = way.edges.every((edge) => edge.polarity === "denied") ? 48 : 26;
     let run = 0;
@@ -622,17 +661,23 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
       const at = { x: pin.x ?? x, y: pin.y ?? y }, box = around(at, width, height), foot = nearest(at, line.a, line.b);
       let cost = Math.abs(along - total * 0.5) * 0.09 + aside + beside + (beside ? distance(at, foot) * 0.5 : 0);
       if (!pinned) {
-        const room = grow(box, 5);
-        for (const wall of solid) if (overlaps(room, wall)) cost += HIDDEN;
+        const room = grow(box, 5), near = grow(box, 10);
+        for (const wall of walls) if (overlaps(room, wall)) cost += HIDDEN;
         if (cost < HIDDEN) {
-          for (const [id, segmentsHere] of segments) if (id !== way.id) for (const other of segmentsHere) if (inside(other.a, other.b, box) > 0) cost += 170;
+          // Off the lines of others, and not so close beside one that it seems to belong to it.
+          for (const other of passing) if (overlaps(other.box, near)) {
+            if (inside(other.a, other.b, box) > 0) cost += 170;
+            else if (inside(other.a, other.b, near) > 0) cost += 40;
+          }
+          // The thin line from a caption beside its line shows whole.
+          if (beside) for (const wall of walls) if (inside(at, foot, wall) > 2) cost += 600;
           // Its own line shows on both sides of it, the arrowhead most of all.
           const first = own[0], last = own[own.length - 1];
           const head = { x: last.b.x - ((last.b.x - last.a.x) / (distance(last.a, last.b) || 1)) * headRoom, y: last.b.y - ((last.b.y - last.a.y) / (distance(last.a, last.b) || 1)) * headRoom };
           if (inside(head, last.b, room) > 0) cost += 700;
           if (inside(first.a, { x: first.a.x + ((first.b.x - first.a.x) / (distance(first.a, first.b) || 1)) * 14, y: first.a.y + ((first.b.y - first.a.y) / (distance(first.a, first.b) || 1)) * 14 }, room) > 0) cost += 160;
           const covered = own.reduce((sum, one) => sum + inside(one.a, one.b, box), 0);
-          if (covered > total * 0.72) cost += 90;
+          if (covered > total * 0.72 && total - covered < 80) cost += 90;
           // A caption on a corner hides where its line turns.
           if (corners.some((corner) => overlaps(box, around(corner, 24, 24)))) cost += 70;
         }
@@ -640,15 +685,18 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
       list.push({ at, box, foot, cost });
     };
     for (const line of own) {
-      const length = distance(line.a, line.b), level = Math.abs(line.b.x - line.a.x) >= Math.abs(line.b.y - line.a.y), count = Math.max(1, Math.round(length / 22));
+      const length = distance(line.a, line.b), level = Math.abs(line.b.x - line.a.x) >= Math.abs(line.b.y - line.a.y), count = 2 * Math.max(1, Math.round(length / 44));
       const slope = length ? Math.abs(level ? (line.b.y - line.a.y) / (line.b.x - line.a.x) : (line.b.x - line.a.x) / (line.b.y - line.a.y)) : 0;
       const off = level ? height / 2 + slope * (width / 2) + 7 : width / 2 + slope * (height / 2) + 7;
+      /** Off a slanted line the other way: level with it instead of above or below. */
+      const aslant = slope > 0.2 ? (level ? width / 2 + height / 2 / slope + 7 : height / 2 + width / 2 / slope + 7) : 0;
       for (let step = 0; step <= count; step++) {
-        const t = count === 1 ? 0.5 : step / count, x = line.a.x + (line.b.x - line.a.x) * t, y = line.a.y + (line.b.y - line.a.y) * t, along = run + length * t;
+        const t = step / count, x = line.a.x + (line.b.x - line.a.x) * t, y = line.a.y + (line.b.y - line.a.y) * t, along = run + length * t;
         consider(x, y, along, line, 0);
         // Still on its line, but not in the middle of the caption: room for the captions of the lines beside it.
         for (const side of [-1, 1]) for (const [share, price] of [[0.12, 3], [0.24, 6], [0.35, 9], [0.44, 12]]) consider(x + (level ? 0 : side * share * width), y + (level ? side * share * height : 0), along, line, 0, price);
         for (const side of [-1, 1]) for (const level2 of [1, 1.9]) consider(x + (level ? 0 : side * off * level2), y + (level ? side * off * level2 : 0), along, line, 26 * level2);
+        if (aslant) for (const side of [-1, 1]) for (const level2 of [1, 1.35, 1.9]) consider(x + (level ? side * aslant * level2 : 0), y + (level ? 0 : side * aslant * level2), along, line, 26 * level2);
       }
       run += length;
     }
@@ -659,9 +707,15 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
     let spot: Spot | undefined, cost = Infinity;
     for (const one of spots.get(id)!) {
       if (one.cost >= cost) break;
-      const room = grow(one.box, 5);
+      const room = grow(one.box, 5), near = grow(one.box, STACK - 1);
       let total = one.cost;
-      for (const [other, taken] of boxes) if (other !== id && overlaps(room, taken)) total += HIDDEN;
+      for (const [other, taken] of boxes) if (other !== id) {
+        if (overlaps(room, taken)) total += HIDDEN;
+        else {
+          if (overlaps(near, taken)) total += 25;
+          if (inside(one.at, one.foot, taken) > 2) total += 300;
+        }
+      }
       if (total < cost) { cost = total; spot = one; }
     }
     boxes.set(id, spot!.box);
@@ -697,8 +751,21 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
     let { spot: { at, foot }, cost } = chosen.get(way.id)!;
     if (cost >= HIDDEN && !pinned.has(way.id)) {
       // No place near the line is free: the nearest free one along a row or a column.
-      at = nearestGap(foot, way.caption, [...solid, ...[...boxes].filter(([id]) => id !== way.id).map(([, box]) => box)]);
-      foot = segments.get(way.id)!.map((line) => nearest(at, line.a, line.b)).sort((p, q) => distance(p, at) - distance(q, at))[0];
+      const taken = [...solid, ...[...boxes].filter(([id]) => id !== way.id).map(([, box]) => box)], own = segments.get(way.id)!;
+      const footOf = (from: Point) => own.map((line) => nearest(from, line.a, line.b)).sort((p, q) => distance(p, from) - distance(q, from))[0];
+      at = nearestGap(foot, way.caption, taken);
+      foot = footOf(at);
+      // Or one a little farther off, if its thin line would run under something from there.
+      const price = (from: Point, to: Point) => distance(from, to) - inside(from, to, around(from, way.caption.width, way.caption.height)) + (taken.some((box) => inside(from, to, box) > 2) ? 160 : 0);
+      let least = price(at, foot);
+      for (const line of own) for (const t of [0.15, 0.3, 0.5, 0.7, 0.85]) for (let turn = 0; turn < 16; turn++) for (let out = 40; out <= 260; out += 20) {
+        const spot = { x: line.a.x + (line.b.x - line.a.x) * t + Math.cos((turn * Math.PI) / 8) * out, y: line.a.y + (line.b.y - line.a.y) * t + Math.sin((turn * Math.PI) / 8) * out };
+        const box = around(spot, way.caption.width + 10, way.caption.height + 10);
+        if (taken.some((wall) => overlaps(box, wall))) continue;
+        const to = footOf(spot), cost = price(spot, to);
+        if (cost < least - 1) { least = cost; at = spot; foot = to; }
+        break;
+      }
       boxes.set(way.id, around(at, way.caption.width, way.caption.height));
     }
     const box = boxes.get(way.id)!, touches = segments.get(way.id)!.some((line) => inside(line.a, line.b, grow(box, 9)) > 0);
@@ -720,10 +787,12 @@ function nearestGap(from: Point, size: { width: number; height: number }, taken:
 }
 
 const fixed = (value: number) => Math.round(value * 100) / 100;
-/** Half the break a line leaves for another that crosses over it. */
-const BREAK = 7;
-/** The line as an SVG path: corners rounded, a break under each line that crosses over it, and an end inside the arrowhead. */
-function pathOf(points: Point[], radius: number, breaks: number[][], back: number) {
+/** Half the break a line leaves for another that crosses over it, and what it leaves on both sides of a caption. */
+const BREAK = 7, OPEN = 4;
+/** The points a rounded corner is drawn through. */
+const BENDS = 8;
+/** The line with its corners rounded and its end inside the arrowhead: as an SVG path, and as the points it runs through. */
+function drawn(points: Point[], radius: number, back: number) {
   const at = (p: Point) => fixed(p.x) + " " + fixed(p.y), lines = segmentsOf(points), lengths = lines.map((line) => distance(line.a, line.b));
   const point = (index: number, along: number): Point => {
     const { a, b } = lines[index], t = lengths[index] ? along / lengths[index] : 0;
@@ -731,22 +800,65 @@ function pathOf(points: Point[], radius: number, breaks: number[][], back: numbe
   };
   // The last corner leaves the arrowhead a straight run to point along.
   const room = (index: number) => back && index === lengths.length - 1 ? Math.max(3, Math.min(lengths[index] - HEAD, lengths[index] / 2)) : (lengths[index] ?? 0) / 2;
-  const turn = (index: number) => Math.min(radius, room(index), room(index + 1));
+  const turn = (index: number) => Math.min(radius, room(index), room(index + 1)), through = [points[0]];
   let path = "M" + at(points[0]);
   lines.forEach((line, index) => {
-    const last = index === lines.length - 1, from = index ? turn(index - 1) : 0, to = lengths[index] - (last ? Math.min(back, lengths[index] / 2) : turn(index));
-    let open = from;
-    for (const along of (breaks[index] ?? []).filter((one) => one - BREAK > from + 2 && one + BREAK < to - 2).sort((p, q) => p - q)) {
-      // Two breaks close together are one.
-      if (along - BREAK > open + 3) path += "L" + at(point(index, along - BREAK));
-      path += "M" + at(point(index, along + BREAK));
-      open = along + BREAK;
+    const last = index === lines.length - 1, to = point(index, lengths[index] - (last ? Math.min(back, lengths[index] / 2) : turn(index)));
+    path += "L" + at(to);
+    through.push(to);
+    if (last) return;
+    const onward = point(index + 1, turn(index));
+    path += "Q" + at(line.b) + " " + at(onward);
+    for (let step = 1; step <= BENDS; step++) {
+      const t = step / BENDS, blend = (from: number, corner: number, next: number) => (1 - t) ** 2 * from + 2 * t * (1 - t) * corner + t ** 2 * next;
+      through.push({ x: blend(to.x, line.b.x, onward.x), y: blend(to.y, line.b.y, onward.y) });
     }
-    path += "L" + at(point(index, to));
-    if (!last) path += "Q" + at(line.b) + " " + at(point(index + 1, turn(index)));
   });
-  return path;
+  return { path, through };
 }
+/** What shows of a line: it breaks where another crosses over it, and before and after every caption it runs under. */
+function piecesOf(through: Point[], crossings: Point[], captions: Rect[]): Piece[] {
+  const lines = segmentsOf(through), starts = [0];
+  for (const { a, b } of lines) starts.push(starts[starts.length - 1] + distance(a, b));
+  const total = starts[starts.length - 1], gaps: Array<[number, number]> = [];
+  for (const cross of crossings) {
+    let best = 0, least = Infinity;
+    lines.forEach(({ a, b }, index) => {
+      const p = nearest(cross, a, b), off = distance(p, cross);
+      if (off < least) { least = off; best = starts[index] + distance(a, p); }
+    });
+    gaps.push([best - BREAK, best + BREAK]);
+  }
+  for (const box of captions.map((caption) => grow(caption, OPEN))) lines.forEach(({ a, b }, index) => {
+    const hidden = within(a, b, box), length = starts[index + 1] - starts[index];
+    if (hidden) gaps.push([starts[index] + hidden[0] * length, starts[index] + hidden[1] * length]);
+  });
+  const pieces: Piece[] = [];
+  const show = (from: number, to: number) => {
+    const head = to > total - 0.5;
+    // A crumb between two breaks is left out, but never what the arrowhead stands on.
+    if (to - from < (head ? 0.5 : 3)) return;
+    const at = (along: number) => {
+      const index = Math.min(lines.length - 1, Math.max(0, starts.findIndex((start) => start >= along) - 1)), { a, b } = lines[index], t = (along - starts[index]) / (starts[index + 1] - starts[index] || 1);
+      return fixed(a.x + (b.x - a.x) * t) + " " + fixed(a.y + (b.y - a.y) * t);
+    };
+    const corners = through.filter((_, index) => starts[index] > from + 0.01 && starts[index] < to - 0.01);
+    pieces.push({ path: "M" + at(from) + corners.map((p) => "L" + fixed(p.x) + " " + fixed(p.y)).join("") + "L" + at(to), length: to - from, head });
+  };
+  let open = 0;
+  for (const [low, high] of gaps.sort((p, q) => p[0] - q[0])) {
+    if (low > open) show(open, Math.min(low, total));
+    open = Math.max(open, high);
+  }
+  if (open < total) show(open, total);
+  return pieces;
+}
+/**
+ * How long a dashed stretch counts for its dashes: a whole number of them, so that it starts and ends with a full one and
+ * none crumbles at a caption or an arrowhead.
+ */
+export const dashedLength = (length: number) => Math.max(0, Math.round((length - DASH) / (DASH + DASH_GAP))) * (DASH + DASH_GAP) + DASH;
+export const DASHES = `${DASH} ${DASH_GAP}`;
 
 /** A place for the strike on a line that says something did not happen: near its head, clear of its caption. */
 function strikeAt(points: Point[], caption: Rect | undefined): Point | null {
@@ -768,7 +880,8 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
   const boxes = new Map<BoardNode, Rect>();
   for (const way of ways) { boxes.set(way.a, way.from); boxes.set(way.b, way.to); }
   const cards = nodes.map((node) => boxes.get(node) ?? cardBox(node));
-  const headings = document.groups.map((group): Rect => ({ left: group.x, top: group.y, right: group.x + group.width, bottom: group.y + 48 }));
+  // Of the heading of a frame only its words are in the way: a line may pass beside them.
+  const headings = document.groups.map((group): Rect => ({ left: group.x, top: group.y, right: Math.min(group.x + group.width, group.x + 58 + textWidth(group.label, 19, 700)), bottom: group.y + 48 }));
   const scene: Scene = { cards, solid: [...cards, ...headings], lines: new Map(), captions: new Map() };
   for (const way of ways) if (way.pinned.x !== undefined && way.pinned.y !== undefined && way.caption.width) {
     scene.captions.set(way.id, around({ x: way.pinned.x, y: way.pinned.y }, way.caption.width, way.caption.height));
@@ -800,16 +913,14 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
   }
 
   // Where two lines cross, the dashed one passes under the solid one, and of two alike the earlier one.
-  const breaks = new Map(ways.map((way) => [way.id, lines.get(way.id)!.slice(1).map((): number[] => [])]));
+  const crossed = new Map(ways.map((way): [string, Point[]] => [way.id, []]));
   const solidLine = (way: Way) => !way.edges.every((edge) => edge.dashed);
   ways.forEach((under, index) => ways.slice(index + 1).forEach((over) => {
     const [below, above] = solidLine(under) && !solidLine(over) ? [over, under] : [under, over];
-    segmentsOf(lines.get(below.id)!).forEach((line, at) => {
-      for (const other of segmentsOf(lines.get(above.id)!)) {
-        const t = crossing(line.a, line.b, other.a, other.b);
-        if (t !== null) breaks.get(below.id)![at].push(t * distance(line.a, line.b));
-      }
-    });
+    for (const line of segmentsOf(lines.get(below.id)!)) for (const other of segmentsOf(lines.get(above.id)!)) {
+      const t = crossing(line.a, line.b, other.a, other.b);
+      if (t !== null) crossed.get(below.id)!.push({ x: line.a.x + (line.b.x - line.a.x) * t, y: line.a.y + (line.b.y - line.a.y) * t });
+    }
   }));
   return ways.map((way): Route => {
     const points = lines.get(way.id)!, segments = segmentsOf(points), directed = way.edges[0].directed;
@@ -817,13 +928,14 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
     const longest = segments.reduce((best, line) => (distance(line.a, line.b) > distance(best.a, best.b) ? line : best));
     const handle = { x: way.via.x ?? (longest.a.x + longest.b.x) / 2, y: way.via.y ?? (longest.a.y + longest.b.y) / 2 };
     const every = (test: (edge: BoardEdge) => boolean) => way.edges.every(test);
-    const struck = every((edge) => edge.polarity === "denied") ? strikeAt(points, caption) : null;
+    const { path, through } = drawn(points, way.straight ? 46 : 14, directed ? ARROW_BACK : 0);
+    const struck = every((edge) => edge.polarity === "denied") ? strikeAt([...through, points[points.length - 1]], caption) : null;
     return {
       id: way.id, edges: way.edges, points, segments, ends: [way.from, way.to], shape: way.straight ? "straight" : "elbow", handle, caption: way.caption, label: caption ? label : handle, anchor,
-      path: pathOf(points, way.straight ? 46 : 14, breaks.get(way.id)!, directed ? ARROW_BACK : 0),
+      path, pieces: piecesOf(through, crossed.get(way.id)!, [...captions.boxes.values()]),
       // A line that carries more than one kind of tie takes none of their colours; its caption shows them.
-      color: every((edge) => edge.color === way.edges[0].color) ? way.edges[0].color : "slate",
-      directed, dashed: every((edge) => edge.dashed), open: every((edge) => edge.polarity === "uncertain" || edge.polarity === "planned"), struck,
+      color: every((edge) => edge.color === way.edges[0].color) ? way.edges[0].color : MIXED,
+      directed, dashed: every((edge) => edge.dashed), open: every((edge) => edge.polarity === "uncertain"), struck,
     };
   });
 }
