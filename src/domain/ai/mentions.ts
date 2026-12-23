@@ -3274,6 +3274,14 @@ function subjectBefore(tokens: Eojeol[], at: number, byToken: Map<number, Read>)
   return false;
 }
 
+/** 한수빈은 이서연이 돈을 돌려줬다는 말을 들었다: the 이 that runs a given name on (채율이 휴대폰) does not follow a whole name, so here it marks who acts. */
+const surnamed = (name: string) => (name.length === 3 && SURNAMES.has(name[0])) || (name.length === 4 && COMPOUND_SURNAMES.has(name.slice(0, 2)));
+/** 저는 채율이 돈을 갚았다고 들었어요: what one hears is what another did, and no one else is named as having done it. */
+function toldToHear(tokens: Eojeol[], at: number) {
+  const verb = tokens.findIndex((token, k) => k > at && /(?:[다라냐자]고|[다라]는|단)$/.test(token.text));
+  return verb >= 0 && tokens.slice(verb + 1, verb + 4).some((token) => /^(?:들었|들은|들어서|전해)/.test(token.text));
+}
+
 function settleRoles(tokens: Eojeol[], found: Read[]) {
   const byToken = new Map(found.map((mention) => [mention.at, mention]));
   for (const mention of found) {
@@ -3293,7 +3301,7 @@ function settleRoles(tokens: Eojeol[], found: Read[]) {
       if (
         token.josa === "이" && mention.role === "subject" && owned(next) &&
         ((actor && actor.kind === "person" && /^(?:이|가|께서|은|는)$/.test(tokens[actor.at].josa)) || someoneActs(tokens[mention.at + 2]) ||
-          subjectBefore(tokens, mention.at, byToken))
+          (subjectBefore(tokens, mention.at, byToken) && !surnamed(mention.text) && !toldToHear(tokens, mention.at)))
       ) {
         mention.role = "genitive";
         continue;

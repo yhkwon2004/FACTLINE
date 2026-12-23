@@ -118,18 +118,30 @@ export function restoreInspection(
       actor = restore(r.actor),
       target = r.target ? restore(r.target) : null,
       action = restore(r.action);
+    // Whoever the sentence leaves out is named by the text around it.
     if (
-      !quote.includes(actor) ||
-      (target && !quote.includes(target)) ||
+      (!r.actorImplied && !quote.includes(actor)) ||
+      (target && !r.targetImplied && !quote.includes(target)) ||
       !quote.includes(action)
     )
       return [];
+    const { clause, actionAt, ...kept } = r, from = r.sourceSpan.start;
+    const act = actionAt === undefined ? null : span(from + actionAt, from + actionAt + r.action.length),
+      told = clause ? span(from + clause.start, from + clause.end) : null;
     return [
       {
-        ...r,
+        ...kept,
         actor,
         target,
         action,
+        ...(act && told
+          ? {
+              actionAt: act.start - range.start,
+              clause: { start: told.start - range.start, end: told.end - range.start },
+            }
+          : {}),
+        ...(r.actorIs ? { actorIs: restore(r.actorIs) } : {}),
+        ...(r.targetIs ? { targetIs: restore(r.targetIs) } : {}),
         quote,
         sourceSpan: range,
         mentions: r.mentions.map((m) => ({ ...m, text: restore(m.text) })),

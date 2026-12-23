@@ -4,11 +4,19 @@ import { PRONOUNS, ROLE_NOUNS } from "../ai/lexicon";
 import { wordClass } from "../ai/names";
 import { tokenize } from "../ai/text";
 import { isCommonWord } from "../ai/vocabulary";
-export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;action:string;kind:string;typeLabel:string;score:number;polarity:"reported"|"denied"|"uncertain"|"planned";directed:boolean;amount:string|null;quote:string;sourceSpan:{start:number;end:number};mentions:Array<{text:string;kind:string;ambiguous:boolean;tentative?:boolean}>;model:string};
+import { personKind } from "../ai/people";
+export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;
+ /** Not written in the sentence: worked out from the clauses around the act (때려서 신고했어요: who hit is the one told of before, who was hit the writer). */actorImplied?:boolean;targetImplied?:boolean;
+ /** Whom the word of the sentence points at among the people the record told of before it (걔 → 채율, 오빠 → 둘째 오빠): worked out, too. */actorIs?:string;targetIs?:string;
+ /** Where `action` stands in `quote`, and the clauses of the quote that tell it. An analysis made before several acts of a sentence were read has neither. */actionAt?:number;clause?:{start:number;end:number};
+ /** The sentence has whom it was done to for its subject (남편한테 맞았어요, 민수가 저한테 빌려 갔어요). */turned?:boolean;
+ action:string;kind:string;typeLabel:string;score:number;polarity:"reported"|"denied"|"uncertain"|"planned";directed:boolean;amount:string|null;quote:string;sourceSpan:{start:number;end:number};mentions:Array<{text:string;kind:string;ambiguous:boolean;tentative?:boolean}>;model:string};
 export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string;/** The user: the first person of records the user wrote. */self?:boolean;
  /** Read as a name only as a guess, in every sentence that gives it. */tentative?:boolean;
  /** Ids this person had before the case gave one name for it (김도하 대리, 도하): a saved diagram keeps its card. */aliases?:string[]};
-export type RelationshipEdge={id:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
+export type RelationshipEdge={id:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;
+ /** Its sentence does not say who, or points at them with a word such as 걔: worked out from what is told around it. */sourceImplied?:boolean;targetImplied?:boolean;
+ quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
 export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number};
 type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;audioRange?:{start:number;end:number}};
 type Input={id:string;name:string;/** The user's own account (a text record from the conversation), so its "저" and "나" are the user. */own?:boolean;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
@@ -34,14 +42,14 @@ function statementTime(candidate?: GraphCandidate) {
  * and a relation left without an actor is dropped. A name that is also a word is read again from its sentence: where
  * the engine now reads it only as a guess, its mention says so. The relation itself is returned when nothing changes.
  */
-export function repairRelation<T extends Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"mentions">>>(relation:T,vouched?:ReadonlySet<string>):T|null {
- const actor=settle(relation.quote,relation.actor,relation.actorKind,vouched);
- if(!actor.name || !relation.quote.includes(actor.name))return null;
- const target=relation.target?settle(relation.quote,relation.target,relation.targetKind??"person",vouched):{name:null};
+export function repairRelation<T extends Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"mentions"|"actorImplied"|"targetImplied"|"clause">>>(relation:T,vouched?:ReadonlySet<string>):T|null {
+ const actor=relation.actorImplied?leftOut(relation.actor,vouched):settle(relation.quote,relation.actor,relation.actorKind,vouched,!!relation.clause);
+ if(!actor.name || (!relation.actorImplied && !FIRST_PERSON.test(actor.name) && !relation.quote.includes(actor.name)))return null;
+ const target=!relation.target?{name:null}:relation.targetImplied?leftOut(relation.target,vouched):settle(relation.quote,relation.target,relation.targetKind??"person",vouched,!!relation.clause);
  // A target that is not in the quote is left as it is: the reader rejects the whole relation for it.
  const kept=target.name && target.name!==actor.name?target.name:null;
- const settled=new Map<string,Settled>([[relation.actor,actor]]);
- if(relation.target&&relation.targetKind!=="organization")settled.set(relation.target,target);
+ const settled=new Map<string,Settled>(relation.actorImplied?[]:[[relation.actor,actor]]);
+ if(relation.target&&!relation.targetImplied&&relation.targetKind!=="organization")settled.set(relation.target,target);
  let marks=false;
  const mentions=relation.mentions?.flatMap(m=>{
   if(m.kind!=="person"||m.ambiguous)return [m];
@@ -63,14 +71,32 @@ type Settled={name:string|null;reading?:"sure"|"guess"};
  * its sentence, read again with the names the case vouches for, shows one (여름이가 저를 밀쳤어요, not 하늘이 흐려서
  * 우산을 챙겼어요; 하루는 저를 또 불렀어요 where 김하루 is in the case, not 하루 종일 일했어요).
  */
-function settle(quote:string,label:string,kind:"person"|"organization",vouched?:ReadonlySet<string>):Settled{
+function settle(quote:string,label:string,kind:"person"|"organization",vouched?:ReadonlySet<string>,byClause=false):Settled{
  const name=participantName(label,kind,vouched);
  if(kind!=="person")return {name};
  // 저, 선생님: a word for a person is one, whoever it turns out to be.
  if(name&&(PRONOUNS.has(name)||ROLE_NOUNS.has(name)||!wordToo(name)))return {name};
  const bare=label.normalize("NFC").trim();
+ // 아이, 사람들, 이사님: a noun that means someone is one, too, where the reading of the clause it stands in took it for one.
+ if(byClause&&meansSomeone(bare))return {name:bare};
  const reading=readAgain(quote,bare,vouched);
  return reading?{name:bare,reading}:{name:null};
+}
+/** 걔, 그 사람, 둘, 누군가: who is meant is not said, but someone is. */
+const SOMEONE=/^(?:걔|쟤|얘|이|그|저|둘|셋|넷|한|두|세|네|몇|어떤|다른|누군가|누가|자기|본인|서로|귀하|상대|상대방)(?:네|들)?(?:\s|$)/;
+const meansSomeone=(word:string)=>SOMEONE.test(word)||personKind(word.split(" ").at(-1)!)!==null;
+/** Someone the sentence leaves out: the writer, or whoever the record tells of around it. A name that is a word, too, needs the case to vouch for it. */
+function leftOut(label:string,vouched?:ReadonlySet<string>):Settled{
+ const name=label.normalize("NFC").trim();
+ return {name:FIRST_PERSON.test(name)||vouched?.has(name)||meansSomeone(name)||ROLE_NOUNS.has(name)||!wordToo(name)?name:null};
+}
+/**
+ * Whether its record gives what a relation says: the act in its sentence, and whoever did it and had it done in the
+ * sentence or, where that leaves them out, elsewhere in the record. The one who writes is in all of it.
+ */
+export function isGrounded(relation:Pick<SourceRelation,"actor"|"target"|"action"|"quote"|"actorImplied"|"targetImplied">,record:string){
+ const given=(name:string,implied?:boolean)=>FIRST_PERSON.test(name)||(implied?record:relation.quote).includes(name);
+ return !!relation.actor&&!!relation.action&&relation.quote.includes(relation.action)&&given(relation.actor,relation.actorImplied)&&(!relation.target||given(relation.target,relation.targetImplied));
 }
 /** A name that is also a word of the dictionary or of every day (wordClass in names.ts). */
 const wordToo=(name:string)=>isCommonWord(name)||(name.length===2&&["wordlike","everyday","dictionary","shared"].includes(wordClass(name)));
@@ -95,7 +121,7 @@ function readAgain(quote:string,name:string,vouched?:ReadonlySet<string>){
  * for it in the others (노아가 저를 밀쳤어요 → 노아는 그때 웃었어요).
  */
 export type CasePeople={vouched:ReadonlySet<string>;identity:(label:string)=>string};
-type PersonRelation=Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"actorAmbiguous"|"targetAmbiguous"|"mentions">>;
+type PersonRelation=Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"actorAmbiguous"|"targetAmbiguous"|"mentions"|"actorImplied"|"targetImplied"|"clause">>;
 export function casePeople(relations:Iterable<PersonRelation>,named:Iterable<string>=[]):CasePeople{
  const list=[...relations];
  const people=(r:PersonRelation)=>(r.mentions??[]).filter(m=>m.kind==="person"&&!m.ambiguous&&!m.tentative).map(m=>m.text.normalize("NFC").trim());
@@ -113,42 +139,79 @@ export function casePeople(relations:Iterable<PersonRelation>,named:Iterable<str
  }
  return {vouched,identity:personIdentity(labels)};
 }
-/** Whether the relation read `label` only as a guess: 노아는 못 봤다고 했어요. */
-const guessed=(relation:Partial<Pick<SourceRelation,"mentions">>,label:string)=>
- !!relation.mentions?.some(m=>m.kind==="person"&&m.tentative&&m.text===label)&&!relation.mentions.some(m=>m.kind==="person"&&!m.tentative&&m.text===label);
+/**
+ * Whether the relation read `label` only as a guess: 노아는 못 봤다고 했어요. A sentence that leaves someone out says
+ * nothing of how their name was read.
+ */
+export const guessed=(relation:Partial<Pick<SourceRelation,"mentions"|"actor"|"target"|"actorImplied"|"targetImplied">>,label:string):boolean|undefined=>
+ (relation.actorImplied&&label===relation.actor)||(relation.targetImplied&&label===relation.target)?undefined
+ :!!relation.mentions?.some(m=>m.kind==="person"&&m.tentative&&m.text===label)&&!relation.mentions.some(m=>m.kind==="person"&&!m.tentative&&m.text===label);
 export const participantId=(label:string,kind:"person"|"organization",fileId:string,ambiguous=false)=>
  kind+":"+label.normalize("NFC").trim()+(ambiguous?":"+fileId:"");
-export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=casePeople(files.slice(0,12).flatMap(file=>file.analysis?.relations??[]))):RelationshipMap {
+/**
+ * 남편, 큰언니, 팀장님, 윗집 아저씨: a word that is one and the same person every time one writer uses it. 친구, 손님, 애들
+ * or 그 사람 may be someone else in the next record.
+ */
+const ONE_TO_A_WRITER=/^(?:(?:전|새|구|현|친|외|시|큰|작은|첫째|둘째|셋째|넷째|막내|우리|제|내)\s?)*(?:남편|아내|와이프|집사람|신랑|마누라|배우자|남자친구|여자친구|남친|여친|애인|남편분|전남편|전처|전부인|전남친|전여친|애아빠|애엄마|아이아빠|아이엄마|엄마|아빠|어머니|아버지|어머님|아버님|부모님|부모|할머니|할아버지|외할머니|외할아버지|시어머니|시아버지|시어머님|시아버님|시부모님?|시댁|친정|친정엄마|친정어머니|친정아버지|장모님?|장인|장인어른|시누이?|시동생|처남|처제|처형|매형|형부|올케|제수씨|형수님?|며느리|사위|아들|딸|언니|오빠|누나|형|형님|동생|남동생|여동생|이모|이모부|고모|고모부|삼촌|외삼촌|숙모|큰아버지|작은아버지|큰엄마|작은엄마|첫째|둘째|셋째|막내|담임|담임쌤|담임선생님|집주인|임대인|세입자|임차인|건물주|사장|대표|팀장|부장|과장|차장|실장|원장|점장|본부장|이사장|이사|소장|국장|반장|교장|교감|지점장|센터장|관리소장|점주|상사|사수|동업자)님?$/;
+/** 윗집 아저씨, 학원 원장님, 같은 반 애들: told which one, and not only pointed at or counted. */
+const TOLD_WHICH=/^(?!(?:그|이|저|한|두|세|네|몇|어떤|다른|또|모르는|아는|웬|새로운)\s)\S+\s\S/;
+const titleless=(word:string)=>word.replace(/(.{2,})님$/,"$1");
+export type Card={id:string;label:string;self?:true;/** Not known by name: told of only by a word for someone. */unnamed:boolean;/** The id it had before one card stood for all the ways the case names its person. */alias:string};
+/**
+ * The card a participant stands on: one for the user, one for each name of the case, and one for whoever a word means in
+ * one record or, in the records the user wrote, in all of them (남편 of two messages is one husband).
+ */
+export function cardOf(label:string,kind:"person"|"organization",file:{id:string;own?:boolean},ambiguous:boolean,people:Pick<CasePeople,"identity">):Card{
+ const word=label.normalize("NFC").trim(),alias=participantId(word,kind,file.id,ambiguous);
+ if(kind==="person"&&FIRST_PERSON.test(word))
+  // "저를 밀쳤어요", "제가 말했어요", "나는 들었다": one person, the user in the user's own record and the writer in another.
+  return file.own?{id:SELF_ID,label:"나",self:true,unnamed:false,alias}:{id:participantId("나",kind,file.id,true),label:"나",unnamed:true,alias};
+ if(kind==="organization")return {id:alias,label:word,unnamed:ambiguous,alias};
+ // 김도하 대리, 김도하 씨, 도하: one card for one person of the case.
+ if(!ambiguous){const name=people.identity(label);return {id:participantId(name,kind,file.id),label:name,unnamed:false,alias};}
+ if(file.own&&(ONE_TO_A_WRITER.test(word)||TOLD_WHICH.test(word)))return {id:participantId(titleless(word),kind,"나",true),label:word,unnamed:true,alias};
+ return {id:participantId(titleless(word),kind,file.id,true),label:word,unnamed:true,alias};
+}
+/** The people a record gives by name. */
+export const namesIn=(relations:Iterable<Partial<Pick<SourceRelation,"mentions">>>)=>
+ new Set([...relations].flatMap(r=>(r.mentions??[]).filter(m=>m.kind==="person"&&!m.ambiguous).map(m=>m.text)));
+/** A map holds no more statements than can be read: files first told of, and their first statements. */
+const MOST_FILES=60,MOST_EDGES=120;
+export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=casePeople(files.slice(0,MOST_FILES).flatMap(file=>file.analysis?.relations??[]))):RelationshipMap {
  const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[];let total=0;
- function entity(label:string,kind:"person"|"organization",fileId:string,ambiguous=false,own=false,tentative=false){
-  // "저를 밀쳤어요", "제가 말했어요", "나는 들었다": in the user's own record these are one person, the user.
-  if(own&&kind==="person"&&FIRST_PERSON.test(label.trim())){const existing=nodes.get(SELF_ID);if(existing){if(!existing.evidenceIds.includes(fileId))existing.evidenceIds.push(fileId);}else nodes.set(SELF_ID,{id:SELF_ID,label:"나",kind:"person",evidenceIds:[fileId],self:true});return SELF_ID;}
-  // 김도하 대리, 김도하 씨, 도하: one card for one person of the case.
-  const name=kind==="person"&&!ambiguous?people.identity(label):label.normalize("NFC").trim();
-  const id=participantId(name,kind,fileId,ambiguous),alias=participantId(label,kind,fileId,ambiguous);const existing=nodes.get(id);
-  if(existing){if(!existing.evidenceIds.includes(fileId))existing.evidenceIds.push(fileId);if(existing.tentative&&!tentative)delete existing.tentative;if(alias!==id&&!existing.aliases?.includes(alias))(existing.aliases??=[]).push(alias);}
-  else nodes.set(id,{id,label:name,kind,evidenceIds:[fileId],ambiguous,...(tentative?{tentative}:{}),...(alias!==id?{aliases:[alias]}:{})});
-  return id;}
- for(const file of files.slice(0,12)) {
-  for(const stored of file.analysis?.relations??[]) {
+ function entity(label:string,kind:"person"|"organization",file:{id:string;own?:boolean},ambiguous=false,tentative?:boolean){
+  const card=cardOf(label,kind,file,ambiguous,people),existing=nodes.get(card.id);
+  if(existing){
+   if(!existing.evidenceIds.includes(file.id))existing.evidenceIds.push(file.id);
+   if(existing.tentative&&tentative===false)delete existing.tentative;
+   if(!card.self&&card.alias!==card.id&&!existing.aliases?.includes(card.alias))(existing.aliases??=[]).push(card.alias);
+  }
+  else nodes.set(card.id,{id:card.id,label:card.label,kind,evidenceIds:[file.id],...(card.self?{self:true}:{ambiguous:card.unnamed}),...(tentative?{tentative}:{}),...(!card.self&&card.alias!==card.id?{aliases:[card.alias]}:{})});
+  return card.id;}
+ for(const file of files.slice(0,MOST_FILES)) {
+  const told=file.analysis?.relations??[],record=[...file.analysis?.candidates??[],...told].map(x=>x.quote).join("\n");
+  const byName=namesIn(told);
+  for(const stored of told) {
    const relation=repairRelation(stored,people.vouched);
-   if(!relation)continue;
-   if(!relation.actor || !relation.quote.includes(relation.actor) || (relation.target && !relation.quote.includes(relation.target)) || !relation.quote.includes(relation.action))continue;
-   total++;if(edges.length>=36)continue;
-   const source=entity(relation.actor,relation.actorKind,file.id,relation.actorAmbiguous,file.own,guessed(relation,relation.actor));
-   const target=relation.target?entity(relation.target,relation.targetKind??"person",file.id,relation.targetAmbiguous,file.own,guessed(relation,relation.target)):"action:"+file.id+":"+relation.id;
+   if(!relation||!isGrounded(relation,record))continue;
+   total++;if(edges.length>=MOST_EDGES)continue;
+   // 걔가 때렸어요: on the card of whom the record told of before, as long as it does.
+   const stands=(label:string,kind:"person"|"organization",ambiguous:boolean|undefined,is:string|undefined)=>is&&record.includes(is)?entity(is,"person",file,!byName.has(is)):entity(label,kind,file,ambiguous,guessed(relation,label));
+   const source=stands(relation.actor,relation.actorKind,relation.actorAmbiguous,relation.actorIs);
+   const target=relation.target?stands(relation.target,relation.targetKind??"person",relation.targetAmbiguous,relation.targetIs):"action:"+file.id+":"+relation.id;
    const label=relationLabel(relation);
    if(!relation.target)nodes.set(target,{id:target,label,kind:"action",evidenceIds:[file.id],quote:relation.quote});
    if(source===target)continue;
    const confirmed=facts.some(f=>f.evidenceIds.includes(file.id)&&f.rawStatement===relation.quote&&(f.candidateId===undefined||f.candidateId===relation.candidateId));
    const candidate=file.analysis?.candidates?.find(x=>x.id===relation.candidateId && x.quote===relation.quote);
-   edges.push({id:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
+   const workedOut={...(relation.actorImplied||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(relation.targetImplied||relation.targetIs)?{targetImplied:true}:{})};
+   edges.push({id:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,...workedOut,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
   }
  }
  // Older approved records remain visible; they do not acquire a guessed recipient or relationship.
- for(const fact of facts.filter(f=>!edges.some(e=>e.quote===f.rawStatement&&e.confirmed&&e.evidenceId&&f.evidenceIds.includes(e.evidenceId)&&(f.candidateId===undefined||f.candidateId===e.candidateId))).slice(0,Math.max(0,36-edges.length))) {
+ for(const fact of facts.filter(f=>!edges.some(e=>e.quote===f.rawStatement&&e.confirmed&&e.evidenceId&&f.evidenceIds.includes(e.evidenceId)&&(f.candidateId===undefined||f.candidateId===e.candidateId))).slice(0,Math.max(0,MOST_EDGES-edges.length))) {
   if(!fact.actor || !fact.rawStatement.includes(fact.actor))continue;
-  const source=entity(fact.actor,"person",fact.evidenceIds[0]??"manual"),target="action:approved:"+fact.id;
+  const source=entity(fact.actor,"person",files.find(f=>f.id===fact.evidenceIds[0])??{id:fact.evidenceIds[0]??"manual"}),target="action:approved:"+fact.id;
   nodes.set(target,{id:target,label:fact.title,kind:"action",evidenceIds:fact.evidenceIds,quote:fact.rawStatement});
   edges.push({id:"approved:"+fact.id,source,target,action:"확인한 원문",kind:"other",amount:null,polarity:"reported",directed:true,confirmed:true,quote:fact.rawStatement,evidenceId:fact.evidenceIds[0]??null,candidateId:null,score:0});
  }

@@ -9,6 +9,7 @@ import { classifyEvent } from "./classifiers";
 import { parseDate, type ParsedDate } from "./dates";
 import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName, namesInText } from "./mentions";
+import { mainRelations } from "./labels";
 import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import type { SentenceVectors } from "./understanding";
@@ -33,6 +34,11 @@ export type InspectOptions = {
    * classifications combine that model with the built-in one; without them the built-in engine answers alone.
    */
   vectors?: SentenceVectors | null;
+  /**
+   * Whether the one who writes tells of themselves, as in a conversation (the default). A file added to a case may be
+   * someone else's record: unless it says 저 or 나 somewhere, no one is read as "me" in it.
+   */
+  own?: boolean;
 };
 
 const MAX_TEXT = 60000;
@@ -99,8 +105,8 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const analysed = sentences.slice(0, MAX_SENTENCES);
   // A name the text gives once with good reason (김도하가, 도하 씨가) is read wherever else it stands (도하는).
   const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set(options.knownNames ?? []) }) };
-  const relations = extractRelations(text, analysed, context, options.vectors);
-  const bySentence = new Map(relations.map((r) => [r.candidateId, r]));
+  const relations = extractRelations(text, analysed, context, options.vectors, options.own);
+  const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
   let chatDay: string | null = null;
@@ -109,7 +115,10 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     if (parsed.dateSource === "explicit") contextYear = parsed.year ?? contextYear;
     chatDay = DAY_LINE.exec(sentence.text)?.[1] ?? chatDay;
     const relation = bySentence.get(String(index));
-    const subject = relation ? null : findMentions(sentence.text, undefined, context).find((m) => m.role === "subject");
+    // Who the sentence itself gives as the one who acted. Whoever it leaves out is in the relation, marked as worked out.
+    const actor = relation
+      ? relation.actorImplied ? null : relation.actor
+      : findMentions(sentence.text, undefined, context).find((m) => m.role === "subject")?.text ?? null;
     return {
       id: String(index),
       quote: sentence.text,
@@ -120,7 +129,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
       dateSource: parsed.dateSource,
       approximateTimeText: parsed.approximateTimeText,
       location: LOCATION_SUFFIX.exec(sentence.text)?.[1].trim() ?? null,
-      actor: relation?.actor ?? subject?.text ?? null,
+      actor,
       action: relation?.action ?? sentence.text,
       damage: null,
       audioRange: options.segments?.length

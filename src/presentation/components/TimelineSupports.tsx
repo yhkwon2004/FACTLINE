@@ -41,9 +41,9 @@ export function TimelineSupports({ item, event, commit }: {
         const engine = await deviceEngine();
         const knownNames = caseKnownNames(item);
         const best = engine.corroborate(
-          { candidate, relation: source?.analysis?.relations?.find((r) => r.candidateId === candidate.id) },
+          { candidate, relations: source?.analysis?.relations?.filter((r) => r.candidateId === candidate.id) },
           [material],
-          (text) => engine.inspectText(text, { referenceDate: source?.date ?? new Date().toLocaleDateString("sv-SE"), knownNames }),
+          (text) => engine.inspectText(text, { referenceDate: source?.date ?? new Date().toLocaleDateString("sv-SE"), knownNames, own: false }),
         )[0];
         if (best) found = { evidenceId, quote: best.quote, status: best.status, notes: [...best.agrees, ...best.differs] };
       }

@@ -51,8 +51,26 @@ assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
   assert.equal(own.edges.filter(edge=>edge.source==="person:나"||edge.target==="person:나").length,3);
   const other=relationshipGraph([{id:"chat",name:"대화 내보내기",analysis:{relations}}],[]);
   assert.equal(other.nodes.some(node=>node.self),false);
-  assert.equal(other.nodes.filter(node=>["저","제","나"].includes(node.label)).length,3);
+  const writer=other.nodes.filter(node=>["저","제","나"].includes(node.label));
+  assert.deepEqual(writer.map(node=>[node.id,node.label,node.ambiguous]),[["person:나:chat","나",true]]);
+  assert.deepEqual([...writer[0].aliases??[]].sort(),["person:저:chat","person:제:chat"]);
   console.log("PASS the user's own first person is one card; another writer's is not taken for the user");
+}
+
+// Whoever a sentence leaves out is drawn from what is told around it, and says so; the act stands with the one who did it.
+{
+  const read=(id:string,text:string,own=true)=>({id,name:id,own,analysis:{relations:inspectText(text,{referenceDate:"2026-12-07"}).relations as SourceRelation[]}});
+  const lines=(map:ReturnType<typeof relationshipGraph>)=>{const label=new Map(map.nodes.map(node=>[node.id,node.label]));return map.edges.map(edge=>[label.get(edge.source),label.get(edge.target),edge.action,!!edge.sourceImplied,!!edge.targetImplied]);};
+  // The user is asleep and the husband hits: not an act of the user's.
+  assert.deepEqual(lines(relationshipGraph([read("r1","제가 자고 있는데 남편이 저를 때렸어요.")],[])),[["남편","나","때렸어요",false,false]]);
+  assert.deepEqual(lines(relationshipGraph([read("r2","남편이 술을 마시고 들어왔어요. 저한테 욕을 했어요.")],[])).at(-1),["남편","나","욕을 했어요",true,false]);
+  // 남편 of two messages of the user is one husband; 친구 of two messages may be two.
+  const both=relationshipGraph([read("r3","남편이 저를 밀쳤어요."),read("r4","남편이 제 휴대폰을 던졌어요."),read("r5","친구가 저를 도와줬어요."),read("r6","친구가 저를 욕했어요.")],[]);
+  assert.deepEqual(both.nodes.filter(node=>node.kind==="person").map(node=>node.label).sort(),["나","남편","친구","친구"]);
+  assert.deepEqual([...both.nodes.find(node=>node.label==="남편")!.aliases??[]].sort(),["person:남편:r3","person:남편:r4"]);
+  // In records others wrote, each writer may have a husband of their own.
+  assert.equal(relationshipGraph([read("o1","남편이 저를 밀쳤어요.",false),read("o2","남편이 저를 밀쳤어요.",false)],[]).nodes.filter(node=>node.label==="남편").length,2);
+  console.log("PASS people a sentence leaves out are worked out and marked; one card for whom one writer means");
 }
 
 // One person of a case is one card, whatever post or form of the name a sentence uses; a name read only as a guess says so.

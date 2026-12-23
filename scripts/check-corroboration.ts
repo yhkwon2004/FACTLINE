@@ -23,7 +23,7 @@ const inspect = (text: string) => inspectText(text, { referenceDate: data.refere
 function call(item: Case) {
   const analysis = inspect(item.statement);
   const results = recordable(analysis).flatMap((candidate) =>
-    corroborate({ candidate, relation: analysis.relations?.find((r) => r.candidateId === candidate.id) }, [{ id: "m", name: "자료", text: item.material, analysis: inspect(item.material) }], inspect),
+    corroborate({ candidate, relations: analysis.relations?.filter((r) => r.candidateId === candidate.id) }, [{ id: "m", name: "자료", text: item.material, analysis: inspect(item.material) }], inspect),
   );
   const best = results[0];
   return { got: !best ? "none" : best.status === "conflict" ? "conflict" : "match", best };

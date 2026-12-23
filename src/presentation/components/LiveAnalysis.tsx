@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Cpu, Send } from "lucide-react";
-import { relationLabel } from "../../domain/ai/labels";
+import { relationLabel, relationPeople, TOLD_AS } from "../../domain/ai/labels";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { vectorsFor } from "../../infrastructure/ai/understanding-model";
 import { UnderstandingSwitch } from "./UnderstandingSwitch";
@@ -10,7 +10,6 @@ import { Button, Textarea } from "./UI";
 
 const SAMPLE =
   "지난주 화요일 회의실에서 김 팀장이 저에게 소리를 지르며 서류를 던졌습니다. 박서준 대리가 옆에서 그 장면을 봤습니다. 팀장님은 그런 적 없다고 말했습니다.";
-const polarity = { reported: "진술", denied: "부인", uncertain: "전언·미확인", planned: "예정·요청" } as const;
 
 /**
  * Lets a visitor run the in-house engine on their own sentences. The text is
@@ -97,7 +96,7 @@ export function LiveAnalysis() {
           </p>
           <ol className="grid gap-3">
             {analysis.candidates.map((c) => {
-              const relation = analysis.relations?.find((r) => r.candidateId === c.id);
+              const relations = analysis.relations?.filter((r) => r.candidateId === c.id) ?? [];
               return (
                 <li key={c.id} className="rounded-2xl bg-stone-50 p-4 leading-7">
                   <p>{c.quote}</p>
@@ -107,10 +106,13 @@ export function LiveAnalysis() {
                         (c.isApproximateTime ? " · 대략" : "")
                       : "시점 미확인"}
                     {c.location ? " · " + c.location : ""}
-                    {relation
-                      ? ` · ${polarity[relation.polarity]} · ${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relationLabel(relation)}${relation.amount ? " · " + relation.amount : ""} · ${relation.typeLabel}`
-                      : " · 인물 관계 미확인"}
+                    {relations.length ? "" : " · 인물 관계 미확인"}
                   </p>
+                  {relations.map((r) => (
+                    <p key={r.id} className="mt-1 text-xs text-slate-600">
+                      {`${TOLD_AS[r.polarity]} · ${relationPeople(r)} · ${relationLabel(r)}${r.amount ? " · " + r.amount : ""} · ${r.typeLabel}`}
+                    </p>
+                  ))}
                 </li>
               );
             })}

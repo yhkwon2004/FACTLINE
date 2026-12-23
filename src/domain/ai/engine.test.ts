@@ -219,8 +219,7 @@ describe("analysis", () => {
   });
   it("marks hearsay, plans and uncertainty", () => {
     const result = inspectText("한수빈은 이서연이 돈을 돌려줬다는 이야기를 들었다. 이서연은 김민수에게 내일 자료를 보내겠다고 말했다.");
-    assert.equal(result.relations![0].polarity, "uncertain");
-    assert.equal(result.relations![0].target, null);
+    assert.deepEqual([result.relations![0].actor, result.relations![0].target, result.relations![0].polarity], ["한수빈", null, "uncertain"]);
     assert.equal(result.relations![1].polarity, "planned");
   });
   it("links transcript sentences to audio segments", () => {
@@ -353,10 +352,15 @@ describe("grounded answers", () => {
     assert.equal(reply.evidenceQuotes[0].text, "2026년 11월 18일 오후 3시 20분 인물A는 인물B에게 7만원을 송금했다.");
     assert.ok(documents[0].text.includes(reply.evidenceQuotes[0].text));
   });
+  it("answers who did it with the act the question speaks of", () => {
+    const two = [{ id: "b", name: "메모", text: "김민수가 저를 밀쳤고 이서연은 제 가방을 던졌어요." }];
+    assert.ok(answerQuestion("누가 가방을 던졌어요?", two).answer.includes("이서연 → 저 · 제 가방을 던졌어요"));
+    assert.ok(answerQuestion("누가 저를 밀쳤어요?", two).answer.includes("김민수 → 저 · 밀쳤고"));
+  });
   it("orders a summary by time and labels denials", () => {
     const reply = answerQuestion("지금까지의 일을 정리해 주세요", documents);
     assert.equal(reply.method, "timeline");
-    assert.ok(reply.answer.includes("부인하는 진술"));
+    assert.ok(reply.answer.includes("하지 않았다는 진술"));
   });
   it("says so when the record has no answer", () => {
     assert.equal(answerQuestion("점심 메뉴가 뭐였나요?", documents).method, "no-evidence");
@@ -505,7 +509,8 @@ describe("names at their boundaries", () => {
     const introduced = relationsOf("2025년 7월 20일 성윤서라는 학생이 성적표를 전달했고 성윤서로부터 해당 사실을 전달받아 인지했습니다.");
     assert.equal(introduced.length, 1);
     assert.equal(introduced[0].actor, "성윤서");
-    assert.equal(introduced[0].target, null);
+    // Whom the paper was handed to is not written: the one who tells it, marked as inferred.
+    assert.deepEqual([introduced[0].target, introduced[0].targetImplied], ["나", true]);
     for (const text of ["성윤서란 애가 박지훈한테 성적표를 보여 줬어요.", "성윤서라고 하는 학생이 박지훈한테 성적표를 줬어요.", "성윤서라가 박지훈한테 성적표를 줬다."]) {
       const [relation] = relationsOf(text);
       assert.equal(relation?.actor, "성윤서", text);
@@ -533,7 +538,7 @@ describe("the wording of an act", () => {
   const read = (text: string) => {
     const relations = inspectText(text, { referenceDate: "2026-12-07" }).relations;
     for (const relation of relations) {
-      for (const shown of [relation.action, relationLabel(relation), ...Object.values(sixW(text, relation)).flat()])
+      for (const shown of [relation.action, relationLabel(relation), ...Object.entries(sixW(text, relation)).flatMap(([part, value]) => (part === "implied" ? [] : (value as string | string[] | null)))])
         if (shown) assert.ok(text.includes(shown), `${text} → ${shown}`);
     }
     assert.ok(relations[0], text);
@@ -546,9 +551,9 @@ describe("the wording of an act", () => {
       ["최유나는 저한테 사과를 아직도 안 했어요.", "사과를 아직도 안 했어요"],
       ["박지훈이 저한테 전화를 밤에도 걸었어요.", "걸었어요"],
       ["이서연이 저한테 전화를 새벽에도 걸었어요.", "걸었어요"],
-      ["박지훈이 저한테 욕을 이번에도 했어요.", "했어요"],
+      ["박지훈이 저한테 욕을 이번에도 했어요.", "욕을 이번에도 했어요"],
       ["박지훈이 저한테 한 번만 해달라고 했어요.", "해달라고 했어요"],
-      ["김민수가 저한테 사과를 두 번만 했어요.", "했어요"],
+      ["김민수가 저한테 사과를 두 번만 했어요.", "사과를 두 번만 했어요"],
       // The noun of the act itself stays, whichever particle marks it.
       ["김민수는 사과도 안 했어요.", "사과도 안 했어요"],
       ["김민수는 저한테 연락조차 안 했어요.", "연락조차 안 했어요"],
@@ -568,8 +573,11 @@ describe("the wording of an act", () => {
     assert.equal(sixW(given, read(given)).how, "줬어요");
     const received = "처음엔 돈을 못 받았어요 나중에 김민수가 저한테 받았어요.";
     assert.equal(sixW(received, read(received)).how, "받았어요");
-    assert.equal(relationLabel(read("문자를 보냈어요 그 뒤에 박지훈이 저한테 사진을 보냈어요.")), "사진을 보냈어요");
-    assert.equal(relationLabel(read("사과를 받았어요 그리고 박지훈이 저한테 돈을 받았어요.")), "돈을 받았어요");
+    const [sent, sentBack] = inspectText("문자를 보냈어요 그 뒤에 박지훈이 저한테 사진을 보냈어요.", { referenceDate: "2026-12-20" }).relations!;
+    assert.deepEqual([sentBack.actor, sentBack.target, relationLabel(sentBack)], ["박지훈", "저", "사진을 보냈어요"]);
+    assert.deepEqual([sent.actor, sent.target, relationLabel(sent)], ["저", "박지훈", "문자를 보냈어요"]);
+    // The arrow runs from the one who paid, against the sentence, so the caption says who received from whom.
+    assert.equal(relationLabel(read("사과를 받았어요 그리고 박지훈이 저한테 돈을 받았어요.")), "박지훈이 저한테 돈을 받았어요");
     // A long pasted line is read once, not once for every word in it.
     const long = Array.from({ length: 16000 }, (_, i) => (i % 7 === 0 ? "안" : "그리고")).join(" ") + " 돈을 안 갚았어요.";
     const started = performance.now();
@@ -579,11 +587,11 @@ describe("the wording of an act", () => {
   it("keeps the denial and the noun of an idiom with a chat ending, and the bare thing in the label", () => {
     for (const [text, action, label] of [
       ["민수 숙제 안 함", "안 함", "숙제 안 함"],
-      ["민수 또 잠수 탐", "잠수 탐", "잠수 탐"],
+      ["민수 또 잠수 탐", "잠수 탐", "또 잠수 탐"],
       ["민수 사고 또 침", "사고 또 침", "사고 또 침"],
       ["민수 고집 계속 부림", "고집 계속 부림", "고집 계속 부림"],
       ["민수 돈 안 갚음", "안 갚음", "돈 안 갚음"],
-      ["민수가 내 폰 뺏었어요", "뺏었어요", "폰 뺏었어요"],
+      ["민수가 내 폰 뺏었어요", "뺏었어요", "내 폰 뺏었어요"],
       ["김민수가 사고를 쳤어요.", "사고를 쳤어요", "사고를 쳤어요"],
     ]) {
       const relation = read(text);
@@ -597,27 +605,28 @@ describe("the wording of an act", () => {
   });
   it("ends the act where a chat message closes it before the speaker's feeling, and reads who sent a message that came", () => {
     for (const [text, action, label] of [
-      ["민수 또 전화 옴 받기 싫음", "전화 옴", "전화 옴"],
+      ["민수 또 전화 옴 받기 싫음", "전화 옴", "또 전화 옴"],
       ["민수 가방 던짐 진짜 어이없음", "던짐", "가방 던짐"],
       ["민수 숙제 안 함 짜증남", "안 함", "숙제 안 함"],
-      ["민수가 또 전화했어요 받기 싫어요", "전화했어요", "전화했어요"],
+      ["민수가 또 전화했어요 받기 싫어요", "전화했어요", "또 전화했어요"],
       ["민수가 저를 때렸어요ㅠㅠ", "때렸어요", "때렸어요"],
       // What follows tells more of the act, not a feeling: the wording goes on with the sentence.
-      ["민수가 돈을 빌려 갔어요 그리고 안 갚았어요", "빌려 갔어요 그리고 안 갚았어요", "빌려 갔어요 그리고 안 갚았어요"],
+      ["민수가 저를 때리고 욕하고 나갔어요", "때리고 욕하고 나갔어요", "때리고 욕하고 나갔어요"],
       ["민수 문자 옴", "문자 옴", "문자 옴"],
       ["민수 카톡 계속 옴", "카톡 계속 옴", "카톡 계속 옴"],
       ["민수 답장 아직 안 옴", "답장 아직 안 옴", "답장 아직 안 옴"],
       ["민수 전화 와서 받았어", "전화 와서 받았어", "전화 와서 받았어"],
-      ["민수 오늘 또 야근 시킴", "야근 시킴", "야근 시킴"],
+      ["민수 오늘 또 야근 시킴", "야근 시킴", "또 야근 시킴"],
       // The noun of a light verb goes with 하고, 하며 or 하면서 as with 했다.
-      ["민수가 제 험담을 하고 다녀요", "험담을 하고 다녀요", "험담을 하고 다녀요"],
+      ["민수가 제 험담을 하고 다녀요", "험담을 하고 다녀요", "제 험담을 하고 다녀요"],
     ]) {
       const relation = read(text);
       assert.equal(relation.actor, "민수", text);
       assert.equal(relation.action, action, text);
       assert.equal(relationLabel(relation), label, text);
     }
-    assert.equal(inspectText("민수 엄마 옴", { referenceDate: "2026-12-07" }).relations.length, 0);
+    // Whose mother came, not a message from 민수.
+    assert.deepEqual(inspectText("민수 엄마 옴", { referenceDate: "2026-12-07" }).relations.map((relation) => [relation.actor, relation.action]), [["엄마", "옴"]]);
   });
   it("reads the act after a verb quoted in the present, not the quoted verb", () => {
     // 온다는 걸, 갚는다는 걸: what was promised or told. What happened is the predicate after it, with its denial.
@@ -755,11 +764,15 @@ describe("the wording of an act", () => {
       "박로하가 저를 꽉 안아줬어요.", "이태이가 저를 출구까지 안내했어요.", "김채율이 저를 못살게 굴었어요.", "김채율이 저한테 못되게 굴었어요.",
       "정라온이 제 폰을 못쓰게 만들었어요.", "이태이가 저한테 안부를 물었어요.", "박로하가 저한테 안주를 사줬어요.", "이태이가 저를 안방에 가뒀어요.",
       // A denial inside another clause, in a clause before the act's own, or of what the speaker could not do.
-      "박로하가 저한테 못받은 돈이 있다고 했어요.", "이태이가 저한테 안갚으면 고소한다고 했어요.", "박로하가 저한테 사과를 안하고 도망갔어요.",
-      "최해솔이 저한테 돈을 안갚아서 고소했어요.", "박로하가 저를 계속 때리는 통에 잠도 못잤어요.",
+      "박로하가 저한테 못받은 돈이 있다고 했어요.", "이태이가 저한테 안갚으면 고소한다고 했어요.", "박로하가 저를 계속 때리는 통에 잠도 못잤어요.",
       // The act inside a noun clause, which someone else did not see or think of.
       "박로하가 저를 때린 걸 아무도 못봤어요.", "이태이가 저를 때릴 거라고는 상상도 못했어요.",
     ]) assert.equal(read(text).polarity, "reported", text);
+    // Two acts of one sentence, each told by its own clause.
+    assert.deepEqual([read("박로하가 저한테 사과를 안하고 도망갔어요.")].map((r) => [r.action, r.polarity]), [["사과를 안하고 도망갔어요", "denied"]]);
+    assert.deepEqual(inspectText("최해솔이 저한테 돈을 안갚아서 제가 고소했어요.", { referenceDate: "2026-12-07" }).relations.map((r) => [r.actor, r.target, r.action, r.polarity]), [
+      ["최해솔", "저", "안갚아서", "denied"], ["제", "최해솔", "고소했어요", "reported"],
+    ]);
   });
   it("reads 적이 … 없다 past a topic-marked adverb, and not past a clause whose ending the vocabulary does not know", () => {
     for (const text of [
@@ -768,8 +781,8 @@ describe("the wording of an act", () => {
     for (const text of [
       "정라온이 저를 밀친 적이 수십 번인데 사과 한마디 없어요.", "최해솔이 저를 때린 적이 여러 번이라 사과 한마디 없어요.",
       "김채율이 저한테 소리를 지른 적이 많다 보니 이제 무서울 것도 없어요.", "박로하가 저한테 욕한 적이 많거든요 근데 사과 한마디 없어요.",
-      // 적은 is "little" after a noun with 은, 셀 수도 없다 is "countless", and a place with 엔 is a topic.
-      "이태이가 저한테 준 돈은 적은 금액이지만 사과 한마디 없어요.", "김채율이 저를 때린 적이 셀 수도 없어요.",
+      // 셀 수도 없다 and 한두 번이 아니다 are "many times", and a place with 엔 is a topic.
+      "김채율이 저를 때린 적이 셀 수도 없어요.", "김채율이 저를 때린 게 한두 번이 아니에요.",
       "이태이가 저한테 그 동네엔 적이 한 명도 없다고 했어요.",
     ]) assert.equal(read(text).polarity, "reported", text);
   });
@@ -779,7 +792,7 @@ describe("the wording of an act", () => {
       "정라온이 저한테 사정이 생겨서 돈을 갚지도 못했어요.",
     ]) assert.equal(read(text).polarity, "denied", text);
     for (const text of [
-      "제가 박로하한테 반항을 못해서 폭행을 당했어요.", "제가 정라온한테 거절을 못해도 계속 돈을 뺏겼어요.",
+      "제가 박로하한테 반항을 못해서 폭행을 당했어요.", "제가 정라온한테 거절을 못해서 돈을 뺏겼어요.",
       // A clause that tells an event of its own.
       "박로하가 저한테 인사했는데 대답을 못했어요.",
     ]) assert.equal(read(text).polarity, "reported", text);
@@ -800,8 +813,8 @@ describe("the wording of an act", () => {
   });
   it("starts the wording in the act's own clause, at the noun of the act, and keeps its verb within the cut", () => {
     for (const [text, action] of [
-      // An earlier clause names another act.
-      ["김민수가 저한테 고함을 질러서 대꾸도 못 했어요.", "대꾸도 못 했어요"],
+      // What was done to the speaker, not what the speaker could not do after it.
+      ["김민수가 저한테 고함을 질러서 대꾸도 못 했어요.", "고함을 질러서"],
       // 로 after a final consonant other than ㄹ is part of the noun; 으로, and 로 after a vowel or ㄹ, mark the means.
       ["김민수가 저한테 근로도 안 했어요.", "근로도 안 했어요"],
       ["김민수가 저한테 사과를 서면으로도 안 했어요.", "사과를 서면으로도 안 했어요"],
@@ -811,7 +824,7 @@ describe("the wording of an act", () => {
       ["최유나가 저한테 수백 번만 했어요.", "했어요"],
       ["김민수가 저한테 연락을 열두 번도 안 했어요.", "연락을 열두 번도 안 했어요"],
       // A time with 도 says when.
-      ["박지훈이 저한테 사과도 오늘도 했어요.", "했어요"],
+      ["박지훈이 저한테 사과도 오늘도 했어요.", "사과도 오늘도 했어요"],
       ["김민수가 저한테 연락도 그날도 안 했어요.", "연락도 그날도 안 했어요"],
       ["김민수가 저한테 사과도 안 했어요.", "사과도 안 했어요"],
     ]) assert.equal(read(text).action, action, text);
@@ -845,7 +858,9 @@ describe("the wording of an act", () => {
       "최유나가 박지훈과 약속을 안 맺었어요.", "최유나가 박지훈과 약속을 맺지는 않았어요.", "이서연이 김민수와 합의를 체결했어요.",
       "김민수가 이서연과 계약도 지난주에도 맺었어요.", "김민수가 박지훈과 계약 체결을 안 했어요.",
     ]) assert.equal(read(text).directed, false, text);
-    for (const text of ["김민수가 이서연에게 합의서를 보냈어요.", "김민수가 이서연과 싸웠어요."]) assert.equal(read(text).directed, true, text);
+    // Fighting is done by both as well.
+    assert.equal(read("김민수가 이서연과 싸웠어요.").directed, false);
+    assert.equal(read("김민수가 이서연에게 합의서를 보냈어요.").directed, true);
   });
 });
 

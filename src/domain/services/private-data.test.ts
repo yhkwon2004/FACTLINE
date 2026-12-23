@@ -94,6 +94,33 @@ assert.equal(
   ).relations!.length,
   0,
 );
+{
+  // Whoever a sentence leaves out is not looked for in it, and where the act stands is counted again in the names restored.
+  const told = "김민수가 문을 찼어요. 어제도 이서연을 밀쳤어요.";
+  const hidden = anonymize(told, ["김민수", "이서연"]);
+  const token = (name: string) => hidden.mappings.find((m) => m.original === name)!.token;
+  const start = hidden.text.indexOf("어제도"), quote = hidden.text.slice(start), action = `${token("이서연")}을 밀쳤어요`;
+  const [relation] = restoreInspection(
+    {
+      ...result,
+      text: hidden.text,
+      candidates: [],
+      relations: [
+        {
+          ...result.relations![0],
+          actor: token("김민수"), actorImplied: true, target: token("이서연"),
+          quote, action, actionAt: quote.indexOf(action), clause: { start: 0, end: quote.length - 1 },
+          sourceSpan: { start, end: hidden.text.length },
+        },
+      ],
+    },
+    told,
+    hidden,
+  ).relations!;
+  assert.deepEqual([relation.actor, relation.target, relation.action], ["김민수", "이서연", "이서연을 밀쳤어요"]);
+  assert.equal(relation.quote.slice(relation.actionAt!), "이서연을 밀쳤어요.");
+  assert.equal(relation.quote.slice(relation.clause!.start, relation.clause!.end), "어제도 이서연을 밀쳤어요");
+}
 const secret = { records: [{ name: "선택한 자료", text: "민감 원문" }] };
 const transfer = await createTransfer(secret);
 assert.equal(transfer.token.length, 43);

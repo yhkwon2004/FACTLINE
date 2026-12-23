@@ -199,9 +199,9 @@ export function CaseConversation({ item, vault, commit }: {
     if (statement?.reply && recorded && material.text.trim()) {
       const about = statement.reply.inspection;
       const vectors = await vectorsFor([material.text.slice(0, 12000), statement.text]);
-      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames, vectors });
+      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames, vectors, own: false });
       const best = recordableCandidates(about)
-        .flatMap((candidate) => engine.corroborate({ candidate, relation: about.relations?.find((r) => r.candidateId === candidate.id) }, [material], analyse))
+        .flatMap((candidate) => engine.corroborate({ candidate, relations: about.relations?.filter((r) => r.candidateId === candidate.id) }, [material], analyse))
         .sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score)[0];
       if (best) outcome = { status: best.status, quote: best.quote, notes: [...best.agrees, ...best.differs] };
     }
@@ -247,7 +247,7 @@ export function CaseConversation({ item, vault, commit }: {
       } catch (e) { unread = "원본은 보관했어요. " + (e instanceof Error ? e.message : "글은 읽지 못했어요."); }
       setBusy("기록과 대조하고 있어요…");
       const engine = await deviceEngine();
-      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames, vectors: await vectorsFor([text]) }) : undefined;
+      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames, vectors: await vectorsFor([text]), own: false }) : undefined;
       const entry: DeviceEvidence = {
         id, name: file.name.slice(0, 300), type: file.type, hash, size: file.size, text, date,
         createdAt: new Date().toISOString(), ...(analysis ? { analysis } : {}),

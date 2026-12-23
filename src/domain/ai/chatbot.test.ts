@@ -87,12 +87,13 @@ describe("action wording", () => {
     assert.equal(label("김민수가 이서연에게 30만 원을 송금했어요."), "송금했어요");
     assert.equal(label("어제 김민수가 저를 때렸어요."), "때렸어요");
     assert.equal(label("박지훈이 최유나를 밀치지 않았다고 말했어요."), "밀치지 않았다고 말했어요");
-    assert.equal(label("2026년 11월 16일 오후 2시 10분 김민수는 이서연과 행사 제작 계약을 맺었다."), "계약을 맺었다");
+    assert.equal(label("2026년 11월 16일 오후 2시 10분 김민수는 이서연과 행사 제작 계약을 맺었다."), "행사 제작 계약을 맺었다");
   });
   it("keeps the object with a bare verb, as it stands in the sentence", () => {
     assert.equal(label("12월 1일에 김민수가 저한테 욕설 문자를 보냈어요."), "욕설 문자를 보냈어요");
-    assert.equal(label("박지훈이 제 지갑을 가져갔어요."), "지갑을 가져갔어요");
-    assert.equal(label("이서연이 김민수에게 돈을 빌렸다."), "돈을 빌렸다");
+    assert.equal(label("박지훈이 제 지갑을 가져갔어요."), "제 지갑을 가져갔어요");
+    // Beside an arrow from 김민수, who lent it, 돈을 빌렸다 alone would say that 김민수 borrowed.
+    assert.equal(label("이서연이 김민수에게 돈을 빌렸다."), "이서연이 김민수에게 돈을 빌렸다");
   });
   it("keeps the word that denies an act with the act", () => {
     const told = (text: string) => {
@@ -136,7 +137,7 @@ describe("corroboration", () => {
   const statement = (text: string) => {
     const analysis = inspect(text);
     const candidate = recordable(analysis)[0];
-    return { candidate, relation: analysis.relations?.find((r) => r.candidateId === candidate.id) };
+    return { candidate, relations: analysis.relations?.filter((r) => r.candidateId === candidate.id) };
   };
   const material = (text: string, name = "이체내역.txt") => ({ id: "m1", name, text, analysis: inspect(text) });
 
@@ -155,7 +156,17 @@ describe("corroboration", () => {
   it("flags a denial against a report", () => {
     const [match] = corroborate(statement("김민수가 이서연을 때렸어요."), [material("김민수는 이서연을 때리지 않았다고 말했다.", "녹취.txt")], inspect);
     assert.equal(match.status, "conflict");
-    assert.ok(match.differs.includes("한쪽은 부인하는 내용"));
+    assert.ok(match.differs.includes("한쪽은 하지 않았다는 내용"));
+  });
+  it("compares each act of a sentence by the people of its own clause", () => {
+    const two = statement("김민수가 저를 밀쳤고 이서연은 제 가방을 던졌어요.");
+    const [thrown] = corroborate(two, [material("이서연이 가방을 던졌다.", "목격자 메모.txt")], inspect);
+    assert.deepEqual([thrown.status, thrown.agrees], ["supports", ["인물 일치", "같은 종류의 행위"]]);
+    const [denied] = corroborate(two, [material("이서연은 가방을 던지지 않았다고 말했다.", "녹취.txt")], inspect);
+    assert.deepEqual([denied.status, denied.differs], ["conflict", ["한쪽은 하지 않았다는 내용"]]);
+    // Whoever did something else in the sentence is not missing from what tells of this act.
+    const [pushed] = corroborate(statement("이서연은 울었고 김민수가 저를 밀쳤어요."), [material("김민수가 신고자를 밀쳤다.", "경위서.txt")], inspect);
+    assert.ok(pushed?.agrees.includes("인물 일치"));
   });
   it("reads a line of a bank log: the name, the amount and the day", () => {
     const [match] = corroborate(statement("11월 29일에 김민수가 이서연에게 30만 원을 송금했어요."), [material("날짜,받는분,금액\n2026-11-29,이서연,300000원\n2026-11-30,박지훈,50,000원", "은행내역.csv")], inspect);
@@ -481,6 +492,10 @@ describe("record-keeping conversation", () => {
     assert.ok(crisis.answer.includes("109") && crisis.answer.includes("112"));
     assert.equal(crisis.ask, undefined);
     assert.equal(crisis.inspection.candidates.length, 0);
+    // Nor is it lost where the sentence tells what brought it on.
+    const caused = await turn("남편이 계속 때려서 죽고 싶어요");
+    assert.ok(caused.answer.includes("109") && caused.answer.includes("112"));
+    assert.ok(!(await turn("김민수가 저 때문에 죽고 싶다고 했어요")).answer.includes("109"));
     // Someone else's threat is a statement to record, not a crisis.
     const threat = await turn("김민수가 죽이겠다고 협박했어요");
     assert.equal(threat.ask?.type, "record");

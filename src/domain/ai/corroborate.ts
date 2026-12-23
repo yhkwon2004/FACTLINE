@@ -29,14 +29,21 @@ export type Corroboration = {
 
 type Analysed = Pick<Inspection, "candidates" | "relations">;
 export type Material = { id: string; name: string; text: string; analysis?: Analysed | null };
-export type Statement = { candidate: Candidate; relation?: SourceRelation };
+/** What was told, with every relation read in it: 팀장이 욕했고 사장이 밀쳤어요 tells of two. */
+export type Statement = { candidate: Candidate; relations?: readonly SourceRelation[] };
 
 const dayOf = (datetime: string | null | undefined) => (datetime ? datetime.slice(0, 10) : null);
 
+/** Whom an act is about: everyone in the clauses that tell it, or in the whole sentence where they are not known. */
 function people(relation?: SourceRelation) {
   const names = new Set<string>();
   if (!relation) return names;
-  for (const mention of relation.mentions) if (!FIRST_PERSON.has(mention.text)) names.add(mention.text);
+  const told = relation.clause ? relation.quote.slice(relation.clause.start, relation.clause.end) : relation.quote;
+  for (const { text } of relation.mentions) if (!FIRST_PERSON.has(text) && told.includes(text)) names.add(text);
+  // Whom the clause leaves out, and who was read from the sentences before it.
+  for (const name of [relation.actor, relation.target]) if (name && !FIRST_PERSON.has(name)) names.add(name);
+  // 걔가, 그 사람이: whom the text around it says they are.
+  for (const [word, is] of [[relation.actor, relation.actorIs], [relation.target, relation.targetIs]]) if (is) { names.delete(word!); names.add(is); }
   return names;
 }
 
@@ -63,12 +70,12 @@ function sameAct(a: SourceRelation, b: SourceRelation) {
   return overlap(actConcepts(a), actConcepts(b));
 }
 
-function compare(statement: Statement, candidate: Candidate, relation: SourceRelation | undefined, lexical: number) {
+function compare(told: Candidate, own: SourceRelation | undefined, candidate: Candidate, relation: SourceRelation | undefined, lexical: number) {
   const agrees: string[] = [];
   const differs: string[] = [];
   let score = 0.12 * lexical;
 
-  const mine = people(statement.relation);
+  const mine = people(own);
   // A line of a statement or a log names people without saying who did what; the names still count.
   const theirs = relation ? people(relation) : new Set([...mine].filter((name) => candidate.quote.includes(name)));
   const shared = [...mine].filter((name) => theirs.has(name));
@@ -77,7 +84,7 @@ function compare(statement: Statement, candidate: Candidate, relation: SourceRel
     agrees.push(shared.length === mine.size ? "인물 일치" : `인물 일부 일치(${shared.join(", ")})`);
   }
 
-  const myAmount = statement.relation?.amount ? parseWon(statement.relation.amount) : null;
+  const myAmount = own?.amount ? parseWon(own.amount) : null;
   const theirAmounts = relation?.amount ? new Map([[parseWon(relation.amount), relation.amount]]) : amountsIn(candidate.quote);
   const sameAmount = myAmount !== null && theirAmounts.has(myAmount);
   if (sameAmount) {
@@ -85,30 +92,30 @@ function compare(statement: Statement, candidate: Candidate, relation: SourceRel
     agrees.push("금액 일치");
   }
 
-  const act = !!statement.relation && !!relation && sameAct(statement.relation, relation);
+  const act = !!own && !!relation && sameAct(own, relation);
   // The same people at another time doing something else is a different event, not evidence of this one.
   // Neither is the same act with someone else in the other person's place ("빌려줬다" to a different borrower).
   const someoneElse = !!relation && mine.size >= 2 && shared.length < mine.size && theirs.size > shared.length;
   const related = shared.length > 0 && (act || sameAmount) && !someoneElse;
 
   if (related && myAmount !== null && theirAmounts.size && !sameAmount) differs.push(`금액 다름: 자료에는 ${[...theirAmounts.values()][0]}`);
-  const myDay = dayOf(statement.candidate.datetime);
+  const myDay = dayOf(told.datetime);
   const theirDay = dayOf(candidate.datetime);
   if (myDay && theirDay) {
     if (myDay === theirDay) {
       score += 0.16;
       agrees.push("날짜 일치");
-    } else if (related && (statement.candidate.dateSource === "explicit" || candidate.dateSource === "explicit"))
+    } else if (related && (told.dateSource === "explicit" || candidate.dateSource === "explicit"))
       differs.push(`날짜 다름: 자료에는 ${theirDay}`);
   }
   if (act) {
     score += 0.12;
     agrees.push("같은 종류의 행위");
   }
-  // One side denies what the other reports.
+  // One side tells it was not done, which the other reports.
   if (act && shared.length) {
     const denied = (r: SourceRelation) => r.polarity === "denied";
-    if (denied(statement.relation!) !== denied(relation!)) differs.push("한쪽은 부인하는 내용");
+    if (denied(own!) !== denied(relation!)) differs.push("한쪽은 하지 않았다는 내용");
   }
   return { score, agrees, differs, related };
 }
@@ -120,8 +127,9 @@ function compare(statement: Statement, candidate: Candidate, relation: SourceRel
  * match, quoting the line with the amount.
  */
 function acrossLines(statement: Statement, material: Material): Corroboration | null {
-  const amount = statement.relation?.amount ? parseWon(statement.relation.amount) : null;
-  const names = people(statement.relation);
+  const paid = statement.relations?.find((relation) => relation.amount);
+  const amount = paid ? parseWon(paid.amount!) : null;
+  const names = people(paid);
   if (amount === null || !names.size || material.text.length > 600) return null;
   if (![...names].every((name) => material.text.includes(name))) return null;
   const line = material.text.split(/\n+/).map((l) => l.trim()).find((l) => amountsIn(l).has(amount));
@@ -144,14 +152,14 @@ export function corroborate(statement: Statement, materials: Material[], analyse
     const analysis = material.analysis ?? analyse(material.text);
     const candidates = analysis.candidates.filter((c) => material.text.includes(c.quote));
     if (!candidates.length) continue;
-    const relations = new Map((analysis.relations ?? []).map((r) => [r.candidateId, r]));
     const lexical = new Map(
       searchIndex(buildIndex(candidates, (c) => c.quote), statement.candidate.quote, candidates.length).map((hit) => [hit.document.id, hit.coverage]),
     );
     let best: Corroboration | null = null;
-    for (const candidate of candidates) {
-      const relation = relations.get(candidate.id);
-      const { score, agrees, differs, related } = compare(statement, candidate, relation, lexical.get(candidate.id) ?? 0);
+    const either = <T,>(list: readonly T[]) => (list.length ? list : [undefined]);
+    // Every act of the statement against every act of each sentence.
+    for (const candidate of candidates) for (const own of either(statement.relations ?? [])) for (const relation of either((analysis.relations ?? []).filter((r) => r.candidateId === candidate.id))) {
+      const { score, agrees, differs, related } = compare(statement.candidate, own, candidate, relation, lexical.get(candidate.id) ?? 0);
       // Shared wording or a shared name alone does not make a document evidence of a statement.
       if (!related || score < 0.3) continue;
       const strong = agrees.includes("인물 일치") && (agrees.includes("금액 일치") || agrees.includes("날짜 일치") || agrees.includes("같은 종류의 행위"));

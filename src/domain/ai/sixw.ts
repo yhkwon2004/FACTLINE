@@ -27,9 +27,13 @@ export type SixW = {
   how: string | null;
   /** 왜: the reason, when the sentence gives one. */
   why: string | null;
+  /** Who did it, and whom it was done to, where the sentence leaves them out: worked out from what is told around it, never written in. */
+  implied?: { who?: string; whom?: string };
 };
+/** The parts of a sentence that are laid out one by one. */
+export type SixWPart = Exclude<keyof SixW, "implied">;
 
-export const SIX_W_LABELS: Array<[keyof SixW, string]> = [
+export const SIX_W_LABELS: Array<[SixWPart, string]> = [
   ["who", "누가"], ["whom", "누구에게"], ["when", "언제"], ["where", "어디서"], ["what", "무엇을"], ["how", "어떻게"], ["why", "왜"],
 ];
 
@@ -43,18 +47,22 @@ const REASON_END =
 
 const SKIP_BEFORE_OBJECT = /^(?:다시|계속|직접|먼저|바로|이미|아직|또|다|잘|안|못|더|같이|함께|매우|너무|정말|진짜|그냥|갑자기|결국|자주|가끔|몰래|일부러|억지로|강제로)$/;
 
-type Relation = { actor: string; target: string | null; action: string };
+type Relation = {
+  actor: string; target: string | null; action: string;
+  /** Where the act stands in the sentence and the clauses that tell it, and who of its people the sentence leaves out (relations.ts). */
+  actionAt?: number; clause?: { start: number; end: number }; actorImplied?: boolean; targetImplied?: boolean;
+};
 type Span = { start: number; end: number };
 
 const NUMBER = /^\d[\d,.]*(?:[십백천만억]+)?$/;
 const inside = (span: Span | null, position: number) => !!span && position >= span.start && position < span.end;
 
 /** Each object of the sentence with the words that belong to it: "해당 사실을", "행사 제작 계약을", "30만 원을". */
-function objects(sentence: string, tokens: Eojeol[], mentions: Mention[], skip: Span | null) {
+function objects(sentence: string, tokens: Eojeol[], mentions: Mention[], skip: Span | null, clause?: Span) {
   const people = new Set(mentions.map((mention) => mention.start));
   const found: string[] = [];
   tokens.forEach((token, index) => {
-    if (token.role !== "object" || inside(skip, token.start)) return;
+    if (token.role !== "object" || inside(skip, token.start) || (clause && !inside(clause, token.start))) return;
     if (people.has(token.start) || mentions.some((m) => m.start >= token.start && m.end <= token.end)) return;
     let first = index;
     while (first > 0 && index - first < 3) {
@@ -111,15 +119,21 @@ function timeOf(sentence: string, given: string | null) {
   return given && (!time || !time.text.includes(given)) ? given : (time?.text ?? null);
 }
 
+/** 제가, 내가: the word as it is written, where 제 or 내 alone would say whose something is. */
+const asWritten = (tokens: Eojeol[], who: string | null) => (who && /^[제내]$/.test(who) ? tokens.find((token) => token.text === who + "가")?.text ?? who : who);
+
 const trimmed = (text: string) => text.replace(/[\s.!?…"'”’」』]+$/, "");
 
+/** No more of a sentence than this tells one act. */
+const LONGEST_ACT = 60;
+
 /**
- * The 육하원칙 of one sentence. `relation` is the engine's reading of who did what, when there is one; `timeText`
- * and `location` are its readings of the time and the place. Each is used only if the sentence contains it.
+ * The 육하원칙 of one sentence. `relations` is the engine's reading of who did what, the act that matters most first;
+ * `timeText` and `location` are its readings of the time and the place. Each is used only if the sentence contains it.
  */
 export function sixW(
   sentence: string,
-  relation?: Relation | null,
+  relations?: Relation | readonly Relation[] | null,
   given: { timeText?: string | null; location?: string | null } = {},
   context: MentionContext = {},
 ): SixW {
@@ -127,6 +141,11 @@ export function sixW(
   const mentions = findMentions(sentence, tokens, context);
   const has = (piece: string | null | undefined) => (piece && sentence.includes(piece) ? piece : null);
   const subjects = mentions.filter((mention) => mention.role === "subject");
+  const told: readonly Relation[] = !relations ? [] : "actor" in relations ? [relations] : relations;
+  const located = told.filter((one) => one.actionAt !== undefined && one.clause && sentence.startsWith(one.action, one.actionAt));
+  const laid = located.length ? ofActs(sentence, tokens, mentions, located, given) : null;
+  if (laid) return laid;
+  const relation = located.length ? undefined : told[0];
 
   let who = has(relation?.actor) ?? subjects[0]?.text ?? null;
   let whom = has(relation?.target) ?? (relation ? null : (mentions.find((m) => m.role === "dative" && m.text !== who)?.text ?? null));
@@ -171,11 +190,43 @@ export function sixW(
   if (thing && !thing.josa && THINGS.has(thing.text) && !mentions.some((m) => m.start >= thing.start && m.end <= thing.end) && !what.includes(thing.text))
     what.push(thing.text);
   return {
-    who, whom,
+    who: asWritten(tokens, who), whom,
     when: timeOf(sentence, has(given.timeText?.split(" · ")[0].trim())),
     where: place(sentence, tokens, mentions, has(given.location)),
     what,
     how,
     why: why ? sentence.slice(why.start, why.end) : null,
+  };
+}
+
+/**
+ * The layout where the engine told the acts of the sentence apart: the one that matters most, with the people of its own
+ * clause. Nothing, if the only acts it told of are the reason of what the sentence goes on to tell.
+ */
+function ofActs(sentence: string, tokens: Eojeol[], mentions: Mention[], acts: readonly Relation[], given: { timeText?: string | null; location?: string | null }): SixW | null {
+  const has = (piece: string | null | undefined) => (piece && sentence.includes(piece) ? piece : null);
+  // An act told as the reason of another (약속을 어겼기 때문에) answers why; what was done is the other.
+  let why = reason(tokens, -1);
+  // 돈을 안 갚았기 때문이에요: a sentence that tells nothing but the reason.
+  if (why && !tokens.some((token) => token.start >= why!.end && isVerbalWord(token.text))) why = null;
+  const act = acts.find((one) => !why || one.actionAt! >= why.end);
+  if (!act) return null;
+  // After the one who did it, when the sentence names them first: 팀장이 늦었다는 이유로 소리를 질렀다.
+  if (why && !act.actorImplied) why = reason(tokens, sentence.indexOf(act.actor)) ?? why;
+  const rest = trimmed(sentence.slice(act.actionAt!));
+  const what = objects(sentence, tokens, mentions, why, act.clause);
+  const first = tokens.findIndex((token) => token.start === act.actionAt), thing = first > 0 ? tokens[first - 1] : undefined;
+  // "로하 가방 던짐", "해솔 돈 안 갚음": the bare thing right before the act, its 을/를 left out as people write in a chat.
+  if (thing && !thing.josa && THINGS.has(thing.text) && !mentions.some((m) => m.start >= thing.start && m.end <= thing.end) && !what.includes(thing.text)) what.push(thing.text);
+  const implied = { ...(act.actorImplied ? { who: act.actor } : {}), ...(act.target && act.targetImplied ? { whom: act.target } : {}) };
+  return {
+    who: act.actorImplied ? null : asWritten(tokens, has(act.actor)),
+    whom: act.targetImplied ? null : has(act.target),
+    when: timeOf(sentence, has(given.timeText?.split(" · ")[0].trim())),
+    where: place(sentence, tokens, mentions, has(given.location)),
+    what,
+    how: rest.length <= LONGEST_ACT ? rest : trimmed(act.action),
+    why: why ? sentence.slice(why.start, why.end) : null,
+    ...(implied.who || implied.whom ? { implied } : {}),
   };
 }

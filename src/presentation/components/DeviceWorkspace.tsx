@@ -729,7 +729,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
         for (const file of pending) {
           if (stopped) return;
           attempted.current.add(file.id + ":" + file.date + ":" + file.text.length);
-          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]) });
+          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]), own: file.origin === "chat" });
           await commit((s) => {
             const owner = s.cases.find((c) => c.id === item.id);
             const target = owner?.evidence.find((v) => v.id === file.id);
@@ -859,7 +859,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     try {
       const engine = await deviceEngine();
       if (task === "inspect") {
-        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames, vectors: await vectorsFor([e.text]) });
+        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames, vectors: await vectorsFor([e.text]), own: e.origin === "chat" });
         await commit((s) => {
           const target = s.cases.find((c) => c.id === item.id)!;
           if (target.locked) throw Error("잠긴 사건입니다.");

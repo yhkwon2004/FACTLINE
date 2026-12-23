@@ -1,10 +1,9 @@
+import { TOLD_AS } from "../../domain/ai/labels";
 import { namesOfMention, participantName } from "../../domain/ai/mentions";
 import { sixW, type SixW } from "../../domain/ai/sixw";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
-
-const POLARITY: Record<string, string> = { reported: "", denied: "부인", uncertain: "전언·미확인", planned: "예정·요청" };
 
 /**
  * Names this case already established: people in analysed records and in
@@ -60,10 +59,13 @@ type Stated = { id: string; quote: string; approximateTimeText?: string | null; 
  * `tag` only says how the sentence states the act (denied, hearsay, planned).
  */
 export function statementSummary(inspection: Pick<Inspection, "relations">, candidate: Stated) {
-  const relation = inspection.relations?.find((r) => r.candidateId === candidate.id);
+  const relations = (inspection.relations ?? []).filter((r) => r.candidateId === candidate.id);
+  const six = sixW(candidate.quote, relations, { timeText: candidate.approximateTimeText, location: candidate.location });
+  // The act the layout tells, which is not the first of the sentence where that is only the reason of another.
+  const relation = relations.find((r) => six.how?.startsWith(r.action.replace(/[\s.!?…]+$/, ""))) ?? relations[0];
   // A threat is worded as a plan ("죽이겠다고") but is itself something that happened.
-  const tag = !relation || (relation.kind === "threat" && relation.polarity === "planned") ? "" : (POLARITY[relation.polarity] ?? "");
-  return { quote: candidate.quote, tag, six: sixW(candidate.quote, relation, { timeText: candidate.approximateTimeText, location: candidate.location }) };
+  const tag = !relation || relation.polarity === "reported" || (relation.kind === "threat" && relation.polarity === "planned") ? "" : TOLD_AS[relation.polarity];
+  return { quote: candidate.quote, tag, six };
 }
 
 /** Name of the text record a turn becomes, so it can be found among the files: the date and how the sentence begins. */

@@ -6,15 +6,9 @@ import {
   caseTimeLabel,
   type CaseIndex,
 } from "../../domain/services/CaseIndex";
-import { relationLabel } from "../../domain/ai/labels";
+import { relationLabel, relationPeople, TOLD_AS } from "../../domain/ai/labels";
 import { Button, Card, Field } from "./UI";
 
-const polarity = {
-  reported: "원문 진술",
-  denied: "부인",
-  planned: "예정·요청",
-  uncertain: "전언·미확인",
-};
 const control =
   "w-full max-w-full min-w-0 min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm";
 
@@ -151,8 +145,7 @@ export function CaseIndexInspector({
           </blockquote>
           {row.relations.map((r) => (
             <p key={r.id} className="mt-2 text-sm leading-6 text-slate-700">
-              {polarity[r.polarity]} · {r.actor}
-              {r.target ? (r.directed ? " → " : " ↔ ") + r.target : ""}
+              {TOLD_AS[r.polarity]} · {relationPeople(r)}
               {" · " + relationLabel(r)}
               {r.amount ? " · " + r.amount : ""}
               <span className="text-slate-500"> · {r.typeLabel}</span>

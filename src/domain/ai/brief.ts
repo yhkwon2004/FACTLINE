@@ -37,12 +37,12 @@ export type CaseBrief = {
 
 type Analysed = AnswerDocument & { analysis?: Pick<Inspection, "candidates" | "relations"> | null };
 
-const POLARITY_NOTE = { reported: "", denied: "부인", uncertain: "전언·미확인", planned: "예정·요청" } as const;
+const POLARITY_NOTE = { reported: "", denied: "하지 않았다는 진술", uncertain: "전언·미확인", planned: "예정·요청" } as const;
 
 export function caseBrief(input: { title: string; events: BriefEvent[]; documents: Analysed[] }): CaseBrief {
   const { events, documents } = input;
   const relations = documents.flatMap((d) => d.analysis?.relations ?? []);
-  const byQuote = new Map(relations.map((r) => [r.quote, r]));
+  const byQuote = new Map([...relations].reverse().map((r) => [r.quote, r]));
 
   const ordered = [...events].sort((a, b) => {
     if (!a.datetime || !b.datetime) return a.datetime ? -1 : b.datetime ? 1 : 0;
@@ -66,18 +66,22 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
     };
   });
 
+  // How many sentences tell of each, however many acts a sentence tells.
   const counts = new Map<string, number>();
-  for (const relation of relations)
-    for (const name of [relation.actor, relation.target])
-      if (name && !(name === relation.actor ? relation.actorAmbiguous : relation.targetAmbiguous))
-        counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const document of documents) {
+    const told = new Set<string>();
+    for (const relation of document.analysis?.relations ?? [])
+      for (const [name, ambiguous] of [[relation.actorIs ?? relation.actor, relation.actorAmbiguous], [relation.targetIs ?? relation.target, relation.targetAmbiguous]] as const)
+        if (name && !ambiguous) told.add(relation.candidateId + "\u0000" + name);
+    for (const one of told) counts.set(one.split("\u0000")[1], (counts.get(one.split("\u0000")[1]) ?? 0) + 1);
+  }
   const people = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, mentions]) => ({ name, mentions }));
 
   const rows = documents.flatMap((document) =>
     (document.analysis?.candidates ?? []).map((candidate) => ({
       document,
       candidate,
-      relation: document.analysis?.relations?.find((r) => r.candidateId === candidate.id),
+      relations: (document.analysis?.relations ?? []).filter((r) => r.candidateId === candidate.id),
       core: coreOf(candidate.quote),
     })),
   );

@@ -11,7 +11,8 @@ import type { Candidate, Inspection, LocalReference } from "../../infrastructure
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { buildIndex, searchIndex } from "./bm25";
 import { hasFinal } from "./hangul";
-import { relationLabel } from "./labels";
+import { isDenial, relationLabel, relationPeople } from "./labels";
+import { conceptCounts } from "./lexicon";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { rankSentences } from "./textrank";
 
@@ -77,7 +78,8 @@ export function coreOf(quote: string) {
 type Row = {
   document: AnswerDocument;
   candidate: Candidate;
-  relation?: SourceRelation;
+  /** What the sentence tells of who did what to whom, the act that matters most first. */
+  relations: readonly SourceRelation[];
   /** The sentence without the leading date and the final full stop. */
   core: string;
 };
@@ -87,10 +89,9 @@ function rowsOf(documents: AnswerDocument[], referenceDate?: string) {
   for (const document of documents) {
     if (!document.text.trim()) continue;
     const analysis = document.analysis ?? inspectText(document.text, { referenceDate: document.date ?? referenceDate });
-    const relations = new Map((analysis.relations ?? []).map((r) => [r.candidateId, r]));
     for (const candidate of analysis.candidates) {
       if (!document.text.includes(candidate.quote)) continue;
-      rows.push({ document, candidate, relation: relations.get(candidate.id), core: coreOf(candidate.quote) });
+      rows.push({ document, candidate, relations: (analysis.relations ?? []).filter((r) => r.candidateId === candidate.id), core: coreOf(candidate.quote) });
     }
   }
   return rows;
@@ -98,14 +99,14 @@ function rowsOf(documents: AnswerDocument[], referenceDate?: string) {
 
 const GLOSS: Record<SourceRelation["polarity"], string> = {
   reported: "",
-  denied: " — 부인하는 진술이에요",
+  denied: " — 하지 않았다는 진술이에요",
   uncertain: " — 전해 들었거나 확실하지 않은 내용이에요",
   planned: " — 예정·요청으로 적혀 있고, 실제 이행 여부는 기록에 없어요",
 };
 
 function describe(row: Row, withTime = true) {
   const time = withTime && (row.candidate.datetime || row.candidate.approximateTimeText) ? timeLabel(row.candidate) + ", " : "";
-  return `${time}‘${row.core}’${row.relation ? GLOSS[row.relation.polarity] : ""}`;
+  return `${time}‘${row.core}’${row.relations.length ? GLOSS[row.relations[0].polarity] : ""}`;
 }
 
 const quoteOf = (row: Row): EvidenceQuote => ({
@@ -173,15 +174,15 @@ export function missingInformation(rows: Row[]) {
     if (items.filter((i) => i.label === label).length < 2) items.push({ label, detail, row });
   };
   for (const row of rows) {
-    const { candidate, relation } = row;
+    const { candidate, relations: [relation] } = row;
     if (!relation) continue;
     if (!candidate.datetime) add("시점", "언제 있었던 일인지", row);
     if (relation.polarity === "uncertain") add("알게 된 경위", "누구에게서 어떻게 들었는지, 직접 확인할 자료가 있는지", row);
-    if (relation.polarity === "denied") add("서로 다른 진술", "부인하는 내용과 맞서는 다른 자료나 진술이 있는지", row);
+    if (isDenial(relation)) add("서로 다른 진술", "부인하는 내용과 맞서는 다른 자료나 진술이 있는지", row);
     if (relation.polarity === "planned") add("약속의 이행", "그 뒤 실제로 이행되었는지", row);
     if (!relation.target && relation.polarity !== "uncertain" && ["payment", "violence", "threat", "communication"].includes(relation.kind))
       add("상대방", "누구에게 한 행동인지", row);
-    if (relation.kind === "payment" && !relation.amount) add("금액", "얼마였는지", row);
+    if (relation.kind === "payment" && !row.relations.some((r) => r.amount)) add("금액", "얼마였는지", row);
     if (relation.kind === "payment" && relation.amount && !/계좌|이체|입금|송금|영수증|내역/.test(candidate.quote))
       add("지급 자료", "이체 내역이나 영수증 같은 원본이 있는지", row);
     if (!candidate.location && ["violence", "threat"].includes(relation.kind)) add("장소", "어디에서 있었던 일인지", row);
@@ -233,6 +234,17 @@ function evidenceAnswer(records: RecordStatus[]): GroundedAnswer {
   return { ...base, method: "evidence-status", answer: lines.join("\n") };
 }
 
+/** Of the acts a sentence tells, the one a question speaks of: 누가 밀쳤어요? of 팀장이 욕했고 사장이 밀쳤어요. */
+function askedAbout(question: string, relations: readonly SourceRelation[]): SourceRelation | undefined {
+  if (relations.length < 2) return relations[0];
+  const asked = conceptCounts(question.split(/\s+/), []);
+  // What the words mean first (밀쳤어요 of 밀었어요), then the words themselves (가방을).
+  const worded = new Map(searchIndex(buildIndex([...relations], relationLabel), question, relations.length).map((hit) => [hit.document, hit.coverage]));
+  const shares = (relation: SourceRelation) =>
+    [...conceptCounts(relationLabel(relation).split(/\s+/), []).keys()].filter((concept) => asked.has(concept)).length + (worded.get(relation) ?? 0);
+  return relations.reduce((best, relation) => (shares(relation) > shares(best) ? relation : best));
+}
+
 export function answerQuestion(
   question: string,
   documents: AnswerDocument[],
@@ -252,10 +264,10 @@ export function answerQuestion(
   let pool = relevant(question, rows, 4);
   // A typed question can be answered from the structured fields even when its wording shares nothing with the record.
   const typed: Record<Exclude<QuestionKind, "summary" | "gaps" | "general" | "evidence">, (row: Row) => boolean> = {
-    amount: (row) => !!row.relation?.amount,
+    amount: (row) => row.relations.some((r) => r.amount),
     when: (row) => !!row.candidate.datetime || !!row.candidate.approximateTimeText,
     where: (row) => !!row.candidate.location,
-    who: (row) => !!row.relation,
+    who: (row) => row.relations.length > 0,
   };
   if (kind !== "general" && kind !== "evidence") {
     const matching = pool.filter(typed[kind]);
@@ -281,11 +293,12 @@ export function answerQuestion(
     gaps: "",
   };
   const lines = pool.map((row) => {
-    const { candidate, relation } = row;
+    const { candidate, relations } = row;
+    const paid = kind === "amount" ? relations.find((r) => r.amount) : undefined, did = kind === "who" ? askedAbout(question, relations) : undefined;
     const detail =
-      kind === "amount" && relation?.amount ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relation.amount} · ` :
+      paid ? `${relationPeople(paid)} · ${paid.amount} · ` :
       kind === "where" && candidate.location ? `${candidate.location} · ` :
-      kind === "who" && relation ? `${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relationLabel(relation)} · ` : "";
+      did ? `${relationPeople(did)} · ${relationLabel(did)} · ` : "";
     return `· ${detail}${describe(row, kind !== "where")}`;
   });
   return {

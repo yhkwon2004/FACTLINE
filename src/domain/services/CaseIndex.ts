@@ -2,8 +2,11 @@ import type { Candidate } from "../../infrastructure/ai/local-worker";
 import type { DeviceEvent, DeviceEvidence } from "./DeviceWorkspaceState";
 import { orderedEvents } from "./DeviceWorkspaceState";
 import {
+  cardOf,
   casePeople,
-  participantId,
+  guessed,
+  isGrounded,
+  namesIn,
   relationshipGraph,
   repairRelation,
   type SourceRelation,
@@ -99,6 +102,16 @@ export function indexCase(item: {
     ]),
     (item.conversation ?? []).flatMap((turn) => turn.hiddenTerms ?? []),
   );
+  // A text record from the conversation is the user's own account: its first person is the user.
+  const turns = new Set((item.conversation ?? []).map((turn) => turn.id));
+  const isOwn = (file: File) => file.origin === "chat" || turns.has(file.id);
+  const names = new Map<string, ReadonlySet<string>>();
+  const namesOf = (file: File | undefined) => {
+    if (!file) return new Set<string>();
+    let found = names.get(file.id);
+    if (!found) names.set(file.id, (found = namesIn([...(file.analysis?.relations ?? []), ...(file.versions ?? []).flatMap((v) => v.analysis?.relations ?? [])])));
+    return found;
+  };
   const graphFiles: Parameters<typeof relationshipGraph>[0] = [];
   const graphFacts: Parameters<typeof relationshipGraph>[1] = [];
   const rangesByFile = new Map(item.evidence.map(file => {
@@ -128,43 +141,41 @@ export function indexCase(item: {
       !!value && quote.includes(value);
     const actor = reviewed?.actor ?? candidate?.actor;
     const participants = new Set<number>();
+    // The same people as the cards of the map: "저", "제" and "나" of one writer are one, so are 남편 of two messages.
+    const writer = { id: fileId, own: !!file && isOwn(file) };
     function participant(
       name: string,
       kind: "person" | "organization",
       ambiguous = false,
-      tentative = false,
+      tentative: boolean | undefined = false,
     ) {
-      const label = name && kind === "person" && !ambiguous ? known.identity(name) : name;
-      const id = label ? participantId(label, kind, fileId, ambiguous) : unknown;
+      const card = name ? cardOf(name, kind, writer, ambiguous, known) : null;
+      const id = card?.id ?? unknown;
       let index = personIndices.get(id);
       if (index === undefined) {
         index = people.length;
         personIndices.set(id, index);
         people.push({
           id,
-          name: label || "인물 미상",
-          ambiguous,
-          tentative,
+          name: card?.label ?? "인물 미상",
+          ambiguous: card?.unnamed ?? false,
+          tentative: !!tentative,
           fileName: file?.name ?? "",
         });
-      } else if (!tentative) people[index].tentative = false;
+      } else if (tentative === false) people[index].tentative = false;
       participants.add(index);
     }
-    const guess = (relation: SourceRelation, label: string) =>
-      !!relation.mentions?.some((m) => m.kind === "person" && m.tentative && m.text === label) &&
-      !relation.mentions.some((m) => m.kind === "person" && !m.tentative && m.text === label);
+    const byName = namesOf(file);
     for (const relation of relations) {
-      participant(relation.actor, relation.actorKind, relation.actorAmbiguous, guess(relation, relation.actor));
-      if (relation.target)
-        participant(
-          relation.target,
-          relation.targetKind ?? "person",
-          relation.targetAmbiguous,
-          guess(relation, relation.target),
-        );
+      const stands = (label: string, kind: "person" | "organization", ambiguous: boolean | undefined, is: string | undefined) =>
+        is && sourceText?.includes(is) ? participant(is, "person", !byName.has(is), undefined) : participant(label, kind, ambiguous, guessed(relation, label));
+      stands(relation.actor, relation.actorKind, relation.actorAmbiguous, relation.actorIs);
+      if (relation.target) stands(relation.target, relation.targetKind ?? "person", relation.targetAmbiguous, relation.targetIs);
+      const pointing = new Set([relation.actorIs && relation.actor, relation.targetIs && relation.target]);
       for (const m of relation.mentions ?? []) {
         if (
           matches(m.text) &&
+          !pointing.has(m.text) &&
           (m.kind === "person" || m.kind === "organization")
         )
           participant(m.text, m.kind as "person" | "organization", m.ambiguous, !!m.tentative);
@@ -211,7 +222,10 @@ export function indexCase(item: {
     const missing: string[] = [];
     if (!datetime) missing.push("시점");
     if (!matches(actor) && !relations.length) missing.push("행위자");
-    if (relations.some((r) => r.actorAmbiguous || r.targetAmbiguous))
+    // In the user's own words "저" is the user, and whoever a sentence leaves out is marked as worked out.
+    const unknownTo = (label: string | null, kind: "person" | "organization" | null | undefined, ambiguous: boolean | undefined, implied: boolean | undefined) =>
+      !!label && !!ambiguous && !implied && !cardOf(label, kind ?? "person", writer, true, known).self;
+    if (relations.some((r) => unknownTo(r.actor, r.actorKind, r.actorAmbiguous, r.actorImplied) || unknownTo(r.target, r.targetKind, r.targetAmbiguous, r.targetImplied)))
       missing.push("인물 식별");
     if (
       relations.some(
@@ -223,7 +237,7 @@ export function indexCase(item: {
       )
     )
       missing.push("상대방");
-    if (relations.some((r) => r.kind === "payment" && !r.amount))
+    if (relations.some((r) => r.kind === "payment") && !relations.some((r) => r.amount))
       missing.push("금액");
     if (!span) missing.push(sourceText === null ? "근거 원문" : "원문 위치");
     if (previousVersion) missing.push("현재 원문 대조");
@@ -260,16 +274,7 @@ export function indexCase(item: {
     for (const stored of analysis.relations ?? []) {
       // Names an earlier analysis got wrong are repaired here, where every view reads them.
       const r = repairRelation(stored, known.vouched);
-      if (
-        !r ||
-        !r.actor ||
-        !r.action ||
-        !r.quote.includes(r.actor) ||
-        !r.quote.includes(r.action) ||
-        (r.target && !r.quote.includes(r.target)) ||
-        !validSpan(file.text, r.quote, r.sourceSpan)
-      )
-        continue;
+      if (!r || !isGrounded(r, file.text) || !validSpan(file.text, r.quote, r.sourceSpan)) continue;
       const list = relationsByCandidate.get(r.candidateId) ?? [];
       list.push(r);
       relationsByCandidate.set(r.candidateId, list);
@@ -313,8 +318,7 @@ export function indexCase(item: {
     graphFiles.push({
       id: file.id,
       name: file.name,
-      // A text record from the conversation is the user's own account: its first person is the user.
-      own: file.origin === "chat" || !!item.conversation?.some((turn) => turn.id === file.id),
+      own: isOwn(file),
       analysis: { relations: validRelations, candidates: validCandidates },
     });
   }
@@ -337,9 +341,7 @@ export function indexCase(item: {
         r.candidateId === reviewed.candidateId &&
         r.quote === reviewed.quote &&
         validSpan(version!.text, r.quote, r.sourceSpan) &&
-        r.quote.includes(r.actor) &&
-        r.quote.includes(r.action) &&
-        (!r.target || r.quote.includes(r.target)),
+        isGrounded(r, version!.text),
     );
     add(
       file,

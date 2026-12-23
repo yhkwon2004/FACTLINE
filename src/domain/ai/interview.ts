@@ -20,12 +20,14 @@ import type { SentenceVectors } from "./understanding";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate, tellsWhen } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
+import { isDenial } from "./labels";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { decompose, finalOf, hasTenseFinal } from "./hangul";
 import { conceptCounts, ENDS_IN_PLACE, FIRST_PERSON, LOCATION_SUFFIX, PRONOUNS, ROLE_NOUNS, verbConcepts, type Concept } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import type { Act } from "./nn/utterances";
 import { tokenize, type Eojeol } from "./text";
+import { personKind } from "./people";
 import { isCommonWord, isVerbalWord } from "./vocabulary";
 import { isVerbStem } from "./names";
 
@@ -146,6 +148,11 @@ const FEELING = new RegExp(
 const FELT = /^(?:feel:|chat:(?:insomnia|nervous|tears)$)/;
 /** Signs that the user may be thinking of harming themselves. Answered with fixed wording, never generated. */
 const CRISIS = /죽고\s*싶|죽어\s*버리고\s*싶|죽어버리고\s*싶|자살|극단적인?\s*(?:선택|생각)|살고\s*싶지\s*않|살기\s*싫|사라지고\s*싶|목숨을\s*끊|스스로\s*(?:목숨|생을)/;
+/** 죽고 싶어요, but not 죽고 싶다고 했어요 or 죽고 싶대요: said of oneself, whatever someone else did to bring it about. */
+function wishesToDie(message: string) {
+  const said = CRISIS.exec(message);
+  return !!said && /(?:싶|싫|않)$/.test(said[0]) && !/^(?:었|았)?(?:다고|다구|다는|다며|다면서|단|대|댔)/.test(message.slice(said.index + said[0].length));
+}
 const CRISIS_REPLY =
   "지금 많이 힘드시군요. 혼자 견디지 않으셔도 돼요. 자살예방 상담전화 109에서 24시간 이야기를 들어 드려요. 지금 위험한 상황이라면 112나 119에 바로 연락해 주세요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
 /** 어떻게 해요, 뭘 해야 돼요, 방법이 있을까요: asking what to do. */
@@ -532,9 +539,14 @@ function inDescribingClause(relation: Relation) {
   return false;
 }
 
+/**
+ * What a message tells of whoever it names itself. "받았어요" and "어제 맞았어요" tell of someone too, but whom they leave
+ * out is whoever the talk was about, so where an answer is awaited they are read as one.
+ */
+const namedIn = (analysis: Pick<Inspection, "relations">) => (analysis.relations ?? []).filter((relation) => !relation.actorImplied);
 /** What someone other than the speaker is said to have done: they are the subject of the sentence's own predicate. */
 const doneBySomeone = (analysis: Inspection) =>
-  (analysis.relations ?? []).filter(
+  namedIn(analysis).filter(
     (relation) => relation.actorKind === "person" && !FIRST_PERSON.has(relation.actor) && !inDescribingClause(relation),
   );
 const tellsOfSomeone = (analysis: Inspection) => doneBySomeone(analysis).length > 0;
@@ -759,14 +771,16 @@ export function followUpOptions(analysis: Inspection, covered: Iterable<string>,
   if (/직접\s*(?:봤|보았|들었|겪)|제가\s*(?:봤|보았)|내가\s*(?:봤|보았)/.test(message)) asked.add("알게 된 경위");
 
   const hearsay = relations.some((r) => r.polarity === "uncertain");
-  const people = new Set(relations.flatMap((r) => [r.actor, r.target].filter(Boolean)));
+  // 남편 and 팀장님 say what they are to the speaker; 김민수 does not.
+  const people = new Set(relations.flatMap((r) => [r.actorIs ?? r.actor, r.targetIs ?? r.target].filter((name): name is string => !!name)));
+  const unexplained = [...people].some((name) => !FIRST_PERSON.has(name) && personKind(name.split(" ").at(-1)!) === null);
   // What is most useful to learn next depends on what the statement left open.
   const priority = [
     hearsay ? "알게 된 경위" : null,
     "시점",
     "장소",
     "알게 된 경위",
-    people.size >= 2 ? "인물 관계" : null,
+    people.size >= 2 && unexplained ? "인물 관계" : null,
     "이후 변화",
     "상담 목표",
   ].filter((topic): topic is string => !!topic);
@@ -798,7 +812,8 @@ function reflectAct(analysis: Inspection, candidateId: string): Act {
   const polarity = relation?.polarity;
   // "죽이겠다고 협박했다" is worded as a plan, but a threat is something that happened.
   if (polarity === "planned" && relation?.kind === "threat") return "REFLECT";
-  return polarity === "denied" ? "REFLECT_DENIED" : polarity === "uncertain" ? "REFLECT_HEARSAY" : polarity === "planned" ? "REFLECT_PLANNED" : "REFLECT";
+  // 생활비를 안 줘요 is no denial, and is not to be called one.
+  return polarity === "denied" ? (isDenial(relation!) ? "REFLECT_DENIED" : "REFLECT") : polarity === "uncertain" ? "REFLECT_HEARSAY" : polarity === "planned" ? "REFLECT_PLANNED" : "REFLECT";
 }
 
 /** The sentences of a statement worth filing: those that say who did what, else the first. */
@@ -809,8 +824,9 @@ export function recordable<T extends Pick<Inspection, "candidates" | "relations"
 
 function worthRecording(analysis: Inspection, message: string, intent: Intent, afterDetailQuestion: boolean) {
   if (intent === "질문" || !analysis.candidates.length) return false;
-  if (analysis.relations?.length) return true;
+  if (namedIn(analysis).length) return true;
   if (afterDetailQuestion) return false;
+  if (intent === "진술" && analysis.relations?.length) return true;
   return message.length >= 15 || analysis.candidates.some((c) => c.datetime);
 }
 
@@ -1073,6 +1089,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const flow = composer(message);
   const empty = (analysis: Inspection): Inspection => ({ ...analysis, candidates: [], relations: [] });
   const inspect = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
+  const inspectMaterial = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, own: false });
   const finish = (reply: Omit<InterviewReply, "answer" | "classifier" | "model" | "wording"> & { model?: string }): InterviewReply => ({
     ...reply,
     answer: flow.text(),
@@ -1097,7 +1114,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   };
 
   // --- "Take that back" comes before everything else it could be mistaken for --
-  if (guided && message.length <= 40 && CANCEL_RECORD.test(message) && !inspect(message).relations?.length) {
+  if (guided && message.length <= 40 && CANCEL_RECORD.test(message) && !namedIn(inspect(message)).length) {
     const analysis = inspect(message);
     if (pending?.type === "record") {
       // Nothing is filed yet: this is "don't record it".
@@ -1134,7 +1151,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       flow.say("RECORDED");
       // Look through stored material for something that backs the statement up.
       const matches = recordable(about).flatMap((candidate) =>
-        corroborate({ candidate, relation: about.relations?.find((r) => r.candidateId === candidate.id) }, input.materials ?? [], inspect),
+        corroborate({ candidate, relations: about.relations?.filter((r) => r.candidateId === candidate.id) }, input.materials ?? [], inspectMaterial),
       );
       const best = matches.sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score)[0];
       if (best) {
@@ -1187,7 +1204,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
     if (pending.type === "detail" && !/[?？]/.test(message)) {
       // A new statement is not an answer; it starts its own record below.
-      const answersOnly = (short || !said.relations?.length) && !aside(message);
+      const answersOnly = (short || !namedIn(said).length) && !aside(message);
       // Put off in the past, it tells when or how ("나중에 들었어요", "나중에 알았어요"), not that it comes later.
       const last = tokenize(message).at(-1);
       const putOff = act === "defer" && !(last && inPast(last.text));
@@ -1205,7 +1222,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       }
       // An answer that cannot be put on the record is not thrown away or guessed at, nor filed as a statement when
       // whoever is in it only stands in a clause about something else ("언니가 찍은 영상은 없어요", "준서가 때린 날이요").
-      if (answersOnly && !(said.relations ?? []).some((relation) => !inDescribingClause(relation))) {
+      if (answersOnly && !namedIn(said).some((relation) => !inDescribingClause(relation))) {
         flow.say("DETAIL_KEPT");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next });
@@ -1226,12 +1243,12 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     ? { ask: pending, suggestions: pending.type === "detail" ? (DETAIL_CHIPS[pending.topic] ?? []) : CHIPS[pending.type] }
     : null;
   // Someone who may be in danger is told where to turn before anything else.
-  const selfSpoken = !analysis.relations?.length || analysis.relations.every((r) => FIRST_PERSON.has(r.actor));
+  const selfSpoken = wishesToDie(message) || namedIn(analysis).every((r) => FIRST_PERSON.has(r.actor));
   if (CRISIS.test(message) && selfSpoken && !/[?？]/.test(message)) {
     flow.add(CRISIS_REPLY);
     return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: [], ...open });
   }
-  if (!analysis.relations?.length && message.length <= 40) {
+  if (!namedIn(analysis).length && message.length <= 40) {
     if (THANKS.test(message)) {
       const said = await converse(input, message);
       if (said) return converseWith(said, { intent: "진술", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
@@ -1268,7 +1285,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const found = reply.method !== "no-evidence";
     const said = await converse(input, message);
     // "다온 얼굴만 봐도 손이 떨려요" taken for a question: a feeling that asks nothing is felt with, not answered.
-    if (guided && FEELING.test(message) && !/[?？]/.test(message) && !found && said?.mode !== "grounded" && !analysis.relations?.length) {
+    if (guided && FEELING.test(message) && !/[?？]/.test(message) && !found && said?.mode !== "grounded" && !namedIn(analysis).length) {
       if (said && FELT.test(said.hint ?? "")) return converseWith(said, { intent: "진술", inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
       flow.say("EMPATHY");
       return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
