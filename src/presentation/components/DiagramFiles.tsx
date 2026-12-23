@@ -155,23 +155,26 @@ export function DiagramLegend({ legend }: { legend: Legend }) {
 /** Saving the map as a picture or a draw.io file. */
 export function DiagramFileMenu({ disabled, onPicture, onDrawio, onImport }: { disabled: boolean; onPicture: (kind: "png" | "svg") => void; onDrawio: () => void; onImport?: (file: File) => void }) {
   const menu = useRef<HTMLDetailsElement>(null), input = useRef<HTMLInputElement>(null);
+  /** The focus goes back to where the menu was opened, not away with its buttons. */
+  const shut = () => { menu.current!.open = false; menu.current!.querySelector("summary")!.focus(); };
   useEffect(() => {
     const close = (event: Event) => {
       if (!menu.current?.open) return;
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !menu.current.contains(event.target as Node)) menu.current.open = false;
+      if (event instanceof KeyboardEvent) { if (event.key === "Escape") { event.preventDefault(); shut(); } }
+      else if (!menu.current.contains(event.target as Node)) menu.current.open = false;
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
   }, []);
-  const choose = (act: () => void) => () => { menu.current!.open = false; act(); };
+  const choose = (act: () => void) => () => { shut(); act(); };
   return <details className="diagram-files" ref={menu}>
     <summary aria-label="관계도 파일" title="파일로 저장하기"><Download size={17} /><span>파일</span></summary>
     <div>
-      <button type="button" disabled={disabled} onClick={choose(() => onPicture("png"))} aria-label="PNG 내보내기"><ImageIcon size={17} /><span><strong>사진으로 저장</strong><small>PNG · 메신저로 보내거나 문서에 붙일 때</small></span></button>
-      <button type="button" disabled={disabled} onClick={choose(() => onPicture("svg"))} aria-label="SVG 내보내기"><PenTool size={17} /><span><strong>그림 파일로 저장</strong><small>SVG · 크게 인쇄할 때</small></span></button>
-      <button type="button" disabled={disabled} onClick={choose(onDrawio)} aria-label="draw.io 파일 내보내기"><FileDown size={17} /><span><strong>draw.io 파일로 저장</strong><small>카드와 화살표를 draw.io에서 옮기고 고칠 때</small></span></button>
-      {onImport && <button type="button" onClick={choose(() => input.current?.click())} aria-label="draw.io 파일 가져오기"><FolderInput size={17} /><span><strong>draw.io에서 고친 파일 가져오기</strong><small>옮긴 자리와 새로 그린 것을 이 관계도에 반영해요</small></span></button>}
+      <button type="button" disabled={disabled} onClick={choose(() => onPicture("png"))} data-file="png"><ImageIcon size={17} /><span><strong>사진으로 저장</strong><small>PNG · 메신저로 보내거나 문서에 붙일 때</small></span></button>
+      <button type="button" disabled={disabled} onClick={choose(() => onPicture("svg"))} data-file="svg"><PenTool size={17} /><span><strong>그림 파일로 저장</strong><small>SVG · 크게 인쇄할 때</small></span></button>
+      <button type="button" disabled={disabled} onClick={choose(onDrawio)} data-file="drawio"><FileDown size={17} /><span><strong>draw.io 파일로 저장</strong><small>카드와 화살표를 draw.io에서 옮기고 고칠 때</small></span></button>
+      {onImport && <button type="button" onClick={choose(() => input.current?.click())} data-file="import"><FolderInput size={17} /><span><strong>draw.io에서 고친 파일 가져오기</strong><small>옮긴 자리와 새로 그린 것을 이 관계도에 반영해요</small></span></button>}
       <p>파일은 이 기기에서 만들고 어디에도 올리지 않아요. 파일에는 카드의 이름과 화살표의 문구가 그대로 들어 있어요.</p>
     </div>
     {onImport && <input ref={input} type="file" accept=".drawio,.xml,.svg" hidden aria-label="draw.io 파일" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) onImport(file); }} />}

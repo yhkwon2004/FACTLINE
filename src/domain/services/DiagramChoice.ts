@@ -6,17 +6,17 @@ import { arrangeDiagram, composeBoard, type BoardEdge, type BoardNode } from "./
 import { meCentredDocument } from "./DiagramRoles";
 import { boardRoutes, cardBox, crossing, drawingBounds, inside, type Route } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
-import { isSourceFrame, type Seen } from "./StructureLayout";
+import { isSourceFrame, type Wish } from "./StructureLayout";
 
 /** What makes a drawing hard to read. */
 export type Reading = { /** Pairs of cards that lie on each other. */ piled: number; /** Places where two lines cross. */ crossings: number; /** Captions that lie over another line or beside their own. */ astray: number; bends: number; /** All lines together, in pixels. */ length: number; /** How small the whole map is on a usual screen: 1 when it fits as it is. */ scale: number };
 
-const SCREEN = { width: 1000, height: 640 };
+const SCREEN = { height: 640, /** How many times as wide as high it is, unless the page is said to be another. */ page: 1000 / 640 };
 /** A map of this many cards is laid out in one way only; more would keep a slow machine waiting. */
 const MANY = 36;
 
-export function readingOf(nodes: BoardNode[], document: DiagramDocument, routes: Route[]): Reading {
-  const bounds = drawingBounds(nodes, document.groups, routes), result: Reading = { piled: 0, crossings: 0, astray: 0, bends: 0, length: 0, scale: Math.min(1, SCREEN.width / bounds.width, SCREEN.height / bounds.height) };
+export function readingOf(nodes: BoardNode[], document: DiagramDocument, routes: Route[], page = SCREEN.page): Reading {
+  const bounds = drawingBounds(nodes, document.groups, routes), result: Reading = { piled: 0, crossings: 0, astray: 0, bends: 0, length: 0, scale: Math.min(1, SCREEN.height * page / bounds.width, SCREEN.height / bounds.height) };
   const cards = nodes.map(cardBox);
   cards.forEach((a, i) => cards.forEach((b, k) => { if (k > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) result.piled++; }));
   routes.forEach((route, index) => {
@@ -40,14 +40,14 @@ export const costOf = (reading: Reading, lines: number) =>
 export type Arrangement = { name: "구조도" | "나 중심"; document: DiagramDocument; reading: Reading; cost: number };
 
 /** The ways to lay the map out, the one that reads best first. A way that would take a frame the user drew off the map is left out. */
-export function arrangements(graph: RelationshipMap, document: DiagramDocument, seen?: Seen): Arrangement[] {
+export function arrangements(graph: RelationshipMap, document: DiagramDocument, wish: Wish = {}): Arrangement[] {
   const board: { nodes: BoardNode[]; edges: BoardEdge[] } = composeBoard(graph, document), kept = (next: DiagramDocument) => document.groups.every((group) => isSourceFrame(group) || next.groups.some((one) => one.id === group.id));
   const judged = (name: Arrangement["name"], next: DiagramDocument): Arrangement => {
-    const { nodes, edges } = composeBoard(graph, next), routes = boardRoutes(nodes, edges, next), reading = readingOf(nodes, next, routes);
+    const { nodes, edges } = composeBoard(graph, next), routes = boardRoutes(nodes, edges, next), reading = readingOf(nodes, next, routes, wish.page);
     return { name, document: next, reading, cost: costOf(reading, routes.length) };
   };
-  const structure = judged("구조도", arrangeDiagram(graph, document, seen));
+  const structure = judged("구조도", arrangeDiagram(graph, document, wish));
   if (board.nodes.length < 2 || board.nodes.length > MANY) return [structure];
-  const round = meCentredDocument(board, structuredClone(document), seen);
+  const round = meCentredDocument(board, structuredClone(document), wish);
   return (kept(round) ? [structure, judged("나 중심", round)] : [structure]).sort((a, b) => a.cost - b.cost);
 }

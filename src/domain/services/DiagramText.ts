@@ -6,6 +6,8 @@ import type { RelationshipEdge } from "./RelationshipGraph";
 export const statementNotes: Record<RelationshipEdge["polarity"], string> = { reported: "", denied: TOLD_AS.denied, uncertain: TOLD_AS.uncertain, planned: "" };
 /** What a caption adds to a line drawn by hand, and to a statement whose words were changed by hand. */
 export const DRAWN_NOTE = "직접 작성", REWORDED_NOTE = "문구 고침";
+/** What the app adds to the words of a line: that the user drew or reworded it, and how the record tells it. */
+export const marksOf = (edge: { manual: boolean; reworded?: unknown; polarity: RelationshipEdge["polarity"] }) => [edge.manual ? DRAWN_NOTE : edge.reworded ? REWORDED_NOTE : "", statementNotes[edge.polarity]].filter(Boolean);
 /** Every such note, and what earlier files called them. */
 const NOTES = [...Object.values(TOLD_AS), DRAWN_NOTE, REWORDED_NOTE, "부인 진술", "전언·불확실", "예정·가정"];
 /** A line of a caption read back from a file, without the notes the map put after the user's own words. */

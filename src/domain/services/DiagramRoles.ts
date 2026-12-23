@@ -7,8 +7,8 @@
  */
 import { isPlaced, loosened, withLines, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
-import { cardBox } from "./DiagramRouting";
-import { frameAround, isSourceFrame, placeCards, unstretched, type Seen } from "./StructureLayout";
+import { captionBox, cardBox, inside, type Route } from "./DiagramRouting";
+import { frameAround, isSourceFrame, placeCards, unstretched, type Wish } from "./StructureLayout";
 
 type RoleInfo = {
   label: string;
@@ -78,7 +78,7 @@ export function centreOf(nodes: BoardNode[], edges: Array<Pick<BoardEdge, "sourc
  * it hangs from. Lines are drawn straight, and frames are refitted to their cards. Cards that the reader has seen
  * keep to the sides of each other they were on, where that reads well enough.
  */
-export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument, seen?: Seen): DiagramDocument {
+export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument, wish?: Wish): DiagramDocument {
   const board = unstretched(drawn), next = withLines(document, "straight");
   const centre = centreOf(board.nodes, board.edges);
   if (!centre) return next;
@@ -87,7 +87,7 @@ export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[
   // A card with a role has a side, most of all when it is tied to the centre; a note sits below with the evidence.
   const side = (node: BoardNode) => node.role && node.role !== "me" ? { angle: roleInfo[node.role].angle, pull: tied.has(node.id) ? 3 : 1.4 }
     : node.kind === "note" && tied.has(node.id) ? { angle: 90, pull: 0.5 } : undefined;
-  const at = placeCards(board.nodes, board.edges.map((edge) => ({ ...edge, route: "straight" as const })), next, centre, side, seen);
+  const at = placeCards(board.nodes, board.edges.map((edge) => ({ ...edge, route: "straight" as const })), next, centre, side, wish);
   for (const node of board.nodes) next.nodes[node.id] = { ...next.nodes[node.id], ...at.get(node.id)! };
   // A frame keeps its cards; one whose cards now lie far apart would cover the whole map, so it lets them go.
   const boxes = new Map(board.nodes.map((node) => [node.id, cardBox({ ...node, ...at.get(node.id)! })]));
@@ -115,14 +115,21 @@ export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[
 }
 
 export type CardSide = "left" | "right" | "top" | "bottom";
-/** A free place for a new card on one side of another: straight out from it, else a little to either side of that. */
-export function placeBeside(card: Point, side: CardSide, taken: Point[]): Point {
+/** A free place for a new card on one side of another: straight out from it, else a little to either side of that. It keeps off the lines and captions that are there, unless there is no room but on them. */
+export function placeBeside(card: Point, side: CardSide, taken: Point[], routes: Route[] = []): Point {
   const level = side === "left" || side === "right", out = side === "left" || side === "top" ? -1 : 1;
-  for (let step = 1; step <= 6; step++) for (const across of [0, 1, -1, 2, -2, 3, -3]) {
-    const far = (level ? 360 : 240) * step * out, by = (level ? 200 : 240) * across, point = level ? { x: card.x + far, y: card.y + by } : { x: card.x + by, y: card.y + far };
-    if (!taken.some((other) => Math.abs(other.x - point.x) < CARD.width - 30 && Math.abs(other.y - point.y) < CARD.height - 35)) return point;
-  }
-  return { x: card.x + (level ? out * 360 : 0), y: card.y + (level ? 0 : out * 240) };
+  const spots = [1, 2, 3, 4, 5, 6].flatMap((step) => [0, 1, -1, 2, -2, 3, -3].map((across) => {
+    const far = (level ? 360 : 240) * step * out, by = (level ? 200 : 240) * across;
+    return level ? { x: card.x + far, y: card.y + by } : { x: card.x + by, y: card.y + far };
+  })).filter((point) => !taken.some((other) => Math.abs(other.x - point.x) < CARD.width - 30 && Math.abs(other.y - point.y) < CARD.height - 35));
+  const clear = spots.find((point) => {
+    const box = { left: point.x - 100, right: point.x + 100, top: point.y - 76, bottom: point.y + 62 };
+    return !routes.some((route) => {
+      const said = captionBox(route);
+      return route.segments.some(({ a, b }) => inside(a, b, box) > 0) || (route.caption.width > 0 && said.left < box.right && said.right > box.left && said.top < box.bottom && said.bottom > box.top);
+    });
+  });
+  return clear ?? spots[0] ?? { x: card.x + (level ? out * 360 : 0), y: card.y + (level ? 0 : out * 240) };
 }
 
 /** A free place for a new card in `role` around the centre card: its role's side first, then round the ring. */

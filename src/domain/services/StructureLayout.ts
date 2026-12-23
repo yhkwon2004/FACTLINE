@@ -148,18 +148,18 @@ function startsOf(blocks:Block[], ties:Tie[]):Point[][] {
 /** The board as it is arranged: rows leave room for the captions stacked in them, so no card counts as taller than what it shows. */
 export const unstretched=<T extends {nodes:BoardNode[]}>(board:T):T=>({...board,nodes:board.nodes.map(({spare:_,...node})=>node)});
 
-/** Where the cards were in the drawing that the reader has seen, by id. A new drawing keeps them on the same sides of each other where it can. */
-export type Seen=ReadonlyMap<string,Point>;
+/** What a new drawing goes by besides the map itself. */
+export type Wish={/** Where the cards were in the drawing that the reader has seen, by id: they keep to the same sides of each other where they can. */seen?:ReadonlyMap<string,Point>;/** How many times as wide as high the page is; a sheet on its side when missing. */page?:number};
 
 /** Where each card goes when the ties between them decide, with `centre` as the origin if there is one. */
-export function placeCards(nodes:BoardNode[], edges:BoardEdge[], document:DiagramDocument, centre?:BoardNode, side?:(node:BoardNode)=>Block["side"], seen?:Seen) {
+export function placeCards(nodes:BoardNode[], edges:BoardEdge[], document:DiagramDocument, centre?:BoardNode, side?:(node:BoardNode)=>Block["side"], {seen,page}:Wish={}) {
   const index=new Map(nodes.map((node,i)=>[node.id,i])), boxes=nodes.map(cardBox);
   const blocks=nodes.map((node,i):Block=>{
     const {left,right,top,bottom}=boxes[i], was=seen?.get(node.id);
     return {width:right-left,height:bottom-top,side:side?.(node),was:was&&{x:was.x,y:was.y+(top+bottom)/2-node.y}};
   });
   const ties=boardTies(nodes,edges,document).map((tie):Tie=>({...tie,a:index.get(tie.a)!,b:index.get(tie.b)!}));
-  const middles=arrangeBlocks(blocks,ties,startsOf,centre?index.get(centre.id):undefined);
+  const middles=arrangeBlocks(blocks,ties,startsOf,centre?index.get(centre.id):undefined,page);
   // A card is held by the middle of its portrait, not by the middle of its outline.
   const at=nodes.map((node,i)=>({x:middles[i].x,y:middles[i].y+node.y-(boxes[i].top+boxes[i].bottom)/2})), origin=centre?at[index.get(centre.id)!]:{x:0,y:0};
   return new Map(nodes.map((node,i)=>[node.id,{x:Math.round(at[i].x-origin.x),y:Math.round(at[i].y-origin.y)}]));
@@ -170,8 +170,8 @@ const CROWDED=24;
 const crowded=(cards:Rect[])=>cards.some((a,i)=>cards.some((b,k)=>k>i && a.left<b.right+CROWDED && b.left<a.right+CROWDED && a.top<b.bottom+CROWDED && b.top<a.bottom+CROWDED));
 const middle=(cards:Rect[])=>({x:(Math.min(...cards.map(c=>c.left))+Math.max(...cards.map(c=>c.right)))/2,y:(Math.min(...cards.map(c=>c.top))+Math.max(...cards.map(c=>c.bottom)))/2});
 
-export function structureDocument(drawn:{nodes:BoardNode[];edges:BoardEdge[]}, document:DiagramDocument, seen?:Seen):DiagramDocument {
-  const board=unstretched(drawn), next=structuredClone(document);
+export function structureDocument(drawn:{nodes:BoardNode[];edges:BoardEdge[]}, document:DiagramDocument, wish:Wish={}):DiagramDocument {
+  const board=unstretched(drawn), next=structuredClone(document), {seen}=wish;
   const generated=addSourceFrames(next,board.nodes,board.edges);
   const frameIds=new Set(next.groups.map(g=>g.id));
   const unitFor=(id:string)=>{const group=next.nodes[id]?.groupId;return group && frameIds.has(group)?group:id;};
@@ -182,7 +182,7 @@ export function structureDocument(drawn:{nodes:BoardNode[];edges:BoardEdge[]}, d
     const members=board.nodes.filter(n=>unitFor(n.id)===g.id), ids=new Set(members.map(n=>n.id));
     const outline=()=>members.map(n=>cardBox({...n,...next.nodes[n.id]}));
     if (generated.has(g.id) || crowded(outline())) {
-      const inside=board.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)), at=placeCards(members,inside,next,undefined,undefined,seen);
+      const inside=board.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)), at=placeCards(members,inside,next,undefined,undefined,wish);
       for (const n of members) Object.assign(next.nodes[n.id],at.get(n.id));
       const captions=boardRoutes(members.map(n=>({...n,...at.get(n.id)!})),inside,{...next,groups:[]}).map(({label:{x,y},caption:{width,height}})=>({left:x-width/2,top:y-height/2,right:x+width/2,bottom:y+height/2}));
       Object.assign(g,frameAround(outline(),captions));
@@ -203,7 +203,7 @@ export function structureDocument(drawn:{nodes:BoardNode[];edges:BoardEdge[]}, d
     if (!one) joined.set(key,tie);
     else Object.assign(one,{weight:one.weight+tie.weight/3,lines:one.lines+tie.lines,width:Math.max(one.width,tie.width),height:one.height+tie.height+8});
   }
-  const points=arrangeBlocks(boxes,[...joined.values()],startsOf).map((middle,i)=>({x:Math.round(64+middle.x-boxes[i].width/2),y:Math.round(80+middle.y-boxes[i].height/2)}));
+  const points=arrangeBlocks(boxes,[...joined.values()],startsOf,undefined,wish.page).map((middle,i)=>({x:Math.round(64+middle.x-boxes[i].width/2),y:Math.round(80+middle.y-boxes[i].height/2)}));
   next.groups.forEach((g,i)=>{
     const dx=points[i].x-origins[i].x, dy=points[i].y-origins[i].y;
     g.x+=dx; g.y+=dy;

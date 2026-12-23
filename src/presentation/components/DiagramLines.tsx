@@ -2,6 +2,7 @@ import { ARROW_BACK, dashedLength, DASHES, gripsOf, GUESS, MIXED, type Rect, typ
 import type { CardSide } from "../../domain/services/DiagramRoles";
 import { diagramColors } from "../../domain/services/DiagramDocument";
 import { inkOf, tintOf } from "../../domain/services/DiagramLayout";
+import { marksOf } from "../../domain/services/DiagramText";
 
 const HEAD = 17;
 const headId = (color: string, open: boolean, scope: string) => "arrow-" + color + (open ? "-open" : "") + "-" + scope;
@@ -33,7 +34,7 @@ export function LineGrips({ route, size }: { route: Route; size: number }) {
   return <g data-editor-only="">{gripsOf(route).map((grip, index) => {
     const elbow = route.shape === "elbow";
     return <g key={index} data-grip={index} transform={`translate(${grip.at.x},${grip.at.y}) scale(${size})`} style={{ cursor: !elbow ? "move" : grip.upright ? "ew-resize" : "ns-resize" }}>
-      <circle r="15" fill="transparent" />
+      <circle className="diagram-grab" r="15" fill="transparent" />
       {elbow ? <rect x={grip.upright ? -4 : -11} y={grip.upright ? -11 : -4} width={grip.upright ? 8 : 22} height={grip.upright ? 22 : 8} rx="4" fill="#ffffff" stroke="#195bb6" strokeWidth="2" />
         : <circle r={grip.corner ? 6.5 : 5} fill={grip.corner ? "#195bb6" : "#ffffff"} stroke={grip.corner ? "#ffffff" : "#195bb6"} strokeWidth="2" />}
     </g>;
@@ -46,10 +47,11 @@ const besideCard = (box: Rect, side: CardSide, out: number) => ({
   x: side === "left" ? box.left - out : side === "right" ? box.right + out : (box.left + box.right) / 2,
   y: side === "top" ? box.top - out : side === "bottom" ? box.bottom + out : (box.top + box.bottom) / 2,
 });
-/** An arrow on each side of a chosen card: dragged to another card it ties the two, let go elsewhere or only pressed it makes a new card there. */
-export function LinkHandles({ box, size }: { box: Rect; size: number }) {
+/** An arrow on each side of a chosen card: dragged to another card it ties the two, let go elsewhere or only pressed it makes a new card there. A side has none where it would lie on something else that can be pressed. */
+export function LinkHandles({ box, size, taken }: { box: Rect; size: number; taken: Rect[] }) {
   return <g data-editor-only="">{SIDES.map(({ side, name, turn }) => {
-    const at = besideCard(box, side, 10 + 13 * size);
+    const at = besideCard(box, side, 10 + 13 * size), reach = 17 * size;
+    if (taken.some((one) => Math.hypot(Math.max(one.left - at.x, 0, at.x - one.right), Math.max(one.top - at.y, 0, at.y - one.bottom)) < reach)) return null;
     return <g key={side} data-link={side} transform={`translate(${at.x},${at.y}) scale(${size})`} style={{ cursor: "crosshair" }}>
       <title>{name + "으로 끌어 다른 카드에 이으세요. 누르면 새 인물이 이어져요."}</title>
       <circle r="17" fill="transparent" />
@@ -88,7 +90,7 @@ export function CaptionBox({ route, selected, movable }: { route: Route; selecte
       const chosen = row.edge.id === selected, y = top + row.y, tone = inkOf(row.edge.color);
       const at = listed ? { x: left + 24, anchor: "start" as const } : { x: label.x, anchor: "middle" as const };
       return <g key={row.edge.id} data-label={row.edge.id} style={{ cursor }}>
-        <title>{[row.edge.label, row.note, row.guess ? "문장에 없는 사람을 앞뒤 말로 이음(추정)" : ""].filter(Boolean).join(" · ")}</title>
+        <title>{[row.edge.label, row.edge.detail, ...marksOf(row.edge), row.guess ? "문장에 없는 사람을 앞뒤 말로 이음(추정)" : ""].filter(Boolean).join(" · ")}</title>
         {listed && index > 0 && <path d={`M${left + 10},${y - 3.5}h${caption.width - 20}`} stroke={ink} strokeOpacity=".16" />}
         {listed && <rect data-editor-only="" x={left + 3} y={y - 3} width={caption.width - 6} height={row.height + 6} rx="6" fill={chosen ? tintOf(row.edge.color) : "transparent"} />}
         {listed && <circle cx={left + 13} cy={y + 10} r="4.4" fill={tone} />}

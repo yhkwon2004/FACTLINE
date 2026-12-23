@@ -1,6 +1,6 @@
 import model from "./layout-ranker.json";
 import coordinates from "./layout-generator.json";
-import {structureDocument,type Seen} from "./StructureLayout";
+import {structureDocument,type Wish} from "./StructureLayout";
 import {boardTies,cardBox,outlineOf} from "./DiagramRouting";
 import {withLines,type DiagramDocument,type DiagramRelation,type DiagramRole,type DiagramSilhouette} from "./DiagramDocument";
 import {relationInfo,relationOf,roleInfo} from "./DiagramRoles";
@@ -139,9 +139,9 @@ function roomy(nodes:BoardNode[],edges:BoardEdge[],document:DiagramDocument):Boa
  return spare.size?nodes.map(n=>spare.has(n.id)?{...n,spare:spare.get(n.id)}:n):nodes;
 }
 /** The structure chart: its lines run round the cards. */
-export function arrangeDiagram(graph:RelationshipMap, document:DiagramDocument, seen?:Seen):DiagramDocument {
+export function arrangeDiagram(graph:RelationshipMap, document:DiagramDocument, wish?:Wish):DiagramDocument {
  const next=withLines(document,"elbow");
- return structureDocument(composeBoard(graph,next),next,seen);
+ return structureDocument(composeBoard(graph,next),next,wish);
 }
 export function boardBounds(nodes:Point[],groups:Array<{x:number;y:number;width:number;height:number}>=[]){
  if(!nodes.length&&!groups.length)return {x:0,y:0,width:1100,height:720};

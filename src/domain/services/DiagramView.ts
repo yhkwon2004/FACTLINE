@@ -31,11 +31,11 @@ const drawnFor = ({ nodes, edges }: { nodes: BoardNode[]; edges: BoardEdge[] }, 
   edges.map(({ id, source, target, label, detail, directed, kind }) => [id, source, target, label, detail, directed, kind])]);
 
 /** The first drawing of a map. The user's own records start it from "나"; other cases start the way that reads best. */
-function firstDrawing(graph: RelationshipMap, document: DiagramDocument, board: { nodes: BoardNode[]; edges: BoardEdge[] }, last?: DiagramDocument): DiagramDocument {
-  const seen = last && new Map(Object.entries(last.nodes));
-  if (board.nodes.some((node) => node.role === "me")) return meCentredDocument(board, document, seen);
-  if (board.nodes.length > 14) return last?.lines === "straight" ? meCentredDocument(board, document, seen) : arrangeDiagram(graph, document, seen);
-  const ways = arrangements(graph, document, seen), same = last && ways.find((way) => way.document.lines === last.lines);
+function firstDrawing(graph: RelationshipMap, document: DiagramDocument, board: { nodes: BoardNode[]; edges: BoardEdge[] }, last?: DiagramDocument, page?: number): DiagramDocument {
+  const wish = { seen: last && new Map(Object.entries(last.nodes)), page };
+  if (board.nodes.some((node) => node.role === "me")) return meCentredDocument(board, document, wish);
+  if (board.nodes.length > 14) return last?.lines === "straight" ? meCentredDocument(board, document, wish) : arrangeDiagram(graph, document, wish);
+  const ways = arrangements(graph, document, wish), same = last && ways.find((way) => way.document.lines === last.lines);
   return (same && same.cost <= ways[0].cost * BETTER.times + BETTER.more ? same : ways[0]).document;
 }
 
@@ -57,8 +57,11 @@ function withPlaces(graph: RelationshipMap, document: DiagramDocument, places: R
   return placeNewCards(graph, next);
 }
 
-/** What is drawn for `stored`, and what to hand over the next time. Asked again for the same map it answers the same. */
-export function shownDiagram(graph: RelationshipMap, stored: DiagramDocument, before: Drawn | null): { document: DiagramDocument; drawn: Drawn } {
+/**
+ * What is drawn for `stored`, and what to hand over the next time. Asked again for the same map it answers the same.
+ * `page` says how many times as wide as high the first drawing of a map may be; a phone has room below, not beside.
+ */
+export function shownDiagram(graph: RelationshipMap, stored: DiagramDocument, before: Drawn | null, page?: number): { document: DiagramDocument; drawn: Drawn } {
   const drawn = before ?? { map: null, places: {} };
   if (!isUntouched(stored)) {
     const document = withPlaces(graph, stored, drawn.places), given = Object.keys(document.nodes).filter((id) => !stored.nodes[id]);
@@ -67,6 +70,6 @@ export function shownDiagram(graph: RelationshipMap, stored: DiagramDocument, be
   if (!graph.nodes.length) return { document: stored, drawn };
   const board = composeBoard(graph, stored), of = drawnFor(board, stored);
   if (drawn.map?.of === of) return { document: drawn.map.document, drawn };
-  const document = firstDrawing(graph, stored, board, drawn.map?.document);
+  const document = firstDrawing(graph, stored, board, drawn.map?.document, page);
   return { document, drawn: { ...drawn, map: { of, document } } };
 }

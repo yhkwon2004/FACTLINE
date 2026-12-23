@@ -9,7 +9,7 @@
  */
 import { isPlaced, LINE_CORNERS, type DiagramDocument, type DiagramEdgePatch } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
-import { captionLines, DRAWN_NOTE, REWORDED_NOTE, statementNotes, textWidth, wrapDiagramText } from "./DiagramText";
+import { captionLines, marksOf, textWidth, wrapDiagramText } from "./DiagramText";
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 export type Segment = { a: Point; b: Point };
@@ -168,7 +168,7 @@ function captionOf(edges: BoardEdge[], target: BoardNode): Caption {
     // A card that states the act itself says it already.
     const said = target.kind === "note" && target.label === edge.label ? "" : edge.label;
     const lines = said ? captionLines(said, listed ? 14 : 11, listed ? 2 : 3) : [];
-    const note = [edge.detail && wrapDiagramText(edge.detail, 18, 1)[0], edge.manual ? DRAWN_NOTE : edge.reworded ? REWORDED_NOTE : "", statementNotes[edge.polarity]].filter(Boolean).join(" · ");
+    const note = [edge.detail && wrapDiagramText(edge.detail, 18, 1)[0], ...marksOf(edge)].filter(Boolean).join(" · ");
     const guess = !edge.confirmed && !!(edge.sourceImplied || edge.targetImplied);
     const height = lines.length * (listed ? 20 : 22) + (note ? 19 : 0), row = { edge, lines, note, guess, y, height };
     y += height + (listed ? 7 : 0);
@@ -896,6 +896,12 @@ function strikeAt(points: Point[], caption: Rect | undefined): Point | null {
   return null;
 }
 
+/** Everything that the lines of a board go by: as long as it stays the same, so do they. A title, a photo or the colour of a card is not among it. */
+export const routesFrom = (nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocument) => JSON.stringify([
+  nodes.map(({ id, x, y, kind, label, subtitle, spare, role }) => [id, x, y, kind, label, subtitle, spare, role === "me"]),
+  edges, edges.map((edge) => document.edges[edge.id]), document.groups.map(({ x, y, width, height, label }) => [x, y, width, height, label]),
+]);
+
 /** The route of every line of the board, in the order they are drawn. One round is enough while a card is being dragged. */
 export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: DiagramDocument, rounds = 3): Route[] {
   const ways = waysOf(nodes, edges, document);
@@ -961,11 +967,13 @@ export function boardRoutes(nodes: BoardNode[], edges: BoardEdge[], document: Di
   });
 }
 
+/** What the caption of a line takes up. */
+export const captionBox = ({ label, caption }: Route): Rect => around(label, caption.width, caption.height);
 /** The paper a drawing needs: its cards, frames, lines and captions with a margin round them. */
 export function drawingBounds(nodes: BoardNode[], groups: DiagramDocument["groups"], routes: Route[]) {
   const boxes: Rect[] = [
     ...nodes.map(cardBox), ...groups.map((group) => ({ left: group.x, top: group.y, right: group.x + group.width, bottom: group.y + group.height })),
-    ...routes.flatMap((route) => [around(route.label, route.caption.width, route.caption.height), ...route.points.map((point) => around(point, 18, 18))]),
+    ...routes.flatMap((route) => [captionBox(route), ...route.points.map((point) => around(point, 18, 18))]),
   ];
   if (!boxes.length) return { x: 0, y: 0, width: 1100, height: 720 };
   const x = Math.min(...boxes.map((box) => box.left)) - 30, y = Math.min(...boxes.map((box) => box.top)) - 30;
