@@ -118,6 +118,37 @@ test("dragging a part of a line moves that part and nothing else", () => {
   assert.ok([along, past].every((one) => one.segments.every(({ a, b }) => a.x === b.x || a.y === b.y)));
 });
 
+/** Whether a line runs back over itself somewhere. */
+const doublesBack = ({ points }: Route) => points.some((q, i) => {
+  const p = points[i - 1], r = points[i + 1];
+  return !!p && !!r && Math.abs((q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x)) < 0.01 && (q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y) < 0;
+});
+
+test("a stretch dropped at the edge of its card has no loose end and keeps off the card", () => {
+  const nodes = [card("a", 0, 0), card("b", 100, 420)], edges = [said("1", "a", "b", "전화했어요", { route: "elbow" })], [route] = boardRoutes(nodes, edges, emptyDiagram());
+  for (const { index, upright, at } of gripsOf(route)) for (let by = -260; by <= 260; by += 4) {
+    const to = upright ? { x: at.x + by, y: at.y } : { x: at.x, y: at.y + by }, points = bent(route, { index, corner: false }, to);
+    const [moved] = boardRoutes(nodes, edges, { ...emptyDiagram(), edges: { "1": points.length ? { points } : {} } });
+    assert.ok(!doublesBack(moved), JSON.stringify([to, moved.points]));
+    assert.ok(moved.segments.every(({ a, b }) => a.x === b.x || a.y === b.y));
+    for (const node of nodes) { const { left, right, top, bottom } = cardBox(node); assert.ok(!through(moved, { left: left + 2, right: right - 2, top: top + 2, bottom: bottom - 2 }), JSON.stringify([to, moved.points])); }
+  }
+});
+
+test("a line bent in an earlier version keeps to its row or column without a loose end", () => {
+  const nodes = [card("a", 0, 0), card("b", 700, 320)], edges = [said("1", "a", "b", "전화했어요", { route: "elbow" })];
+  const drawn = (patch: object) => boardRoutes(nodes, edges, { ...emptyDiagram(), edges: { "1": patch } })[0], free = drawn({});
+  for (let viaX = -300; viaX <= 1000; viaX += 50) for (let viaY = -300; viaY <= 620; viaY += 40) {
+    const route = drawn({ viaX, viaY });
+    assert.ok(!doublesBack(route) && route.segments.every(({ a, b }) => a.x === b.x || a.y === b.y), JSON.stringify([viaX, viaY, route.points]));
+    // Where it would have to run over its own cards it finds its own way.
+    const kept = route.segments.some(({ a, b }) => (a.x === viaX && b.x === viaX) || (a.y === viaY && b.y === viaY));
+    if (!kept) assert.deepEqual(route.points, free.points, JSON.stringify([viaX, viaY, route.points]));
+  }
+  // One number alone was enough then.
+  assert.ok(drawn({ viaX: 420 }).segments.some(({ a, b }) => a.x === 420 && b.x === 420));
+});
+
 test("an elbow line leads straight into its arrowhead and never doubles back", () => {
   let seed = 11;
   const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

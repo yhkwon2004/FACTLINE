@@ -75,7 +75,7 @@ for(const [i,r] of newsroom.entries()){
 assert.notDeepEqual(newsroom[0].points[0],newsroom[1].points.at(-1),"Reciprocal arrows use distinct tips on the shared side");
 newsroomDoc.edges.r0={labelX:211,labelY:-231,viaX:360,viaY:-160};
 const pinned=boardRoutes(newsroomNodes,newsroomEdges,newsroomDoc)[0];
-assert.deepEqual(pinned.label,{x:211,y:-231});assert.deepEqual(pinned.handle,{x:360,y:-160});
+assert.deepEqual(pinned.label,{x:211,y:-231});
 assert(pinned.segments.some(({a,b})=>a.y===-160&&b.y===-160&&360>=Math.min(a.x,b.x)&&360<=Math.max(a.x,b.x)),"A dragged detour stays on the requested rail");
 console.log("PASS card and group-title clearance, distinct reciprocal arrow ports, compact captions and pinned detours");
 

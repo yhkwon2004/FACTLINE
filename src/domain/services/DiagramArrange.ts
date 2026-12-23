@@ -7,15 +7,18 @@
  */
 import type { Point } from "./DiagramLayout";
 
-/** A card, or a frame with its cards. `side` is the direction from the centre it belongs in, in degrees clockwise from the right. */
-export type Block = { width: number; height: number; side?: { angle: number; pull: number } };
+/**
+ * A card, or a frame with its cards. `side` is the direction from the centre it belongs in, in degrees clockwise from
+ * the right; `was` is where its middle lay in the drawing that the reader has seen, on that drawing's own page.
+ */
+export type Block = { width: number; height: number; side?: { angle: number; pull: number }; was?: Point };
 /** What joins two blocks: how many lines, and the room their captions need side by side across a gap or stacked down one. */
 export type Tie = { a: number; b: number; weight: number; lines: number; width: number; height: number };
 export type Cell = Point;
 
 /** A step to the next column covers more of the page than a step to the next row. */
 const WIDE = 1.35;
-const COST = { slant: 0.3, tall: 0.0045, upright: 0.3, over: 5, cross: 2.6, narrow: 1.3, area: 0.1, shape: 0.8, balance: 0.3, stray: 0.3 };
+const COST = { slant: 0.3, tall: 0.0045, upright: 0.3, over: 5, cross: 2.6, narrow: 1.3, area: 0.1, shape: 0.8, balance: 0.3, stray: 0.3, /** A card that changes sides with all the others the reader has seen. */ turned: 3 };
 /** How far to each side of its middle a card fills its cell. */
 const HALF = { x: 0.27, y: 0.3 };
 
@@ -30,9 +33,37 @@ function passes(ax: number, ay: number, bx: number, by: number, px: number, py: 
   return from < to;
 }
 
+/** Which column or row each value of the seen drawing was in. */
+function ranksOf(values: number[]): number[] {
+  const lines: number[] = [];
+  for (const value of [...values].sort((p, q) => p - q)) if (!lines.length || value - lines[lines.length - 1] > 40) lines.push(value);
+  return values.map((value) => lines.filter((line) => line <= value).length - 1);
+}
+
+/** The cells of the drawing the reader has seen, with every new block in the free cell nearest to a block it is tied to. */
+function cellsSeen(blocks: Block[], ties: Tie[]): Cell[] | null {
+  const seen = blocks.flatMap((block, i) => (block.was ? [i] : []));
+  if (seen.length < 2) return null;
+  const cols = ranksOf(seen.map((i) => blocks[i].was!.x)), rows = ranksOf(seen.map((i) => blocks[i].was!.y)), cells = Array<Cell | undefined>(blocks.length), taken = new Set<string>();
+  const free = (from: Cell) => {
+    for (let ring = 0; ; ring++) for (let dy = -ring; dy <= ring; dy++) for (let dx = -ring; dx <= ring; dx++) {
+      const cell = { x: from.x + dx, y: from.y + dy };
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === ring && !taken.has(cell.x + "," + cell.y)) return cell;
+    }
+  };
+  const put = (i: number, from: Cell) => { const cell = free(from); cells[i] = cell; taken.add(cell.x + "," + cell.y); };
+  seen.forEach((i, k) => put(i, { x: cols[k], y: rows[k] }));
+  for (let left = blocks.length - seen.length; left > 0; left--) {
+    const tie = ties.find(({ a, b }) => !cells[a] !== !cells[b]), i = tie ? (cells[tie.a] ? tie.b : tie.a) : cells.findIndex((cell) => !cell);
+    put(i, tie ? cells[tie.a] ?? cells[tie.b]! : { x: 0, y: Math.max(...rows) + 1 });
+  }
+  return cells as Cell[];
+}
+
 function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -1): Cell[] {
   const n = blocks.length, m = ties.length;
   if (n < 2) return blocks.map(() => ({ x: 0, y: 0 }));
+  const seen = blocks.flatMap((block, i) => (block.was ? [i] : [])), before = cellsSeen(blocks, ties), turned = COST.turned / Math.max(1, seen.length - 1);
   const x = new Float64Array(n), y = new Float64Array(n), of: number[][] = blocks.map(() => []);
   const a = Int32Array.from(ties, (tie) => tie.a), b = Int32Array.from(ties, (tie) => tie.b);
   ties.forEach((tie, index) => { of[tie.a].push(index); of[tie.b].push(index); });
@@ -64,6 +95,13 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
     if (side && far) cost += side.pull * (1 - (dx * Math.cos((side.angle * Math.PI) / 180) + dy * Math.sin((side.angle * Math.PI) / 180)) / far);
     return cost;
   };
+  /** How far block i stands on another side of the cards it was seen with. */
+  const turns = (i: number) => {
+    if (!before || !blocks[i].was) return 0;
+    let count = 0;
+    for (const j of seen) if (j !== i) count += Math.abs(Math.sign(x[i] - x[j]) - Math.sign(before[i].x - before[j].x)) + Math.abs(Math.sign(y[i] - y[j]) - Math.sign(before[i].y - before[j].y));
+    return (count / 2) * turned;
+  };
   const page = () => {
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (let i = 0; i < n; i++) { left = Math.min(left, x[i]); right = Math.max(right, x[i]); top = Math.min(top, y[i]); bottom = Math.max(bottom, y[i]); }
@@ -73,7 +111,7 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
   };
   /** Everything that depends on where block i is. */
   const local = (i: number) => {
-    let cost = alone(i) + page();
+    let cost = alone(i) + turns(i) + page();
     for (const t of of[i]) {
       cost += single(t);
       for (let u = 0; u < m; u++) if (u !== t && (u < t || (a[u] !== i && b[u] !== i))) cost += pair(t, u);
@@ -83,7 +121,7 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
   };
   const whole = () => {
     let cost = page();
-    for (let i = 0; i < n; i++) cost += alone(i);
+    for (let i = 0; i < n; i++) cost += alone(i) + turns(i) / 2;
     for (let t = 0; t < m; t++) { cost += single(t); for (let u = 0; u < t; u++) cost += pair(t, u); }
     return cost;
   };
@@ -145,7 +183,7 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
     least = cost;
     best = blocks.map((_, i) => ({ x: x[i], y: y[i] }));
   };
-  for (const start of starts) {
+  for (const start of before ? [before, ...starts] : starts) {
     start.forEach((cell, i) => { x[i] = cell.x; y[i] = cell.y; });
     keep(improve());
   }
@@ -163,6 +201,8 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
   return best;
 }
 
+/** What it costs to set a part of the map down somewhere else than it was, for every pixel. */
+const STAY = 0.6;
 const GAP = { x: 104, y: 92 };
 /** The line that shows on each side of a caption between two cards. */
 const ARM = { x: 46, y: 36 };
@@ -221,17 +261,21 @@ export function arrangeBlocks(blocks: Block[], ties: Tie[], startsOf: (blocks: B
     const points = placeCells(own, between, arrangeCells(own, between, startsOf(own, between), first));
     const left = Math.min(...points.map((p, k) => p.x - own[k].width / 2)), top = Math.min(...points.map((p, k) => p.y - own[k].height / 2));
     const width = Math.max(...points.map((p, k) => p.x + own[k].width / 2)) - left, height = Math.max(...points.map((p, k) => p.y + own[k].height / 2)) - top;
-    return { members, points: points.map((p) => ({ x: p.x - left, y: p.y - top })), width, height, x: 0, y: 0, first: first >= 0 };
+    // How far the part has to be moved from its own corner for its cards to be where the reader has seen them.
+    const away = own.flatMap(({ was }, k) => (was ? [{ x: was.x - points[k].x + left, y: was.y - points[k].y + top }] : []));
+    const back = away.length ? { x: away.reduce((sum, p) => sum + p.x, 0) / away.length, y: away.reduce((sum, p) => sum + p.y, 0) / away.length } : null;
+    return { members, points: points.map((p) => ({ x: p.x - left, y: p.y - top })), width, height, x: 0, y: 0, first: first >= 0, back };
   });
-  drawn.sort((p, q) => Number(q.first) - Number(p.first) || q.width * q.height - p.width * p.height || p.members[0] - q.members[0]);
-  const APART = 84;
+  drawn.sort((p, q) => Number(q.first) - Number(p.first) || Number(!!q.back) - Number(!!p.back) || q.width * q.height - p.width * p.height || p.members[0] - q.members[0]);
+  const APART = 84, origin = drawn[0]?.back;
   drawn.forEach((part, index) => {
     const set = drawn.slice(0, index), xs = [0, ...set.map((other) => other.x + other.width + APART)], ys = [0, ...set.map((other) => other.y + other.height + APART)];
     let least = Infinity, best: Point = { x: 0, y: 0 };
     for (const y of ys) for (const x of xs) {
       if (set.some((other) => x < other.x + other.width + APART - 1 && other.x < x + part.width + APART - 1 && y < other.y + other.height + APART - 1 && other.y < y + part.height + APART - 1)) continue;
       const width = Math.max(x + part.width, ...set.map((other) => other.x + other.width)), height = Math.max(y + part.height, ...set.map((other) => other.y + other.height));
-      const cost = Math.max(width / 1.5, height) + Math.min(width / 1.5, height) * 0.2 + (x + y) * 0.001;
+      const cost = Math.max(width / 1.5, height) + Math.min(width / 1.5, height) * 0.2 + (x + y) * 0.001 +
+        (origin && part.back ? STAY * Math.hypot(part.back.x - origin.x - x, part.back.y - origin.y - y) : 0);
       if (cost < least) { least = cost; best = { x, y }; }
     }
     Object.assign(part, best);

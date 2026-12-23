@@ -14,9 +14,19 @@ const GAP = { x: 104, y: 84 }, ARM = { x: 46, y: 36 }, APART = 34;
 const grow = (box: Rect, by: number): Rect => ({ left: box.left - by, right: box.right + by, top: box.top - by, bottom: box.bottom + by });
 const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-/** The document with a place for every card that has none; the same document when each has one, or none has. */
-export function placeNewCards(graph: RelationshipMap, document: DiagramDocument): DiagramDocument {
+/**
+ * The document with a place for every card that has none; the same document when each has one, or none has. Cards of
+ * `again` were hidden while the map went on without them: one that another card lies on by now gets a new place too.
+ */
+export function placeNewCards(graph: RelationshipMap, document: DiagramDocument, again?: ReadonlySet<string>): DiagramDocument {
   const unplaced = new Set(graph.nodes.filter((node) => !document.nodes[node.id]).map((node) => node.id));
+  if (again?.size) {
+    const boxes = composeBoard(graph, document).nodes.map((node) => ({ id: node.id, box: cardBox(node) })), standing = boxes.filter(({ id }) => !again.has(id)).map(({ box }) => box);
+    for (const { id, box } of boxes) if (again.has(id)) {
+      if (standing.some((other) => overlaps(other, box))) unplaced.add(id);
+      else standing.push(box);
+    }
+  }
   const board = composeBoard(graph, document), { edges } = board, nodes = unstretched(board).nodes, fresh = nodes.filter((node) => unplaced.has(node.id)), placed = board.nodes.filter((node) => !unplaced.has(node.id));
   if (!fresh.length || !placed.length) return document;
   const next = structuredClone(document), ties = boardTies(nodes, edges, document), at = new Map<string, BoardNode>(placed.map((node) => [node.id, node]));
@@ -66,7 +76,7 @@ export function placeNewCards(graph: RelationshipMap, document: DiagramDocument)
     }
     const { x, y } = best ?? { x: Math.round(under.x), y: Math.round(under.y) };
     at.set(node.id, { ...node, x, y });
-    next.nodes[node.id] = { x, y };
+    next.nodes[node.id] = { ...next.nodes[node.id], x, y };
   }
   return next;
 }

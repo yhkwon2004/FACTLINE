@@ -8,7 +8,7 @@
 import { isPlaced, loosened, withLines, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
 import { cardBox } from "./DiagramRouting";
-import { frameAround, isSourceFrame, placeCards, unstretched } from "./StructureLayout";
+import { frameAround, isSourceFrame, placeCards, unstretched, type Seen } from "./StructureLayout";
 
 type RoleInfo = {
   label: string;
@@ -75,9 +75,10 @@ export function centreOf(nodes: BoardNode[], edges: Array<Pick<BoardEdge, "sourc
 /**
  * Lay the map out from "나": the centre card in the middle, the cards tied to it around it on the side of their role
  * (가해자 to the right, 피해자 to the left, 증인 above, 증거 and 사건 below), and everything further out near the card
- * it hangs from. Lines are drawn straight, and frames are refitted to their cards.
+ * it hangs from. Lines are drawn straight, and frames are refitted to their cards. Cards that the reader has seen
+ * keep to the sides of each other they were on, where that reads well enough.
  */
-export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument): DiagramDocument {
+export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument, seen?: Seen): DiagramDocument {
   const board = unstretched(drawn), next = withLines(document, "straight");
   const centre = centreOf(board.nodes, board.edges);
   if (!centre) return next;
@@ -86,7 +87,7 @@ export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[
   // A card with a role has a side, most of all when it is tied to the centre; a note sits below with the evidence.
   const side = (node: BoardNode) => node.role && node.role !== "me" ? { angle: roleInfo[node.role].angle, pull: tied.has(node.id) ? 3 : 1.4 }
     : node.kind === "note" && tied.has(node.id) ? { angle: 90, pull: 0.5 } : undefined;
-  const at = placeCards(board.nodes, board.edges.map((edge) => ({ ...edge, route: "straight" as const })), next, centre, side);
+  const at = placeCards(board.nodes, board.edges.map((edge) => ({ ...edge, route: "straight" as const })), next, centre, side, seen);
   for (const node of board.nodes) next.nodes[node.id] = { ...next.nodes[node.id], ...at.get(node.id)! };
   // A frame keeps its cards; one whose cards now lie far apart would cover the whole map, so it lets them go.
   const boxes = new Map(board.nodes.map((node) => [node.id, cardBox({ ...node, ...at.get(node.id)! })]));
