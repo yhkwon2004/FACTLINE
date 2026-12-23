@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {arrangeDiagram,composeBoard} from "./DiagramLayout";
 import {diagramSchema,emptyDiagram} from "./DiagramDocument";
 import type {RelationshipMap} from "./RelationshipGraph";
+import {arrangeBlocks,type Block,type Tie} from "./DiagramArrange";
 import {cardBox} from "./DiagramRouting";
 import {structureOrder} from "./StructureLayout";
 import run from "../../../ai/training/structure-order-run.json";
@@ -73,4 +74,19 @@ test("a frame with multiple displayed action types has a neutral caption",()=>{
   mixed.edges.push({...mixed.edges[0],id:"payment:1",kind:"payment",evidenceId:"separate-receipt"});
   const next=arrangeDiagram(mixed,emptyDiagram());
   assert.equal(next.groups.find(g=>g.id===next.nodes.a.groupId)?.label,"함께 언급된 항목");
+});
+
+test("a pair that no tie joins to the rest lies flat below it on a square page and stands beside it on a wide one",()=>{
+  const blocks=Array.from({length:5},():Block=>({width:150,height:110})), tie=(a:number,b:number,lines=1):Tie=>({a,b,weight:(lines+1)/2,lines,width:170,height:44*lines});
+  const row=(all:Block[])=>[all.map((_,i)=>({x:i,y:0}))], draw=(page:number)=>arrangeBlocks(blocks,[tie(0,1,3),tie(1,2),tie(3,4)],row,undefined,page);
+  const square=draw(1), wide=draw(2), rest=[0,1,2];
+  assert.equal(square[3].y,square[4].y);
+  assert.ok(rest.every(i=>square[i].y<square[3].y));
+  assert.equal(wide[3].x,wide[4].x);
+  assert.ok(rest.every(i=>wide[i].x<wide[3].x));
+  // Many pairs take no larger a page than when all of them stand alike, and none lies on another.
+  const pairs=Array.from({length:60},():Block=>({width:150,height:96})), at=arrangeBlocks(pairs,Array.from({length:30},(_,i)=>tie(2*i,2*i+1)),row);
+  const across=Math.max(...at.map(p=>p.x))+75, down=Math.max(...at.map(p=>p.y))+48;
+  assert.ok(Math.max(across/1.5,down)<1510,across+" x "+down);
+  assert.ok(at.every((p,i)=>at.every((q,k)=>k<=i || Math.abs(p.x-q.x)>=150 || Math.abs(p.y-q.y)>=96)));
 });

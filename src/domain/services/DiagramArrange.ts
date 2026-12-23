@@ -60,9 +60,10 @@ function cellsSeen(blocks: Block[], ties: Tie[]): Cell[] | null {
   return cells as Cell[];
 }
 
-function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -1): Cell[] {
+/** The cells of the best drawing, and what its lines cost. Whether it suits the page is not in that: the page has other parts of the map on it too. */
+function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre: number, sheet: number): { cells: Cell[]; cost: number } {
   const n = blocks.length, m = ties.length;
-  if (n < 2) return blocks.map(() => ({ x: 0, y: 0 }));
+  if (n < 2) return { cells: blocks.map(() => ({ x: 0, y: 0 })), cost: 0 };
   const seen = blocks.flatMap((block, i) => (block.was ? [i] : [])), before = cellsSeen(blocks, ties), turned = COST.turned / Math.max(1, seen.length - 1);
   const x = new Float64Array(n), y = new Float64Array(n), of: number[][] = blocks.map(() => []);
   const a = Int32Array.from(ties, (tie) => tie.a), b = Int32Array.from(ties, (tie) => tie.b);
@@ -106,7 +107,7 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (let i = 0; i < n; i++) { left = Math.min(left, x[i]); right = Math.max(right, x[i]); top = Math.min(top, y[i]); bottom = Math.max(bottom, y[i]); }
     const width = (right - left + 1) * WIDE, height = bottom - top + 1;
-    return width * height * COST.area + Math.abs(Math.log(width / height / 1.5)) * COST.shape +
+    return width * height * COST.area + Math.abs(Math.log(width / height / sheet)) * COST.shape +
       (centre < 0 ? 0 : (Math.abs(left + right - 2 * x[centre]) * WIDE + Math.abs(top + bottom - 2 * y[centre])) * COST.balance);
   };
   /** Everything that depends on where block i is. */
@@ -177,10 +178,11 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
     return whole();
   };
 
-  let best: Cell[] = [], least = Infinity;
+  let best: Cell[] = [], least = Infinity, lines = 0;
   const keep = (cost: number) => {
     if (cost >= least - 1e-6) return;
     least = cost;
+    lines = cost - page();
     best = blocks.map((_, i) => ({ x: x[i], y: y[i] }));
   };
   for (const start of before ? [before, ...starts] : starts) {
@@ -198,11 +200,17 @@ function arrangeCells(blocks: Block[], ties: Tie[], starts: Cell[][], centre = -
     }
     keep(improve());
   }
-  return best;
+  return { cells: best, cost: lines };
 }
 
 /** What it costs to set a part of the map down somewhere else than it was, for every pixel. */
 const STAY = 0.6;
+/** How many pixels of the page a drawing with better lines may take up. */
+const CLEAR = 100;
+/** Between parts of the map that no tie joins. */
+const APART = 84;
+/** Up to this many cards a part of the map is also drawn wide and drawn high, for whichever place is left for it. */
+const FEW = 6;
 const GAP = { x: 104, y: 92 };
 /** The line that shows on each side of a caption between two cards. */
 const ARM = { x: 46, y: 36 };
@@ -249,44 +257,62 @@ function parts(blocks: Block[], ties: Tie[], centre: number): number[][] {
   return [...members.values()];
 }
 
+/** One way to draw a part of the map that no tie joins to the rest, from its own corner. `back` is how far it has to be moved for its cards to be where the reader has seen them. */
+type Way = { points: Point[]; width: number; height: number; cost: number; back: Point | null };
+
 /**
  * The middle of every block. Blocks that no tie joins to the rest are arranged on their own and set beside or below
- * the others, wherever the page stays closest to a sheet on its side.
+ * the others, wherever the page stays closest to a sheet `sheet` times as wide as high.
  */
-export function arrangeBlocks(blocks: Block[], ties: Tie[], startsOf: (blocks: Block[], ties: Tie[]) => Cell[][], centre = -1): Point[] {
-  const middles = Array<Point>(blocks.length);
-  const drawn = parts(blocks, ties, centre).map((members) => {
+export function arrangeBlocks(blocks: Block[], ties: Tie[], startsOf: (blocks: Block[], ties: Tie[]) => Cell[][], centre = -1, sheet = 1.5): Point[] {
+  const apart = parts(blocks, ties, centre);
+  const drawn = apart.map((members) => {
     const at = new Map(members.map((i, k) => [i, k])), own = members.map((i) => blocks[i]), first = at.get(centre) ?? -1;
-    const between = ties.filter((tie) => at.has(tie.a)).map((tie) => ({ ...tie, a: at.get(tie.a)!, b: at.get(tie.b)! }));
-    const points = placeCells(own, between, arrangeCells(own, between, startsOf(own, between), first));
-    const left = Math.min(...points.map((p, k) => p.x - own[k].width / 2)), top = Math.min(...points.map((p, k) => p.y - own[k].height / 2));
-    const width = Math.max(...points.map((p, k) => p.x + own[k].width / 2)) - left, height = Math.max(...points.map((p, k) => p.y + own[k].height / 2)) - top;
-    // How far the part has to be moved from its own corner for its cards to be where the reader has seen them.
-    const away = own.flatMap(({ was }, k) => (was ? [{ x: was.x - points[k].x + left, y: was.y - points[k].y + top }] : []));
-    const back = away.length ? { x: away.reduce((sum, p) => sum + p.x, 0) / away.length, y: away.reduce((sum, p) => sum + p.y, 0) / away.length } : null;
-    return { members, points: points.map((p) => ({ x: p.x - left, y: p.y - top })), width, height, x: 0, y: 0, first: first >= 0, back };
+    const between = ties.filter((tie) => at.has(tie.a)).map((tie) => ({ ...tie, a: at.get(tie.a)!, b: at.get(tie.b)! })), starts = startsOf(own, between);
+    const draw = (page: number): Way => {
+      const { cells, cost } = arrangeCells(own, between, starts, first, page), points = placeCells(own, between, cells);
+      const left = Math.min(...points.map((p, k) => p.x - own[k].width / 2)), top = Math.min(...points.map((p, k) => p.y - own[k].height / 2));
+      const width = Math.max(...points.map((p, k) => p.x + own[k].width / 2)) - left, height = Math.max(...points.map((p, k) => p.y + own[k].height / 2)) - top;
+      const away = own.flatMap(({ was }, k) => (was ? [{ x: was.x - points[k].x + left, y: was.y - points[k].y + top }] : []));
+      const back = away.length ? { x: away.reduce((sum, p) => sum + p.x, 0) / away.length, y: away.reduce((sum, p) => sum + p.y, 0) / away.length } : null;
+      return { points: points.map((p) => ({ x: p.x - left, y: p.y - top })), width, height, cost, back };
+    };
+    const usual = draw(sheet), ways = apart.length > 1 && own.length > 1 && own.length <= FEW ? [usual, draw(sheet * 3), draw(sheet / 3)] : [usual], clearest = Math.min(...ways.map((way) => way.cost));
+    return { members, usual, ways: ways.map((way) => ({ ...way, cost: (way.cost - clearest) * CLEAR })), first: first >= 0 };
   });
-  drawn.sort((p, q) => Number(q.first) - Number(p.first) || Number(!!q.back) - Number(!!p.back) || q.width * q.height - p.width * p.height || p.members[0] - q.members[0]);
-  const APART = 84, origin = drawn[0]?.back;
-  drawn.forEach((part, index) => {
-    const set = drawn.slice(0, index), xs = [0, ...set.map((other) => other.x + other.width + APART)], ys = [0, ...set.map((other) => other.y + other.height + APART)];
-    let least = Infinity, best: Point = { x: 0, y: 0 };
-    for (const y of ys) for (const x of xs) {
-      if (set.some((other) => x < other.x + other.width + APART - 1 && other.x < x + part.width + APART - 1 && y < other.y + other.height + APART - 1 && other.y < y + part.height + APART - 1)) continue;
-      const width = Math.max(x + part.width, ...set.map((other) => other.x + other.width)), height = Math.max(y + part.height, ...set.map((other) => other.y + other.height));
-      const cost = Math.max(width / 1.5, height) + Math.min(width / 1.5, height) * 0.2 + (x + y) * 0.001 +
-        (origin && part.back ? STAY * Math.hypot(part.back.x - origin.x - x, part.back.y - origin.y - y) : 0);
-      if (cost < least) { least = cost; best = { x, y }; }
-    }
-    Object.assign(part, best);
-    // Rows and columns that almost meet those already drawn are made to meet them.
-    const near = (own: number[], others: number[]) => own.flatMap((value) => others.map((other) => other - value)).filter((away) => Math.abs(away) <= 40).sort((p, q) => Math.abs(p) - Math.abs(q));
-    const placed = set.flatMap((other) => other.members.map((i) => middles[i])), clear = (x: number, y: number) => !set.some((other) => x < other.x + other.width + APART / 2 && other.x < x + part.width + APART / 2 && y < other.y + other.height + APART / 2 && other.y < y + part.height + APART / 2);
-    const across = near(part.points.map((p) => p.x + part.x), placed.map((p) => p.x)).find((away) => clear(part.x + away, part.y));
-    if (across) part.x += across;
-    const down = near(part.points.map((p) => p.y + part.y), placed.map((p) => p.y)).find((away) => clear(part.x, part.y + away));
-    if (down) part.y += down;
-    part.members.forEach((i, k) => { middles[i] = { x: part.points[k].x + part.x, y: part.points[k].y + part.y }; });
-  });
+  drawn.sort((p, q) => Number(q.first) - Number(p.first) || Number(!!q.usual.back) - Number(!!p.usual.back) || q.usual.width * q.usual.height - p.usual.width * p.usual.height || p.members[0] - q.members[0]);
+
+  const page = (width: number, height: number) => Math.max(width / sheet, height) + Math.min(width / sheet, height) * 0.2;
+  /** Sets the parts down one after the other, the first one drawn as `opening` and the others in any of their ways, or all of them as usual. */
+  const setDown = (opening: Way, any = true) => {
+    const placed: (Way & Point)[] = [];
+    let right = 0, bottom = 0, own = 0;
+    const moved = ({ back }: Way, x: number, y: number) => (opening.back && back ? STAY * Math.hypot(back.x - opening.back.x - x, back.y - opening.back.y - y) : 0);
+    const clear = (way: Way, x: number, y: number, room: number) => !placed.some((other) => x < other.x + other.width + room && other.x < x + way.width + room && y < other.y + other.height + room && other.y < y + way.height + room);
+    drawn.forEach(({ ways }, index) => {
+      const xs = [0, ...placed.map((other) => other.x + other.width + APART)], ys = [0, ...placed.map((other) => other.y + other.height + APART)];
+      let least = Infinity, best: Way & Point = { ...opening, x: 0, y: 0 };
+      for (const way of !index ? [opening] : any ? ways : ways.slice(0, 1)) for (const y of ys) for (const x of xs) {
+        if (!clear(way, x, y, APART - 1)) continue;
+        const cost = page(Math.max(right, x + way.width), Math.max(bottom, y + way.height)) + way.cost + moved(way, x, y) + (x + y) * 0.001;
+        if (cost < least) { least = cost; best = { ...way, x, y }; }
+      }
+      // Rows and columns that almost meet those already drawn are made to meet them.
+      const near = (values: number[], others: number[]) => values.flatMap((value) => others.map((other) => other - value)).filter((away) => Math.abs(away) <= 40).sort((p, q) => Math.abs(p) - Math.abs(q));
+      const standing = placed.flatMap((other) => other.points.map((p) => ({ x: p.x + other.x, y: p.y + other.y })));
+      best.x += near(best.points.map((p) => p.x + best.x), standing.map((p) => p.x)).find((away) => clear(best, best.x + away, best.y, APART / 2)) ?? 0;
+      best.y += near(best.points.map((p) => p.y + best.y), standing.map((p) => p.y)).find((away) => clear(best, best.x, best.y + away, APART / 2)) ?? 0;
+      placed.push(best);
+      right = Math.max(right, best.x + best.width);
+      bottom = Math.max(bottom, best.y + best.height);
+      own += best.cost + moved(best, best.x, best.y);
+    });
+    return { placed, cost: page(right, bottom) + own };
+  };
+  // Each part goes where it suits those before it, so more ways to draw them do not always end better.
+  const pages = drawn.length ? [setDown(drawn[0].ways[0], false), ...(drawn.some(({ ways }) => ways.length > 1) ? drawn[0].ways.map((way) => setDown(way)) : [])] : [];
+  const { placed } = pages.reduce((best, one) => (one.cost < best.cost - 1e-6 ? one : best), pages[0] ?? { placed: [], cost: 0 });
+  const middles = Array<Point>(blocks.length);
+  placed.forEach(({ points, x, y }, index) => drawn[index].members.forEach((i, k) => { middles[i] = { x: points[k].x + x, y: points[k].y + y }; }));
   return middles;
 }
