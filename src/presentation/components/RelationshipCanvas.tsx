@@ -2,13 +2,13 @@
 import {useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent,type KeyboardEvent as ReactKeyboardEvent,type MouseEvent as ReactMouseEvent} from "react";
 import Link from "next/link";
 import {ArrowUpRight,MousePointer2,Hand,UserRound,StickyNote,Link2,Group,Undo2,Redo2,Maximize2,Minimize2,Save,Sparkles,ZoomIn,ZoomOut,Focus,Trash2,X,AlignHorizontalJustifyCenter,AlignVerticalJustifyCenter,AlignHorizontalSpaceAround,AlignVerticalSpaceAround,Grid2X2,Network,Building2,FileText,Layers,CircleUserRound,ImagePlus,Paperclip,Flag} from "lucide-react";
-import {carryLines,emptyDiagram,diagramColors,diagramRelations,diagramSchema,diagramSilhouettes,isPlaced,loosened,shifted,type DiagramDocument,type DiagramRelation,type DiagramRole,type DiagramSnapshot} from "../../domain/services/DiagramDocument";
+import {carryLines,emptyDiagram,diagramColors,diagramRelations,diagramSchema,diagramSilhouettes,isPlaced,loosened,rememberingGone,shifted,type DiagramDocument,type DiagramRelation,type DiagramRole,type DiagramSnapshot} from "../../domain/services/DiagramDocument";
 import {boardBounds,boardPalette,arrangeDiagram,composeBoard,frameLook,inkOf,proposeLayouts,rimOf,tintOf,type Point,type BoardNode,type BoardEdge} from "../../domain/services/DiagramLayout";
 import {bent,boardRoutes,cardBox,cardText,drawingBounds,gripsOf,type Grip} from "../../domain/services/DiagramRouting";
 import {arrangements} from "../../domain/services/DiagramChoice";
 import {placeNewCards} from "../../domain/services/DiagramPlace";
 import {adoptDiagram} from "../../domain/services/DiagramAdopt";
-import {drawioFile,READING_NOTE} from "../../domain/services/DiagramDrawio";
+import {drawioFile,plainXml,READING_NOTE} from "../../domain/services/DiagramDrawio";
 import {drawioNotice,mergeDrawio} from "../../domain/services/DiagramDrawioMerge";
 import {factsOf,legendOf} from "../../domain/services/DiagramLegend";
 import {wrapDiagramText} from "../../domain/services/DiagramText";
@@ -26,6 +26,8 @@ type Selection={kind:"node"|"edge"|"group";ids:string[]}|null;
 type Camera={x:number;y:number;scale:number};
 type Gesture={mode:"node"|"label"|"bend"|"link"|"group"|"resize"|"pan"|"marquee"|"frame"|"pinch";start:Point;screen:Point;before:DiagramDocument;camera:Camera;selection:Selection;id?:string;/** The part of a line that is dragged. */grip?:Grip;/** The handle a new line is drawn from. */side?:CardSide;distance?:number;anchor?:Point;moved?:boolean};
 const clone=(d:DiagramDocument)=>structuredClone(d);
+/** What went wrong in the app's own words. What a browser says of it is in English and tells the user nothing. */
+const reasonOf=(e:unknown,otherwise:string)=>e instanceof Error&&/[가-힣]/.test(e.message)?e.message:otherwise;
 const snap=(v:number)=>Math.round(v/20)*20;
 const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
 const colorNames={mint:"초록",slate:"회색",blue:"파랑",rose:"빨강",amber:"노랑",violet:"보라",teal:"청록",orange:"주황"};
@@ -84,7 +86,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  function edgeTitle(edge:BoardEdge) {return participants(edge)+(edge.label?" · "+edge.label:"");}
  function raw(next:DiagramDocument){docRef.current=next;storeRef.current=next;setDocument(next);}
  function remember(previous:DiagramDocument){history.current.past=[...history.current.past.slice(-39),clone(previous)];history.current.future=[];setHistoryTick(v=>v+1);}
- function apply(next:DiagramDocument){if(!editable||JSON.stringify(next)===JSON.stringify(docRef.current))return;remember(storeRef.current);raw(next);setError("");}
+ function apply(next:DiagramDocument){if(!editable||JSON.stringify(next)===JSON.stringify(docRef.current))return;remember(storeRef.current);raw(rememberingGone(docRef.current,next));setError("");}
  function undo(){if(!editable)return;const previous=history.current.past.pop();if(!previous)return;history.current.future.push(clone(storeRef.current));raw(adoptDiagram(graph,previous));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
  function redo(){if(!editable)return;const next=history.current.future.pop();if(!next)return;history.current.past.push(clone(storeRef.current));raw(adoptDiagram(graph,next));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
  function settle(json:string){savedRef.current=json;setSaved(json);}
@@ -92,7 +94,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  // A record that came in can give a card another id. That alone is no edit to save.
  useEffect(()=>{const before=storeRef.current;if(!loadedRef.current||adopted===before)return;raw(adopted);if(JSON.stringify(before)===savedRef.current)settle(JSON.stringify(adopted));},[adopted]);
  useEffect(()=>{let stopped=false,timer:ReturnType<typeof setTimeout>;const controller=new AbortController();
- async function poll(){try{if(!globalThis.document.hidden){const r=await request("/api/cases/"+caseId+"/diagram",{signal:controller.signal,cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"관계도를 불러오지 못했습니다.");if(stopped)return;setReadOnly(d.isLocked);if(!saveRef.current&&!gesture.current){if(!loadedRef.current)install(d);else if(d.revision>revisionRef.current){if(JSON.stringify(storeRef.current)===savedRef.current)install(d);else setRemote(true);}}}}catch(e){if(!stopped)setError(e instanceof Error?e.message:"연결 확인 실패");}finally{if(!stopped)timer=setTimeout(poll,5000);}}
+ async function poll(){try{if(!globalThis.document.hidden){const r=await request("/api/cases/"+caseId+"/diagram",{signal:controller.signal,cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"관계도를 불러오지 못했습니다.");if(stopped)return;setReadOnly(d.isLocked);if(!saveRef.current&&!gesture.current){if(!loadedRef.current)install(d);else if(d.revision>revisionRef.current){if(JSON.stringify(storeRef.current)===savedRef.current)install(d);else setRemote(true);}}}}catch(e){if(!stopped)setError(reasonOf(e,"저장된 관계도를 확인하지 못했어요. 잠시 뒤 다시 확인해요."));}finally{if(!stopped)timer=setTimeout(poll,5000);}}
  void poll();return()=>{stopped=true;controller.abort();clearTimeout(timer);};},[caseId]);
  useEffect(()=>{if(!stage.current)return;const observer=new ResizeObserver(entries=>{const r=entries[0].contentRect;setSize({width:r.width,height:r.height});});observer.observe(stage.current);return()=>observer.disconnect();},[]);
  function fit(box=bounds){const bounds=box,width=stage.current?.clientWidth||size.width,height=stage.current?.clientHeight||size.height,padding=width<500?20:48,scale=clamp(Math.min((width-padding)/bounds.width,(height-padding)/bounds.height),.005,1.4);setCamera({scale,x:width/2-(bounds.x+bounds.width/2)*scale,y:height/2-(bounds.y+bounds.height/2)*scale});fitted.current=true;}
@@ -116,8 +118,8 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  useEffect(()=>{if(!dirty)return;const unload=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};const navigate=(e:MouseEvent)=>{const link=(e.target as Element).closest?.("a[href]");if(link instanceof HTMLAnchorElement&&link.target!=="_blank"&&new URL(link.href).pathname!==location.pathname){e.preventDefault();e.stopPropagation();setNotice("이동하기 전에 관계도를 저장해 주세요. 변경을 취소하려면 저장된 버전 불러오기를 선택하세요.");}};window.addEventListener("beforeunload",unload);globalThis.document.addEventListener("click",navigate,true);return()=>{window.removeEventListener("beforeunload",unload);globalThis.document.removeEventListener("click",navigate,true);};},[dirty]);
  function zoom(factor:number,anchor?:Point){setCamera(c=>{const p=anchor??{x:size.width/2,y:size.height/2},scale=clamp(c.scale*factor,.005,2.5);return {scale,x:p.x-(p.x-c.x)/c.scale*scale,y:p.y-(p.y-c.y)/c.scale*scale};});}
  useEffect(()=>{const element=stage.current;if(!element)return;const wheel=(e:WheelEvent)=>{e.preventDefault();if(e.ctrlKey||e.metaKey){const r=element.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.006),{x:e.clientX-r.left,y:e.clientY-r.top});}else setCamera(c=>({...c,x:c.x-e.deltaX,y:c.y-e.deltaY}));};element.addEventListener("wheel",wheel,{passive:false});return()=>element.removeEventListener("wheel",wheel);},[size.width,size.height]);
- async function save(){if(!editable||saveRef.current||!dirty)return;setSaving(true);saveRef.current=true;setError("");const submitted=clone(docRef.current);try{const r=await request("/api/cases/"+caseId+"/diagram",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({revision:revisionRef.current,document:submitted})}),d=await r.json();if(!r.ok){if(r.status===409)setRemote(true);throw Error(d.error||"저장하지 못했습니다.");}revisionRef.current=d.revision;setRevision(d.revision);settle(JSON.stringify(submitted));setNotice("관계도를 저장했어요.");setRemote(false);}catch(e){setError(e instanceof Error?e.message:"저장 실패");}finally{setSaving(false);saveRef.current=false;}}
- async function reload(){try{const r=await request("/api/cases/"+caseId+"/diagram",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error);install(d,true);setReadOnly(d.isLocked);setError("");setNotice("저장된 버전을 불러왔어요. 이전 편집은 실행 취소로 다시 꺼낼 수 있어요.");}catch(e){setError(e instanceof Error?e.message:"불러오기 실패");}}
+ async function save(){if(!editable||saveRef.current||!dirty)return;setSaving(true);saveRef.current=true;setError("");const submitted=clone(docRef.current);try{const r=await request("/api/cases/"+caseId+"/diagram",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({revision:revisionRef.current,document:submitted})}),d=await r.json();if(!r.ok){if(r.status===409)setRemote(true);throw Error(d.error||"저장하지 못했습니다.");}revisionRef.current=d.revision;setRevision(d.revision);settle(JSON.stringify(submitted));setNotice("관계도를 저장했어요.");setRemote(false);}catch(e){setError(reasonOf(e,"저장하지 못했어요. 편집은 화면에 남아 있어요."));}finally{setSaving(false);saveRef.current=false;}}
+ async function reload(){try{const r=await request("/api/cases/"+caseId+"/diagram",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error);install(d,true);setReadOnly(d.isLocked);setError("");setNotice("저장된 버전을 불러왔어요. 이전 편집은 실행 취소로 다시 꺼낼 수 있어요.");}catch(e){setError(reasonOf(e,"저장된 관계도를 불러오지 못했어요."));}}
  function worldPoint(client:Point):Point{const matrix=world.current?.getScreenCTM();if(!matrix)return client;const p=new DOMPoint(client.x,client.y).matrixTransform(matrix.inverse());return {x:p.x,y:p.y};}
  function patchNode(id:string,patch:Partial<DiagramDocument["nodes"][string]>){const n=board.nodes.find(n=>n.id===id);if(!n)return;const next=clone(docRef.current);next.nodes[id]={x:n.x,y:n.y,...next.nodes[id],...patch};apply(next);}
  function patchEdge(id:string,patch:Partial<DiagramDocument["edges"][string]>){const next=clone(docRef.current);next.edges[id]={...next.edges[id],...patch};apply(next);}
@@ -129,7 +131,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  function setRole(id:string,role?:DiagramRole){reviseNode(id,patch=>{if(role)patch.role=role;else delete patch.role;delete patch.color;delete patch.silhouette;});}
  // Choosing a kind gives the line that kind's colour.
  function setRelation(id:string,relation:DiagramRelation){const next=clone(docRef.current),patch={...next.edges[id],relation};delete patch.color;next.edges[id]=patch;apply(next);}
- async function choosePhoto(id:string,file?:File){if(!file||!editable)return;try{const portrait=await portraitFrom(file);reviseNode(id,patch=>{patch.portrait=portrait;patch.portraitEvidenceId=null;});setError("");}catch(e){setError(e instanceof Error?e.message:"사진을 올리지 못했어요.");}}
+ async function choosePhoto(id:string,file?:File){if(!file||!editable)return;try{const portrait=await portraitFrom(file);reviseNode(id,patch=>{patch.portrait=portrait;patch.portraitEvidenceId=null;});setError("");}catch(e){setError(reasonOf(e,"사진을 올리지 못했어요."));}}
  const meNode=board.nodes.find(node=>node.role==="me");
  function viewCentre():Point{const r=stage.current?.getBoundingClientRect();return r?worldPoint({x:r.left+r.width/2,y:r.top+r.height/2}):{x:0,y:0};}
  /** Add "나" if the map has no such card yet; returns the document and the card's id and place. */
@@ -213,7 +215,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
      carryLines(board,next);
    }
    if (!diagramSchema.safeParse(next).success) {setError("현재 묶음 크기로는 이 배치를 적용할 수 없습니다.");return;}
-   if (JSON.stringify(next)!==JSON.stringify(storeRef.current)) {remember(storeRef.current);raw(next);}
+   if (JSON.stringify(next)!==JSON.stringify(storeRef.current)) {remember(storeRef.current);raw(rememberingGone(docRef.current,next));}
    const updated=composeBoard(graph,next);
    fit(drawingBounds(updated.nodes,next.groups,boardRoutes(updated.nodes,updated.edges,next)));
    setNotice(best?"여러 배치를 그려 보고 가장 읽기 쉬운 ‘"+best.name+"’ 배치로 정리했어요. 다른 배치는 ‘정렬·버전’에서 고를 수 있어요.":name+" 배치를 적용했어요.");
@@ -310,20 +312,20 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
    facts.forEach((line,i)=>caption(line,top+45+30*titles.length+21*i,14,"500","#475569"));
    group.insertAdjacentHTML("beforeend",key.markup);
    caption(READING_NOTE,foot+key.height+16,14,"400","#475569");
-   return {markup:new XMLSerializer().serializeToString(copy),width,height};
+   return {markup:plainXml(new XMLSerializer().serializeToString(copy)),width,height};
  }
  async function exportPicture(kind:"png"|"svg"){if(!svg.current)return;setError("");try{
    const {markup,width,height}=await drawing();
    if(kind==="svg")saveFile(markup,"image/svg+xml;charset=utf-8",fileName()+".svg");
    else saveFile(await pngOf(markup,width,height),"image/png",fileName()+".png");
    setNotice(kind==="svg"?"관계도를 그림 파일(SVG)로 저장했어요.":"관계도를 사진(PNG)으로 저장했어요.");
- }catch(e){setError(e instanceof Error?e.message:"내보내기 실패");}}
+ }catch(e){setError(reasonOf(e,"파일로 저장하지 못했어요. 다시 시도해 주세요."));}}
  async function exportDrawio(){if(!svg.current)return;setError("");try{
    const pictures=new Map<string,string>();
    for(const group of Array.from(svg.current.querySelectorAll("[data-picture]")))pictures.set(group.getAttribute("data-picture")!,await pictureOf(group,caseId,readPhoto));
    saveFile(await drawioFile({caseId,nodes:board.nodes,routes,document,pictures,facts:factsOf(graph,board.edges)}),"application/xml",fileName()+".drawio");
    setNotice("draw.io 파일로 저장했어요. draw.io에서 고친 뒤 ‘파일’에서 다시 가져오면 이 관계도에 반영돼요.");
- }catch(e){setError(e instanceof Error?e.message:"내보내기 실패");}}
+ }catch(e){setError(reasonOf(e,"파일로 저장하지 못했어요. 다시 시도해 주세요."));}}
  async function importDrawio(file:File){setError("");try{
    if(file.size>20*1024*1024)throw Error("파일이 너무 커요. 10MB 이하의 draw.io 파일을 골라 주세요.");
    const {document:next,changes}=await mergeDrawio(await file.text(),{caseId,nodes:board.nodes,edges:board.edges,routes,document});
@@ -332,7 +334,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
    const updated=composeBoard(graph,next);
    if(updated.nodes.length)fit(drawingBounds(updated.nodes,next.groups,boardRoutes(updated.nodes,updated.edges,next)));
    setNotice(drawioNotice(changes)+(JSON.stringify(next)===JSON.stringify(document)?"":" 저장해야 남아요. 실행 취소로 되돌릴 수 있어요."));
- }catch(e){setError(e instanceof Error?e.message:"파일을 가져오지 못했어요.");}}
+ }catch(e){setError(reasonOf(e,"파일을 가져오지 못했어요."));}}
  const starter=<div className="diagram-starter"><h4><CircleUserRound size={15}/>나와 연결해 그리기</h4>
    {meNode?<p>‘나’와 이어질 카드를 고르면 선으로 이어서 놓아요.</p>:<button type="button" className="diagram-starter-me" disabled={!editable} onClick={addMe}>‘나’ 카드 놓기</button>}
    <div className="diagram-starter-roles" role="group" aria-label="나와 연결할 카드 추가">{STARTER_ROLES.map(role=><button type="button" key={role} disabled={!editable} onClick={()=>addLinked(role)}><i style={{background:inkOf(roleInfo[role].color)}}/>{roleInfo[role].label}</button>)}</div>

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { diagramColors, diagramSchema, emptyDiagram, type DiagramDocument } from "./DiagramDocument";
+import { diagramColors, diagramSchema, emptyDiagram, rememberingGone, type DiagramDocument } from "./DiagramDocument";
 import { DRAWIO_FACTS, drawioFile, drawioTags, readNote } from "./DiagramDrawio";
-import { carriedOver, drawioNotice, kindOfCard, mergeDrawio, nearestColour } from "./DiagramDrawioMerge";
+import { drawioNotice, mergeDrawio } from "./DiagramDrawioMerge";
 import { labelRows, readDrawio } from "./DiagramDrawioRead";
+import { carriedOver, kindOfCard, nearestColour } from "./DiagramDrawioShapes";
 import { boardPalette, composeBoard, lineInk } from "./DiagramLayout";
 import { boardRoutes } from "./DiagramRouting";
 import type { RelationshipMap } from "./RelationshipGraph";
@@ -283,4 +284,145 @@ test("a label is read line by line, without its markup", () => {
 test("a new card is a person, an organization or an account by what it says", () => {
   assert.deepEqual(["나", "정다온", "김 팀장", "엄마", "담임 선생님", "한빛상사", "주식회사 한빛", "중앙경찰서", "계약서", "송금 내역", "3월 2일 복도에서 밀침"].map(kindOfCard),
     ["person", "person", "person", "person", "person", "organization", "organization", "organization", "note", "note", "note"]);
+});
+
+test("a file read again adds only what is new in it, and what was changed in the app since stays", async () => {
+  const start1 = start(), file = await save(start1), me = cell("card", "p:나"), [page] = await readDrawio(file), [dx, dy] = readNote(page)!.at;
+  const first = draw(change(file, cell("card", "p:이안"), (xml) => slide(xml, 60, 0)), shape("n1", "오지후", "html=1;fillColor=#d5e8d4;", 1000, 80) + line("l1", "n1", me, "지켜봄") + shape("box", "같은 반", "swimlane;html=1;startSize=30;", 900 + dx, 500 + dy, 320, 280));
+  const once = await mergeDrawio(first, now(start1)), [, boss] = once.document.manualNodes, [, seen] = once.document.manualEdges, [, box] = once.document.groups;
+  assert.deepEqual([once.changes.cards, once.changes.lines, once.changes.frames, boss.label, seen.label, box.label], [1, 1, 1, "오지후", "지켜봄", "같은 반"]);
+  // The same file: nothing. Another change in it: that one alone, though the file still shows what was read before.
+  const again = await mergeDrawio(first, now(once.document));
+  assert.equal(drawioNotice(again.changes), "파일에서 바뀐 내용이 없어요.");
+  assert.equal(again.document, once.document);
+  const here = structuredClone(once.document);
+  here.nodes[boss.id] = { ...here.nodes[boss.id], label: "오지후(3반)", x: -500, y: 700 };
+  here.nodes["p:이안"].x = 40;
+  here.edges[seen.id] = { ...here.edges[seen.id], label: "멀리서 지켜봄", color: "teal" };
+  const second = change(change(first, cell("card", "p:서하"), (xml) => slide(xml, 0, -90)), "n1", (xml) => xml.replace("#d5e8d4", "#f8cecc"));
+  const twice = await mergeDrawio(second, now(here));
+  assert.equal(drawioNotice(twice.changes), "draw.io 파일을 반영했어요. 자리 1곳과 색·선 종류 1곳을 바꾸었어요.");
+  assert.deepEqual([twice.document.manualNodes.length, twice.document.manualEdges.length, twice.document.groups.length], [2, 2, 2]);
+  assert.deepEqual(twice.document.nodes[boss.id], { ...here.nodes[boss.id], color: "rose" });
+  assert.deepEqual([twice.document.nodes["p:이안"].x, twice.document.nodes["p:서하"].y, twice.document.edges[seen.id].label], [40, -90, "멀리서 지켜봄"]);
+  // Its words, its ends and its place, each for itself.
+  const third = change(change(second, "n1", (xml) => slide(xml.replace("오지후", "오지후 선배"), 200, 0)), "l1", (xml) => xml.replace("지켜봄", "말리지 않음").replace(`target="${me}"`, `target="${cell("card", "p:서하")}"`));
+  const thrice = await mergeDrawio(third, now(twice.document));
+  assert.deepEqual([thrice.document.nodes[boss.id].label, thrice.document.edges[seen.id].label, thrice.document.manualEdges[1].target], ["오지후 선배", "말리지 않음", "p:서하"]);
+  assert.equal(thrice.document.nodes[boss.id].x - once.document.nodes[boss.id].x, 200);
+  // Taken off here it stays off; taken out of the file it goes; put back there it comes again.
+  const dropped = rememberingGone(thrice.document, { ...thrice.document, manualNodes: thrice.document.manualNodes.slice(0, 1), manualEdges: thrice.document.manualEdges.slice(0, 1) });
+  assert.deepEqual((await mergeDrawio(third, now(dropped))).document.manualNodes.map((node) => node.label), ["담임에게 알린 날"]);
+  const cut = await mergeDrawio(without(third, "n1", "l1"), now(thrice.document));
+  assert.deepEqual([cut.changes.removed, cut.document.manualNodes.length, cut.document.manualEdges.length], [1, 1, 1]);
+  assert.deepEqual((await mergeDrawio(third, now(cut.document))).changes.cards, 1);
+});
+
+test("a drawing from elsewhere is known again, one made from the same template is another", async () => {
+  const model = (cells: string, id = "tpl") => `<mxfile><diagram id="${id}" name="1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel></diagram></mxfile>`;
+  const cells = (one: string, other: string, x = 40) => shape("2", one, "html=1;", x, 40) + shape("3", other, "html=1;", 240, 40) + line("4", "2", "3", "빌려줌"), document = start();
+  const once = await mergeDrawio(model(cells("민다경", "서준오")), now(document)), [, a, b] = once.document.manualNodes;
+  assert.deepEqual([once.changes.cards, once.changes.lines, once.changes.moved], [2, 1, 0]);
+  assert.equal((await mergeDrawio(model(cells("민다경", "서준오")), now(once.document))).document, once.document);
+  // Moved in the drawing by 30, it moves by as much as the drawing was spread.
+  const moved = await mergeDrawio(model(cells("민다경", "서준오", 10)), now(once.document)), spread = (once.document.nodes[b.id].x - once.document.nodes[a.id].x) / 200;
+  assert.deepEqual([moved.changes.moved, moved.changes.cards, Math.round(moved.document.nodes[a.id].x - once.document.nodes[a.id].x)], [1, 0, Math.round(-30 * spread)]);
+  const other = await mergeDrawio(model(cells("한빛나", "도윤재")), now(once.document));
+  assert.deepEqual([other.changes.cards, other.document.manualNodes.length, other.document.drawings!.length], [2, 5, 2]);
+  assert.equal((await mergeDrawio(model(cells("민다경", "서준오")), now(other.document))).document, other.document);
+  // With all of it taken off the map it comes in anew.
+  const bare = { ...once.document, manualNodes: document.manualNodes, manualEdges: document.manualEdges };
+  assert.equal((await mergeDrawio(model(cells("민다경", "서준오")), now(bare))).changes.cards, 2);
+  // Another page of the file is not passed over in silence.
+  const paged = await mergeDrawio(model(cells("민다경", "서준오")).replace("</mxfile>", model(shape("9", "둘째 쪽", "html=1;", 0, 0), "p2").slice("<mxfile>".length)), now(document));
+  assert.match(drawioNotice(paged.changes), /다른 페이지 1쪽은 가져오지 않았어요\.$/);
+});
+
+test("what was typed on a line is kept: as its words, or added to what the record says", async () => {
+  const document = start(), file = await save(document), typed = (id: string, value: string, parent: string) => shape(id, value, "edgeLabel;html=1;", 0, 0, 0, 0, parent).replace(' as="geometry"', ' relative="1" as="geometry"');
+  const noted = draw(file, typed("t1", "3월 4일 밤", cell("line", "r1")) + typed("t2", "이틀 뒤에", cell("line", "manual:줄")));
+  const once = await mergeDrawio(noted, now(document));
+  assert.deepEqual([once.document.edges, once.changes.texts], [{ r1: { detail: "3월 4일 밤" }, "manual:줄": { detail: "이틀 뒤에" } }, 2]);
+  assert.equal((await mergeDrawio(noted, now(once.document))).document, once.document);
+  // Corrected there, it takes the place of what stood here for it.
+  const later = structuredClone(once.document);
+  later.edges.r1.detail = "2층 복도 · 3월 4일 밤";
+  assert.equal((await mergeDrawio(change(noted, "t1", (xml) => xml.replace("4일", "5일")), now(later))).document.edges.r1.detail, "2층 복도 · 3월 5일 밤");
+  // Without its caption, what is typed on the line is the caption.
+  const bare = change(without(file, cell("text", "r1"), cell("text", "manual:줄")), cell("line", "r1"), (xml) => xml.replace('value=""', 'value="붙잡고 말렸어요"'));
+  const own = await mergeDrawio(bare, now(document));
+  assert.deepEqual([own.document.edges.r1.label, own.document.edges["manual:줄"].label], ["붙잡고 말렸어요", ""]);
+  assert.equal((await mergeDrawio(bare, now(own.document))).document, own.document);
+});
+
+test("the rows of a caption are told apart by what they say, not by how many there are", async () => {
+  const document = start(), file = await save(document), text = cell("text", "r0"), rows = (revise: (rows: string[]) => string[]) => change(file, text, (xml) => {
+    const label = / value="([^"]*)"/.exec(xml)![1], parts = label.split(/(?=&lt;div style=&quot;line-height:20px)/);
+    assert.equal(parts.length, 2);
+    return xml.replace(label, revise(parts).join(""));
+  });
+  // One corrected and another added: the first is taken over, the second belongs to nobody.
+  const more = await mergeDrawio(rows(([a, b]) => [a.replace("밀쳤어요", "세게 밀쳤어요"), b, b.replace("욕했어요", "사과했어요").replace("30만 원", "")]), now(document));
+  assert.deepEqual([more.document.edges, more.changes.texts, more.changes.rows], [{ r0: { label: "세게 밀쳤어요" } }, 1, 1]);
+  assert.match(drawioNotice(more.changes), /이어진 진술이 없는 글 1줄은 가져오지 않았어요/);
+  // The first struck out and the second corrected.
+  const fewer = await mergeDrawio(rows(([, b]) => [b.replace("욕했어요", "욕했어요, 여러 번")]), now(document));
+  assert.deepEqual(fewer.document.edges, { r0: { hidden: true }, r2: { label: "욕했어요, 여러 번" } });
+  assert.equal(fewer.changes.hidden, 1);
+  // Shown again here, it is not hidden once more by the same file.
+  const shown = { ...fewer.document, edges: { r2: fewer.document.edges.r2 } };
+  assert.equal((await mergeDrawio(rows(([, b]) => [b.replace("욕했어요", "욕했어요, 여러 번")]), now(shown))).document, shown);
+});
+
+test("an older file does not undo what was arranged here since", async () => {
+  const document = start(), file = await save(document), later = structuredClone(document);
+  Object.assign(later.nodes["p:이안"], { x: 900, y: 420 });
+  later.groups.push({ id: "group:새", label: "가족", x: 440, y: -140, width: 320, height: 260, color: "violet" });
+  later.nodes["p:서하"].groupId = "group:새";
+  later.nodes["manual:비고"].groupId = null;
+  Object.assign(later.groups[0], { x: -200, width: 400 });
+  assert.equal((await mergeDrawio(file, now(later))).document, later);
+  // A card taken out of a frame there is not taken out of the one it lies in now.
+  const lifted = await mergeDrawio(change(file, cell("card", "p:나"), (xml) => slide(xml, 0, -200)), now(later));
+  assert.deepEqual(lifted.document.nodes["p:서하"].groupId, "group:새");
+  // Put where another card stands by now, a card gives way.
+  const crowded = await mergeDrawio(change(file, cell("card", "p:서하"), (xml) => slide(xml, 300, 410)), now(later)), [a, b] = ["p:서하", "p:이안"].map((id) => crowded.document.nodes[id]);
+  assert.deepEqual([b.x, b.y], [900, 420]);
+  assert.ok(Math.abs(a.x - b.x) >= 180 || Math.abs(a.y - b.y) >= 110);
+});
+
+test("what was drawn by hand and lost with an unsaved map comes back from its file", async () => {
+  const document = start(), long = "담임 선생님께 처음 알린 날이고 그 자리에서 상담실로 옮겨 이야기한 기록입니다";
+  document.nodes["manual:비고"] = { ...document.nodes["manual:비고"], label: long, color: "amber" };
+  document.edges["manual:줄"] = { detail: "문자로" };
+  const file = await save(document), lost: DiagramDocument = { ...emptyDiagram(), nodes: { "p:나": { x: 0, y: 0 } } };
+  const { document: back, changes } = await mergeDrawio(file, now(lost)), [card] = back.manualNodes, [tie] = back.manualEdges, [frame] = back.groups;
+  assert.deepEqual([card.label, card.kind, back.nodes[card.id].color, back.nodes[card.id].groupId], [long, "note", "amber", frame.id]);
+  assert.deepEqual([tie.source, tie.target, tie.label, back.edges[tie.id].detail, frame.label, frame.color], ["p:나", card.id, "알림", "문자로", "학교", "blue"]);
+  assert.match(drawioNotice(changes), /관계도에 없던 직접 그린 요소 3개를 파일에서 되살렸어요/);
+  assert.equal((await mergeDrawio(file, now(back))).document, back);
+  // Taken off on purpose, they stay off.
+  const cleared = rememberingGone(document, { ...document, manualNodes: [], manualEdges: [], groups: [] });
+  assert.deepEqual(cleared.dropped!.length, 3);
+  const { document: still, changes: none } = await mergeDrawio(file, now(cleared));
+  assert.deepEqual([still, none.revived, none.gone], [cleared, 0, 3]);
+});
+
+test("a person whose full name was learnt since is still the card of the file", async () => {
+  const document = start(), file = await save(document), fuller = structuredClone(document);
+  const map = { ...graph, nodes: graph.nodes.map((node) => (node.id === "p:서하" ? person("p:윤서하", "윤서하 학생", { aliases: ["p:서하"] }) : node)), edges: graph.edges.map((edge) => ({ ...edge, source: edge.source === "p:서하" ? "p:윤서하" : edge.source, target: edge.target === "p:서하" ? "p:윤서하" : edge.target })) } as unknown as RelationshipMap;
+  fuller.nodes["p:윤서하"] = fuller.nodes["p:서하"];
+  delete fuller.nodes["p:서하"];
+  assert.equal((await mergeDrawio(file, now(fuller, map))).document, fuller);
+  const { document: merged, changes } = await mergeDrawio(change(file, cell("card", "p:서하"), (xml) => slide(xml, 80, 0)), now(fuller, map));
+  assert.deepEqual([merged.nodes["p:윤서하"].x, changes.gone, changes.kept, merged.manualNodes.length], [680, 0, 0, 1]);
+});
+
+test("a file with more in it than the map can remember is still read", async () => {
+  const document = start(), file = await save(document), long = Array.from({ length: 260 }, (_, index) => `<mxPoint x="${index * 9}" y="${(index % 7) * 40}"/>`).join("");
+  const wordy = change(file, cell("text", "r0"), (xml) => xml.replace(/ value="([^"]*)"/, (_, label) => ` value="${label}${Array.from({ length: 70 }, (_, index) => `&lt;div&gt;덧붙인 줄 ${index}&lt;/div&gt;`).join("")}"`));
+  const full = draw(wordy, shape("n".repeat(300), "아주 긴 이름의 도형", "html=1;", 3e7, -4e7) + line("many", cell("card", "p:나"), cell("card", "manual:비고"), "길게", "edgeStyle=orthogonalEdgeStyle;", `<Array as="points">${long}</Array>`) + Array.from({ length: 700 }, (_, index) => shape("x" + index, "", "html=1;", index, 900)).join(""));
+  const { document: read, changes } = await mergeDrawio(full, now(document));
+  assert.deepEqual([changes.cards, changes.lines, changes.left], [1, 1, 700]);
+  assert.ok(diagramSchema.safeParse(read).success);
 });

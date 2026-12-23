@@ -22,20 +22,25 @@ export type DrawioCell = {
   at: DrawioBox;
   source?: string;
   target?: string;
+  /** The hint draw.io shows over it: the whole of a text that the app had to cut. */
+  tip: string;
   points: Point[];
   from?: Point;
   to?: Point;
 };
-export type DrawioPage = { name: string; cells: DrawioCell[]; /** What the app wrote into the file about itself. */ note: string };
+export type DrawioPage = { /** draw.io keeps it for as long as the page is saved anew. */ id: string; name: string; cells: DrawioCell[]; /** What the app wrote into the file about itself. */ note: string };
 
 /** The key in a style that says what one of the app's own shapes is; a copy made in draw.io keeps it. */
 export const DRAWIO_KIND = "eumlogCard";
-const MEGABYTE = 1024 * 1024, LARGEST = 10 * MEGABYTE, UNPACKED = 20 * MEGABYTE, CELLS = 3000, DEPTH = 60, LABEL = 20000;
+const MEGABYTE = 1024 * 1024, LARGEST = 10 * MEGABYTE, CELLS = 3000, DEPTH = 60, LABEL = 20000;
+/** How much the pages of a file may hold together once they are unpacked, and how many of them are read. */
+const UNPACKED = 20 * MEGABYTE, PAGES = 50;
 /** The attribute of a page's first cell that holds the app's own note. */
 export const DRAWIO_NOTE = "eumlog";
 
 type Element = { name: string; attributes: Map<string, string>; children: Element[]; text: string };
 const broken = () => Error("draw.io 파일의 내용을 읽을 수 없어요. draw.io에서 다시 저장한 뒤 골라 주세요.");
+const tooLarge = () => Error("그림이 너무 커요. 필요한 부분만 남겨 저장한 뒤 다시 골라 주세요.");
 
 const letters: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const decoded = (text: string) => text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,6}));/gi, (whole, hex, decimal, name) => {
@@ -59,7 +64,7 @@ function parse(source: string): Element {
       const element: Element = { name, attributes: new Map(), children: [], text: "" };
       for (const [, key, quoted] of attributes.matchAll(/([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*')/g)) element.attributes.set(key, decoded(quoted.slice(1, -1)));
       inside.children.push(element);
-      if (++count > CELLS * 12 || open.length > DEPTH) throw Error("그림이 너무 커요. 필요한 부분만 남겨 저장한 뒤 다시 골라 주세요.");
+      if (++count > CELLS * 12 || open.length > DEPTH) throw tooLarge();
       if (!empty) open.push(element);
     } else if (literal !== undefined) inside.text += literal;
     else if (whole[0] !== "<") inside.text += decoded(whole);
@@ -68,10 +73,10 @@ function parse(source: string): Element {
   return top;
 }
 
-/** A page that draw.io packed: deflated, in base64, and escaped as in a web address. */
-async function unpacked(packed: string): Promise<string> {
+/** A page that draw.io packed: deflated, in base64, and escaped as in a web address. It may hold `room` letters. */
+async function unpacked(packed: string, room = UNPACKED): Promise<string> {
   if (typeof DecompressionStream === "undefined") throw Error("이 브라우저에서는 압축된 draw.io 파일을 열 수 없어요. draw.io의 파일 → 속성에서 ‘압축됨’을 끄고 저장해 주세요.");
-  let text = "";
+  let text = "", full = false;
   try {
     const bytes = Uint8Array.from(atob(packed.replace(/\s/g, "")), (letter) => letter.charCodeAt(0)), decoder = new TextDecoder();
     const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
@@ -80,12 +85,13 @@ async function unpacked(packed: string): Promise<string> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > UNPACKED * 3) { await reader.cancel(); throw broken(); }
+      // A letter takes up to nine places in the escaped text.
+      if ((full = size > room * 9 || size > UNPACKED * 3)) { await reader.cancel(); throw tooLarge(); }
       text += decoder.decode(value, { stream: true });
     }
     text = decodeURIComponent(text + decoder.decode());
-  } catch { throw broken(); }
-  if (text.length > UNPACKED) throw broken();
+  } catch { throw full ? tooLarge() : broken(); }
+  if (text.length > room) throw tooLarge();
   return text;
 }
 
@@ -162,10 +168,10 @@ const measure = (value: string | undefined) => {
 };
 const pointOf = (element: Element): Point => ({ x: measure(element.attributes.get("x")), y: measure(element.attributes.get("y")) });
 
-function pageOf(name: string, model: Element): DrawioPage {
+function pageOf(id: string, name: string, model: Element): DrawioPage {
   const root = model.children.find((one) => one.name === "root");
   if (!root) throw broken();
-  if (root.children.length > CELLS) throw Error("그림이 너무 커요. 필요한 부분만 남겨 저장한 뒤 다시 골라 주세요.");
+  if (root.children.length > CELLS) throw tooLarge();
   const cells = new Map<string, DrawioCell>(), unseen = new Set<string>();
   let note = "";
   for (const outer of root.children) {
@@ -183,7 +189,7 @@ function pageOf(name: string, model: Element): DrawioPage {
       id, parent: read("parent") ?? "", kind: read("edge") === "1" ? "line" : read("vertex") === "1" ? "shape" : "layer",
       rows: labelRows(label, style.get("html") === "1"), style,
       box, relative: geometry?.attributes.get("relative") === "1", offset: places.get("offset") ?? { x: 0, y: 0 }, at: box,
-      source: read("source"), target: read("target"), from: places.get("sourcePoint"), to: places.get("targetPoint"),
+      source: read("source"), target: read("target"), tip: (outer.attributes.get("tooltip") ?? "").slice(0, LABEL), from: places.get("sourcePoint"), to: places.get("targetPoint"),
       points: (geometry?.children ?? []).find((one) => one.name === "Array" && one.attributes.get("as") === "points")?.children.filter((one) => one.name === "mxPoint").map(pointOf) ?? [],
     });
   }
@@ -210,7 +216,7 @@ function pageOf(name: string, model: Element): DrawioPage {
     if (cell.from) cell.from = shift(cell.from);
     if (cell.to) cell.to = shift(cell.to);
   }
-  return { name, cells: [...cells.values()], note };
+  return { id, name, cells: [...cells.values()], note };
 }
 
 /** The pages of a draw.io file: plain or packed, or kept inside an SVG that draw.io exported. */
@@ -225,11 +231,17 @@ export async function readDrawio(source: string): Promise<DrawioPage[]> {
     top = parse(kept[0] === "<" ? kept : kept[0] === "%" ? decodeURIComponent(kept) : await unpacked(kept)).children.find((one) => one.name === "mxfile" || one.name === "mxGraphModel");
   }
   if (!top) throw Error("draw.io 파일이 아니에요. draw.io에서 저장한 .drawio 파일을 골라 주세요.");
-  if (top.name === "mxGraphModel") return [pageOf("", top)];
+  if (top.name === "mxGraphModel") return [pageOf("", "", top)];
   const pages: DrawioPage[] = [];
-  for (const diagram of top.children.filter((one) => one.name === "diagram")) {
-    const model = diagram.children.find((one) => one.name === "mxGraphModel") ?? (diagram.text.trim() ? parse(await unpacked(diagram.text)).children.find((one) => one.name === "mxGraphModel") : undefined);
-    if (model) pages.push(pageOf(diagram.attributes.get("name") ?? "", model));
+  let room = UNPACKED;
+  for (const diagram of top.children.filter((one) => one.name === "diagram").slice(0, PAGES)) {
+    let model = diagram.children.find((one) => one.name === "mxGraphModel");
+    if (!model && diagram.text.trim()) {
+      const page = await unpacked(diagram.text, room);
+      room -= page.length;
+      model = parse(page).children.find((one) => one.name === "mxGraphModel");
+    }
+    if (model) pages.push(pageOf(diagram.attributes.get("id") ?? "", diagram.attributes.get("name") ?? "", model));
   }
   if (!pages.length) throw broken();
   return pages;

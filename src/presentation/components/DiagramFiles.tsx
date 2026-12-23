@@ -95,7 +95,7 @@ export async function pngOf(drawing: string, width: number, height: number) {
   try {
     const image = new Image();
     image.src = url;
-    await image.decode();
+    try { await image.decode(); } catch { throw Error("관계도를 사진으로 바꾸지 못했어요. 그림 파일(SVG)로 저장해 주세요."); }
     const canvas = document.createElement("canvas"), pen = canvas.getContext("2d");
     canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
     if (!pen) throw Error("이 브라우저에서는 사진으로 저장할 수 없어요.");

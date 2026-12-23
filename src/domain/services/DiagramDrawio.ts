@@ -15,6 +15,7 @@ import { relationInfo, roleInfo } from "./DiagramRoles";
 import { captionWords, cardWords, DRAWIO_KIND, DRAWIO_NOTE, readDrawio, type DrawioCell, type DrawioPage } from "./DiagramDrawioRead";
 import { cardText, DASHES, drawingBounds, GUESS, MIXED, outlineOf, type Rect, type Route } from "./DiagramRouting";
 import { wrapDiagramText } from "./DiagramText";
+import { isSourceFrame } from "./StructureLayout";
 
 /** What the map says about reading it; it goes with every copy that leaves the app. */
 export const READING_NOTE = "관계도를 해석할 때는 연결된 원문과 진술 방식을 함께 확인하세요.";
@@ -33,7 +34,9 @@ export async function drawioTags(caseId: string, ids: Iterable<string>): Promise
 }
 
 const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;" };
-const attribute = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "").replace(/[&<>"\n\r\t]/g, (letter) => entities[letter]);
+/** A text without what no XML file can hold, such as a control character that was pasted with it. */
+export const plainXml = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "");
+const attribute = (text: string) => plainXml(text).replace(/[&<>"\n\r\t]/g, (letter) => entities[letter]);
 const html = (text: string) => text.replace(/[&<>"]/g, (letter) => entities[letter]);
 const number = (value: number) => String(Math.round(value * 100) / 100);
 
@@ -94,6 +97,8 @@ function captionLabel(route: Route) {
 const measure = z.number().finite();
 const noteSchema = z.object({
   v: z.literal(1),
+  /** The tag of the case itself, by which a file is known to be of it even when nothing in it is on the map any more. */
+  case: z.string().optional(),
   /** How far the drawing was moved to begin at the paper's corner. */
   at: z.tuple([measure, measure]),
   cells: z.record(z.string(), z.object({
@@ -107,6 +112,12 @@ const noteSchema = z.object({
     points: z.array(measure).optional(),
     /** The tags of the statements a line stands for. */
     says: z.array(z.string()).optional(),
+    /** What a line runs from and to. */
+    ends: z.tuple([z.string(), z.string()]).optional(),
+    /** The frame a card lies in. */
+    frame: z.string().optional(),
+    /** Drawn by hand: the file is all there is of it if the map was never saved. */
+    hand: z.boolean().optional(),
   })),
 });
 export type DrawioNote = z.infer<typeof noteSchema>;
@@ -116,7 +127,7 @@ export type DrawioMark = DrawioNote["cells"][string];
 export const drawioElement = (id: string) => /^(frame|card|role|line|text|strike)-([0-9a-f]{20})$/.exec(id);
 /** What a line or a shape looks like, as far as the map can take it over. */
 export function lookOf({ kind, style }: DrawioCell): string[] {
-  const colour = (key: string) => (style.get(key) ?? "").toLowerCase();
+  const colour = (key: string) => (style.get(key) ?? "").toLowerCase().slice(0, 60);
   if (kind !== "line") return [colour("fillColor"), colour("strokeColor")];
   const head = (key: string, usual: string) => (["", "none"].includes(style.get(key) ?? usual) ? "" : "head");
   return [colour("strokeColor"), style.get("dashed") === "1" ? "dashed" : "", /orth|elbow|segment|entity|isometric|loop|side|top/i.test(style.get("edgeStyle") ?? "") ? "elbow" : "straight", head("startArrow", "none"), head("endArrow", "classic")];
@@ -131,12 +142,12 @@ export async function digestsOf(caseId: string, texts: Iterable<string>) {
   const digests = await drawioTags(caseId, texts);
   return (text: string) => (text && digests.has(text) ? digests.get(text)!.slice(0, 12) : "");
 }
-async function noteOn(page: DrawioPage, caseId: string, at: Point, says: Map<string, string[]>, spare: Map<string, number>): Promise<string> {
+async function noteOn(page: DrawioPage, caseId: string, at: Point, more: Map<string, Partial<DrawioMark>>): Promise<string> {
   const cells = page.cells.filter((cell) => cell.id === DRAWIO_TITLE || /^(?:frame|card|line|text)$/.test(drawioElement(cell.id)?.[1] ?? ""));
-  const digest = await digestsOf(caseId, cells.flatMap(wordsOf));
-  const note: DrawioNote = { v: 1, at: [at.x, at.y], cells: Object.fromEntries(cells.map((cell): [string, DrawioMark] => [cell.id, cell.kind === "line"
-    ? { look: lookOf(cell), points: cell.points.flatMap((p) => [p.x, p.y]), says: says.get(cell.id) }
-    : { box: cell.relative ? [cell.box.x, cell.box.y, cell.offset.x, cell.offset.y] : [cell.at.x, cell.at.y, cell.at.width, cell.at.height], words: wordsOf(cell).map(digest), ...(cell.relative ? {} : { look: lookOf(cell) }), ...(spare.get(cell.id) ? { spare: spare.get(cell.id) } : {}) }])) };
+  const digest = await digestsOf(caseId, cells.flatMap(wordsOf)), mark = (await drawioTags(caseId, [""])).get("");
+  const note: DrawioNote = { v: 1, case: mark, at: [at.x, at.y], cells: Object.fromEntries(cells.map((cell): [string, DrawioMark] => [cell.id, { ...more.get(cell.id), ...(cell.kind === "line"
+    ? { look: lookOf(cell), points: cell.points.flatMap((p) => [p.x, p.y]), ends: [cell.source ?? "", cell.target ?? ""] }
+    : { box: cell.relative ? [cell.box.x, cell.box.y, cell.offset.x, cell.offset.y] : [cell.at.x, cell.at.y, cell.at.width, cell.at.height], words: wordsOf(cell).map(digest), ...(cell.relative ? {} : { look: lookOf(cell) }) }) }])) };
   return btoa(JSON.stringify(note));
 }
 /** The app's note on a page, or null when there is none it can use. */
@@ -264,10 +275,15 @@ export async function drawioFile({ caseId, nodes, routes, document, pictures, fa
     geometry({ x: 40, y: tens(bounds.y + bounds.height + dy), width, height: rows * 21 + 8 })));
 
   const paper = { width: tens(Math.max(bounds.width, width + 40) + 60), height: tens(bounds.y + bounds.height + dy + rows * 21 + 50) };
-  const file = (note: string) => `<mxfile host="eumlog" type="device"><diagram id="eumlog-map" name="${attribute(document.title)}">` +
+  // By the id of its page a file is known again when it is brought back a second time.
+  const id = crypto.randomUUID(), file = (note: string) => `<mxfile host="eumlog" type="device"><diagram id="${id}" name="${attribute(document.title)}">` +
     `<mxGraphModel dx="${paper.width}" dy="${paper.height}" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${paper.width}" pageHeight="${paper.height}" math="0" shadow="0">` +
     `<root><object label="" ${DRAWIO_NOTE}="${note}" id="0"><mxCell/></object><mxCell id="1" parent="0"/>${cells.join("")}</root></mxGraphModel></diagram></mxfile>\n`;
   // The note is made of the file as it will be read, so that a file nobody touched always reads as unchanged.
   const [page] = await readDrawio(file(""));
-  return file(await noteOn(page, caseId, { x: dx, y: dy }, new Map(routes.map((route) => ["line-" + tagOf(route.id), route.edges.map((edge) => tagOf(edge.id))])), new Map(nodes.map((node) => ["card-" + tagOf(node.id), node.spare ?? 0]))));
+  return file(await noteOn(page, caseId, { x: dx, y: dy }, new Map<string, Partial<DrawioMark>>([
+    ...document.groups.map((group) => ["frame-" + tagOf(group.id), isSourceFrame(group) ? {} : { hand: true }] as const),
+    ...nodes.map((node) => ["card-" + tagOf(node.id), { ...(node.spare ? { spare: node.spare } : {}), ...(frameOf(node) ? { frame: frameOf(node)!.cell } : {}), ...(node.manual ? { hand: true } : {}) }] as const),
+    ...routes.map((route) => ["line-" + tagOf(route.id), { says: route.edges.map((edge) => tagOf(edge.id)), ...(route.edges.every((edge) => edge.manual) ? { hand: true } : {}) }] as const),
+  ])));
 }

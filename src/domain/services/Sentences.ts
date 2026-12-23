@@ -9,7 +9,7 @@ const wordsOf = (quote: string) => quote.normalize("NFC").replace(/\s+/g, " ").t
 const numberOf = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 
 /** A short name for a text: enough to tell the sentences of a record apart, and not the words themselves. */
-function nameFor(text: string): string {
+export function nameFor(text: string): string {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
