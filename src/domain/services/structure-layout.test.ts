@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {arrangeDiagram,composeBoard} from "./DiagramLayout";
 import {diagramSchema,emptyDiagram} from "./DiagramDocument";
 import type {RelationshipMap} from "./RelationshipGraph";
+import {cardBox} from "./DiagramRouting";
 import {structureOrder} from "./StructureLayout";
 import run from "../../../ai/training/structure-order-run.json";
 
@@ -39,7 +40,8 @@ test("shared evidence gets editable non-overlapping frames and keeps isolated pe
   const board=composeBoard(graph,next);
   for (const n of board.nodes) {
     const g=next.groups.find(f=>f.id===n.groupId);
-    if (g) assert(n.x-106>=g.x && n.x+106<=g.x+g.width && n.y-66>g.y+35 && n.y+122<=g.y+g.height);
+    const card=cardBox(n);
+    if (g) assert(card.left-16>=g.x && card.right+16<=g.x+g.width && card.top>=g.y+48 && card.bottom+16<=g.y+g.height);
   }
   assert.equal(board.edges.length,pairs.length);
   assert.deepEqual(board.edges.map(e=>e.quote),graph.edges.map(e=>e.quote));

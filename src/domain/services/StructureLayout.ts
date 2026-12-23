@@ -1,9 +1,10 @@
 import orderModel from "./structure-order.json";
 import {diagramSchema, type DiagramDocument} from "./DiagramDocument";
+import {arrangeBlocks, type Block, type Tie} from "./DiagramArrange";
 import type {BoardEdge, BoardNode, Point} from "./DiagramLayout";
+import {boardTies, cardBox} from "./DiagramRouting";
 
 type Link = [number, number];
-type Size = {width:number; height:number};
 const sum = (values:number[]) => values.reduce((a,b) => a+b, 0);
 
 function inference(features:number[]) {
@@ -125,37 +126,26 @@ function addSourceFrames(doc:DiagramDocument, nodes:BoardNode[], edges:BoardEdge
   return generated;
 }
 
-function linksFor(ids:string[], edges:Array<{source:string;target:string}>):Link[] {
-  const index=new Map(ids.map((id,i)=>[id,i]));
-  const links:Link[]=[];
-  for (const edge of edges) {
-    const a=index.get(edge.source), b=index.get(edge.target);
-    if (a!==undefined && b!==undefined && a!==b) links.push([a,b]);
-  }
-  return links;
+/** The room between a frame made here and its cards; the heading takes 48 pixels of the top. */
+const FRAME={side:46,top:88,bottom:40};
+
+/** The searches start from the learned layer order and, for comparison, a plain square of the blocks. */
+function startsOf(blocks:Block[], ties:Tie[]):Point[][] {
+  const rows=structureOrder(blocks.length,ties.map(tie=>[tie.a,tie.b])).rows, widest=Math.max(1,...rows.map(row=>row.length));
+  const layered=Array<Point>(blocks.length), across=Math.ceil(Math.sqrt(blocks.length));
+  rows.forEach((row,y)=>row.forEach((i,k)=>{layered[i]={x:k+Math.floor((widest-row.length)/2),y};}));
+  return [layered,blocks.map((_,i)=>({x:i%across,y:Math.floor(i/across)}))];
 }
 
-/** Place each block using its measured footprint; a multiperson frame occupies its full width. */
-function placeBlocks(rows:number[][], blocks:Size[]) {
-  const limit=Math.max(3,Math.ceil(Math.sqrt(blocks.length)));
-  const lines=rows.flatMap(row=>{
-    const pieces:number[][]=[];
-    for(let i=0;i<row.length;i+=limit) pieces.push(row.slice(i,i+limit));
-    return pieces;
-  });
-  const widths=lines.map(line=>sum(line.map(i=>blocks[i].width))+(line.length-1)*132);
-  const widest=Math.max(0,...widths), points:Point[]=[];
-  let y=80;
-  lines.forEach((line,row)=>{
-    const height=Math.max(...line.map(i=>blocks[i].height));
-    let x=64+(widest-widths[row])/2;
-    for(const i of line) {
-      points[i]={x:Math.round(x),y:Math.round(y+(height-blocks[i].height)/2)};
-      x+=blocks[i].width+132;
-    }
-    y+=height+145;
-  });
-  return points;
+/** Where each card goes when the ties between them decide, with `centre` as the origin if there is one. */
+export function placeCards(nodes:BoardNode[], edges:BoardEdge[], document:DiagramDocument, centre?:BoardNode, side?:(node:BoardNode)=>Block["side"]) {
+  const index=new Map(nodes.map((node,i)=>[node.id,i])), boxes=nodes.map(cardBox);
+  const blocks=nodes.map((node,i):Block=>({width:boxes[i].right-boxes[i].left,height:boxes[i].bottom-boxes[i].top,side:side?.(node)}));
+  const ties=boardTies(nodes,edges,document).map((tie):Tie=>({...tie,a:index.get(tie.a)!,b:index.get(tie.b)!}));
+  const middles=arrangeBlocks(blocks,ties,startsOf,centre?index.get(centre.id):undefined);
+  // A card is held by the middle of its portrait, not by the middle of its outline.
+  const at=nodes.map((node,i)=>({x:middles[i].x,y:middles[i].y+node.y-(boxes[i].top+boxes[i].bottom)/2})), origin=centre?at[index.get(centre.id)!]:{x:0,y:0};
+  return new Map(nodes.map((node,i)=>[node.id,{x:Math.round(at[i].x-origin.x),y:Math.round(at[i].y-origin.y)}]));
 }
 
 export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, document:DiagramDocument):DiagramDocument {
@@ -165,30 +155,33 @@ export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, d
   const unitFor=(id:string)=>{const group=next.nodes[id]?.groupId;return group && frameIds.has(group)?group:id;};
   const free=board.nodes.filter(n=>unitFor(n.id)===n.id);
   const units=[...next.groups.map(g=>g.id),...free.map(n=>n.id)];
-  const boxes:Size[]=[], origins:Point[]=[];
+  const boxes:Block[]=[], origins:Point[]=[];
   for (const g of next.groups) {
-    const members=board.nodes.filter(n=>unitFor(n.id)===g.id);
+    const members=board.nodes.filter(n=>unitFor(n.id)===g.id), ids=new Set(members.map(n=>n.id));
+    const outline=()=>members.map(n=>cardBox({...n,...next.nodes[n.id]}));
     if (generated.has(g.id)) {
-      const ids=members.map(n=>n.id);
-      const order=structureOrder(ids.length,linksFor(ids,board.edges)).rows.flat();
-      const cols=Math.min(3,Math.ceil(Math.sqrt(members.length)));
-      g.width=92+cols*215+(cols-1)*112;
-      g.height=100+Math.ceil(members.length/cols)*190+(Math.ceil(members.length/cols)-1)*82;
-      order.forEach((i,k)=>{
-        const p=next.nodes[members[i].id];
-        p.x=154+(k%cols)*327; p.y=132+Math.floor(k/cols)*272;
-      });
+      const at=placeCards(members,board.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)),next);
+      for (const n of members) Object.assign(next.nodes[n.id],at.get(n.id));
+      const cards=outline();
+      g.x=Math.min(...cards.map(c=>c.left))-FRAME.side; g.y=Math.min(...cards.map(c=>c.top))-FRAME.top;
+      g.width=Math.max(...cards.map(c=>c.right))+FRAME.side-g.x; g.height=Math.max(...cards.map(c=>c.bottom))+FRAME.bottom-g.y;
     }
     // Members can have been manually dragged across a frame edge; reserve space for both.
-    const patches=members.map(n=>next.nodes[n.id]);
-    const left=Math.min(g.x,...patches.map(p=>p.x-108)), top=Math.min(g.y,...patches.map(p=>p.y-70));
-    const right=Math.max(g.x+g.width,...patches.map(p=>p.x+108)), bottom=Math.max(g.y+g.height,...patches.map(p=>p.y+122));
+    const cards=outline();
+    const left=Math.min(g.x,...cards.map(c=>c.left-18)), top=Math.min(g.y,...cards.map(c=>c.top-12));
+    const right=Math.max(g.x+g.width,...cards.map(c=>c.right+18)), bottom=Math.max(g.y+g.height,...cards.map(c=>c.bottom+18));
     origins.push({x:left,y:top}); boxes.push({width:right-left,height:bottom-top});
   }
-  for (const _ of free) boxes.push({width:216,height:192});
-  const links=board.edges.map(e=>({source:unitFor(e.source),target:unitFor(e.target)}));
-  const rows=structureOrder(units.length,linksFor(units,links)).rows;
-  const points=placeBlocks(rows,boxes);
+  const unitIndex=new Map(units.map((id,i)=>[id,i])), cards=free.map(cardBox);
+  for (const card of cards) boxes.push({width:card.right-card.left,height:card.bottom-card.top});
+  const ties=boardTies(board.nodes,board.edges,next).map(tie=>({...tie,a:unitIndex.get(unitFor(tie.a))!,b:unitIndex.get(unitFor(tie.b))!})).filter(tie=>tie.a!==tie.b);
+  const joined=new Map<string,Tie>();
+  for (const tie of ties) {
+    const key=Math.min(tie.a,tie.b)+","+Math.max(tie.a,tie.b), one=joined.get(key);
+    if (!one) joined.set(key,tie);
+    else Object.assign(one,{weight:one.weight+tie.weight/3,lines:one.lines+tie.lines,width:Math.max(one.width,tie.width),height:one.height+tie.height+8});
+  }
+  const points=arrangeBlocks(boxes,[...joined.values()],startsOf).map((middle,i)=>({x:Math.round(64+middle.x-boxes[i].width/2),y:Math.round(80+middle.y-boxes[i].height/2)}));
   next.groups.forEach((g,i)=>{
     const dx=points[i].x-origins[i].x, dy=points[i].y-origins[i].y;
     g.x+=dx; g.y+=dy;
@@ -198,7 +191,7 @@ export function structureDocument(board:{nodes:BoardNode[];edges:BoardEdge[]}, d
   });
   free.forEach((n,i)=>{
     const p=points[next.groups.length+i];
-    next.nodes[n.id]={...next.nodes[n.id],x:p.x+108,y:p.y+70};
+    next.nodes[n.id]={...next.nodes[n.id],x:p.x+n.x-cards[i].left,y:p.y+n.y-cards[i].top};
   });
   // Do not replace a valid hand-edited board if large pre-existing frames exceed editor limits.
   return diagramSchema.safeParse(next).success ? next : structuredClone(document);

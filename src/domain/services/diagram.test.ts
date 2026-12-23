@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {diagramSchema,emptyDiagram,nextDiagram} from "./DiagramDocument";
-import {composeBoard,boardRoutes,layoutFeatures,proposeLayouts,rankLayout,boardBounds,wrapDiagramText} from "./DiagramLayout";
+import {composeBoard,layoutFeatures,proposeLayouts,rankLayout,boardBounds} from "./DiagramLayout";
+import {boardRoutes,cardBox} from "./DiagramRouting";
+import {wrapDiagramText} from "./DiagramText";
 import parity from "../../../ai/training/layout-parity.json";
 import generator from "../../../ai/training/layout-generator-run.json";
 import {predictCoordinates} from "./DiagramLayout";
@@ -47,22 +49,24 @@ const newsroomEdges=[[0,1],[1,0],[0,1],[0,4],[2,5],[3,1],[4,2],[5,0]].map(([a,b]
 const newsroomDoc=emptyDiagram();
 newsroomDoc.groups.push({id:"group:test",label:"확인한 기록",x:170,y:220,width:460,height:500,color:"blue"});
 const newsroom=boardRoutes(newsroomNodes,newsroomEdges,newsroomDoc);
-const boxes=newsroomNodes.map(n=>({left:n.x-90,right:n.x+90,top:n.y-66,bottom:n.y+86}));
+const boxes=newsroomNodes.map(cardBox);
 boxes.push({left:170,right:630,top:220,bottom:268});
+assert.deepEqual(newsroom.map(r=>r.edges.map(e=>e.id)),[["r0","r2"],["r1"],["r3"],["r4"],["r5"],["r6"],["r7"]],"Two records of one direction share a line");
 for(const [i,r] of newsroom.entries()){
   for(const {a,b} of r.segments) for(const box of boxes){
     assert(!(Math.max(a.x,b.x)>box.left && Math.min(a.x,b.x)<box.right &&
              Math.max(a.y,b.y)>box.top && Math.min(a.y,b.y)<box.bottom),"Arrow cannot pass through a card or group heading: "+r.id);
   }
-  const caption={left:r.label.x-r.labelWidth/2,right:r.label.x+r.labelWidth/2,top:r.label.y-r.labelHeight/2,bottom:r.label.y+r.labelHeight/2};
+  const {width,height}=r.caption, caption={left:r.label.x-width/2,right:r.label.x+width/2,top:r.label.y-height/2,bottom:r.label.y+height/2};
   for(const box of boxes)assert(caption.left>=box.right || caption.right<=box.left ||
     caption.top>=box.bottom || caption.bottom<=box.top,"Caption cannot hide a card or group heading");
-  for(const other of newsroom.slice(0,i))assert(Math.abs(r.label.x-other.label.x)>=(r.labelWidth+other.labelWidth)/2 ||
-    Math.abs(r.label.y-other.label.y)>=(r.labelHeight+other.labelHeight)/2,"Distinguish nearby captions");
-  assert(r.segments.some(({a,b})=>r.anchor.x>=Math.min(a.x,b.x)&&r.anchor.x<=Math.max(a.x,b.x)&&
-    r.anchor.y>=Math.min(a.y,b.y)&&r.anchor.y<=Math.max(a.y,b.y)),"Caption leader attaches to its own connector");
+  for(const other of newsroom.slice(0,i))assert(Math.abs(r.label.x-other.label.x)>=(width+other.caption.width)/2 ||
+    Math.abs(r.label.y-other.label.y)>=(height+other.caption.height)/2,"Distinguish nearby captions");
+  const {anchor}=r;
+  if(anchor)assert(r.segments.some(({a,b})=>anchor.x>=Math.min(a.x,b.x)&&anchor.x<=Math.max(a.x,b.x)&&
+    anchor.y>=Math.min(a.y,b.y)&&anchor.y<=Math.max(a.y,b.y)),"Caption leader attaches to its own connector");
 }
-assert.equal(new Set([newsroom[0].points[0].y,newsroom[1].points.at(-1)!.y,newsroom[2].points[0].y]).size,3,"Reciprocal arrows use distinct tips on the shared side");
+assert.notDeepEqual(newsroom[0].points[0],newsroom[1].points.at(-1),"Reciprocal arrows use distinct tips on the shared side");
 newsroomDoc.edges.r0={labelX:211,labelY:-231,viaX:360,viaY:-160};
 const pinned=boardRoutes(newsroomNodes,newsroomEdges,newsroomDoc)[0];
 assert.deepEqual(pinned.label,{x:211,y:-231});assert.deepEqual(pinned.handle,{x:360,y:-160});
