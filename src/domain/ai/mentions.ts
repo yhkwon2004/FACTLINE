@@ -451,6 +451,11 @@ function nameGivenAside(sentence: string, tokens: Eojeol[], at: number, context:
   // 이레라고 학원 같이 다니는 앤데: a word for a person a few words on, described by the verb right before it.
   for (let k = at + 2; k < Math.min(tokens.length, at + 7); k++) {
     if (personWord(tokens[k]) && describing(tokens[k - 1].text) && tokens.slice(at + 1, k).every((word) => !/^[이가]$/.test(word.josa))) return named(true);
+    // 김민수라고 제 동기가 있는데, 박정우라고 회사 사람인데: a full name, and who that is a few words on.
+    if (full && personWord(tokens[k]) && tokens.slice(at + 1, k).every((word) => !word.josa)) {
+      if (/^[이가]$/.test(tokens[k].josa) && THERE_OR_KNOWN.test(tokens[k + 1]?.text ?? "")) return full;
+      if (personIsWord(tokens[k].text) && k > at + 1) return full;
+    }
   }
   // 애가 하나 있었는데, 해솔이라고.: the name, last, of someone the sentence has.
   const last = !tokens.slice(at + 1).some((word) => /[가-힣]/.test(word.text));
@@ -729,6 +734,8 @@ function spokenParticles(tokens: Eojeol[], context: MentionContext): Eojeol[] {
     if (!inner.agrees || !SPOKEN.test(inner.josa)) return token;
     // 제가요, 저는요; but 나가요 is going out, not 나 + 가.
     if (inner.stem.length < 2 && !(inner.stem === "제" || inner.stem === "저")) return token;
+    // 엄마가요, 대리가요: the word for who someone is, which no verb is written as.
+    if (ROLE_NOUNS.has(inner.stem)) return { ...token, stem: inner.stem, josa: inner.josa, role: inner.role };
     if (looksVerbal(inner.stem) || isPredicateStem(inner.stem)) return token;
     // 올라가요, 다가가요: 가 after a word is as often a verb. Only a name read as one, or 채율이가요, keeps it.
     if (inner.josa === "가" && inner.stem.length >= 2) {
@@ -2875,8 +2882,8 @@ function readMentions(
         start = tokens[i - 2].start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false, tentative: before ? !before.strong : undefined };
         while (found.length && found.at(-1)!.start >= start) found.pop();
-      } else if (!previous.josa && lead.length === 1 && SURNAMES.has(lead)) {
-        // "김 팀장이": a surname with a title.
+      } else if (!previous.josa && lead.length === 1 && SURNAMES.has(lead) && !(lead === "어" && i === 1)) {
+        // "김 팀장이": a surname with a title. Not 어 남편이, 어 팀장님이, where someone starts to speak.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
       } else if (!previous.josa && NEIGHBOUR.has(lead) && GENERIC_PERSON.has(token.stem)) {

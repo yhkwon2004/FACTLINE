@@ -145,6 +145,8 @@ const BASE_RULES: JosaRule[] = [
   // 로하한태, 해솔이한태서: 한테 and 한테서 as people often mistype them.
   ...rule("에게서 한테서 으로부터 로부터 에게선 한테선 한태서", "source"),
   ...rule("에게 한테 께 더러 에겐 한텐 한태", "dative"),
+  // 엄마한테다가, 친구한테다, 선생님께는, 엄마껜: with 다가 as people speak, and 는, 도 or 만 after the one-syllable 께.
+  ...rule("한테다가 한테다 에게다가 에게다 께는 께도 께만 껜", "dative"),
   ...rule("께서 께선", "subject"),
   ...rule("은 이", "subject", "final"),
   ...rule("는 가", "subject", "open"),
@@ -158,6 +160,8 @@ const BASE_RULES: JosaRule[] = [
   ...rule("하고 하곤", "comitative"),
   ...rule("의", "genitive"),
   ...rule("에", "locative"),
+  // 회사에다가, 경찰에다, 인사팀엔: 에 as people say it with 다가, and 에는 drawn together.
+  ...rule("에다가 에다 엔", "locative"),
   // 김민수까지도, 로하조차도, 해솔마저도: 도 or 는 after a particle that already stands in for the case.
   ...rule("까지도 조차도 마저도 부터도 까지는 부터는 까지만", null),
   // 약속대로, 예정대로는, 시킨대로만: see takesDaero for the words it is written on to.
@@ -191,13 +195,15 @@ const ADVERBS = new Set("같이 다같이 똑같이 많이 없이 굳이 깨끗�
 const ONE_SYLLABLE_WITH = new Set(Array.from("애걔얘쟤너나저"));
 
 /**
- * 친구랑은, 로하랑도, 애랑은, 엄마와는: 랑 or 와 and an auxiliary particle, which the rules take for a word that ends in
- * 랑 or 와 and its 은. Not 사랑은, 화랑도 or 신랑은, where the word is a word or 랑 stands after a single syllable.
+ * 친구랑은, 로하랑도, 애랑은, 엄마와는, 사장님과는: 랑, 와 or 과 and an auxiliary particle, which the rules take for a word
+ * that ends in 랑, 와 or 과 and its 은. Not 사랑은, 화랑도, 신랑은 or 결과는, where the word is a word or 랑 stands after a
+ * single syllable. So is 학교에는, 관리실에도, 이번에만: 에 and the same particles, not a subject 학교에.
  */
 function withAuxiliary(found: { stem: string; josa: string; role: Role | null; agrees: boolean }) {
   const { stem, josa } = found;
+  if (/^(?:는|도|만)$/.test(josa) && /^[가-힣A-Za-z0-9]+에$/.test(stem) && stem.length >= 2 && !isOrdinaryWord(stem)) return { stem: stem.slice(0, -1), josa: "에" + josa, role: "locative" as Role, agrees: true };
   const last = stem.slice(-1), word = stem.slice(0, -1);
-  if (!TRAILERS.includes(josa) || (last !== "랑" && last !== "와") || !word || !isHangulSyllable(word.slice(-1)) || hasFinal(word)) return found;
+  if (!TRAILERS.includes(josa) || !/[랑와과]/.test(last) || !word || !isHangulSyllable(word.slice(-1)) || hasFinal(word) !== (last === "과")) return found;
   if (isOrdinaryWord(stem) || (word.length < 2 && !ONE_SYLLABLE_WITH.has(word))) return found;
   return { stem: word, josa: last + josa, role: "comitative" as Role, agrees: true };
 }
@@ -226,6 +232,18 @@ const takesDaero = (stem: string) =>
   stem.length === 1 ? ONE_SYLLABLE_DAERO.has(stem) : !isOrdinaryWord(stem + "대") && (isOrdinaryWord(stem) || /(?:는|던|한|된|킨|본|은)$/.test(stem));
 /** 공부하는, 운동하는: a noun of the dictionary and 하는, the verb before a noun, not a word and its 는. */
 const doingBeforeNoun = (word: string) => word.endsWith("하는") && word.length >= 4 && isOrdinaryWord(word.slice(0, -2));
+
+/**
+ * 모르는 사람, 때리는 남편, 찾아오는 애들: a verb before the noun it describes, not a word and its 는. Read by the word
+ * lattice, and only where the dictionary has no word that the 는 could stand on (비는, 나는, 이는 stay as they are).
+ * 채이라는 친구, 하자는 말: a name or words that someone says, not a verb of the one described. The stem fills the word
+ * up to the 는, so that 주아는 and 하니는 are not read as 주 or 하 and an ending.
+ */
+function verbBeforeNoun(word: string): boolean {
+  if (word.length < 3 || !/^[가-힣]+는$/.test(word) || /[라자냐]는$/.test(word) || isOrdinaryWord(word.slice(0, -1))) return false;
+  const verb = headOf(Array.from(word));
+  return verb?.kind === "v" && verb.joint === word.length - 1;
+}
 
 /** 먹, 놀, 보: verbs of one syllable people go on from with 다가 (먹다가, 보다가). */
 const ONE_SYLLABLE_VERBS = new Set(Array.from("하되가오자먹놀보서울웃살타사주쓰읽듣찾걷뛰앉씻입벗열닫켜끄자졸쉬눕돕묻팔갚빌받치차밀잡들알모없나지쏘싸뺏때"));
@@ -267,11 +285,14 @@ function quotedBeforeNoun(word: string): boolean {
 export const quotedVerb = (word: string) => (quotedBeforeNoun(word) ? word.slice(0, -1) : null);
 
 function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
-  if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word) || quotedBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
+  if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word) || verbBeforeNoun(word) || quotedBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;
     const stem = word.slice(0, -candidate.form.length);
+    // 함께는: the 께 is of the word. 5만엔, 천엔: money, not 에는.
+    if (candidate.form.startsWith("께") && stem.length < 2) continue;
+    if (candidate.form === "엔" && (stem.length < 2 ? !/[밤낮집앞뒤옆안밖속끝곳때전후날땅]/.test(stem) : /[0-9천만백억]$/.test(stem) || isOrdinaryWord(word))) continue;
     // 도로는, 경로도, 과로만: the 로 belongs to the word when the dictionary has the word with it.
     if (/^으?로./.test(candidate.form) && isOrdinaryWord(stem + candidate.form.slice(0, candidate.form.indexOf("로") + 1))) continue;
     if (candidate.form.startsWith("대로") && !takesDaero(stem)) continue;
@@ -398,7 +419,7 @@ function joinParticles(word: string, cuts: number[]): number[] {
     const from = kept.length ? kept[kept.length - 1] : 0;
     const merged = word.slice(from, k + 1 < cuts.length ? cuts[k + 1] : word.length);
     const { stem, josa, agrees } = splitJosa(merged);
-    if (josa.length >= 2 && agrees && stem.length >= 1 && from + stem.length <= cuts[k]) continue;
+    if ((josa.length >= 2 || /^[껜엔]$/.test(josa)) && agrees && stem.length >= 1 && from + stem.length <= cuts[k]) continue;
     kept.push(cuts[k]);
   }
   return kept;

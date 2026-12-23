@@ -72,6 +72,17 @@ describe("segmentation", () => {
     assert.deepEqual(splitJosa("효과"), { stem: "효과", josa: "", role: null, agrees: true });
     assert.equal(splitJosa("로하과").agrees, false);
     assert.equal(splitJosa("학교").josa, "");
+    // As people say 한테 and 에, and 께 with what follows it.
+    for (const [word, stem, josa, role] of [
+      ["언니한테다가", "언니", "한테다가", "dative"], ["교수님께는", "교수님", "께는", "dative"], ["이모껜", "이모", "껜", "dative"],
+      ["학원에다가", "학원", "에다가", "locative"], ["은행에다", "은행", "에다", "locative"], ["총무팀엔", "총무팀", "엔", "locative"],
+      ["교무실에는", "교무실", "에는", "locative"], ["병원에도", "병원", "에도", "locative"], ["부장님과는", "부장님", "과는", "comitative"],
+    ] as const)
+      assert.deepEqual(splitJosa(word), { stem, josa, role, agrees: true }, word);
+    // 함께 and 결과 are words of their own, and 5천엔 is money.
+    for (const [word, stem] of [["함께는", "함께"], ["결과는", "결과"], ["5천엔", "5천엔"]] as const) assert.equal(splitJosa(word).stem, stem, word);
+    // 괴롭히는 애들, 전화하는 사람: the verb before the noun it describes, not a word and its 는.
+    for (const word of ["괴롭히는", "밀치는", "모르는"]) assert.deepEqual(splitJosa(word), { stem: word, josa: "", role: null, agrees: true }, word);
   });
 });
 

@@ -2178,3 +2178,22 @@ describe("a name before 말고 or 빼고 written on to it, and before a verb quo
     assert.deepEqual(tokenize("민수가 왔다는 얘기").map((token) => token.stem + (token.josa ? "·" + token.josa : "")), ["민수·가", "왔다는", "얘기"]);
   });
 });
+
+describe("words for people as a statement speaks of them", () => {
+  const people = (text: string) => findMentions(text).filter((m) => m.kind === "person").map((m) => `${m.text}/${m.role}`);
+  it("reads kin, neighbours and those one deals with by the words families and neighbours use", () => {
+    for (const [text, found] of [
+      ["큰형이 문을 부쉈어요.", ["큰형/subject"]], ["친정엄마가 전화했어요.", ["친정엄마/subject"]], ["아래층 사람이 올라왔어요.", ["아래층 사람/subject"]],
+      ["딜러한테 계약금을 보냈어요.", ["딜러/dative"]], ["업자가 연락을 끊었어요.", ["업자/subject"]],
+    ] as const)
+      assert.deepEqual(people(text), found, text);
+  });
+  it("reads a particle that is spoken with 요 written on to it, and does not take 어 at the start for a surname", () => {
+    assert.deepEqual(people("언니가요 저한테 소리쳤어요."), ["언니/subject", "저/dative"]);
+    assert.deepEqual(people("어 부장님이 서류를 던졌어요."), ["부장님/subject"]);
+    assert.deepEqual(people("김 부장님이 서류를 던졌어요."), ["김 부장님/subject"]);
+  });
+  it("reads a full name that is given aside before the words that say who it is", () => {
+    assert.ok(people("오지훈이라고 회사 동료가 있는데요 그 사람이 욕했어요.").includes("오지훈/subject"));
+  });
+});
