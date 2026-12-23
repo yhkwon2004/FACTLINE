@@ -60,11 +60,9 @@ export function PublicDemo({mobile=false}:{mobile?:boolean}) {
         );
       }
       return Response.json(snapshot.current);
-    } catch {
-      return Response.json(
-        { error: "다른 편집과 겹쳤습니다." },
-        { status: 409 },
-      );
+    } catch (e) {
+      const clash = (e as { code?: string }).code === "DIAGRAM_CONFLICT";
+      return Response.json({ error: "시연 관계도를 저장하지 못했어요. 편집은 화면에 남아 있어요." }, { status: clash ? 409 : 400 });
     }
   }
   const index = useMemo(() => demo ? indexCase({id:demo.caseId, evidence:demo.files, events:[]}) : null, [demo]);

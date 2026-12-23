@@ -121,7 +121,7 @@ function request<T>(r: IDBRequest<T>) {
 function finish(tx: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = tx.onabort = () => reject(tx.error ?? Error("기기 저장 실패"));
+    tx.onerror = tx.onabort = () => reject(tx.error ?? Error("이 기기에 저장하지 못했어요."));
   });
 }
 export class DeviceVault {
@@ -221,6 +221,15 @@ export class DeviceVault {
       throw e;
     }
     return revision + 1;
+  }
+  /** Puts a value away without a version to compare, or takes it out with `null`. */
+  async keep(id: string, value: unknown) {
+    const box = value === null ? null : await encrypt(this.key, new TextEncoder().encode(JSON.stringify(value)), "record:" + id),
+      tx = this.db.transaction("sealed", "readwrite"),
+      store = tx.objectStore("sealed");
+    if (box) store.put({ revision: 1, box }, id);
+    else store.delete(id);
+    await finish(tx);
   }
   async revision(id: string) {
     return (

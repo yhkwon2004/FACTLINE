@@ -19,6 +19,7 @@ import {AudioTranscript} from "./AudioTranscript";
 import {Arrowheads,CaptionBox,LineGrips,LinkHandles,LinkPreview,RouteLine} from "./DiagramLines";
 import {anonymous,DiagramFileMenu,DiagramLegend,embedPhotos,legendMarkup,pictureOf,pngOf,saveFile,squarePhoto} from "./DiagramFiles";
 import {Silhouette} from "./DiagramSilhouette";
+import {mapsLeft,type DiagramDraft,type DiagramHistory} from "./diagram-memory";
 import {Button,Field,Input,Textarea} from "./UI";
 
 type Tool="select"|"hand"|"person"|"note"|"connect"|"group";
@@ -37,7 +38,7 @@ const toolItems:Array<{id:Tool;label:string;Icon:typeof Hand;key:string}>=[
 ];
 /** A photo for a card. A tall picture is cut a little above the middle, where a face usually is. */
 const portraitFrom=(file:File)=>squarePhoto(file,[[160,.86],[160,.7],[128,.7],[96,.6]],.3);
-export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,busy,imageEvidence=[],materials=[],transport,mediaUrl,legalHref,browseFirst=false,mobile=false}:{graph:RelationshipMap;caseId:string;onSelect:(id:string)=>void;onAccept:(evidenceId:string,candidateId:string)=>void;syncError:string;busy:boolean;transport?:(url:string,init?:RequestInit)=>Promise<Response>;mediaUrl?:(id:string)=>string|undefined;legalHref?:string;browseFirst?:boolean;mobile?:boolean;imageEvidence?:Array<{id:string;name:string}>;/** Stored files that can be put on the map as evidence cards. */materials?:Array<{id:string;name:string}>}){
+export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,busy,imageEvidence=[],materials=[],transport,drafts,mediaUrl,legalHref,browseFirst=false,mobile=false}:{graph:RelationshipMap;caseId:string;onSelect:(id:string)=>void;onAccept:(evidenceId:string,candidateId:string)=>void;syncError:string;busy:boolean;transport?:(url:string,init?:RequestInit)=>Promise<Response>;/** Where an edit that is not saved outlasts the page. */drafts?:{read:()=>Promise<DiagramDraft|null>;keep:(draft:DiagramDraft|null)=>void};mediaUrl?:(id:string)=>string|undefined;legalHref?:string;browseFirst?:boolean;mobile?:boolean;imageEvidence?:Array<{id:string;name:string}>;/** Stored files that can be put on the map as evidence cards. */materials?:Array<{id:string;name:string}>}){
  const [stored,setDocument]=useState<DiagramDocument>(emptyDiagram),[revision,setRevision]=useState(0),[saved,setSaved]=useState(""),[loaded,setLoaded]=useState(false),[readOnly,setReadOnly]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[remote,setRemote]=useState(false),[tool,setTool]=useState<Tool>("select"),[selection,setSelection]=useState<Selection>(null),[camera,setCamera]=useState<Camera>({x:0,y:0,scale:1}),[size,setSize]=useState({width:800,height:620}),[fullscreen,setFullscreen]=useState(false),[grid,setGrid]=useState(true),[connectFrom,setConnectFrom]=useState<string|null>(null),[marquee,setMarquee]=useState<{a:Point;b:Point}|null>(null),[link,setLink]=useState<{from:string;to:Point;over:string|null}|null>(null),[guides,setGuides]=useState<{x?:number;y?:number}>({}),[historyTick,setHistoryTick]=useState(0);
  // What was set under an earlier id of a person or a statement goes by today's.
  const adopted = useMemo(() => adoptDiagram(graph, stored), [graph, stored]);
@@ -54,7 +55,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  }, [adopted, graph]);
  const storeRef = useRef(stored), gestureStart = useRef(stored), graphRef = useRef(graph);
  storeRef.current = stored; graphRef.current = graph;
- const stage=useRef<HTMLDivElement>(null),svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null),docRef=useRef(document),savedRef=useRef(saved),revisionRef=useRef(revision),loadedRef=useRef(false),gesture=useRef<Gesture|null>(null),pointers=useRef(new Map<number,Point>()),history=useRef<{past:DiagramDocument[];future:DiagramDocument[]}>({past:[],future:[]}),fitted=useRef(false),saveRef=useRef(false),editor=useRef<HTMLElement>(null),photoInput=useRef<HTMLInputElement>(null);
+ const stage=useRef<HTMLDivElement>(null),svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null),docRef=useRef(document),savedRef=useRef(saved),revisionRef=useRef(revision),loadedRef=useRef(false),gesture=useRef<Gesture|null>(null),pointers=useRef(new Map<number,Point>()),history=useRef<DiagramHistory>({past:[],future:[]}),fitted=useRef(false),saveRef=useRef(false),editor=useRef<HTMLElement>(null),photoInput=useRef<HTMLInputElement>(null);
  docRef.current=document;savedRef.current=saved;revisionRef.current=revision;
  const dirty=loaded&&JSON.stringify(stored)!==saved;
  const board = useMemo(() => composeBoard(graph, document), [graph, document]);
@@ -67,6 +68,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  const bounds = useMemo(() => drawingBounds(board.nodes,document.groups,routes), [board,document,routes]);
  const selectedNode=selection?.kind==="node"&&selection.ids.length===1?board.nodes.find(n=>n.id===selection.ids[0]):null,selectedEdge=selection?.kind==="edge"?board.edges.find(e=>e.id===selection.ids[0]):null,selectedGroup=selection?.kind==="group"?document.groups.find(g=>g.id===selection.ids[0]):null;
  const transportRef=useRef(transport);transportRef.current=transport;
+ const draftsRef=useRef(drafts);draftsRef.current=drafts;
  const request=(url:string,init?:RequestInit)=>transportRef.current?transportRef.current(url,init):fetch(url,init);
  const sourceUrl=(id:string)=>mediaUrl?mediaUrl(id):"/api/cases/"+caseId+"/evidence/"+id+"?preview=1";
  const [browsing,setBrowsing]=useState(browseFirst);
@@ -87,14 +89,43 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  function raw(next:DiagramDocument){docRef.current=next;storeRef.current=next;setDocument(next);}
  function remember(previous:DiagramDocument){history.current.past=[...history.current.past.slice(-39),clone(previous)];history.current.future=[];setHistoryTick(v=>v+1);}
  function apply(next:DiagramDocument){if(!editable||JSON.stringify(next)===JSON.stringify(docRef.current))return;remember(storeRef.current);raw(rememberingGone(docRef.current,next));setError("");}
- function undo(){if(!editable)return;const previous=history.current.past.pop();if(!previous)return;history.current.future.push(clone(storeRef.current));raw(adoptDiagram(graph,previous));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
- function redo(){if(!editable)return;const next=history.current.future.pop();if(!next)return;history.current.past.push(clone(storeRef.current));raw(adoptDiagram(graph,next));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
+ function undo(){if(!editable)return;const previous=history.current.past.pop();if(!previous)return;setNotice("");history.current.future.push(clone(storeRef.current));raw(adoptDiagram(graph,previous));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
+ function redo(){if(!editable)return;const next=history.current.future.pop();if(!next)return;setNotice("");history.current.past.push(clone(storeRef.current));raw(adoptDiagram(graph,next));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
  function settle(json:string){savedRef.current=json;setSaved(json);}
  function install(snapshot:DiagramSnapshot,keepUndo=false){if(keepUndo)remember(storeRef.current);else history.current={past:[],future:[]};const own=adoptDiagram(graphRef.current,snapshot.document);raw(own);revisionRef.current=snapshot.revision;setRevision(snapshot.revision);settle(JSON.stringify(own));loadedRef.current=true;setLoaded(true);setRemote(false);setHistoryTick(v=>v+1);}
+ /** The first map from the store, and on it what was left unsaved when this screen was last on the page. */
+ function begin(snapshot:DiagramSnapshot,kept:DiagramDraft|null){
+   const left=mapsLeft.get(caseId),draft=left?.draft??kept;
+   install(snapshot);
+   if(!draft){if(left?.revision===snapshot.revision)history.current=left.history;return;}
+   const own=adoptDiagram(graphRef.current,draft.document);
+   if(JSON.stringify(own)===savedRef.current)return;
+   if(left)history.current=left.history;else{remember(storeRef.current);setNotice("저장하지 않은 편집을 되살렸어요. 저장하지 않으려면 실행 취소를 누르세요.");}
+   raw(own);setBrowsing(false);
+   // Another screen has saved the map since: the next look at the store asks which of the two is to stay.
+   revisionRef.current=draft.revision;setRevision(draft.revision);setRemote(draft.revision<snapshot.revision);
+ }
+ useEffect(()=>{if(!loaded||readOnly)return;const draft=dirty?{revision,document:stored}:null;mapsLeft.set(caseId,{revision,history:history.current,draft});draftsRef.current?.keep(draft);},[caseId,loaded,readOnly,dirty,stored,revision]);
  // A record that came in can give a card another id. That alone is no edit to save.
  useEffect(()=>{const before=storeRef.current;if(!loadedRef.current||adopted===before)return;raw(adopted);if(JSON.stringify(before)===savedRef.current)settle(JSON.stringify(adopted));},[adopted]);
- useEffect(()=>{let stopped=false,timer:ReturnType<typeof setTimeout>;const controller=new AbortController();
- async function poll(){try{if(!globalThis.document.hidden){const r=await request("/api/cases/"+caseId+"/diagram",{signal:controller.signal,cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"관계도를 불러오지 못했습니다.");if(stopped)return;setReadOnly(d.isLocked);if(!saveRef.current&&!gesture.current){if(!loadedRef.current)install(d);else if(d.revision>revisionRef.current){if(JSON.stringify(storeRef.current)===savedRef.current)install(d);else setRemote(true);}}}}catch(e){if(!stopped)setError(reasonOf(e,"저장된 관계도를 확인하지 못했어요. 잠시 뒤 다시 확인해요."));}finally{if(!stopped)timer=setTimeout(poll,5000);}}
+ useEffect(()=>{let stopped=false,said="",timer:ReturnType<typeof setTimeout>;const controller=new AbortController();
+ async function poll(){try{if(!globalThis.document.hidden||!loadedRef.current){
+   const r=await request("/api/cases/"+caseId+"/diagram",{signal:controller.signal,cache:"no-store"}),d=await r.json();
+   if(!r.ok)throw Error(d.error||"관계도를 불러오지 못했습니다.");
+   const kept=loadedRef.current||d.isLocked?null:await draftsRef.current?.read()??null;
+   if(stopped)return;
+   // What went wrong the last time is over.
+   const old=said;said="";if(old)setError(error=>error===old?"":error);
+   setReadOnly(d.isLocked);
+   if(!saveRef.current&&!gesture.current){
+     if(!loadedRef.current)begin(d,kept);
+     else if(d.revision>revisionRef.current){
+       const mine=JSON.stringify(storeRef.current);
+       // The same edit saved on another screen is no edit of this one any more.
+       if(mine===savedRef.current||mine===JSON.stringify(adoptDiagram(graphRef.current,d.document)))install(d);else setRemote(true);
+     }
+   }
+ }}catch(e){if(!stopped){said=reasonOf(e,"저장된 관계도를 확인하지 못했어요. 잠시 뒤 다시 확인해요.");setError(said);}}finally{if(!stopped)timer=setTimeout(poll,5000);}}
  void poll();return()=>{stopped=true;controller.abort();clearTimeout(timer);};},[caseId]);
  useEffect(()=>{if(!stage.current)return;const observer=new ResizeObserver(entries=>{const r=entries[0].contentRect;setSize({width:r.width,height:r.height});});observer.observe(stage.current);return()=>observer.disconnect();},[]);
  function fit(box=bounds){const bounds=box,width=stage.current?.clientWidth||size.width,height=stage.current?.clientHeight||size.height,padding=width<500?20:48,scale=clamp(Math.min((width-padding)/bounds.width,(height-padding)/bounds.height),.005,1.4);setCamera({scale,x:width/2-(bounds.x+bounds.width/2)*scale,y:height/2-(bounds.y+bounds.height/2)*scale});fitted.current=true;}
@@ -115,10 +146,24 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  },[loaded,fullscreen,browsing,size.width,size.height,phoneEdgeId]);
  useEffect(()=>{if(loaded&&!fitted.current&&(board.nodes.length||document.groups.length))fit();},[loaded,board.nodes.length,size.width]);
  useEffect(()=>{if(!fullscreen)return;const previous=globalThis.document.body.style.overflow;globalThis.document.body.style.overflow="hidden";return()=>{globalThis.document.body.style.overflow=previous;};},[fullscreen]);
- useEffect(()=>{if(!dirty)return;const unload=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};const navigate=(e:MouseEvent)=>{const link=(e.target as Element).closest?.("a[href]");if(link instanceof HTMLAnchorElement&&link.target!=="_blank"&&new URL(link.href).pathname!==location.pathname){e.preventDefault();e.stopPropagation();setNotice("이동하기 전에 관계도를 저장해 주세요. 변경을 취소하려면 저장된 버전 불러오기를 선택하세요.");}};window.addEventListener("beforeunload",unload);globalThis.document.addEventListener("click",navigate,true);return()=>{window.removeEventListener("beforeunload",unload);globalThis.document.removeEventListener("click",navigate,true);};},[dirty]);
+ // Where an edit does not outlast the page, closing it asks first.
+ useEffect(()=>{if(!dirty||drafts)return;const unload=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",unload);return()=>window.removeEventListener("beforeunload",unload);},[dirty,!drafts]);
  function zoom(factor:number,anchor?:Point){setCamera(c=>{const p=anchor??{x:size.width/2,y:size.height/2},scale=clamp(c.scale*factor,.005,2.5);return {scale,x:p.x-(p.x-c.x)/c.scale*scale,y:p.y-(p.y-c.y)/c.scale*scale};});}
  useEffect(()=>{const element=stage.current;if(!element)return;const wheel=(e:WheelEvent)=>{e.preventDefault();if(e.ctrlKey||e.metaKey){const r=element.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.006),{x:e.clientX-r.left,y:e.clientY-r.top});}else setCamera(c=>({...c,x:c.x-e.deltaX,y:c.y-e.deltaY}));};element.addEventListener("wheel",wheel,{passive:false});return()=>element.removeEventListener("wheel",wheel);},[size.width,size.height]);
- async function save(){if(!editable||saveRef.current||!dirty)return;setSaving(true);saveRef.current=true;setError("");const submitted=clone(docRef.current);try{const r=await request("/api/cases/"+caseId+"/diagram",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({revision:revisionRef.current,document:submitted})}),d=await r.json();if(!r.ok){if(r.status===409)setRemote(true);throw Error(d.error||"저장하지 못했습니다.");}revisionRef.current=d.revision;setRevision(d.revision);settle(JSON.stringify(submitted));setNotice("관계도를 저장했어요.");setRemote(false);}catch(e){setError(reasonOf(e,"저장하지 못했어요. 편집은 화면에 남아 있어요."));}finally{setSaving(false);saveRef.current=false;}}
+ async function save(){
+   if(!editable||saveRef.current||!dirty)return;
+   setSaving(true);saveRef.current=true;setError("");setNotice("");
+   const from=storeRef.current,submitted=clone(docRef.current);
+   try{
+     const r=await request("/api/cases/"+caseId+"/diagram",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({revision:revisionRef.current,document:submitted})}),d=await r.json();
+     if(r.status===409){setRemote(true);return;}
+     if(!r.ok)throw Error(d.error);
+     revisionRef.current=d.revision;setRevision(d.revision);settle(JSON.stringify(submitted));
+     // Cards that a new record brought were saved where they stand; without another edit since, that is the map.
+     if(storeRef.current===from)raw(submitted);
+     setNotice("관계도를 저장했어요.");setRemote(false);
+   }catch(e){setError(reasonOf(e,"저장하지 못했어요. 편집은 화면에 남아 있어요."));}finally{setSaving(false);saveRef.current=false;}
+ }
  async function reload(){try{const r=await request("/api/cases/"+caseId+"/diagram",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error);install(d,true);setReadOnly(d.isLocked);setError("");setNotice("저장된 버전을 불러왔어요. 이전 편집은 실행 취소로 다시 꺼낼 수 있어요.");}catch(e){setError(reasonOf(e,"저장된 관계도를 불러오지 못했어요."));}}
  function worldPoint(client:Point):Point{const matrix=world.current?.getScreenCTM();if(!matrix)return client;const p=new DOMPoint(client.x,client.y).matrixTransform(matrix.inverse());return {x:p.x,y:p.y};}
  function patchNode(id:string,patch:Partial<DiagramDocument["nodes"][string]>){const n=board.nodes.find(n=>n.id===id);if(!n)return;const next=clone(docRef.current);next.nodes[id]={x:n.x,y:n.y,...next.nodes[id],...patch};apply(next);}
@@ -346,7 +391,8 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  return <section ref={editor} tabIndex={-1} onKeyDown={keyDown} className={"diagram-editor"+(browsing?" is-reading":"")+(fullscreen?" is-fullscreen":"")} aria-label="관계도 편집기" data-history={historyTick}>
  <header className="diagram-header"><div className="min-w-0">{browsing?<h2>{document.title}</h2>:<input aria-label="관계도 제목" value={document.title} disabled={!editable} maxLength={120} onChange={e=>{const next=clone(document);next.title=e.target.value||"사건 관계도";apply(next);}}/>}<span className="diagram-save-status" role="status">{!loaded?"불러오는 중":saving?"저장 중":dirty?"저장하지 않은 변경":revision?"저장됨 · v"+revision:"새 관계도"}{syncError?" · 연결 확인 중":""}</span></div><div className="diagram-header-actions">{browseFirst&&<button className="diagram-mode" disabled={!loaded||dirty} title={dirty?"편집을 저장하면 관계를 읽을 수 있어요.":undefined} onClick={()=>{setBrowsing(!browsing);setTool("select");setSelection(null);}}>{browsing?"관계도 편집":"읽기 화면"}</button>}<DiagramFileMenu disabled={!loaded||!board.nodes.length} onPicture={kind=>void exportPicture(kind)} onDrawio={()=>void exportDrawio()} onImport={editable&&loaded?file=>void importDrawio(file):undefined}/><button type="button" onClick={()=>setFullscreen(v=>!v)} title="넓게 편집" aria-label={fullscreen?"전체 화면 닫기":"전체 화면 편집"}>{fullscreen?<Minimize2 size={18}/>:<Maximize2 size={18}/>}</button><Button onClick={()=>void save()} disabled={!editable||!dirty||saving}><Save size={16}/><span>저장</span></Button></div></header>
  <div className="diagram-toolbar" aria-label="관계도 도구"><div className="diagram-toolset">{toolItems.map(({id,label,Icon,key})=><button type="button" key={id} aria-label={label} title={label+" ("+key+")"} aria-pressed={tool===id} disabled={!loaded||(!editable&&!["select","hand"].includes(id))} onClick={()=>{setTool(id);setConnectFrom(null);}}><Icon size={19}/><span>{label}</span></button>)}</div><div className="diagram-toolset"><button type="button" aria-label="실행 취소" title="실행 취소 (Ctrl+Z)" disabled={!editable||!history.current.past.length} onClick={undo}><Undo2 size={18}/></button><button type="button" aria-label="다시 실행" title="다시 실행 (Ctrl+Shift+Z)" disabled={!editable||!history.current.future.length} onClick={redo}><Redo2 size={18}/></button><button type="button" className="diagram-ai" disabled={!editable||!board.nodes.length} onClick={()=>arrange()}><Sparkles size={16}/><span>AI 정렬</span></button><button type="button" className="diagram-ai" disabled={!editable||!board.nodes.length} title={meNode?"‘나’를 가운데 두고 역할별로 둘러 놓아요":"연결이 가장 많은 인물을 가운데 두고 둘러 놓아요"} onClick={()=>arrange("나 중심")}><CircleUserRound size={16}/><span>나 중심</span></button></div></div>
- {(error||remote)&&<div className="diagram-banner" role="alert"><span>{error||(remote?"다른 화면에서 새 버전을 저장했어요. 현재 편집은 보존하고 있습니다.":"")}</span><button type="button" onClick={()=>void reload()}>저장된 버전 불러오기</button></div>}
+ {remote&&<div className="diagram-banner" role="alert"><span>다른 화면에서 새 버전을 저장했어요. 여기에서 한 편집은 그대로 있어요.</span><button type="button" onClick={()=>void reload()}>저장된 버전 불러오기</button></div>}
+ {error&&<div className="diagram-banner" role="alert"><span>{error}</span><button type="button" aria-label="오류 알림 닫기" onClick={()=>setError("")}><X size={14}/></button></div>}
  {notice&&<div className="diagram-banner is-notice" role="status"><span>{notice}</span><button type="button" aria-label="알림 닫기" onClick={()=>setNotice("")}><X size={14}/></button></div>}
  <div className="diagram-body"><div className="diagram-stage-wrap"><div className="diagram-stage" ref={stage}>
  <svg ref={svg} width="100%" height="100%" viewBox={"0 0 "+size.width+" "+size.height} aria-label="관계도 캔버스" className={"tool-"+tool} onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={e=>endPointer(e)} onPointerCancel={e=>endPointer(e,true)} onDoubleClick={doubleClick} onContextMenu={e=>e.preventDefault()} role="application">

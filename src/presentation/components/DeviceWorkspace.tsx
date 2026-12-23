@@ -60,7 +60,9 @@ import {
   nextDiagram,
   readDiagram,
   storedDiagramSchema,
+  type DiagramSnapshot,
 } from "../../domain/services/DiagramDocument";
+import { mapsLeft, type DiagramDraft } from "./diagram-memory";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import { AudioTranscript } from "./AudioTranscript";
 import { VoiceRecorder } from "./VoiceRecorder";
@@ -89,7 +91,11 @@ type Store = {
   vault: DeviceVault;
   state: DeviceState;
   commit: (change: (s: DeviceState) => void) => Promise<void>;
-  lock: () => void;
+  /** Unsaved edits of the relationship maps, which outlast the page and the lock in the vault itself. */
+  readDraft: (caseId: string) => Promise<DiagramDraft | null>;
+  keepDraft: (caseId: string, draft: DiagramDraft | null) => void;
+  /** Resolves once nothing more is to be written. */
+  lock: () => Promise<void>;
   recordingActivity: () => void;
 };
 const Context = createContext<Store | null>(null);
@@ -119,9 +125,7 @@ export function DeviceVaultProvider({
     const controller = new AbortController();
     function checkOwner(id: string | null) {
       if (id === userId || controller.signal.aborted) return;
-      lock();
-      if (id) location.reload();
-      else location.replace("/login");
+      void lock().then(() => { if (id) location.reload(); else location.replace("/login"); });
     }
     if (auth) auth.onmessage = e => checkOwner(e.data.userId);
     // A suspended tab can miss the broadcast during an account switch.
@@ -148,12 +152,52 @@ export function DeviceVaultProvider({
     revision = useRef(0),
     queue = useRef(Promise.resolve()),
     active = useRef(Date.now());
-  function lock() {
-    current.current?.close();
+  const drafts = useRef(new Map<string, DiagramDraft | null>()),
+    unwritten = useRef(new Set<string>()),
+    writing = useRef(Promise.resolve()),
+    writeSoon = useRef<ReturnType<typeof setTimeout>>(undefined);
+  function writeDrafts(v: DeviceVault): Promise<void> {
+    clearTimeout(writeSoon.current);
+    const due = [...unwritten.current].map((id) => [id, drafts.current.get(id) ?? null] as const);
+    unwritten.current.clear();
+    // One after another: an edit that is still being encrypted must not come after the news that it was saved.
+    writing.current = writing.current.then(async () => {
+      for (const [id, draft] of due) await v.keep("draft:" + id, draft).catch(() => {});
+    });
+    return writing.current;
+  }
+  async function readDraft(caseId: string) {
+    const v = current.current;
+    if (!v) return null;
+    if (!drafts.current.has(caseId)) {
+      const stored = await v.read<DiagramDraft>("draft:" + caseId).catch(() => null);
+      const known = stored && Number.isSafeInteger(stored.revision) && storedDiagramSchema.safeParse(stored.document).success;
+      if (known && current.current === v) drafts.current.set(caseId, stored);
+    }
+    return drafts.current.get(caseId) ?? null;
+  }
+  function keepDraft(caseId: string, draft: DiagramDraft | null) {
+    const v = current.current;
+    if (!v || (!draft && !drafts.current.get(caseId))) return;
+    drafts.current.set(caseId, draft);
+    unwritten.current.add(caseId);
+    clearTimeout(writeSoon.current);
+    if (!draft) void writeDrafts(v);
+    else writeSoon.current = setTimeout(() => void writeDrafts(v), 1000);
+  }
+  async function lock() {
+    const v = current.current;
     current.current = null;
+    mapsLeft.clear();
+    if (v) {
+      for (const [id, draft] of drafts.current) if (draft) unwritten.current.add(id);
+      void writeDrafts(v).then(() => v.close());
+    }
+    drafts.current = new Map();
     setVault(null);
     setState(newState());
     stateRef.current = newState();
+    await writing.current;
   }
   useEffect(() => {
     const touch = () => {
@@ -161,16 +205,26 @@ export function DeviceVaultProvider({
       },
       timer = setInterval(() => {
         if (current.current && Date.now() - active.current > 10 * 60 * 1000)
-          lock();
+          void lock();
       }, 15000);
+    // The page may not come back from the background, and closing it does not wait.
+    const hide = () => { if (document.hidden && current.current) void writeDrafts(current.current); };
+    const leave = (event: BeforeUnloadEvent) => {
+      if (!current.current || !unwritten.current.size) return;
+      void writeDrafts(current.current);
+      event.preventDefault();
+    };
     window.addEventListener("pointerdown", touch);
     window.addEventListener("keydown", touch);
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("beforeunload", leave);
     return () => {
       clearInterval(timer);
       window.removeEventListener("pointerdown", touch);
       window.removeEventListener("keydown", touch);
-      current.current?.close();
-      current.current = null;
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("beforeunload", leave);
+      void lock();
     };
   }, []);
   async function open(e: FormEvent<HTMLFormElement>) {
@@ -299,7 +353,7 @@ export function DeviceVaultProvider({
       </div>
     );
   return (
-    <Context.Provider value={{ userId, isGuest, vault, state, commit, lock, recordingActivity: () => {
+    <Context.Provider value={{ userId, isGuest, vault, state, commit, readDraft, keepDraft, lock, recordingActivity: () => {
       if (current.current === vault && !document.hidden) active.current = Date.now();
     } }}>
       <div className="device-status">
@@ -307,7 +361,7 @@ export function DeviceVaultProvider({
           <ShieldCheck size={15} />{isGuest ? "게스트 보관함" : "이 기기에 보관 중"}
         </span>
         {isGuest && <Link className="ml-auto text-blue-700" href="/register?next=%2Fvault">회원가입</Link>}
-        <button type="button" onClick={lock}>
+        <button type="button" onClick={() => void lock()}>
           <LockKeyhole size={14} />
           잠그기
         </button>
@@ -649,7 +703,7 @@ function DeviceVoice() {
   );
 }
 function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; mobile: boolean }) {
-  const { vault, commit, recordingActivity } = useVault(),
+  const { vault, commit, readDraft, keepDraft, recordingActivity } = useVault(),
     [selected, setSelected] = useState<string | null>(null),
     [urls, setUrls] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState(""),
@@ -926,27 +980,28 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       if (init?.method === "PUT") {
         if (c.locked) throw Error("잠긴 사건입니다.");
         const body = JSON.parse(String(init.body)),
-          document = storedDiagramSchema.parse(body.document);
-        const snapshot = nextDiagram(c.diagram, body.revision, document);
+          { data: document } = storedDiagramSchema.safeParse(body.document);
+        if (!document) throw Error("관계도의 글자 수·요소 수·위치를 확인해 주세요. 편집은 화면에 남아 있어요.");
+        let snapshot: DiagramSnapshot | undefined;
         await commit((s) => {
           const target = s.cases.find((v) => v.id === c.id)!;
           if (target.locked) throw Error("잠긴 사건입니다.");
           if (Object.values(document.nodes).some(n => n.portraitEvidenceId && !target.evidence.some(e => e.id === n.portraitEvidenceId)))
             throw Error("이 사건의 사진만 사용할 수 있습니다.");
-          if (target.diagram.revision !== body.revision)
-            throw Error("다른 화면에서 변경했습니다.");
-          target.diagram = snapshot;
+          target.diagram = snapshot = nextDiagram(target.diagram, body.revision, document);
         });
         return Response.json(snapshot);
       }
       return Response.json({ ...c.diagram, isLocked: c.locked });
     } catch (e) {
+      const { name, code } = e as { name?: string; code?: string };
       return Response.json(
-        { error: e instanceof Error ? e.message : "저장 실패" },
-        { status: 409 },
+        { error: name === "QuotaExceededError" ? "이 기기의 저장 공간이 부족해요. 공간을 비운 뒤 다시 저장해 주세요. 편집은 화면에 남아 있어요." : (e as Error).message },
+        { status: code === "DIAGRAM_CONFLICT" ? 409 : 400 },
       );
     }
   }
+  const drafts = { read: () => readDraft(item.id), keep: (draft: DiagramDraft | null) => keepDraft(item.id, draft) };
   const base = "/vault/cases/" + item.id;
   return (
     <div className="device-case">
@@ -1187,6 +1242,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                 browseFirst={mobile}
                 caseId={item.id}
                 transport={transport}
+                drafts={drafts}
                 mediaUrl={(id) => urls[id]}
                 legalHref={base + "/legal-reference"}
                 onSelect={setSelected}
@@ -1817,7 +1873,7 @@ function TokenTransfer({
     </dialog>
   );
 }
-function SessionExit({guest, lock}: {guest:boolean; lock:()=>void}) {
+function SessionExit({guest, lock}: {guest:boolean; lock:()=>Promise<void>}) {
   const [busy,setBusy] = useState(false), [error,setError] = useState("");
   async function leave() {
     setBusy(true);
@@ -1825,7 +1881,7 @@ function SessionExit({guest, lock}: {guest:boolean; lock:()=>void}) {
     try {
       const response = await fetch("/api/auth/logout", {method:"POST",headers:{accept:"application/json"}});
       if (!response.ok || !(await response.json()).ok) throw Error();
-      lock();
+      await lock();
       notifyAuthChange(null);
       location.replace("/login");
     } catch {
@@ -1870,7 +1926,7 @@ function VaultSettings() {
             <Download size={17} />
             암호화 백업
           </Button>
-          <Button variant="outline" onClick={lock}>
+          <Button variant="outline" onClick={() => void lock()}>
             지금 잠그기
           </Button>
         </div>

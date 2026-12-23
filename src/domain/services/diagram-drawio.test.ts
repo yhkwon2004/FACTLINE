@@ -11,10 +11,10 @@ import type { RelationshipMap } from "./RelationshipGraph";
 import { TOLD_AS } from "../ai/labels";
 
 const CASE = "6b1c0a52-7a0e-4f5e-9d53-0f5a1f0a9b11";
-const person = (id: string, label: string, more = {}) => ({ id, label, kind: "person" as const, evidenceIds: ["f1"], ...more });
+const person = (id: string, label: string, more = {}) => ({ id, label, kind: "person" as const, evidenceIds: ["file:one"], ...more });
 const statement = (id: string, source: string, target: string, action: string, more = {}) => ({
   id, source, target, action, kind: "other", amount: null, polarity: "reported" as const, directed: true, confirmed: false,
-  quote: `${action}라고 적힌 원문`, evidenceId: "f1", candidateId: id, score: 0.9, ...more,
+  quote: `${action}라고 적힌 원문`, evidenceId: "file:one", candidateId: id, score: 0.9, ...more,
 });
 const graph = {
   nodes: [person("p:나", "나", { self: true }), person("p:서하", "윤서하"), person("p:이안", "강이안")],
@@ -57,7 +57,7 @@ test("a saved file holds the drawing and nothing that tells whose it is", async 
   assert.equal(kinds.filter((kind) => kind === "frame").length, 1);
   assert.equal(kinds.filter((kind) => kind === "line").length, 2);
   // Neither what a record says, nor a card that is hidden, nor any id of the case or its people.
-  for (const secret of ["적힌 원문", "강이안", CASE, "p:서하", "manual:비고", "group:곁", "f1"]) assert.ok(!file.includes(secret), secret);
+  for (const secret of ["적힌 원문", "강이안", CASE, "p:서하", "manual:비고", "group:곁", "file:one"]) assert.ok(!file.includes(secret), secret);
   const note = atob(/eumlog="([^"]+)"/.exec(file)![1]);
   for (const word of ["윤서하", "밀쳤어요", "학교", CASE]) assert.ok(!note.includes(word) && !note.includes(encodeURIComponent(word)));
 });
