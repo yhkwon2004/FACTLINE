@@ -7,6 +7,7 @@ import {
   caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
+import { confirmedSentences } from "../../domain/services/Sentences";
 import { pickedDateText } from "../../domain/ai/dates";
 import type { Pending } from "../../domain/ai/interview";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
@@ -330,7 +331,7 @@ export function CaseConversation({ item, vault, commit }: {
       const reply = t.reply;
       const kind = t.reviewedIntent ?? reply?.intent;
       const candidates = reply && !t.attachment && kind !== "질문" ? recordableCandidates(reply.inspection) : [];
-      const filed = turnEvents(item, t.id);
+      const filed = turnEvents(item, t.id), recorded = confirmedSentences(filed, reply?.inspection.candidates ?? []);
       const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
       const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
       return <li key={t.id}>
@@ -350,7 +351,7 @@ export function CaseConversation({ item, vault, commit }: {
               <span>{!filed.length ? "아직 기록 전" : supports.length ? `근거 자료 ${supports.length}개` : "근거 자료 미연결"}</span></h3>
             <ul>{candidates.map((v) => {
               const summary = statementSummary(reply.inspection, v);
-              const event = filed.find((e) => e.candidateId === v.id);
+              const event = recorded.get(v.id);
               const filedDay = event?.datetime ?? (event ? null : v.datetime);
               return <li key={v.id}><b>{summary.quote}</b>{summary.tag && <em>{summary.tag}</em>}
                 <SixWList six={summary.six} confirmed={{ when: filedDay ? dayLabel(filedDay) : "", where: (event ? event.location : v.location) ?? "" }} />
@@ -379,7 +380,7 @@ export function CaseConversation({ item, vault, commit }: {
                 {intents.map((k) => <option key={k}>{k}</option>)}</select></Field>
               <small>{"내용 분류 후보 · " + (reply.inspection.uncertain ? "추가 검토 필요" : (reply.inspection.classification[0]?.label ?? "미분류")) + " · " + reply.model}</small>
               {reply.inspection.candidates.map((v) => {
-                const saved = filed.some((e) => e.candidateId === v.id);
+                const saved = recorded.has(v.id);
                 return <div className={styles.candidate} key={v.id}><blockquote>{v.quote}</blockquote>
                   <Button variant="outline" disabled={saved || !!busy || item.locked} onClick={() => recordNow(t, [v.id])}>
                     <Check size={15} />{saved ? "타임라인에 기록됨" : "이 문장 기록"}</Button></div>;

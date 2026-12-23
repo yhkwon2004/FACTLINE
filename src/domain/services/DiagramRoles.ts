@@ -5,7 +5,7 @@
  * none of them except "나" for the first person of the user's own records, and
  * a role changes how a card looks, not what any record says or who is liable.
  */
-import { loosened, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
+import { isPlaced, loosened, withLines, type DiagramColor, type DiagramDocument, type DiagramRelation, type DiagramRole, type DiagramSilhouette } from "./DiagramDocument";
 import type { BoardEdge, BoardNode, Point } from "./DiagramLayout";
 import { cardBox } from "./DiagramRouting";
 import { frameAround, isSourceFrame, placeCards, unstretched } from "./StructureLayout";
@@ -78,12 +78,10 @@ export function centreOf(nodes: BoardNode[], edges: Array<Pick<BoardEdge, "sourc
  * it hangs from. Lines are drawn straight, and frames are refitted to their cards.
  */
 export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument): DiagramDocument {
-  const board = unstretched(drawn), next = structuredClone(document);
+  const board = unstretched(drawn), next = withLines(document, "straight");
   const centre = centreOf(board.nodes, board.edges);
   if (!centre) return next;
-  for (const edge of board.edges) {
-    next.edges[edge.id] = { ...loosened(next.edges[edge.id]), route: "straight" };
-  }
+  for (const { id } of board.edges) if (isPlaced(next.edges[id])) next.edges[id] = loosened(next.edges[id]);
   const tied = new Set(board.edges.flatMap((edge) => (edge.source === centre.id ? [edge.target] : edge.target === centre.id ? [edge.source] : [])));
   // A card with a role has a side, most of all when it is tied to the centre; a note sits below with the evidence.
   const side = (node: BoardNode) => node.role && node.role !== "me" ? { angle: roleInfo[node.role].angle, pull: tied.has(node.id) ? 3 : 1.4 }

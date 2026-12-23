@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FileText, Link2, X } from "lucide-react";
 import { isChatRecord, setEventSupport, type DeviceCase, type DeviceEvent, type DeviceState, type SupportLink } from "../../domain/services/DeviceWorkspaceState";
+import { sentenceOf } from "../../domain/services/Sentences";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { caseKnownNames, caseMaterials, eventSupports } from "./case-ai";
 import styles from "./TimelineSupports.module.css";
@@ -36,7 +37,7 @@ export function TimelineSupports({ item, event, commit }: {
     try {
       // Compare the file with the record so the link says what agrees and what differs.
       let found: Omit<SupportLink, "linkedAt"> = { evidenceId, status: "attached" };
-      const candidate = source?.analysis?.candidates.find((c) => c.id === event.candidateId && c.quote === event.quote);
+      const candidate = sentenceOf(source?.analysis?.candidates, event);
       if (candidate && material.text.trim()) {
         const engine = await deviceEngine();
         const knownNames = caseKnownNames(item);

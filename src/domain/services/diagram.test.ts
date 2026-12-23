@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {diagramSchema,emptyDiagram,nextDiagram} from "./DiagramDocument";
+import {diagramSchema,emptyDiagram,nextDiagram,readDiagram,storedDiagramSchema} from "./DiagramDocument";
 import {composeBoard,layoutFeatures,proposeLayouts,rankLayout,boardBounds} from "./DiagramLayout";
 import {boardRoutes,cardBox} from "./DiagramRouting";
 import {wrapDiagramText} from "./DiagramText";
@@ -20,7 +20,12 @@ assert.equal(graph.nodes[0].label,"김민수");assert.equal(graph.edges[0].actio
 for(const route of boardRoutes(board.nodes,board.edges,document)){assert.ok(!route.path.includes("NaN"));route.points.slice(1).forEach((p,i)=>assert.ok(p.x===route.points[i].x||p.y===route.points[i].y,"Orthogonal route"));}
 const hidden=structuredClone(document);hidden.nodes["person:b"]={x:0,y:0,hidden:true};assert.equal(composeBoard(graph,hidden).edges.length,1);delete hidden.nodes["person:b"].hidden;assert.equal(composeBoard(graph,hidden).edges.length,2);
 assert.equal(diagramSchema.safeParse(document).success,true);
-assert.equal(diagramSchema.safeParse({...document,unexpected:"script"}).success,false);
+// What the screen sends besides never gets stored; what another version stored stays with the map.
+{
+  const odd={...document,unexpected:"script",nodes:{a:{x:1,y:2,onload:"script"}}};
+  assert.deepEqual(diagramSchema.parse(odd),{...document,nodes:{a:{x:1,y:2}}});
+  assert.deepEqual(storedDiagramSchema.parse(odd),odd);
+}
 assert.equal(diagramSchema.safeParse({...document,nodes:{a:{x:Infinity,y:0}}}).success,false);
 assert.equal(diagramSchema.safeParse({...document,nodes:{a:{x:0,y:0,portraitEvidenceId:"https://evil.test/image"}}}).success,false);
 assert.equal(diagramSchema.safeParse({...document,manualNodes:[document.manualNodes[0],document.manualNodes[0]]}).success,false);
@@ -121,7 +126,8 @@ console.log("PASS card and group-title clearance, distinct reciprocal arrow port
   const placed=Object.values(arranged.nodes);
   for(let i=0;i<placed.length;i++)for(let j=i+1;j<placed.length;j++)
     assert.ok(Math.abs(placed[i].x-placed[j].x)>=190||Math.abs(placed[i].y-placed[j].y)>=160,"cards do not overlap");
-  assert.ok(Object.values(arranged.edges).every(edge=>edge.route==="straight"&&edge.labelX===undefined));
+  assert.ok(arranged.lines==="straight"&&Object.values(arranged.edges).every(edge=>edge.route===undefined&&edge.labelX===undefined));
+  assert.ok(composeBoard(map,arranged).edges.every(edge=>edge.route==="straight"));
   for(const route of boardRoutes(composeBoard(map,arranged).nodes,composeBoard(map,arranged).edges,arranged))assert.ok(!route.path.includes("NaN"));
   // Cards without a role prefer the same side; they still keep apart, as do cards sharing a role.
   for(const roles of [[undefined,undefined,undefined,undefined],["perpetrator","perpetrator","perpetrator","victim","victim"],["witness",undefined,"witness","evidence","evidence","evidence"]] as const){

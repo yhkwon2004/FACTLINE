@@ -46,17 +46,20 @@ import {
   knowledgeSources,
   caseScenes,
   isChatRecord,
+  turnEvents,
   type DeviceState,
   type DeviceCase,
   type DeviceEvidence,
 } from "../../domain/services/DeviceWorkspaceState";
+import { confirmedSentences } from "../../domain/services/Sentences";
 import { anonymize } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
-import { caseTimeLabel, consultationRecord, dayOnlyEvent, indexCase, type CaseIndex } from "../../domain/services/CaseIndex";
+import { caseTimeLabel, consultationRecord, dayOnlyEvent, indexCase, settleDiagrams, type CaseIndex } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
 import {
-  diagramSchema,
   nextDiagram,
+  readDiagram,
+  storedDiagramSchema,
 } from "../../domain/services/DiagramDocument";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import { AudioTranscript } from "./AudioTranscript";
@@ -180,7 +183,7 @@ export function DeviceVaultProvider({
       if(existingVault===false&&password!==String(new FormData(form).get('confirmPassword')??''))throw Error('보관함 암호가 일치하지 않습니다.');
       const v = await DeviceVault.open(userId, password),
         record = await v.readVersioned<unknown>("workspace");
-      const loaded = record ? validateState(record.value) : newState();
+      const loaded = record ? settleDiagrams(validateState(record.value)) : newState();
       revision.current = record?.revision ?? 0;
       current.current = v;
       stateRef.current = loaded;
@@ -234,7 +237,7 @@ export function DeviceVaultProvider({
             record.revision <= revision.current
           )
             return;
-          const loaded = validateState(record.value);
+          const loaded = settleDiagrams(validateState(record.value));
           revision.current = record.revision;
           stateRef.current = loaded;
           setState(loaded);
@@ -669,6 +672,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   const current = useRef(item);
   current.current = item;
   const e = item.evidence.find((e) => e.id === selected) ?? item.evidence[0];
+  const linked = useMemo(() => e?.analysis && confirmedSentences(turnEvents(item, e.id), e.analysis.candidates), [item, e]);
   const redacted = e
     ? anonymize(e.text, terms.split(/[\n,]/).filter(Boolean))
     : null;
@@ -922,7 +926,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       if (init?.method === "PUT") {
         if (c.locked) throw Error("잠긴 사건입니다.");
         const body = JSON.parse(String(init.body)),
-          document = diagramSchema.parse(body.document);
+          document = storedDiagramSchema.parse(body.document);
         const snapshot = nextDiagram(c.diagram, body.revision, document);
         await commit((s) => {
           const target = s.cases.find((v) => v.id === c.id)!;
@@ -1506,22 +1510,11 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                         </small>
                         <Button
                           variant="outline"
-                          disabled={
-                            item.locked ||
-                            item.events.some(
-                              (v) =>
-                                v.evidenceId === e.id && v.candidateId === c.id,
-                            )
-                          }
+                          disabled={item.locked || linked?.has(c.id)}
                           onClick={() => void accept(e.id, c.id)}
                         >
                           <Check size={15} />
-                          {item.events.some(
-                            (v) =>
-                              v.evidenceId === e.id && v.candidateId === c.id,
-                          )
-                            ? "연결됨"
-                            : "확인·연결"}
+                          {linked?.has(c.id) ? "연결됨" : "확인·연결"}
                         </Button>
                       </div>
                     ))}
@@ -2047,12 +2040,7 @@ function LegacyImport() {
           );
         const diagram = contents.get(c.id + ".diagram");
         if (diagram) {
-          const d = JSON.parse(await diagram.text());
-          c.diagram = {
-            revision: d.revision,
-            updatedAt: d.updatedAt,
-            document: diagramSchema.parse(d.document),
-          };
+          c.diagram = readDiagram(JSON.parse(await diagram.text()));
         }
         cases.push(c);
       }

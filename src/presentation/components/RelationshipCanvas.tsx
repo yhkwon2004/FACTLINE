@@ -7,6 +7,7 @@ import {boardBounds,boardPalette,arrangeDiagram,composeBoard,frameLook,inkOf,pro
 import {bent,boardRoutes,cardBox,cardText,drawingBounds,gripsOf,type Grip} from "../../domain/services/DiagramRouting";
 import {arrangements} from "../../domain/services/DiagramChoice";
 import {placeNewCards} from "../../domain/services/DiagramPlace";
+import {adoptDiagram} from "../../domain/services/DiagramAdopt";
 import {drawioFile,READING_NOTE} from "../../domain/services/DiagramDrawio";
 import {drawioNotice,mergeDrawio} from "../../domain/services/DiagramDrawioMerge";
 import {factsOf,legendOf} from "../../domain/services/DiagramLegend";
@@ -36,19 +37,21 @@ const toolItems:Array<{id:Tool;label:string;Icon:typeof Hand;key:string}>=[
 const portraitFrom=(file:File)=>squarePhoto(file,[[160,.86],[160,.7],[128,.7],[96,.6]],.3);
 export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,busy,imageEvidence=[],materials=[],transport,mediaUrl,legalHref,browseFirst=false,mobile=false}:{graph:RelationshipMap;caseId:string;onSelect:(id:string)=>void;onAccept:(evidenceId:string,candidateId:string)=>void;syncError:string;busy:boolean;transport?:(url:string,init?:RequestInit)=>Promise<Response>;mediaUrl?:(id:string)=>string|undefined;legalHref?:string;browseFirst?:boolean;mobile?:boolean;imageEvidence?:Array<{id:string;name:string}>;/** Stored files that can be put on the map as evidence cards. */materials?:Array<{id:string;name:string}>}){
  const [stored,setDocument]=useState<DiagramDocument>(emptyDiagram),[revision,setRevision]=useState(0),[saved,setSaved]=useState(""),[loaded,setLoaded]=useState(false),[readOnly,setReadOnly]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[remote,setRemote]=useState(false),[tool,setTool]=useState<Tool>("select"),[selection,setSelection]=useState<Selection>(null),[camera,setCamera]=useState<Camera>({x:0,y:0,scale:1}),[size,setSize]=useState({width:800,height:620}),[fullscreen,setFullscreen]=useState(false),[grid,setGrid]=useState(true),[connectFrom,setConnectFrom]=useState<string|null>(null),[marquee,setMarquee]=useState<{a:Point;b:Point}|null>(null),[link,setLink]=useState<{from:string;to:Point;over:string|null}|null>(null),[guides,setGuides]=useState<{x?:number;y?:number}>({}),[historyTick,setHistoryTick]=useState(0);
+ // What was set under an earlier id of a person or a statement goes by today's.
+ const adopted = useMemo(() => adoptDiagram(graph, stored), [graph, stored]);
  // Only an edit materializes the initial structural drawing.
  const document = useMemo(() => {
-   const pristine = !stored.groups.length && !stored.manualNodes.length && !stored.manualEdges.length &&
-     !Object.keys(stored.nodes).length && !Object.keys(stored.edges).length;
-   if (!pristine) return placeNewCards(graph, stored);
-   if (!graph.nodes.length) return stored;
+   const pristine = !adopted.groups.length && !adopted.manualNodes.length && !adopted.manualEdges.length &&
+     !Object.keys(adopted.nodes).length && !Object.keys(adopted.edges).length;
+   if (!pristine) return placeNewCards(graph, adopted);
+   if (!graph.nodes.length) return adopted;
    // The user's own records start the map from "나"; other cases start the way that reads best.
-   const first = composeBoard(graph, stored);
-   if (first.nodes.some(node => node.role === "me")) return meCentredDocument(first, stored);
-   return first.nodes.length > 14 ? arrangeDiagram(graph, stored) : arrangements(graph, stored)[0].document;
- }, [stored, graph]);
- const storeRef = useRef(stored), gestureStart = useRef(stored);
- storeRef.current = stored;
+   const first = composeBoard(graph, adopted);
+   if (first.nodes.some(node => node.role === "me")) return meCentredDocument(first, adopted);
+   return first.nodes.length > 14 ? arrangeDiagram(graph, adopted) : arrangements(graph, adopted)[0].document;
+ }, [adopted, graph]);
+ const storeRef = useRef(stored), gestureStart = useRef(stored), graphRef = useRef(graph);
+ storeRef.current = stored; graphRef.current = graph;
  const stage=useRef<HTMLDivElement>(null),svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null),docRef=useRef(document),savedRef=useRef(saved),revisionRef=useRef(revision),loadedRef=useRef(false),gesture=useRef<Gesture|null>(null),pointers=useRef(new Map<number,Point>()),history=useRef<{past:DiagramDocument[];future:DiagramDocument[]}>({past:[],future:[]}),fitted=useRef(false),saveRef=useRef(false),editor=useRef<HTMLElement>(null),photoInput=useRef<HTMLInputElement>(null);
  docRef.current=document;savedRef.current=saved;revisionRef.current=revision;
  const dirty=loaded&&JSON.stringify(stored)!==saved;
@@ -82,9 +85,12 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  function raw(next:DiagramDocument){docRef.current=next;storeRef.current=next;setDocument(next);}
  function remember(previous:DiagramDocument){history.current.past=[...history.current.past.slice(-39),clone(previous)];history.current.future=[];setHistoryTick(v=>v+1);}
  function apply(next:DiagramDocument){if(!editable||JSON.stringify(next)===JSON.stringify(docRef.current))return;remember(storeRef.current);raw(next);setError("");}
- function undo(){if(!editable)return;const previous=history.current.past.pop();if(!previous)return;history.current.future.push(clone(storeRef.current));raw(previous);setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
- function redo(){if(!editable)return;const next=history.current.future.pop();if(!next)return;history.current.past.push(clone(storeRef.current));raw(next);setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
- function install(snapshot:DiagramSnapshot,keepUndo=false){if(keepUndo)remember(storeRef.current);else history.current={past:[],future:[]};raw(snapshot.document);revisionRef.current=snapshot.revision;setRevision(snapshot.revision);const json=JSON.stringify(snapshot.document);savedRef.current=json;setSaved(json);loadedRef.current=true;setLoaded(true);setRemote(false);setHistoryTick(v=>v+1);}
+ function undo(){if(!editable)return;const previous=history.current.past.pop();if(!previous)return;history.current.future.push(clone(storeRef.current));raw(adoptDiagram(graph,previous));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
+ function redo(){if(!editable)return;const next=history.current.future.pop();if(!next)return;history.current.past.push(clone(storeRef.current));raw(adoptDiagram(graph,next));setSelection(null);setConnectFrom(null);setHistoryTick(v=>v+1);}
+ function settle(json:string){savedRef.current=json;setSaved(json);}
+ function install(snapshot:DiagramSnapshot,keepUndo=false){if(keepUndo)remember(storeRef.current);else history.current={past:[],future:[]};const own=adoptDiagram(graphRef.current,snapshot.document);raw(own);revisionRef.current=snapshot.revision;setRevision(snapshot.revision);settle(JSON.stringify(own));loadedRef.current=true;setLoaded(true);setRemote(false);setHistoryTick(v=>v+1);}
+ // A record that came in can give a card another id. That alone is no edit to save.
+ useEffect(()=>{const before=storeRef.current;if(!loadedRef.current||adopted===before)return;raw(adopted);if(JSON.stringify(before)===savedRef.current)settle(JSON.stringify(adopted));},[adopted]);
  useEffect(()=>{let stopped=false,timer:ReturnType<typeof setTimeout>;const controller=new AbortController();
  async function poll(){try{if(!globalThis.document.hidden){const r=await request("/api/cases/"+caseId+"/diagram",{signal:controller.signal,cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"관계도를 불러오지 못했습니다.");if(stopped)return;setReadOnly(d.isLocked);if(!saveRef.current&&!gesture.current){if(!loadedRef.current)install(d);else if(d.revision>revisionRef.current){if(JSON.stringify(storeRef.current)===savedRef.current)install(d);else setRemote(true);}}}}catch(e){if(!stopped)setError(e instanceof Error?e.message:"연결 확인 실패");}finally{if(!stopped)timer=setTimeout(poll,5000);}}
  void poll();return()=>{stopped=true;controller.abort();clearTimeout(timer);};},[caseId]);
@@ -110,7 +116,7 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
  useEffect(()=>{if(!dirty)return;const unload=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};const navigate=(e:MouseEvent)=>{const link=(e.target as Element).closest?.("a[href]");if(link instanceof HTMLAnchorElement&&link.target!=="_blank"&&new URL(link.href).pathname!==location.pathname){e.preventDefault();e.stopPropagation();setNotice("이동하기 전에 관계도를 저장해 주세요. 변경을 취소하려면 저장된 버전 불러오기를 선택하세요.");}};window.addEventListener("beforeunload",unload);globalThis.document.addEventListener("click",navigate,true);return()=>{window.removeEventListener("beforeunload",unload);globalThis.document.removeEventListener("click",navigate,true);};},[dirty]);
  function zoom(factor:number,anchor?:Point){setCamera(c=>{const p=anchor??{x:size.width/2,y:size.height/2},scale=clamp(c.scale*factor,.005,2.5);return {scale,x:p.x-(p.x-c.x)/c.scale*scale,y:p.y-(p.y-c.y)/c.scale*scale};});}
  useEffect(()=>{const element=stage.current;if(!element)return;const wheel=(e:WheelEvent)=>{e.preventDefault();if(e.ctrlKey||e.metaKey){const r=element.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.006),{x:e.clientX-r.left,y:e.clientY-r.top});}else setCamera(c=>({...c,x:c.x-e.deltaX,y:c.y-e.deltaY}));};element.addEventListener("wheel",wheel,{passive:false});return()=>element.removeEventListener("wheel",wheel);},[size.width,size.height]);
- async function save(){if(!editable||saveRef.current||!dirty)return;setSaving(true);saveRef.current=true;setError("");const submitted=clone(docRef.current);try{const r=await request("/api/cases/"+caseId+"/diagram",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({revision:revisionRef.current,document:submitted})}),d=await r.json();if(!r.ok){if(r.status===409)setRemote(true);throw Error(d.error||"저장하지 못했습니다.");}revisionRef.current=d.revision;setRevision(d.revision);const json=JSON.stringify(submitted);savedRef.current=json;setSaved(json);setNotice("관계도를 저장했어요.");setRemote(false);}catch(e){setError(e instanceof Error?e.message:"저장 실패");}finally{setSaving(false);saveRef.current=false;}}
+ async function save(){if(!editable||saveRef.current||!dirty)return;setSaving(true);saveRef.current=true;setError("");const submitted=clone(docRef.current);try{const r=await request("/api/cases/"+caseId+"/diagram",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({revision:revisionRef.current,document:submitted})}),d=await r.json();if(!r.ok){if(r.status===409)setRemote(true);throw Error(d.error||"저장하지 못했습니다.");}revisionRef.current=d.revision;setRevision(d.revision);settle(JSON.stringify(submitted));setNotice("관계도를 저장했어요.");setRemote(false);}catch(e){setError(e instanceof Error?e.message:"저장 실패");}finally{setSaving(false);saveRef.current=false;}}
  async function reload(){try{const r=await request("/api/cases/"+caseId+"/diagram",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error);install(d,true);setReadOnly(d.isLocked);setError("");setNotice("저장된 버전을 불러왔어요. 이전 편집은 실행 취소로 다시 꺼낼 수 있어요.");}catch(e){setError(e instanceof Error?e.message:"불러오기 실패");}}
  function worldPoint(client:Point):Point{const matrix=world.current?.getScreenCTM();if(!matrix)return client;const p=new DOMPoint(client.x,client.y).matrixTransform(matrix.inverse());return {x:p.x,y:p.y};}
  function patchNode(id:string,patch:Partial<DiagramDocument["nodes"][string]>){const n=board.nodes.find(n=>n.id===id);if(!n)return;const next=clone(docRef.current);next.nodes[id]={x:n.x,y:n.y,...next.nodes[id],...patch};apply(next);}
@@ -146,8 +152,9 @@ export function RelationshipCanvas({graph,caseId,onSelect,onAccept,syncError,bus
   next.manualNodes.push({id,label:(label??("새 "+info.label)).slice(0,80),kind:info.card==="note"?"note":"person"});
   next.nodes[id]={x:at.x,y:at.y,role,subtitle:subtitle??(info.card==="note"?"내용을 입력하세요.":"")};
   const edgeId="manual:"+crypto.randomUUID();
+  // A map begun from "나" is one of straight lines round it; one that has lines keeps to theirs.
+  if(!board.edges.length)next.lines="straight";
   next.manualEdges.push({id:edgeId,source:me.id,target:id,label:info.link,directed:false});
-  next.edges[edgeId]={route:"straight"};
   apply(next);bring(at);if(label)setSelection({kind:"node",ids:[id]});else edit({kind:"node",ids:[id]});
  }
  function patchGroup(id:string,key:"x"|"y"|"width"|"height",value:number){const next=clone(docRef.current),g=next.groups.find(g=>g.id===id);if(!g)return;const previous=g[key];g[key]=key==="width"?clamp(value,180,10000):key==="height"?clamp(value,150,10000):clamp(value,-19000,19000);if(key==="x"||key==="y")for(const n of Object.values(next.nodes))if(n.groupId===id)n[key]=clamp(n[key]+g[key]-previous,-19000,19000);apply(next);}

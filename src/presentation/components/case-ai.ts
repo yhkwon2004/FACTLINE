@@ -3,6 +3,7 @@ import { namesOfMention, participantName } from "../../domain/ai/mentions";
 import { sixW, type SixW } from "../../domain/ai/sixw";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
+import { sentenceOf } from "../../domain/services/Sentences";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 
 /**
@@ -91,7 +92,7 @@ export function eventSupports(item: Pick<DeviceCase, "evidence">, event: Pick<De
 /** The 육하원칙 of a timeline record, read from its own sentence; `tag` is set when the analysis says how it was stated. */
 export function eventSixW(item: Pick<DeviceCase, "evidence">, event: Pick<DeviceEvent, "evidenceId" | "candidateId" | "quote">): { six: SixW; tag: string } {
   const analysis = item.evidence.find((e) => e.id === event.evidenceId)?.analysis;
-  const candidate = analysis?.candidates.find((c) => c.id === event.candidateId && c.quote === event.quote);
+  const candidate = sentenceOf(analysis?.candidates, event);
   if (analysis && candidate) return statementSummary(analysis, candidate);
   return { six: sixW(event.quote), tag: "" };
 }

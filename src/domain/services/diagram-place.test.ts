@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { arrangements } from "./DiagramChoice";
+import { adoptDiagram } from "./DiagramAdopt";
 import { diagramSchema, emptyDiagram } from "./DiagramDocument";
 import { arrangeDiagram, composeBoard } from "./DiagramLayout";
 import { placeNewCards } from "./DiagramPlace";
@@ -52,7 +53,9 @@ test("cards that nobody is tied to wait in a row under the map", () => {
 test("a card saved under an earlier spelling of its name is not new", () => {
   const graph = graphOf(["김도하", "민수"], [["김도하", "민수"]], { 김도하: { aliases: ["p:김도하 대리"] } }), document = emptyDiagram();
   document.nodes = { "p:김도하 대리": { x: 900, y: 700 }, "p:민수": { x: 100, y: 100 } };
-  assert.equal(placeNewCards(graph, document), document);
+  const adopted = adoptDiagram(graph, document);
+  assert.deepEqual(adopted.nodes, { "p:김도하": { x: 900, y: 700 }, "p:민수": { x: 100, y: 100 } });
+  assert.equal(placeNewCards(graph, adopted), adopted);
 });
 
 test("the map is laid out the way that reads best, and a frame drawn by the user is never dropped for it", () => {

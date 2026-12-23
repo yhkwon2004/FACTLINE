@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {casePeople,relationshipGraph,repairRelation,type SourceRelation} from "./RelationshipGraph";
+import {adoptDiagram} from "./DiagramAdopt";
 import {composeBoard} from "./DiagramLayout";
 import {emptyDiagram} from "./DiagramDocument";
 import {inspectText} from "../ai/inspect";
@@ -123,7 +124,7 @@ assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
   const read=(id:string,text:string,knownNames:string[]=[])=>({id,name:id,analysis:{relations:inspectText(text,{referenceDate:"2026-12-07",knownNames}).relations as SourceRelation[]}});
   const graph=relationshipGraph([read("f1","김도하 대리가 저를 불렀어요."),read("f2","김도하씨가 제 가방을 던졌어요.")],[]);
   const document={...emptyDiagram(),nodes:{"person:김도하 대리":{x:640,y:480,role:"perpetrator" as const}}};
-  const card=composeBoard(graph,document).nodes.find(node=>node.label==="김도하")!;
+  const card=composeBoard(graph,adoptDiagram(graph,document)).nodes.find(node=>node.label==="김도하")!;
   assert.deepEqual([card.x,card.y,card.role],[640,480,"perpetrator"]);
   const guessed=composeBoard(relationshipGraph([read("g1","노아는 못 봤다고 했어요.")],[]),emptyDiagram()).nodes.find(node=>node.label==="노아")!;
   assert.equal(guessed.subtitle,"이름 추정 · 확인 필요");

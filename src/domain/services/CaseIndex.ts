@@ -1,6 +1,7 @@
 import type { Candidate } from "../../infrastructure/ai/local-worker";
-import type { DeviceEvent, DeviceEvidence } from "./DeviceWorkspaceState";
+import type { DeviceEvent, DeviceEvidence, DeviceState } from "./DeviceWorkspaceState";
 import { orderedEvents } from "./DeviceWorkspaceState";
+import { adoptDiagram, isNumbered } from "./DiagramAdopt";
 import {
   cardOf,
   casePeople,
@@ -11,6 +12,7 @@ import {
   repairRelation,
   type SourceRelation,
 } from "./RelationshipGraph";
+import { confirmedSentences, sentenceOf } from "./Sentences";
 
 type File = Pick<
   DeviceEvidence,
@@ -52,8 +54,6 @@ const seoulClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", ho
 /** A day given without a time of day is kept at midnight and marked approximate; show it as a day. */
 export const dayOnlyEvent = (event: { datetime: string | null; approximate: boolean }) =>
   !!event.datetime && event.approximate && seoulClock.format(new Date(event.datetime)) === "00:00";
-const recordKey = (file: string, candidate: string, quote: string) =>
-  JSON.stringify([file, candidate, quote]);
 const validSpan = (text: string, quote: string, span?: Span) =>
   !!span &&
   Number.isInteger(span.start) &&
@@ -86,12 +86,12 @@ export function indexCase(item: {
   const cells: Array<[person: number, time: number, event: number]> = [];
   const personIndices = new Map<string, number>(),
     timeIndices = new Map<string | null, number>();
-  const confirmations = new Map(
-    item.events.map((e) => [
-      recordKey(e.evidenceId, e.candidateId, e.quote),
-      e,
-    ]),
-  );
+  const confirmations = new Map<string, DeviceEvent[]>();
+  for (const event of item.events) {
+    const same = confirmations.get(event.evidenceId);
+    if (same) same.push(event);
+    else confirmations.set(event.evidenceId, [event]);
+  }
   const projected = new Set<string>();
   const filesById = new Map(item.evidence.map((f) => [f.id, f]));
   // What the whole case says of its people: 김하루 vouches for 하루, and 김도하 대리, 도하 are one 김도하.
@@ -281,6 +281,7 @@ export function indexCase(item: {
     }
     const validRelations: SourceRelation[] = [];
     const validCandidates = [];
+    const confirmed = confirmedSentences(confirmations.get(file.id) ?? [], analysis.candidates);
     for (const candidate of analysis.candidates) {
       if (!candidate.quote || !file.text.includes(candidate.quote)) continue;
       if (
@@ -295,9 +296,7 @@ export function indexCase(item: {
             r.sourceSpan.start === candidate.sourceSpan.start),
       );
       validRelations.push(...relations);
-      const reviewed = confirmations.get(
-        recordKey(file.id, candidate.id, candidate.quote),
-      );
+      const reviewed = confirmed.get(candidate.id);
       if (reviewed) {
         projected.add(reviewed.id);
         graphFacts.push({
@@ -306,7 +305,7 @@ export function indexCase(item: {
           rawStatement: reviewed.quote,
           evidenceIds: [file.id],
           actor: reviewed.actor,
-          candidateId: reviewed.candidateId,
+          candidateId: candidate.id,
         });
       }
       add(file, candidate, reviewed, relations, file.text, false);
@@ -331,14 +330,12 @@ export function indexCase(item: {
       .reverse()
       .find((v) => !!reviewed.quote && v.text.includes(reviewed.quote));
     const text = current ? file!.text : (version?.text ?? null);
-    const oldCandidate = version?.analysis?.candidates.find(
-      (c) => c.id === reviewed.candidateId && c.quote === reviewed.quote,
-    );
+    const oldCandidate = sentenceOf(version?.analysis?.candidates, reviewed);
     const oldRelations = (version?.analysis?.relations ?? [])
       .flatMap((stored) => repairRelation(stored, known.vouched) ?? [])
       .filter(
       (r) =>
-        r.candidateId === reviewed.candidateId &&
+        r.candidateId === oldCandidate?.id &&
         r.quote === reviewed.quote &&
         validSpan(version!.text, r.quote, r.sourceSpan) &&
         isGrounded(r, version!.text),
@@ -374,6 +371,23 @@ export function indexCase(item: {
   };
 }
 export type CaseIndex = ReturnType<typeof indexCase>;
+
+/**
+ * Maps that know their statements by number get them under their names before any record is read anew: from then on the
+ * numbers would stand for other sentences.
+ */
+export function settleDiagrams(state: DeviceState): DeviceState {
+  const cases = state.cases.map((item) => {
+    const { document } = item.diagram;
+    if (![document.nodes, document.edges].some((patches) => Object.keys(patches).some(isNumbered))) return item;
+    // A map must not keep the vault shut.
+    try {
+      const next = adoptDiagram(indexCase(item).graph, document);
+      return next === document ? item : { ...item, diagram: { ...item.diagram, document: next } };
+    } catch { return item; }
+  });
+  return cases.every((item, i) => item === state.cases[i]) ? state : { ...state, cases };
+}
 
 // A sparse person × time × scene array. Each coordinate points back to the reviewed statements.
 export function consultationRecord(index: CaseIndex) {

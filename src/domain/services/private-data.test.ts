@@ -175,7 +175,13 @@ confirmCandidate(c, "e", b);
 assert.equal(c.events.length, 2);
 assert.doesNotThrow(() => validateState({version:1,cases:[c]}));
 assert.throws(() => validateState({version:1,cases:[c,c]}));
-assert.throws(() => validateState({version:1,cases:[{...c,diagram:{}}]}));
+// A map this version cannot read does not close the case: it is kept as it is beside an empty one.
+{
+  const odd={revision:3,updatedAt:null,document:{schemaVersion:2,cards:["다음 판의 관계도"]}};
+  const [opened]=validateState({version:1,cases:[{...c,diagram:odd}]}).cases;
+  assert.deepEqual([opened.id,opened.diagram.document.nodes,opened.diagram.unread],[c.id,{},odd]);
+  assert.deepEqual(validateState({version:1,cases:[opened]}).cases[0].diagram,opened.diagram);
+}
 assert.equal(orderedEvents(c)[0].quote, b.quote);
 assert.throws(() => confirmCandidate(c, "e", { ...a, quote: "없는 원문" }));
 c.locked = true;

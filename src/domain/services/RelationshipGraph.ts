@@ -8,6 +8,7 @@ import { personKind } from "../ai/people";
 import { predicatesOf } from "../ai/acts";
 import { chatLine } from "../ai/chat";
 import { finalOf } from "../ai/hangul";
+import { sentenceNames } from "./Sentences";
 export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;
  /** Not written in the sentence: worked out from the clauses around the act (때려서 신고했어요: who hit is the one told of before, who was hit the writer). */actorImplied?:boolean;targetImplied?:boolean;
  /** Whom the word of the sentence points at among the people the record told of before it (걔 → 채율, 오빠 → 둘째 오빠): worked out, too. */actorIs?:string;targetIs?:string;
@@ -16,8 +17,8 @@ export type SourceRelation={id:string;candidateId:string;actor:string;target:str
  action:string;kind:string;typeLabel:string;score:number;polarity:"reported"|"denied"|"uncertain"|"planned";directed:boolean;amount:string|null;quote:string;sourceSpan:{start:number;end:number};mentions:Array<{text:string;kind:string;ambiguous:boolean;tentative?:boolean}>;model:string};
 export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string;/** The user: the first person of records the user wrote. */self?:boolean;
  /** Read as a name only as a guess, in every sentence that gives it. */tentative?:boolean;
- /** Ids this person had before the case gave one name for it (김도하 대리, 도하): a saved diagram keeps its card. */aliases?:string[]};
-export type RelationshipEdge={id:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;
+ /** Ids this card had before: a person's from when the case did not give one name for them (김도하 대리, 도하), an act's from when statements were numbered. A saved map is taken over from them (DiagramAdopt). */aliases?:string[]};
+export type RelationshipEdge={/** The record and the words of its sentence, so that what the user sets on a statement stays with it when the record is edited. */id:string;/** The id it had when statements were numbered. */alias?:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;
  /** Its sentence does not say who, or points at them with a word such as 걔: worked out from what is told around it. */sourceImplied?:boolean;targetImplied?:boolean;
  quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
 /** A sentence of a record that the map has no line for. */
@@ -197,10 +198,21 @@ export function tellsSomething(quote:string){
  }
  return known;
 }
-/** A map holds no more statements than can be read: files first told of, and their first statements. */
-const MOST_FILES=60,MOST_EDGES=120;
-export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=casePeople(files.slice(0,MOST_FILES).flatMap(file=>file.analysis?.relations??[]))):RelationshipMap {
- const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[],read=new Set<string>();let total=0;
+/** A map holds no more statements than can be read. */
+const MOST_EDGES=120;
+type Told={file:Input;relation:SourceRelation;/** Its sentence and which statement of it. */name:string;record:string;byName:ReadonlySet<string>;confirmed:boolean};
+/** The statements that are drawn when there are too many: one of every record before a second of any, then what the user confirmed, then the newest. */
+function drawnOf(told:Told[],files:Input[]):Told[]{
+ if(told.length<=MOST_EDGES)return told;
+ const first=new Map<string,Told>(),at=new Map(files.map((file,index)=>[file.id,index]));
+ for(const one of told){const held=first.get(one.file.id);if(!held||one.confirmed&&!held.confirmed)first.set(one.file.id,one);}
+ const rank=(one:Told)=>first.get(one.file.id)===one?0:one.confirmed?1:2;
+ const drawn=new Set(told.map((one,index)=>({one,index})).sort((a,b)=>rank(a.one)-rank(b.one)||at.get(b.one.file.id)!-at.get(a.one.file.id)!||a.index-b.index).slice(0,MOST_EDGES).map(({one})=>one));
+ return told.filter(one=>drawn.has(one));
+}
+/** The map of what the records tell; `files` are given from the oldest to the newest. */
+export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=casePeople(files.flatMap(file=>file.analysis?.relations??[]))):RelationshipMap {
+ const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[],read=new Set<string>();
  function entity(label:string,kind:"person"|"organization",file:{id:string;own?:boolean},ambiguous=false,tentative?:boolean){
   const card=cardOf(label,kind,file,ambiguous,people),existing=nodes.get(card.id);
   if(existing){
@@ -210,35 +222,45 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
   }
   else nodes.set(card.id,{id:card.id,label:card.label,kind,evidenceIds:[file.id],...(card.self?{self:true}:{ambiguous:card.unnamed}),...(tentative?{tentative}:{}),...(!card.self&&card.alias!==card.id?{aliases:[card.alias]}:{})});
   return card.id;}
- for(const file of files.slice(0,MOST_FILES)) {
-  const told=file.analysis?.relations??[],record=[...file.analysis?.candidates??[],...told].map(x=>x.quote).join("\n");
-  const byName=namesIn(told);
-  for(const stored of told) {
+ const factsOf=new Map<string,Fact[]>(),keyOf=(evidenceId:string,quote:string)=>evidenceId+"\n"+quote;
+ for(const fact of facts)for(const id of fact.evidenceIds){const key=keyOf(id,fact.rawStatement),same=factsOf.get(key);if(same)same.push(fact);else factsOf.set(key,[fact]);}
+ const sure=(relation:SourceRelation,file:Input)=>(factsOf.get(keyOf(file.id,relation.quote))??[]).filter(f=>f.candidateId===undefined||f.candidateId===relation.candidateId);
+ const told:Told[]=[];
+ for(const file of files) {
+  const relations=file.analysis?.relations??[],candidates=file.analysis?.candidates??[],record=[...candidates,...relations].map(x=>x.quote).join("\n");
+  const byName=namesIn(relations),nameOf=sentenceNames([...candidates,...relations.map(({candidateId:id,quote})=>({id,quote}))]),order=new Map<string,number>();
+  for(const stored of relations) {
+   // r3 is the first statement of its sentence, r3.1 the next.
+   const before=order.get(stored.candidateId)??0,which=Number(/\.(\d+)$/.exec(stored.id)?.[1]??before);order.set(stored.candidateId,before+1);
    const relation=repairRelation(stored,people.vouched);
-   if(!relation||!isGrounded(relation,record))continue;
-   total++;if(edges.length>=MOST_EDGES){read.add(file.id+"\n"+relation.quote);continue;}
-   // 걔가 때렸어요: on the card of whom the record told of before, as long as it does.
-   const stands=(label:string,kind:"person"|"organization",ambiguous:boolean|undefined,is:string|undefined)=>is&&record.includes(is)?entity(is,"person",file,!byName.has(is)):entity(label,kind,file,ambiguous,guessed(relation,label));
-   const source=stands(relation.actor,relation.actorKind,relation.actorAmbiguous,relation.actorIs);
-   const target=relation.target?stands(relation.target,relation.targetKind??"person",relation.targetAmbiguous,relation.targetIs):"action:"+file.id+":"+relation.id;
-   const label=relationLabel(relation);
-   if(!relation.target)nodes.set(target,{id:target,label,kind:"action",evidenceIds:[file.id],quote:relation.quote});
-   if(source===target)continue;
-   const confirmed=facts.some(f=>f.evidenceIds.includes(file.id)&&f.rawStatement===relation.quote&&(f.candidateId===undefined||f.candidateId===relation.candidateId));
-   const candidate=file.analysis?.candidates?.find(x=>x.id===relation.candidateId && x.quote===relation.quote);
-   const workedOut={...(relation.actorImplied||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(relation.targetImplied||relation.targetIs)?{targetImplied:true}:{})};
-   edges.push({id:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,...workedOut,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
+   if(relation&&isGrounded(relation,record))told.push({file,relation,name:nameOf({id:relation.candidateId,quote:relation.quote})+(which?"."+which:""),record,byName,confirmed:sure(relation,file).length>0});
   }
  }
+ const drawn=drawnOf(told,files),cut=told.length-drawn.length,shown=new Set(drawn),settled=new Set<Fact>();
+ for(const one of told)if(!shown.has(one)){read.add(keyOf(one.file.id,one.relation.quote));for(const fact of sure(one.relation,one.file))settled.add(fact);}
+ for(const {file,relation,name,record,byName,confirmed} of drawn) {
+  // 걔가 때렸어요: on the card of whom the record told of before, as long as it does.
+  const stands=(label:string,kind:"person"|"organization",ambiguous:boolean|undefined,is:string|undefined)=>is&&record.includes(is)?entity(is,"person",file,!byName.has(is)):entity(label,kind,file,ambiguous,guessed(relation,label));
+  const source=stands(relation.actor,relation.actorKind,relation.actorAmbiguous,relation.actorIs);
+  const target=relation.target?stands(relation.target,relation.targetKind??"person",relation.targetAmbiguous,relation.targetIs):"action:"+file.id+":"+name;
+  const label=relationLabel(relation);
+  if(!relation.target)nodes.set(target,{id:target,label,kind:"action",evidenceIds:[file.id],quote:relation.quote,aliases:["action:"+file.id+":"+relation.id]});
+  if(source===target)continue;
+  const candidate=file.analysis?.candidates?.find(x=>x.id===relation.candidateId && x.quote===relation.quote);
+  const workedOut={...(relation.actorImplied||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(relation.targetImplied||relation.targetIs)?{targetImplied:true}:{})};
+  edges.push({id:file.id+":"+name,alias:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,...workedOut,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
+  for(const fact of sure(relation,file))settled.add(fact);
+ }
  // Older approved records remain visible; they do not acquire a guessed recipient or relationship.
- for(const fact of facts.filter(f=>!edges.some(e=>e.quote===f.rawStatement&&e.confirmed&&e.evidenceId&&f.evidenceIds.includes(e.evidenceId)&&(f.candidateId===undefined||f.candidateId===e.candidateId))).slice(0,Math.max(0,MOST_EDGES-edges.length))) {
-  if(!fact.actor || !fact.rawStatement.includes(fact.actor))continue;
-  const source=entity(fact.actor,"person",files.find(f=>f.id===fact.evidenceIds[0])??{id:fact.evidenceIds[0]??"manual"}),target="action:approved:"+fact.id;
+ const loose=facts.filter(fact=>!settled.has(fact)&&fact.actor&&fact.rawStatement.includes(fact.actor)),room=Math.max(0,MOST_EDGES-edges.length);
+ for(const fact of loose.slice(0,room)) {
+  const source=entity(fact.actor!,"person",files.find(f=>f.id===fact.evidenceIds[0])??{id:fact.evidenceIds[0]??"manual"}),target="action:approved:"+fact.id;
   nodes.set(target,{id:target,label:fact.title,kind:"action",evidenceIds:fact.evidenceIds,quote:fact.rawStatement});
   edges.push({id:"approved:"+fact.id,source,target,action:"확인한 원문",kind:"other",amount:null,polarity:"reported",directed:true,confirmed:true,quote:fact.rawStatement,evidenceId:fact.evidenceIds[0]??null,candidateId:null,score:0});
  }
- for(const edge of edges)read.add(edge.evidenceId+"\n"+edge.quote);
+ for(const edge of edges)read.add(keyOf(edge.evidenceId??"",edge.quote));
+ for(const fact of loose.slice(room))for(const id of fact.evidenceIds)read.add(keyOf(id,fact.rawStatement));
  const offMap:OffMap[]=[];
- for(const file of files)for(const {id,quote} of file.analysis?.candidates??[])if(!read.has(file.id+"\n"+quote)&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote});
- return {nodes:[...nodes.values()],edges,totalRelations:Math.max(total,edges.length),shownRelations:edges.length,...(offMap.length?{offMap}:{})};
+ for(const file of files)for(const {id,quote} of file.analysis?.candidates??[])if(!read.has(keyOf(file.id,quote))&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote});
+ return {nodes:[...nodes.values()],edges,totalRelations:edges.length+cut+Math.max(0,loose.length-room),shownRelations:edges.length,...(offMap.length?{offMap}:{})};
 }

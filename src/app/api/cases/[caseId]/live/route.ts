@@ -34,7 +34,8 @@ export async function GET(
         ({ analysis, extraction, matches, lease, ...file }) => file,
       ),
       graph,
-      relationships:relationshipGraph(files,item.events),
+      // The list shows the newest file first; the map tells the case from the start.
+      relationships:relationshipGraph([...files].reverse(),item.events),
     };
     const etag =
       '"' +

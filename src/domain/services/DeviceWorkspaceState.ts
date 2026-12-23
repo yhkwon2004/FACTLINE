@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { diagramSchema,emptyDiagram, type DiagramSnapshot } from "./DiagramDocument";
+import { emptyDiagram, readDiagram, type DiagramSnapshot } from "./DiagramDocument";
 import { IncidentEvent } from "../entities/IncidentEvent";
 import { TimelineService } from "./TimelineService";
+import { confirmedSentences } from "./Sentences";
 import type {
   Inspection,
   Candidate,
@@ -107,7 +108,9 @@ export function validateState(input: unknown): DeviceState {
   if (!workspaceSchema.safeParse(input).success)
     throw Error("보관함 구조를 확인해 주세요.");
   // Preserve additional fields from older analyses and archives, including model provenance.
-  return input as DeviceState;
+  const state = input as DeviceState, diagrams = state.cases.map((item) => readDiagram(item.diagram));
+  // A map this version cannot read is set aside with its case still open.
+  return diagrams.every((diagram, i) => diagram === state.cases[i].diagram) ? state : { ...state, cases: state.cases.map((item, i) => ({ ...item, diagram: diagrams[i] })) };
 }
 const id = z.string().min(1).max(512);
 const text = z.string(), date = text.refine(v => Number.isFinite(Date.parse(v)));
@@ -157,7 +160,7 @@ const workspaceSchema = z.object({
       actor: text.nullable(), location: text.nullable(), createdAt: date,
       supports: z.array(support).max(20).optional(),
     })).refine(uniqueIds),
-    diagram: z.object({revision:z.number().int().nonnegative(),updatedAt:date.nullable(),document:diagramSchema}),
+    diagram: z.unknown(),
   })).max(200).refine(uniqueIds),
 });
 export function confirmCandidate(
@@ -175,11 +178,7 @@ export function confirmCandidate(
     )
   )
     throw Error("근거 원문을 확인할 수 없습니다.");
-  if (
-    !c.events.some(
-      (x) => x.evidenceId === evidenceId && x.candidateId === candidate.id,
-    )
-  )
+  if (!confirmedSentences(turnEvents(c, evidenceId), e.analysis.candidates).has(candidate.id))
     c.events.push({
       id: crypto.randomUUID(),
       sceneId: c.conversation?.find(t => t.id === evidenceId)?.sceneId,
@@ -197,7 +196,7 @@ export function confirmCandidate(
 export const isChatRecord = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin">) =>
   evidence.origin === "chat" || !!c.conversation?.some((turn) => turn.id === evidence.id);
 
-/** Records filed from one conversation turn. */
+/** Records filed from one conversation turn, or from any other piece of evidence. */
 export const turnEvents = (c: Pick<DeviceCase, "events">, turnId: string) => c.events.filter((e) => e.evidenceId === turnId);
 
 /**

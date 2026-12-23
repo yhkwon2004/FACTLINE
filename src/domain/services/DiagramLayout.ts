@@ -2,11 +2,11 @@ import model from "./layout-ranker.json";
 import coordinates from "./layout-generator.json";
 import {structureDocument} from "./StructureLayout";
 import {boardTies,cardBox,outlineOf} from "./DiagramRouting";
-import type {DiagramDocument,DiagramRelation,DiagramRole,DiagramSilhouette} from "./DiagramDocument";
+import {withLines,type DiagramDocument,type DiagramRelation,type DiagramRole,type DiagramSilhouette} from "./DiagramDocument";
 import {relationInfo,relationOf,roleInfo} from "./DiagramRoles";
 import type {RelationshipMap,RelationshipEdge} from "./RelationshipGraph";
 export type Point={x:number;y:number};
-export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";/** Of its role or picked by the user; every other card is `plain`. */color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;/** A photo the user put on the card. */portrait?:string|null;role?:DiagramRole;silhouette:DiagramSilhouette;groupId?:string|null;
+export type BoardNode=Point&{id:string;label:string;subtitle:string;kind:"person"|"organization"|"note";/** Of its role or picked by the user; every other card is `plain`. */color:string;manual:boolean;originalLabel:string;portraitEvidenceId?:string|null;/** A photo the user put on the card. */portrait?:string|null;role?:DiagramRole;silhouette:DiagramSilhouette;groupId?:string|null;/** Ids the card had before: a file for draw.io can still go by them. */aliases?:string[];
  /** How much taller the card is than what it shows, half above and half below: room for three or more lines to the card beside it. */spare?:number};
 export type BoardEdge=RelationshipEdge&{label:string;/** How much, and when. */detail:string;color:string;manual:boolean;/** Not yet checked against the original by the user, or drawn by hand. */dashed:boolean;route:"elbow"|"straight";/** What kind of tie the line shows; its colour follows from it. */relation:DiagramRelation;
  /** The words the record gives the line, where the user put others in their place. */reworded?:{label:string;detail:string}};
@@ -84,22 +84,24 @@ export function proposeLayouts(nodes:Array<{id:string}>,edges:Array<{source:stri
  }
  return layouts.sort((a,b)=>Number(a.features[0]>0)-Number(b.features[0]>0)||b.score-a.score);
 }
-/** What the user set on a card. One saved before the case gave its person one name (김도하 대리 → 김도하) keeps it. */
-export const patchOf=(document:DiagramDocument,n:{id:string;aliases?:string[]})=>document.nodes[n.id]??n.aliases?.map(alias=>document.nodes[alias]).find(Boolean);
+/** The cards and lines of the map. A saved document goes through adoptDiagram first: what it says is looked up by today's ids only. */
 export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
  const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,tentative:n.tentative,aliases:n.aliases,self:n.self,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,tentative:false,aliases:undefined,self:false,manual:true}))];
- const known=(n:{id:string;aliases?:string[]})=>patchOf(document,n);
+ const known=(n:{id:string})=>document.nodes[n.id];
  const rawEdges=[...graph.edges,...document.manualEdges.map(e=>({id:e.id,source:e.source,target:e.target,action:e.label,kind:"manual",amount:null,polarity:"reported" as const,directed:e.directed,confirmed:false,quote:"",evidenceId:null,candidateId:null,score:0}))];
  const visible=rawNodes.filter(n=>!known(n)?.hidden),visibleIds=new Set(visible.map(n=>n.id)),rawLinks=rawEdges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target)&&!document.edges[e.id]?.hidden);
  const suggested=visible.some(n=>!known(n))?proposeLayouts(visible,rawLinks)[0]?.positions??{}:{};
  const nodes:BoardNode[]=visible.map(n=>{const patch=known(n),kind=patch?.shape??n.kind;
   // The first person of the user's own records is "나"; every other role is the user's to choose.
   const role=patch?.role??(n.self?"me" as const:undefined),info=role?roleInfo[role]:undefined;
-  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??"plain",manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
+  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??"plain",manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,...(n.aliases?{aliases:n.aliases}:{}),x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
  // Keep saved positions fixed while new evidence nodes find an unoccupied nearby slot.
  const saved=new Set(visible.filter(n=>known(n)).map(n=>n.id));
  const placed=nodes.filter(n=>saved.has(n.id));for(const n of nodes.filter(n=>!saved.has(n.id))){let tries=0;while(placed.some(p=>Math.abs(p.x-n.x)<210&&Math.abs(p.y-n.y)<230)&&tries++<180){n.x+=260;if(tries%4===0){n.x-=1040;n.y+=260;}}placed.push(n);}
  const roles=new Map(nodes.map(n=>[n.id,n.role]));
+ // A statement told later joins the line that is there between the same two, whichever way that one is drawn.
+ const drawnAs=new Map<string,BoardEdge["route"]>(),lineOf=(e:{source:string;target:string;directed:boolean;kind:string})=>JSON.stringify([...(e.directed||e.source<e.target?[e.source,e.target]:[e.target,e.source]),e.directed,e.kind==="manual"]);
+ for(const e of rawLinks){const p=document.edges[e.id];if(p?.route&&!p.apart&&!drawnAs.has(lineOf(e)))drawnAs.set(lineOf(e),p.route);}
  const edges:BoardEdge[]=rawLinks.map(e=>{const p=document.edges[e.id],manual=e.kind==="manual";
   // A line drawn by hand from "나" to a card with a role takes that role's colour until a kind is chosen for it.
   const from=roles.get(e.source),to=roles.get(e.target),tied=manual&&!p?.relation?(from==="me"?to:to==="me"?from:undefined):undefined;
@@ -110,7 +112,7 @@ export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
   // What earlier versions wrote on a line that nobody had named yet.
   if(manual&&label==="관계 입력")label="";
   // A solid line says that the user checked the statement against the original. No setting of the line can say it instead.
-  return {...e,label,detail,...(!manual&&(label!==told.label||detail!==told.detail)?{reworded:told}:{}),relation,color:p?.color??(tied&&tied!=="me"?roleInfo[tied].color:relationInfo[relation].color),manual,dashed:!e.confirmed,route:p?.route??"elbow"};});
+  return {...e,label,detail,...(!manual&&(label!==told.label||detail!==told.detail)?{reworded:told}:{}),relation,color:p?.color??(tied&&tied!=="me"?roleInfo[tied].color:relationInfo[relation].color),manual,dashed:!e.confirmed,route:p?.route??(p?.apart?undefined:drawnAs.get(lineOf(e)))??document.lines??"elbow"};});
  return {nodes:roomy(nodes,edges,document),edges};
 }
 /** Cards that share several lines with the one beside them stand taller, so that each line keeps its caption on it, where nothing is in the way. */
@@ -136,8 +138,10 @@ function roomy(nodes:BoardNode[],edges:BoardEdge[],document:DiagramDocument):Boa
  }
  return spare.size?nodes.map(n=>spare.has(n.id)?{...n,spare:spare.get(n.id)}:n):nodes;
 }
+/** The structure chart: its lines run round the cards. */
 export function arrangeDiagram(graph:RelationshipMap, document:DiagramDocument):DiagramDocument {
- return structureDocument(composeBoard(graph,document),document);
+ const next=withLines(document,"elbow");
+ return structureDocument(composeBoard(graph,next),next);
 }
 export function boardBounds(nodes:Point[],groups:Array<{x:number;y:number;width:number;height:number}>=[]){
  if(!nodes.length&&!groups.length)return {x:0,y:0,width:1100,height:720};
