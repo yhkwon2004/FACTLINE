@@ -183,7 +183,7 @@ export function indexCase(item: {
       !!datetime &&
       approximate &&
       !!candidate?.approximateTimeText &&
-      !/(?:\d\s*시|\d:\d|오전|오후)/.test(candidate.approximateTimeText) &&
+      !/(?:\d\s*시|\d:\d|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*시(?:\s|$|쯤|경|반)|자정|정오)/.test(candidate.approximateTimeText) &&
       (!reviewed ||
         Date.parse(reviewed.datetime ?? "") ===
           Date.parse(candidate.datetime ?? ""));

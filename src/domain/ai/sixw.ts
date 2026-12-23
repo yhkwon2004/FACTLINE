@@ -5,6 +5,7 @@
  * was written, particles included, so the layout can be checked against the
  * sentence at a glance; a part the sentence does not state stays empty.
  */
+import { mainTime, timesIn } from "./dates";
 import { LOCATION_SUFFIX } from "./lexicon";
 import { findMentions, type Mention, type MentionContext } from "./mentions";
 import { quotedVerb, tokenize, type Eojeol } from "./text";
@@ -32,22 +33,9 @@ export const SIX_W_LABELS: Array<[keyof SixW, string]> = [
   ["who", "누가"], ["whom", "누구에게"], ["when", "언제"], ["where", "어디서"], ["what", "무엇을"], ["how", "어떻게"], ["why", "왜"],
 ];
 
-const DAY_PART = "(?:오전|오후|새벽|아침|점심|낮|저녁|밤)";
-const CLOCK = `(?:\\s*[월화수목금토일]요일)?(?:\\s*${DAY_PART})?(?:\\s*\\d{1,2}\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?)?(?:쯤|경)?`;
-const RELATIVE =
-  "오늘|어제|그제|그저께|엊그제|내일|모레|지난\\s*주|이번\\s*주|다음\\s*주|지난\\s*달|이번\\s*달|작년|올해|재작년|며칠\\s*전|얼마\\s*전|그날|그때|당일|전날|다음\\s*날";
-/** A date or time as people write it. Used only when the engine's own reading of the time is not at hand. */
-const WHEN = new RegExp(
-  `(?:(?:19|20)\\d{2}\\s*년\\s*)?(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일${CLOCK}` +
-    `|(?:(?:19|20)\\d{2}\\s*년\\s*)?\\d{1,2}\\s*월(?:\\s*(?:초|중순|말))?` +
-    `|(?<![가-힣])(?:${RELATIVE})${CLOCK}` +
-    `|${DAY_PART}\\s*\\d{1,2}\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?(?:쯤|경)?` +
-    // A part of the day on its own counts only as "저녁에": "저녁을 먹었다" is a meal.
-    `|(?<![가-힣])${DAY_PART}(?=에(?:는|도)?(?:\\s|$))`,
-);
-const DAY_PART_ALONE = new RegExp(`^${DAY_PART}$`);
+const DAY_PART_ALONE = /^(?:오전|오후|새벽|아침|점심|낮|저녁|밤)$/;
 /** Whether a word tells the time, so it is not taken for part of a place or an object. */
-export const tellsTime = (word: string) => WHEN.test(word) || DAY_PART_ALONE.test(word) || /^[월화수목금토일]요일$/.test(word);
+export const tellsTime = (word: string) => timesIn(word).length > 0 || DAY_PART_ALONE.test(word) || /^[월화수목금토일]요일$/.test(word);
 
 /** Endings that mark a reason. -아서/-어서 is left out: it joins steps as often as it gives a cause. */
 const REASON_END =
@@ -117,6 +105,12 @@ function reason(tokens: Eojeol[], actorStart: number): Span | null {
   return first > end ? null : { start: tokens[first].start, end: tokens[end].end };
 }
 
+/** The time as it is written: the engine's reading of it, with the end of a range written after its start. */
+function timeOf(sentence: string, given: string | null) {
+  const time = mainTime(sentence);
+  return given && (!time || !time.text.includes(given)) ? given : (time?.text ?? null);
+}
+
 const trimmed = (text: string) => text.replace(/[\s.!?…"'”’」』]+$/, "");
 
 /**
@@ -178,7 +172,7 @@ export function sixW(
     what.push(thing.text);
   return {
     who, whom,
-    when: has(given.timeText?.split(" · ")[0].trim()) ?? WHEN.exec(sentence)?.[0].trim() ?? null,
+    when: timeOf(sentence, has(given.timeText?.split(" · ")[0].trim())),
     where: place(sentence, tokens, mentions, has(given.location)),
     what,
     how,

@@ -115,7 +115,7 @@ describe("dates", () => {
     assert.equal(d("어제 낮 2시", "2026-11-19").datetime, "2026-11-18T14:00:00+09:00");
     assert.equal(d("어제 새벽 3시", "2026-11-19").datetime, "2026-11-18T03:00:00+09:00");
     assert.equal(d("어제 아침 8시", "2026-11-19").datetime, "2026-11-18T08:00:00+09:00");
-    assert.equal(d("어제 저녁 7시쯤", "2026-11-19").approximateTimeText, "어제 저녁 7시");
+    assert.equal(d("어제 저녁 7시쯤", "2026-11-19").approximateTimeText, "어제 저녁 7시쯤");
   });
 });
 

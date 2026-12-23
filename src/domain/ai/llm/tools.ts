@@ -137,14 +137,14 @@ export function runTool(message: string, referenceDate: string): ToolResult | nu
   if (span) {
     const n = +span[1];
     const before = text.slice(0, span.index);
-    const base = HAS_DATE.test(before) ? parseDay(parseDate(before, referenceDate).datetime ?? "") : null;
+    const base = HAS_DATE.test(before) ? parseDay(parseDate(before, referenceDate, null, { deadlines: true }).datetime ?? "") : null;
     const from = base ?? today;
     const result = shiftBy(from, n, span[2]);
     const start = base ? dateLabel(base) : "오늘";
     return { kind: "after", sentence: `${start}부터 ${n}${UNIT_LABEL[span[2]]} 뒤는 ${dayLabel(result)}이에요.` };
   }
   if (HAS_DATE.test(text) && (UNTIL.test(text) || SINCE.test(text))) {
-    const day = parseDay(parseDate(text.replace(/오늘/g, " "), referenceDate).datetime ?? "");
+    const day = parseDay(parseDate(text.replace(/오늘/g, " "), referenceDate, null, { deadlines: true }).datetime ?? "");
     if (day) {
       const gap = daysBetween(day, today);
       if (gap === 0) return { kind: "since", sentence: `${dateLabel(day)}은 오늘이에요.` };

@@ -18,7 +18,7 @@ import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
-import { parseDate } from "./dates";
+import { parseDate, tellsWhen } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { decompose, finalOf, hasTenseFinal } from "./hangul";
@@ -752,7 +752,8 @@ function ownStatement(message: string, act: ReplyAct, analysis: Inspection, aske
 export function followUpOptions(analysis: Inspection, covered: Iterable<string>, message: string) {
   const asked = new Set(covered);
   const relations = analysis.relations ?? [];
-  if (analysis.candidates.some((c) => c.datetime)) asked.add("시점");
+  // 작년 3월부터, 지난 여름에: said already, though it is no one day.
+  if (analysis.candidates.some((c) => c.datetime || tellsWhen(c.quote))) asked.add("시점");
   if (analysis.candidates.some((c) => c.location)) asked.add("장소");
   if (relations.some((r) => r.kind === "family" || r.kind === "work")) asked.add("인물 관계");
   if (/직접\s*(?:봤|보았|들었|겪)|제가\s*(?:봤|보았)|내가\s*(?:봤|보았)/.test(message)) asked.add("알게 된 경위");

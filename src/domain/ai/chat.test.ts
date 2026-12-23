@@ -62,7 +62,7 @@ describe("lines of a saved conversation", () => {
       ["2026-12-07T15:15:00+09:00", "오후 3:15"],
       ["2026-12-07T15:16:00+09:00", "오후 3:16"],
       ["2026-12-08T08:02:00+09:00", "오전 8:02"],
-      ["2026-12-09T21:40:00+09:00", "2026. 12. 9 오후 9:40"],
+      ["2026-12-09T21:40:00+09:00", "2026. 12. 9. 오후 9:40"],
     ]);
   });
   it("reads a conversation typed out by hand only where the word before the colon is someone", () => {

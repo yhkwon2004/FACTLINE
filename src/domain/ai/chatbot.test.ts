@@ -32,7 +32,7 @@ describe("육하원칙 layout", () => {
   };
   it("lays a sentence out by who, when, where, what, how and why", () => {
     assert.deepEqual(laid("어제 오후 3시쯤 회사 회의실에서 김민수가 이서연에게 30만 원을 송금했어요."), {
-      who: "김민수", whom: "이서연", when: "어제 오후 3시", where: "회사 회의실", what: ["30만 원을"], how: "송금했어요", why: null,
+      who: "김민수", whom: "이서연", when: "어제 오후 3시쯤", where: "회사 회의실", what: ["30만 원을"], how: "송금했어요", why: null,
     });
     assert.deepEqual(laid("지난주 금요일 밤 11시에 박지훈이 집 앞에서 저를 밀쳤어요."), {
       who: "박지훈", whom: "저", when: "지난주 금요일 밤 11시", where: "집 앞", what: [], how: "밀쳤어요", why: null,

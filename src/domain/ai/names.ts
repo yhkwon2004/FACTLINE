@@ -55,13 +55,15 @@ export const isVerbStem = (word: string) => (word.length === 1 ? LISTS.stem.incl
  * 갚았어요, 지켰어요, 보냈어요, 해서: a conjugated form of a verb or an adjective of the lists whose stem is at least
  * `syllables` long. An open one-syllable stem needs an ending that only a verb takes (가서, 갔어요, not 가요).
  */
-export function conjugatesStem(word: string, syllables = 1) {
+export const conjugatesStem = (word: string, syllables = 1) => stemOf(word, syllables) !== null;
+/** The stem `word` is a form of, the longest one the lists have: 지켰어요 → 지키, 올리고 → 올리. */
+export function stemOf(word: string, syllables = 1): string | null {
   for (let length = Math.min(3, word.length); length >= syllables; length--)
     for (const last of stemSyllables(word[length - 1])) {
       const stem = word.slice(0, length - 1) + last;
-      if (isVerbStem(stem) && matchVerb(word, stem)) return true;
+      if (isVerbStem(stem) && matchVerb(word, stem)) return stem;
     }
-  return false;
+  return null;
 }
 
 /** How much a two-syllable word looks like a given name, from 0 to 1. */
