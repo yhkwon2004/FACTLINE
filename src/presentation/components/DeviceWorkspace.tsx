@@ -54,7 +54,7 @@ import {
 import { confirmedSentences } from "../../domain/services/Sentences";
 import { anonymize } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
-import { caseTimeLabel, consultationRecord, dayOnlyEvent, indexCase, settleDiagrams, type CaseIndex } from "../../domain/services/CaseIndex";
+import { caseTimeLabel, caseTimeText, consultationRecord, dayOnlyEvent, indexCase, settleDiagrams, type CaseIndex } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
 import {
   nextDiagram,
@@ -62,7 +62,10 @@ import {
   storedDiagramSchema,
   type DiagramSnapshot,
 } from "../../domain/services/DiagramDocument";
+import { mapSheet } from "../../domain/services/DiagramKey";
+import { PHONE_PAGE } from "./diagram-camera";
 import { mapsLeft, type DiagramDraft } from "./diagram-memory";
+import { MapSheet } from "./MapSheet";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import { AudioTranscript } from "./AudioTranscript";
 import { VoiceRecorder } from "./VoiceRecorder";
@@ -702,6 +705,26 @@ function DeviceVoice() {
     </Card>
   );
 }
+/** The map of a case for the report, as its own screen shows it: with the edits that are not saved yet, and in the places the cards have there. */
+function useMapSheet(item: DeviceCase, index: CaseIndex, mobile: boolean, wanted: boolean) {
+  const { readDraft } = useVault(), read = useRef(readDraft);
+  read.current = readDraft;
+  const [kept, setKept] = useState<{ draft: DiagramDraft | null } | null>(null);
+  const { id, locked } = item;
+  useEffect(() => {
+    if (!wanted) return;
+    let stopped = false;
+    // A closed case is shown as it was saved.
+    const left = mapsLeft.get(id), found = locked ? null : left ? left.draft : read.current(id);
+    void Promise.resolve(found).then((draft) => { if (!stopped) setKept({ draft }); });
+    return () => { stopped = true; };
+  }, [id, locked, wanted]);
+  return useMemo(() => {
+    const sheet = wanted && kept ? mapSheet(index, (kept.draft ?? item.diagram).document, mapsLeft.get(id)?.drawn, mobile ? PHONE_PAGE : undefined) : null;
+    return sheet && { sheet, unsaved: !!kept?.draft };
+  }, [wanted, kept, index, item.diagram, id, mobile]);
+}
+
 function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; mobile: boolean }) {
   const { vault, commit, readDraft, keepDraft, recordingActivity } = useVault(),
     [selected, setSelected] = useState<string | null>(null),
@@ -810,6 +833,8 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   const index = useMemo(() => indexCase(item), [item]);
   const reviewedRows = useMemo(()=>new Map(index.rows.filter(r=>r.reviewedId).map(r=>[r.reviewedId!,r])),[index]);
   const graph = index.graph;
+  const printed = useMapSheet(item, index, mobile, tab === "report");
+  const numberOf = useMemo(() => new Map(printed?.sheet.key.map((row) => [row.reviewedId, row.number])), [printed]);
   useEffect(() => {
     if (tab !== "report") return;
     let stopped = false;
@@ -1130,36 +1155,38 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           <div className="my-6 space-y-4">
             {index.timeline.map((v) => (
               <p key={v.id}>
-                {caseTimeLabel(v.datetime,reviewedRows.get(v.id)?.dayOnly || dayOnlyEvent(v))}{v.approximate && v.datetime ? " · 대략" : ""}{" "}
+                {caseTimeText({ ...v, dayOnly: reviewedRows.get(v.id)?.dayOnly })}{" "}
                 · {v.quote}
-                <small className="block text-slate-600">{eventBacking(item, v)}{v.location ? " · "+v.location : ""} · {v.basis ?? "알게 된 경위 미확인"}</small>
+                <small className="block text-slate-600">{eventBacking(item, v)}{v.location ? " · "+v.location : ""} · {v.basis ?? "알게 된 경위 미확인"}{numberOf.has(v.id) ? " · 관계도 " + numberOf.get(v.id) + "번" : ""}</small>
                 {!!reviewedRows.get(v.id)?.missing.length && <small className="block text-slate-600">상담에서 확인 · {reviewedRows.get(v.id)!.missing.join(", ")}</small>}
               </p>
             ))}
           </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              onClick={() =>
-                download(
-                  {
-                    format: "EUMLOG-local-report",
-                    title: item.title,
-                    events: index.timeline,
-                    consultation: consultationRecord(index),
-                    notice: "사용자가 확인한 기록. 법적 책임 판정이 아닙니다.",
-                  },
-                  "이음로그-확인기록.json",
-                )
-              }
-            >
-              <Download size={16} />
-              확인 기록 저장
-            </Button>
-            <Button variant="outline" onClick={() => window.print()}>
-              PDF 인쇄
-            </Button>
-          </div>
         </Card>
+        {printed && <MapSheet sheet={printed.sheet} unsaved={printed.unsaved} scope={item.id} editHref={"/vault/cases/" + item.id + "/evidence#relationships"} mediaUrl={(id) => urls[id]}
+          backing={(id) => { const event = item.events.find((e) => e.id === id); return event ? eventBacking(item, event) : null; }} />}
+        <div className="device-report-actions">
+          <Button
+            onClick={() =>
+              download(
+                {
+                  format: "EUMLOG-local-report",
+                  title: item.title,
+                  events: index.timeline,
+                  consultation: consultationRecord(index),
+                  notice: "사용자가 확인한 기록. 법적 책임 판정이 아닙니다.",
+                },
+                "이음로그-확인기록.json",
+              )
+            }
+          >
+            <Download size={16} />
+            확인 기록 저장
+          </Button>
+          <Button variant="outline" onClick={() => window.print()}>
+            PDF 인쇄
+          </Button>
+        </div>
         </>
       ) : (
         <>
@@ -1559,10 +1586,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                       <div key={c.id} className="device-candidate">
                         <p>{c.quote}</p>
                         <small>
-                          {c.datetime
-                            ? new Date(c.datetime).toLocaleString("ko-KR") +
-                              (c.isApproximateTime ? " · 대략" : "")
-                            : "시점 확인 필요"}
+                          {c.datetime ? caseTimeText({ datetime: c.datetime, approximate: c.isApproximateTime }) : "시점 확인 필요"}
                         </small>
                         <Button
                           variant="outline"
@@ -1686,8 +1710,7 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
       {shown.map((ev) => (
         <Card key={ev.id}>
           <p className="device-date">
-            {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly || dayOnlyEvent(ev))}
-            {ev.approximate && ev.datetime ? " · 대략" : ""}
+            {caseTimeText({ ...ev, dayOnly: reviewedRows.get(ev.id)?.dayOnly })}
             {ev.location ? " · " + ev.location : ""}
             {ev.basis ? " · " + ev.basis : ""}
           </p>

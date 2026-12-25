@@ -9,6 +9,8 @@ type Box = { x: number; y: number; width: number; height: number };
 export type Edges = { top: number; right: number; bottom: number; left: number };
 /** The zoom buttons stand at the bottom. */
 export const EDGES: Edges = { top: 14, right: 14, bottom: 70, left: 14 };
+/** The window of the map on a phone is about as wide as high: the parts of a first drawing go below each other there. */
+export const PHONE_PAGE = 1;
 const LARGEST = 2.5;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Where something on the paper lies in the window. */

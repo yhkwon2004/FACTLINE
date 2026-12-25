@@ -27,9 +27,11 @@ type Person = {
   tentative: boolean;
   fileName: string;
 };
-type CaseRow = {
+export type CaseRow = {
   id: string;
   evidenceId: string;
+  /** Which sentence of the record it is, where the record as it stands has it. */
+  candidateId: string | null;
   fileName: string;
   quote: string;
   sourceText: string | null;
@@ -54,6 +56,11 @@ const seoulClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", ho
 /** A day given without a time of day is kept at midnight and marked approximate; show it as a day. */
 export const dayOnlyEvent = (event: { datetime: string | null; approximate: boolean }) =>
   !!event.datetime && event.approximate && seoulClock.format(new Date(event.datetime)) === "00:00";
+/** When something happened, as it stands beside its sentence. Where only the day is known, the day itself is not approximate. */
+export const caseTimeText = (event: { datetime: string | null; approximate: boolean; dayOnly?: boolean }) => {
+  const day = event.dayOnly || dayOnlyEvent(event);
+  return caseTimeLabel(event.datetime, day) + (event.datetime && event.approximate && !day ? " · 대략" : "");
+};
 const validSpan = (text: string, quote: string, span?: Span) =>
   !!span &&
   Number.isInteger(span.start) &&
@@ -251,6 +258,7 @@ export function indexCase(item: {
         reviewed?.id ?? null,
       ]),
       evidenceId: fileId,
+      candidateId: candidate?.id ?? null,
       fileName: file?.name ?? "기기에서 찾을 수 없는 자료",
       quote,
       sourceText,
@@ -311,7 +319,7 @@ export function indexCase(item: {
       add(file, candidate, reviewed, relations, file.text, false);
       const row = rows[rows.length-1];
       const revised = reviewed && (reviewed.datetime !== candidate.datetime || reviewed.approximate !== (candidate.isApproximateTime !== false));
-      const reviewedTime = revised ? (row.datetime ? caseTimeLabel(row.datetime,row.dayOnly)+(row.approximate ? " 무렵" : "") : "") : undefined;
+      const reviewedTime = revised ? (row.datetime ? caseTimeLabel(row.datetime,row.dayOnly)+(row.approximate && !row.dayOnly ? " 무렵" : "") : "") : undefined;
       validCandidates.push({...candidate, reviewedTime, audioRange:row.audioRange ?? undefined});
     }
     graphFiles.push({

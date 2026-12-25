@@ -1,4 +1,4 @@
-import { ARROW_BACK, dashedLength, DASHES, gripsOf, GUESS, MIXED, type Rect, type Route } from "../../domain/services/DiagramRouting";
+import { ARROW_BACK, badgeWidth, dashedLength, DASHES, gripsOf, GUESS, indentOf, MIXED, moreText, type Rect, type Route } from "../../domain/services/DiagramRouting";
 import type { CardSide } from "../../domain/services/DiagramRoles";
 import { diagramColors } from "../../domain/services/DiagramDocument";
 import { inkOf, tintOf } from "../../domain/services/DiagramLayout";
@@ -26,6 +26,7 @@ export function RouteLine({ route, scope, selected, title }: { route: Route; sco
     {route.pieces.map(({ path, length, head }, index) => <path key={index} d={path} fill="none" stroke={ink} strokeWidth={route.dashed ? 2.5 : 3.1} strokeLinejoin="round"
       pathLength={route.dashed ? dashedLength(length) : undefined} strokeDasharray={route.dashed ? DASHES : undefined} markerEnd={route.directed && head ? "url(#" + headId(route.color, route.open, scope) + ")" : undefined} />)}
     {struck && <path d={`M${struck.x - 7},${struck.y - 7}l14,14M${struck.x + 7},${struck.y - 7}l-14,14`} fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />}
+    {route.anchor && <line aria-hidden="true" pointerEvents="none" x1={route.anchor.x} y1={route.anchor.y} x2={route.label.x} y2={route.label.y} stroke={ink} strokeWidth="1.3" strokeOpacity=".55" />}
   </g>;
 }
 
@@ -79,26 +80,32 @@ export function LinkPreview({ from, to, over }: { from: Rect; to: { x: number; y
   </g>;
 }
 
+/** The number of a statement in the list that is printed with the map, `room` wide with the space round it. */
+function Badge({ number, x, y, room, color }: { number: number; x: number; y: number; room: number; color: string }) {
+  const width = badgeWidth(number), left = x + (room - width) / 2;
+  return <g><rect x={left} y={y} width={width} height="20" rx="10" fill={color} /><text x={left + width / 2} y={y + 14.6} textAnchor="middle" fill="#ffffff" fontSize="13" fontWeight="700">{number}</text></g>;
+}
+
 /** What the statements of a line say. Two or more are listed, each with the colour of its kind. */
 export function CaptionBox({ route, selected, movable }: { route: Route; selected?: string; movable: boolean }) {
   const { caption, label } = route, ink = inkOf(route.color), left = label.x - caption.width / 2, top = label.y - caption.height / 2;
   if (!caption.width) return null;
-  const listed = caption.rows.length > 1, cursor = movable ? "grab" : "pointer", only = caption.rows[0], guessed = <tspan fill="#64748b" fontWeight="600">{GUESS}</tspan>;
+  const listed = caption.rows.length > 1, indent = indentOf(caption), cursor = movable ? "grab" : "pointer", only = caption.rows[0], guessed = <tspan fill="#64748b" fontWeight="600">{GUESS}</tspan>;
   return <g>
     <rect data-label={route.id} x={left} y={top} width={caption.width} height={caption.height} rx="8" fill="#ffffff" stroke={ink} strokeOpacity=".45" strokeWidth="1.3" style={{ cursor }} />
     {caption.rows.map((row, index) => {
       const chosen = row.edge.id === selected, y = top + row.y, tone = inkOf(row.edge.color);
-      const at = listed ? { x: left + 24, anchor: "start" as const } : { x: label.x, anchor: "middle" as const };
+      const at = listed ? { x: left + indent, anchor: "start" as const } : { x: label.x + (indent - 12) / 2, anchor: "middle" as const };
       return <g key={row.edge.id} data-label={row.edge.id} style={{ cursor }}>
         <title>{[row.edge.label, row.edge.detail, ...marksOf(row.edge), row.guess ? "문장에 없는 사람을 앞뒤 말로 이음(추정)" : ""].filter(Boolean).join(" · ")}</title>
         {listed && index > 0 && <path d={`M${left + 10},${y - 3.5}h${caption.width - 20}`} stroke={ink} strokeOpacity=".16" />}
         {listed && <rect data-editor-only="" x={left + 3} y={y - 3} width={caption.width - 6} height={row.height + 6} rx="6" fill={chosen ? tintOf(row.edge.color) : "transparent"} />}
-        {listed && <circle cx={left + 13} cy={y + 10} r="4.4" fill={tone} />}
+        {row.edge.number ? <Badge number={row.edge.number} x={left + (listed ? 8 : caption.width > caption.tab + 14 ? 10 : 7)} y={caption.width > caption.tab + 14 ? y : top + 6} room={caption.tab} color={tone} /> : listed && <circle cx={left + 13} cy={y + 10} r="4.4" fill={tone} />}
         {row.lines.map((line, step) => <text key={step} x={at.x} y={y + (listed ? 15.5 : 16.5) + step * (listed ? 20 : 22)} textAnchor={at.anchor} fill="#1f2937" fontSize={listed ? 15.5 : 17.5} fontWeight="700">{line}{row.guess && step === row.lines.length - 1 && guessed}</text>)}
         {row.note && <text x={at.x} y={y + row.lines.length * (listed ? 20 : 22) + 14.5} textAnchor={at.anchor} fill={row.edge.detail ? tone : "#475569"} fontSize="15" fontWeight={row.edge.detail ? 650 : 550}>{row.note}{row.guess && !row.lines.length && guessed}</text>}
       </g>;
     })}
-    {caption.more > 0 && <text x={left + 24} y={top + caption.height - 7} fill="#475569" fontSize="14.5" fontWeight="600">외 {caption.more}건</text>}
+    {caption.more > 0 && <text x={left + indent} y={top + caption.height - 7} fill="#475569" fontSize="14.5" fontWeight="600">{moreText(route.edges, caption.rows.length)}</text>}
     {!listed && only.edge.id === selected && <rect data-editor-only="" pointerEvents="none" x={left} y={top} width={caption.width} height={caption.height} rx="8" fill="none" stroke={ink} strokeWidth="2.4" />}
     {listed && caption.rows.some((row) => row.edge.id === selected) && <rect data-editor-only="" pointerEvents="none" x={left} y={top} width={caption.width} height={caption.height} rx="8" fill="none" stroke={ink} strokeWidth="1.8" />}
   </g>;

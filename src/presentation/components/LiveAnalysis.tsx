@@ -103,7 +103,7 @@ export function LiveAnalysis() {
                   <p className="mt-1 text-xs text-slate-600">
                     {c.datetime
                       ? new Date(c.datetime).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: /T00:00/.test(c.datetime) ? undefined : "short" }) +
-                        (c.isApproximateTime ? " · 대략" : "")
+                        (c.isApproximateTime && !/T00:00/.test(c.datetime) ? " · 대략" : "")
                       : "시점 미확인"}
                     {c.location ? " · " + c.location : ""}
                     {relations.length ? "" : " · 인물 관계 미확인"}

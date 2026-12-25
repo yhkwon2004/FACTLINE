@@ -1313,3 +1313,36 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
   .diagram-silhouettes button{width:50px;height:50px}
   .diagram-grab{r:21px}
 }
+.device-report-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+/* The map in the report, and the sentences its numbers stand for. */
+.map-sheet{margin-top:24px}
+.map-sheet .section-heading a{display:inline-flex;align-items:center;gap:6px;min-height:44px;flex:none}
+.map-sheet-window{overflow-x:auto;margin:14px 0}
+.map-sheet-picture{display:block;width:100%;min-width:var(--least);height:auto;margin:0 auto}
+.map-sheet .diagram-legend{padding-inline:0}
+.map-sheet h3{margin:26px 0 10px;font-size:14px;font-weight:600}
+.map-sheet h3+.device-help{margin-top:-4px}
+.map-sheet-key,.map-sheet-besides{display:grid;gap:14px;font-size:14px;line-height:1.7}
+.map-sheet-key li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px}
+.map-sheet-key b{justify-self:center;min-width:24px;height:24px;margin-top:1px;padding:0 6px;border-radius:12px;background:#1f2937;color:#fff;font-size:13px;font-weight:700;line-height:24px;text-align:center}
+.map-sheet-key p,.map-sheet-besides li{overflow-wrap:anywhere}
+.map-sheet-key small,.map-sheet-besides small{display:block;font-size:12px;color:#475569}
+@page{margin:12mm}
+@page map-flat{size:A4 landscape;margin:12mm}
+@media print{
+  /* Paper has no menu at its side: what is printed begins at its edge. */
+  .app-frame .app-body{margin:0}
+  .app-frame .workspace{min-height:0;max-width:none;padding:0}
+  .app-frame .ui-card{padding:0;border:0;border-radius:0}
+  /* The map has a sheet of its own where it needs the length of the paper. */
+  .map-sheet-page{break-inside:avoid}
+  .map-sheet-page.is-flat{page:map-flat}
+  .map-sheet .section-heading a,.map-sheet-aside,.device-report-actions{display:none}
+  .map-sheet-window{overflow:visible}
+  .map-sheet-picture{min-width:0;max-height:212mm}
+  .is-flat .map-sheet-picture{max-height:138mm}
+  .map-sheet h3{break-after:avoid}
+  .map-sheet-key,.map-sheet-besides{gap:10px;font-size:13px;line-height:1.55}
+  .map-sheet-key li,.map-sheet-besides li{break-inside:avoid}
+  .map-sheet :is(.diagram-legend,.map-sheet-key b){print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}

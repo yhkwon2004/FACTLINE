@@ -15,7 +15,7 @@ export type Rect = { left: number; top: number; right: number; bottom: number };
 export type Segment = { a: Point; b: Point };
 /** One statement in a caption; `y` is measured from the caption's top. `guess`: its sentence does not say who or whom, and the user has not checked it. */
 export type CaptionRow = { edge: BoardEdge; lines: string[]; note: string; guess: boolean; y: number; height: number };
-export type Caption = { rows: CaptionRow[]; /** Statements there is no room to list. */ more: number; width: number; height: number };
+export type Caption = { rows: CaptionRow[]; /** Statements there is no room to list. */ more: number; width: number; height: number; /** The room for their numbers on a map that is printed with a list of its sentences, else 0. */ tab: number };
 /** A stretch of a line that shows. `head`: it ends where the arrowhead stands. */
 export type Piece = { path: string; length: number; head: boolean };
 /** The colour of a line that carries statements of more than one kind. */
@@ -161,8 +161,23 @@ type Way = {
   offset: number;
 };
 
+/** How wide the badge with a statement's number is. */
+export const badgeWidth = (number: number) => 12 + String(number).length * 8;
+/** Where the words of a caption begin, from its left edge. */
+export const indentOf = ({ rows, more, tab }: Pick<Caption, "rows" | "more" | "tab">) => (rows.length + more > 1 ? (tab ? tab + 14 : 24) : tab ? tab + 16 : 12);
+/** What the last row of a caption says of the statements it has no room for, and where the list has them. */
+export function moreText(edges: BoardEdge[], shown: number) {
+  const numbers = [...new Set(edges.slice(shown).flatMap((edge) => edge.number ?? []))].sort((a, b) => a - b), runs: string[] = [];
+  for (let at = 0, end; at < numbers.length; at = end) {
+    for (end = at + 1; numbers[end] === numbers[end - 1] + 1; ) end++;
+    runs.push(...(end - at > 2 ? [numbers[at] + "~" + numbers[end - 1]] : numbers.slice(at, end).map(String)));
+  }
+  return "외 " + (edges.length - shown) + "건" + (runs.length ? " · " + runs.slice(0, 5).join(", ") + (runs.length > 5 ? " …" : "") : "");
+}
+
 function captionOf(edges: BoardEdge[], target: BoardNode): Caption {
   const shown = edges.length > LISTED ? edges.slice(0, LISTED - 1) : edges, listed = edges.length > 1;
+  const tab = Math.max(0, ...shown.map((edge) => (edge.number ? badgeWidth(edge.number) : 0)));
   let y = 8;
   const rows = shown.map((edge): CaptionRow => {
     // A card that states the act itself says it already.
@@ -179,8 +194,9 @@ function captionOf(edges: BoardEdge[], target: BoardNode): Caption {
   const widest = Math.max(0, ...rows.flatMap(({ lines, note, guess }) => [
     ...lines.map((line, at) => textWidth(line + (guess && at === lines.length - 1 ? GUESS : ""), listed ? 15.5 : 17.5, 700)), note ? textWidth(note + (guess && !lines.length ? GUESS : ""), 15) : 0,
   ]));
-  if (!widest) return { rows, more, width: 0, height: 0 };
-  return { rows, more, width: Math.ceil(widest) + (listed ? 34 : 24), height: Math.ceil(y + (listed ? 1 : 6)) };
+  if (!widest) return { rows, more, tab, ...(tab ? { width: tab + 14, height: 32 } : { width: 0, height: 0 }) };
+  const words = Math.max(widest, tab && more ? textWidth(moreText(edges, shown.length), 14.5, 600) : 0);
+  return { rows, more, tab, width: Math.ceil(words) + indentOf({ rows, more, tab }) + (listed ? 10 : 12), height: Math.ceil(y + (listed ? 1 : 6)) };
 }
 
 /** The corners of a line that was saved with the one place (`viaX`, `viaY`) an earlier version let it pass. */

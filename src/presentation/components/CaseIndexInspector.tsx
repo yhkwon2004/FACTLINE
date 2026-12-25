@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   selectCaseRows,
   caseTimeLabel,
+  caseTimeText,
   type CaseIndex,
 } from "../../domain/services/CaseIndex";
 import { relationLabel, relationPeople, TOLD_AS } from "../../domain/ai/labels";
@@ -136,8 +137,7 @@ export function CaseIndexInspector({
       {rows.slice(0, limit).map((row) => (
         <Card key={row.id}>
           <p className="device-date">
-            {caseTimeLabel(row.datetime,row.dayOnly)}
-            {row.datetime && row.approximate ? " · 대략" : ""} ·{" "}
+            {caseTimeText(row)} ·{" "}
             {row.reviewedId ? "기록 확인됨" : "검토 전"}
           </p>
           <blockquote className="mt-3 break-words text-base leading-7">

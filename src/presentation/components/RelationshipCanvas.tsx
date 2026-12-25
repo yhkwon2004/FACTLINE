@@ -6,7 +6,7 @@ import { arrangements } from "../../domain/services/DiagramChoice";
 import { carryLines, diagramSchema, emptyDiagram, loosened, rememberingGone, shifted, type DiagramDocument, type DiagramEdgePatch, type DiagramNodePatch, type DiagramRelation, type DiagramRole, type DiagramSnapshot } from "../../domain/services/DiagramDocument";
 import { drawioFile, plainXml, READING_NOTE } from "../../domain/services/DiagramDrawio";
 import { drawioNotice, mergeDrawio } from "../../domain/services/DiagramDrawioMerge";
-import { arrangeDiagram, boardBounds, composeBoard, inkOf, proposeLayouts, type BoardEdge, type BoardNode, type Point } from "../../domain/services/DiagramLayout";
+import { arrangeDiagram, boardBounds, composeBoard, proposeLayouts, type BoardEdge, type BoardNode, type Point } from "../../domain/services/DiagramLayout";
 import { factsOf, hiddenStatements, legendOf } from "../../domain/services/DiagramLegend";
 import { placeNewCards } from "../../domain/services/DiagramPlace";
 import { meCentredDocument, placeAround, placeBeside, roleInfo, type CardSide } from "../../domain/services/DiagramRoles";
@@ -16,7 +16,7 @@ import { aligned, evenly, frameUnder, freeSpot, settleInFrames } from "../../dom
 import { shownDiagram, type Drawn } from "../../domain/services/DiagramView";
 import type { RelationshipMap } from "../../domain/services/RelationshipGraph";
 import { isSourceFrame } from "../../domain/services/StructureLayout";
-import { brought, EDGES, fitted, held, leastScale, pushed, sees, zoomed, type Camera, type Edges, type Size } from "./diagram-camera";
+import { brought, EDGES, fitted, held, leastScale, PHONE_PAGE, pushed, sees, zoomed, type Camera, type Edges, type Size } from "./diagram-camera";
 import { mapsLeft, type DiagramDraft, type DiagramHistory } from "./diagram-memory";
 import { MapCard, MapFrame } from "./DiagramDrawing";
 import { TitleField, TypingContext, type Typing } from "./DiagramFields";
@@ -40,8 +40,6 @@ type Gesture = {
   hit?: Hit; make?: "person" | "note";
 };
 const TITLE = "사건 관계도", FRAME_NAME = "관계 묶음", FAR = 19000;
-/** The window of the map on a phone is about as wide as high: the parts of a first drawing go below each other there. */
-const PHONE_PAGE = 1;
 /** What changes the map while it is dragged. */
 const CHANGING: ReadonlySet<Gesture["mode"]> = new Set(["node", "label", "bend", "group", "resize"]);
 const clone = (document: DiagramDocument) => structuredClone(document);
@@ -1078,10 +1076,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
                   <g data-resize={group.id} transform={"translate(" + (group.x + group.width) + "," + (group.y + group.height) + ") scale(" + handles + ")"} style={{ cursor: "nwse-resize" }}><circle r="20" fill="transparent" /><rect x="-9" y="-9" width="18" height="18" fill="#fff" stroke="#195bb6" strokeWidth="2" rx="3" /></g>
                 </g>}
               </MapFrame>)}
-              {routes.map((route) => <g key={route.id}>
-                <RouteLine route={route} scope={caseId} selected={!!displayedEdge && routeOf.get(displayedEdge.id) === route} title={route.edges.map(edgeTitle).join("\n")} />
-                {route.anchor && <line aria-hidden="true" pointerEvents="none" x1={route.anchor.x} y1={route.anchor.y} x2={route.label.x} y2={route.label.y} stroke={inkOf(route.color)} strokeWidth="1.3" strokeOpacity=".55" />}
-              </g>)}
+              {routes.map((route) => <RouteLine key={route.id} route={route} scope={caseId} selected={!!displayedEdge && routeOf.get(displayedEdge.id) === route} title={route.edges.map(edgeTitle).join("\n")} />)}
               {board.nodes.map((node, index) => <MapCard key={node.id} node={node} frame={document.groups.find((group) => group.id === node.groupId)?.label} portrait={node.portrait ?? (node.portraitEvidenceId ? sourceUrl(node.portraitEvidenceId) ?? null : null)}
                 clip={"portrait-" + caseId + "-" + index} cursor={tool === "connect" ? "crosshair" : editable ? "grab" : "pointer"} picked={(selection?.kind === "node" && selection.ids.includes(node.id)) || connectFrom === node.id} />)}
               {routes.map((route) => <CaptionBox key={route.id} route={route} selected={displayedEdge?.id} movable={editable} />)}
