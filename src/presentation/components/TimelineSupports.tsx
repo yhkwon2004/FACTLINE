@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { FileText, Link2, X } from "lucide-react";
-import { isChatRecord, setEventSupport, type DeviceCase, type DeviceEvent, type DeviceState, type SupportLink } from "../../domain/services/DeviceWorkspaceState";
+import { isChatRecord, isOwnWords, setEventSupport, type DeviceCase, type DeviceEvent, type DeviceState, type SupportLink } from "../../domain/services/DeviceWorkspaceState";
 import { sentenceOf } from "../../domain/services/Sentences";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
-import { caseKnownNames, caseMaterials, eventSupports } from "./case-ai";
+import { caseKnownNames, caseMaterials, eventSupports, sourceTitle } from "./case-ai";
 import styles from "./TimelineSupports.module.css";
 
 /**
@@ -19,7 +19,7 @@ export function TimelineSupports({ item, event, commit }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const source = item.evidence.find((e) => e.id === event.evidenceId);
-  const chat = !!source && isChatRecord(item, source);
+  const chat = !!source && isChatRecord(item, source), own = !!source && isOwnWords(item, source);
   const supports = eventSupports(item, event);
   const available = caseMaterials(item).filter((m) => m.id !== event.evidenceId && !supports.some((s) => s.evidenceId === m.id));
 
@@ -62,7 +62,7 @@ export function TimelineSupports({ item, event, commit }: {
 
   return <div className={styles.supports}>
     <p className={styles.source}><FileText size={14} aria-hidden />
-      {chat ? "글 기록 · 대화에서 직접 남긴 내용" : "원문 · " + (source?.name ?? "원본 확인 필요")}
+      {chat ? "글 기록 · 대화에서 직접 남긴 내용" : own ? sourceTitle(item, source.id) : "원문 · " + (source?.name ?? "원본 확인 필요")}
       {source && !source.text.includes(event.quote) ? " · 이전 전사/원문 기록입니다. 원본을 다시 확인하세요." : ""}</p>
     {supports.length > 0 ? <ul aria-label="연결된 근거 자료">{supports.map((s) => <li key={s.evidenceId} data-status={s.status}>
       <Link2 size={14} aria-hidden />
@@ -70,7 +70,7 @@ export function TimelineSupports({ item, event, commit }: {
         {s.quote && <q>{s.quote}</q>}
         {s.notes.length > 0 && <small>{s.notes.join(" · ")}</small>}</div>
       <button type="button" disabled={busy || item.locked} aria-label={s.name + " 연결 해제"} onClick={() => void unlink(s.evidenceId)}><X size={14} aria-hidden />해제</button>
-    </li>)}</ul> : chat && <p className={styles.gap}>근거 자료 미연결 · 녹음이나 캡처를 연결해 두면 상담 때 함께 볼 수 있어요.</p>}
+    </li>)}</ul> : own && <p className={styles.gap}>근거 자료 미연결 · 녹음이나 캡처를 연결해 두면 상담 때 함께 볼 수 있어요.</p>}
     {available.length > 0 && !item.locked && <select aria-label="근거 자료 연결" value="" disabled={busy}
       onChange={(e) => { if (e.target.value) void link(e.target.value); }}>
       <option value="">근거 자료 연결…</option>

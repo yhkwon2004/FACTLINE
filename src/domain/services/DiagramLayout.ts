@@ -85,9 +85,11 @@ export function proposeLayouts(nodes:Array<{id:string}>,edges:Array<{source:stri
  }
  return layouts.sort((a,b)=>Number(a.features[0]>0)-Number(b.features[0]>0)||b.score-a.score);
 }
+/** 메모.txt → 메모: what a file is called, without what kind it is. */
+const fileTitle=(name:string)=>name.replace(/\.[A-Za-z0-9]{1,5}$/,"").trim();
 /** The cards and lines of the map. A saved document goes through adoptDiagram first: what it says is looked up by today's ids only. */
 export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
- const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,tentative:n.tentative,aliases:n.aliases,self:n.self,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,tentative:false,aliases:undefined,self:false,manual:true}))];
+ const rawNodes=[...graph.nodes.map(n=>({id:n.id,label:n.label,kind:n.kind==="action"?"note" as const:n.kind,ambiguous:n.ambiguous,tentative:n.tentative,writes:n.writes,aliases:n.aliases,self:n.self,manual:false})),...document.manualNodes.map(n=>({...n,ambiguous:false,tentative:false,writes:undefined,aliases:undefined,self:false,manual:true}))];
  const known=(n:{id:string})=>document.nodes[n.id];
  const rawEdges=[...graph.edges,...document.manualEdges.map(e=>({id:e.id,source:e.source,target:e.target,action:e.label,kind:"manual",amount:null,polarity:"reported" as const,directed:e.directed,confirmed:false,quote:"",evidenceId:null,candidateId:null,score:0}))];
  const visible=rawNodes.filter(n=>!known(n)?.hidden),visibleIds=new Set(visible.map(n=>n.id)),rawLinks=rawEdges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target)&&!document.edges[e.id]?.hidden);
@@ -95,7 +97,7 @@ export function composeBoard(graph:RelationshipMap,document:DiagramDocument){
  const nodes:BoardNode[]=visible.map(n=>{const patch=known(n),kind=patch?.shape??n.kind;
   // The first person of the user's own records is "나"; every other role is the user's to choose.
   const role=patch?.role??(n.self?"me" as const:undefined),info=role?roleInfo[role]:undefined;
-  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.ambiguous?"별칭 · 신원 미확인":n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??"plain",manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,...(n.aliases?{aliases:n.aliases}:{}),x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
+  return {id:n.id,label:patch?.label??n.label,originalLabel:n.label,subtitle:patch?.subtitle??(n.writes!==undefined?["누구인지 미확인",fileTitle(n.writes)].filter(Boolean).join(" · "):n.ambiguous?(n.kind==="organization"?"이름 미확인":"별칭 · 신원 미확인"):n.tentative?"이름 추정 · 확인 필요":""),kind,color:patch?.color??info?.color??"plain",manual:n.manual,portraitEvidenceId:patch?.portraitEvidenceId,portrait:patch?.portrait,role,silhouette:patch?.silhouette??info?.silhouette??"plain",groupId:patch?.groupId,...(n.aliases?{aliases:n.aliases}:{}),x:patch?.x??suggested[n.id]?.x??200,y:patch?.y??suggested[n.id]?.y??200};});
  // Keep saved positions fixed while new evidence nodes find an unoccupied nearby slot.
  const saved=new Set(visible.filter(n=>known(n)).map(n=>n.id));
  const placed=nodes.filter(n=>saved.has(n.id));for(const n of nodes.filter(n=>!saved.has(n.id))){let tries=0;while(placed.some(p=>Math.abs(p.x-n.x)<210&&Math.abs(p.y-n.y)<230)&&tries++<180){n.x+=260;if(tries%4===0){n.x-=1040;n.y+=260;}}placed.push(n);}

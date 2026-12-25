@@ -52,8 +52,8 @@ assert.equal(relationshipGraph([dated],[]).edges[0].when,undefined);
   assert.equal(own.edges.filter(edge=>edge.source==="person:나"||edge.target==="person:나").length,3);
   const other=relationshipGraph([{id:"chat",name:"대화 내보내기",analysis:{relations}}],[]);
   assert.equal(other.nodes.some(node=>node.self),false);
-  const writer=other.nodes.filter(node=>["저","제","나"].includes(node.label));
-  assert.deepEqual(writer.map(node=>[node.id,node.label,node.ambiguous]),[["person:나:chat","나",true]]);
+  const writer=other.nodes.filter(node=>["저","제","나","글쓴이"].includes(node.label));
+  assert.deepEqual(writer.map(node=>[node.id,node.label,node.ambiguous,node.writes]),[["person:나:chat","글쓴이",true,"대화 내보내기"]]);
   assert.deepEqual([...writer[0].aliases??[]].sort(),["person:저:chat","person:제:chat"]);
   console.log("PASS the user's own first person is one card; another writer's is not taken for the user");
 }

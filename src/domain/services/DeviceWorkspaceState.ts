@@ -3,6 +3,7 @@ import { emptyDiagram, readDiagram, type DiagramSnapshot } from "./DiagramDocume
 import { IncidentEvent } from "../entities/IncidentEvent";
 import { TimelineService } from "./TimelineService";
 import { confirmedSentences } from "./Sentences";
+import type { Writer } from "./RelationshipGraph";
 import type {
   Inspection,
   Candidate,
@@ -22,6 +23,8 @@ export type DeviceEvidence = {
   segments?: AudioSegment[];
   /** "chat": a text record written in the conversation, before or without any file. */
   origin?: "chat";
+  /** Whose words the text is, as the user says; not there until they do. */
+  writer?: Writer;
   createdAt: string;
 };
 export const supportStatuses = ["supports", "partial", "conflict", "attached"] as const;
@@ -135,6 +138,7 @@ const workspaceSchema = z.object({
     evidence: z.array(z.object({
       id, fileId: id.optional(), name: text, type: text, size: z.number().int().nonnegative(),
       hash: text, text, date: text, createdAt: date, analysis: analysis.optional(), origin: z.literal("chat").optional(),
+      writer: z.object({ me: z.boolean(), name: text.max(80).optional() }).optional(),
       versions: z.array(z.object({text, analysis: analysis.optional(), createdAt: date})).optional(),
       segments: z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text})).optional(),
     })).refine(uniqueIds),
@@ -195,6 +199,9 @@ export function confirmCandidate(
 /** Is this piece of evidence a text record written in the conversation? */
 export const isChatRecord = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin">) =>
   evidence.origin === "chat" || !!c.conversation?.some((turn) => turn.id === evidence.id);
+/** Whether a text is the user's own words, so that its "저" is the user and nothing but the user stands behind it. */
+export const isOwnWords = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin" | "writer">) =>
+  !!evidence.writer?.me || isChatRecord(c, evidence);
 
 /** Records filed from one conversation turn, or from any other piece of evidence. */
 export const turnEvents = (c: Pick<DeviceCase, "events">, turnId: string) => c.events.filter((e) => e.evidenceId === turnId);

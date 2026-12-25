@@ -17,7 +17,7 @@ import { confirmedSentences, sentenceOf } from "./Sentences";
 type File = Pick<
   DeviceEvidence,
   "id" | "name" | "text" | "analysis" | "versions" | "segments"
-> & Pick<Partial<DeviceEvidence>, "origin">;
+> & Pick<Partial<DeviceEvidence>, "origin" | "writer" | "type">;
 type Span = { start: number; end: number };
 type Person = {
   id: string;
@@ -108,10 +108,15 @@ export function indexCase(item: {
       ...(f.versions ?? []).flatMap((v) => v.analysis?.relations ?? []),
     ]),
     (item.conversation ?? []).flatMap((turn) => turn.hiddenTerms ?? []),
+    item.evidence.flatMap((f) => (f.writer && !f.writer.me && f.writer.name) || []),
   );
   // A text record from the conversation is the user's own account: its first person is the user.
   const turns = new Set((item.conversation ?? []).map((turn) => turn.id));
-  const isOwn = (file: File) => file.origin === "chat" || turns.has(file.id);
+  /** Whose words a record is, which says who its "저" is. */
+  const sourceOf = (file: File) => ({
+    id: file.id, name: file.name, own: file.origin === "chat" || turns.has(file.id),
+    ...(file.writer ? { writer: file.writer } : {}), ...(file.type?.startsWith("audio/") ? { spoken: true } : {}),
+  });
   const names = new Map<string, ReadonlySet<string>>();
   const namesOf = (file: File | undefined) => {
     if (!file) return new Set<string>();
@@ -149,7 +154,7 @@ export function indexCase(item: {
     const actor = reviewed?.actor ?? candidate?.actor;
     const participants = new Set<number>();
     // The same people as the cards of the map: "저", "제" and "나" of one writer are one, so are 남편 of two messages.
-    const writer = { id: fileId, own: !!file && isOwn(file) };
+    const writer = file ? sourceOf(file) : { id: fileId };
     function participant(
       name: string,
       kind: "person" | "organization",
@@ -323,9 +328,7 @@ export function indexCase(item: {
       validCandidates.push({...candidate, reviewedTime, audioRange:row.audioRange ?? undefined});
     }
     graphFiles.push({
-      id: file.id,
-      name: file.name,
-      own: isOwn(file),
+      ...sourceOf(file),
       analysis: { relations: validRelations, candidates: validCandidates },
     });
   }

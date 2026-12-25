@@ -1346,3 +1346,16 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
   .map-sheet-key li,.map-sheet-besides li{break-inside:avoid}
   .map-sheet :is(.diagram-legend,.map-sheet-key b){print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
+
+/* Whose words a record is: beside its text, in the form for a note and on the card of a writer nobody has named. */
+.writer-choice{display:grid;gap:10px;margin:18px 0;text-align:start}
+.writer-choice>p{font-size:13px;font-weight:600;color:#334155}
+.writer-choice>div{display:flex;flex-wrap:wrap;gap:8px}
+.writer-choice button,.relation-reader .writer-choice button{display:inline-flex;align-items:center;min-height:44px;margin:0;padding:6px 16px;border:1px solid #c7d7ee;border-radius:22px;background:#fff;color:#0b57d0;font-size:13px;font-weight:600}
+.writer-choice button[aria-pressed=true],.relation-reader .writer-choice button[aria-pressed=true]{background:#0b57d0;border-color:#0b57d0;color:#fff}
+.writer-choice button:disabled{opacity:.55}
+.writer-choice label{display:grid;gap:6px;max-width:340px;font-size:12px;font-weight:600;color:#51637b}
+.writer-choice small{font-size:12px;line-height:1.7;color:#5f6368;word-break:keep-all}
+.device-form .writer-choice{margin:0}
+.diagram-fields .writer-choice{margin:0;padding:14px;border:1px solid #d7e0ec;border-radius:14px;background:#f7f9fc}
+@media print{.writer-choice{display:none}}

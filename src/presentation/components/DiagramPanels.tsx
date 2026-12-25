@@ -7,8 +7,10 @@ import { diagramColors, diagramRelations, diagramSilhouettes, isPlaced, type Dia
 import { boardPalette, inkOf, tintOf, type BoardEdge, type BoardNode } from "../../domain/services/DiagramLayout";
 import { noteRoles, personRoles, relationInfo, roleInfo, silhouetteLabels } from "../../domain/services/DiagramRoles";
 import type { Route } from "../../domain/services/DiagramRouting";
+import type { Writer } from "../../domain/services/RelationshipGraph";
 import { AudioTranscript } from "./AudioTranscript";
 import { NumberField, TextField } from "./DiagramFields";
+import { WriterChoice } from "./WriterChoice";
 import { Silhouette } from "./DiagramSilhouette";
 import { Button, Field } from "./UI";
 
@@ -27,6 +29,8 @@ export type Desk = {
   /** Selects something from a list, which also brings it into sight. */
   onChoose: (picked: Selection) => void;
   onSource: (evidenceId: string) => void;
+  /** The record a card stands for the writer of, whom nobody has named yet, and what to do when the user says who it is. */
+  writes: (card: string) => { spoken: boolean; writer?: Writer; tell: (writer: Writer) => void } | null;
 };
 const FAR = 19000;
 const colorNames = { mint: "초록", slate: "회색", blue: "파랑", rose: "빨강", amber: "노랑", violet: "보라", teal: "청록", orange: "주황" };
@@ -35,6 +39,12 @@ const quoted = (text: string) => "‘" + text + "’";
 function Colors({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (color: Frame["color"]) => void }) {
   return <div className="diagram-swatches" role="group" aria-label="색상">{diagramColors.map((color) =>
     <button type="button" key={color} title={colorNames[color]} aria-label={colorNames[color] + " 색상"} aria-pressed={value === color} disabled={disabled} style={{ background: boardPalette[color].fill, borderColor: boardPalette[color].stroke }} onClick={() => onChange(color)} />)}</div>;
+}
+
+/** Asks who the one is that a record only calls "저". */
+function Unnamed({ desk, node }: { desk: Desk; node: BoardNode }) {
+  const record = desk.writes(node.id);
+  return record && <WriterChoice writer={record.writer} spoken={record.spoken} onChange={record.tell} />;
 }
 
 /** The statement or the card that is being read, with what the record says of it. */
@@ -60,6 +70,7 @@ export function ReadingPanel({ desk, edge, node, group, onZoom }: { desk: Desk; 
     </div> : node ? <div aria-live="polite">
       {node.role && <p className="relation-kind">{roleInfo[node.role].label}{node.role === "me" ? "" : " · 내가 고른 역할"}</p>}
       <h3>{node.label}</h3><p>{node.subtitle}</p>
+      <Unnamed desk={desk} node={node} />
       {board.edges.filter((one) => one.source === node.id || one.target === node.id).map((one) =>
         <button type="button" key={one.id} className="relation-neighbour" onClick={() => onChoose({ kind: "edge", ids: [one.id] })}>{titled(one)}</button>)}
     </div> : <p>{group ? group.label + " · " : ""}연결선을 선택해 원문을 확인하세요.</p>}
@@ -81,6 +92,7 @@ export function CardFields({ desk, node, hasMe, images, act, children }: { desk:
   const photo = useRef<HTMLInputElement>(null), { editable, board, document } = desk, pictured = !!(node.portrait || node.portraitEvidenceId);
   const roles = node.kind === "note" ? noteRoles : node.kind === "organization" ? personRoles.filter((role) => role !== "me") : personRoles;
   return <div className="diagram-fields">{children}
+    <Unnamed desk={desk} node={node} />
     <TextField label="표시 이름" value={node.label} placeholder={node.originalLabel} maxLength={80} disabled={!editable} onWrite={(text) => act.onRevise((patch) => { if (text.trim()) patch.label = text; else delete patch.label; }, "name")} />
     <TextField label="설명" name="요소 설명" long value={node.subtitle} maxLength={240} disabled={!editable} onWrite={(subtitle) => act.onPatch({ subtitle }, "said")} />
     {board.nodes.length > 1 && <Field label="다른 카드와 잇기"><select aria-label="다른 카드와 잇기" value="" disabled={!editable} onChange={(event) => act.onTie(event.target.value)}>

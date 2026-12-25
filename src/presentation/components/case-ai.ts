@@ -2,7 +2,8 @@ import { TOLD_AS } from "../../domain/ai/labels";
 import { namesOfMention, participantName } from "../../domain/ai/mentions";
 import { sixW, type SixW } from "../../domain/ai/sixw";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
-import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
+import { isChatRecord, isOwnWords, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
+import { calledBy, type Writer } from "../../domain/services/RelationshipGraph";
 import { sentenceOf } from "../../domain/services/Sentences";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 
@@ -26,7 +27,12 @@ export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation
       for (const mention of relation.mentions)
         if (mention.kind === "person" && !mention.ambiguous && !mention.tentative) for (const part of namesOfMention(mention.text)) add(part.text);
   };
-  for (const evidence of item.evidence) fromRelations(evidence.analysis?.relations);
+  for (const { analysis, writer } of item.evidence) {
+    fromRelations(analysis?.relations);
+    // Whom the user names as the writer of a record is somebody of the case.
+    const who = writer && !writer.me && writer.name ? calledBy(writer.name) : null;
+    if (who?.kind === "person" && !who.ambiguous) for (const part of namesOfMention(who.text)) add(part.text);
+  }
   for (const turn of item.conversation ?? []) {
     fromRelations(turn.reply?.inspection.relations);
     for (const term of turn.hiddenTerms ?? []) add(term);
@@ -97,13 +103,24 @@ export function eventSixW(item: Pick<DeviceCase, "evidence">, event: Pick<Device
   return { six: sixW(event.quote), tag: "" };
 }
 
+/** What cards and lists call the words of a record once the user has said whose they are. */
+export const writerLabel = (writer: Writer | undefined, spoken: boolean) =>
+  !writer ? "" : writer.me ? (spoken ? "내가 한 말" : "내가 쓴 글") : writer.name ? writer.name + (spoken ? "의 말" : "의 글") : "";
+
+/** What a record comes from: the conversation, another text or recording of the user's own words, or a file that backs it. */
+export function sourceTitle(item: Pick<DeviceCase, "evidence" | "conversation">, evidenceId: string) {
+  const source = item.evidence.find((e) => e.id === evidenceId);
+  if (!source) return "원본 확인 필요";
+  if (isChatRecord(item, source)) return "글 기록";
+  return (source.writer?.me ? writerLabel(source.writer, source.type.startsWith("audio/")) : "근거") + " · " + source.name;
+}
+
 /** One line on what a record rests on: its own source and the files linked to it. */
 export function eventBacking(item: Pick<DeviceCase, "evidence" | "conversation">, event: Pick<DeviceEvent, "evidenceId" | "supports">) {
-  const source = item.evidence.find((e) => e.id === event.evidenceId);
-  const own = source ? (isChatRecord(item, source) ? "글 기록" : "근거 · " + source.name) : "원본 확인 필요";
+  const source = item.evidence.find((e) => e.id === event.evidenceId), title = sourceTitle(item, event.evidenceId);
   const supports = eventSupports(item, event);
-  if (supports.length) return own + " · 연결 자료 " + supports.map((s) => `${s.name}(${s.label})`).join(", ");
-  return source && isChatRecord(item, source) ? own + " · 근거 자료 미연결" : own;
+  if (supports.length) return title + " · 연결 자료 " + supports.map((s) => `${s.name}(${s.label})`).join(", ");
+  return source && isOwnWords(item, source) ? title + " · 근거 자료 미연결" : title;
 }
 
 /** Every timeline record with what backs it, for the assistant and the brief. */
@@ -113,7 +130,7 @@ export function caseRecordStatuses(item: Pick<DeviceCase, "evidence" | "events" 
     return {
       quote: event.quote,
       datetime: event.datetime,
-      textOnly: !source || isChatRecord(item, source),
+      textOnly: !source || isOwnWords(item, source),
       supports: eventSupports(item, event).map((s) => ({ name: s.name, label: s.label })),
     };
   });

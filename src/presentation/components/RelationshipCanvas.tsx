@@ -14,7 +14,7 @@ import { bent, boardRoutes, captionBox, cardBox, drawingBounds, gripsOf, routesF
 import { wrapDiagramText } from "../../domain/services/DiagramText";
 import { aligned, evenly, frameUnder, freeSpot, settleInFrames } from "../../domain/services/DiagramTidy";
 import { shownDiagram, type Drawn } from "../../domain/services/DiagramView";
-import type { RelationshipMap } from "../../domain/services/RelationshipGraph";
+import type { RelationshipMap, Writer } from "../../domain/services/RelationshipGraph";
 import { isSourceFrame } from "../../domain/services/StructureLayout";
 import { brought, EDGES, fitted, held, leastScale, PHONE_PAGE, pushed, sees, zoomed, type Camera, type Edges, type Size } from "./diagram-camera";
 import { mapsLeft, type DiagramDraft, type DiagramHistory } from "./diagram-memory";
@@ -63,11 +63,13 @@ const hitOf = (target: Element | null): Hit => {
   const read = (name: string) => target?.closest("[data-" + name + "]")?.getAttribute("data-" + name) ?? undefined, grip = read("grip");
   return { node: read("node"), label: read("label"), row: !target?.closest("rect[data-label]"), edge: read("edge"), grip: grip === undefined ? undefined : Number(grip), side: read("link") as CardSide | undefined, group: read("group"), resize: read("resize") };
 };
-/** The part of a selection that is on the map for now. */
-function thereOf(chosen: Selection, board: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument): Selection {
+/** The part of a selection that is on the map for now. A card that has become one with another is that one. */
+function thereOf(chosen: Selection, board: { nodes: BoardNode[]; edges: BoardEdge[] }, document: DiagramDocument, graph: RelationshipMap): Selection {
   if (!chosen) return null;
-  const here = new Set((chosen.kind === "node" ? board.nodes : chosen.kind === "edge" ? board.edges : document.groups).map((one) => one.id)), ids = chosen.ids.filter((id) => here.has(id));
-  return !ids.length ? null : ids.length === chosen.ids.length ? chosen : { ...chosen, ids };
+  const here = new Set((chosen.kind === "node" ? board.nodes : chosen.kind === "edge" ? board.edges : document.groups).map((one) => one.id));
+  if (chosen.ids.every((id) => here.has(id))) return chosen;
+  const now = chosen.ids.map((id) => (here.has(id) || chosen.kind !== "node" ? id : graph.nodes.find((node) => node.aliases?.includes(id))?.id ?? id)), ids = [...new Set(now)].filter((id) => here.has(id));
+  return ids.length ? { ...chosen, ids } : null;
 }
 
 type Props = {
@@ -81,8 +83,10 @@ type Props = {
   imageEvidence?: Array<{ id: string; name: string }>;
   /** Stored files that can be put on the map as evidence cards. */
   materials?: Array<{ id: string; name: string }>;
+  /** Records whose writer the user can name, and what is known of each. */
+  writers?: { of: (evidenceId: string) => { spoken: boolean; writer?: Writer } | null; tell: (evidenceId: string, writer: Writer) => void };
 };
-export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncError, busy, imageEvidence = [], materials = [], transport, drafts, mediaUrl, legalHref, browseFirst = false, mobile = false }: Props) {
+export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncError, busy, imageEvidence = [], materials = [], writers, transport, drafts, mediaUrl, legalHref, browseFirst = false, mobile = false }: Props) {
   const [stored, setStored] = useState<DiagramDocument>(emptyDiagram), [revision, setRevision] = useState(0), [saved, setSaved] = useState(""), [loaded, setLoaded] = useState(false), [readOnly, setReadOnly] = useState(false);
   const [saving, setSaving] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<Notice | null>(null), [remote, setRemote] = useState(false), [historyTick, setHistoryTick] = useState(0);
   const [tool, setTool] = useState<Tool>("select"), [chosen, setSelection] = useState<Selection>(null), [connectFrom, setConnectFrom] = useState<string | null>(null), [browsing, setBrowsing] = useState(browseFirst);
@@ -104,7 +108,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   const routes = useMemo(() => boardRoutes(board.nodes, board.edges, document, dragging ? 1 : 3), [linesFrom, dragging]);
   const routeOf = useMemo(() => new Map(routes.flatMap((route) => route.edges.map((edge) => [edge.id, route] as const))), [routes]);
   const bounds = useMemo(() => drawingBounds(board.nodes, document.groups, routes), [board, document, routes]);
-  const selection = useMemo(() => thereOf(chosen, board, document), [chosen, board, document]);
+  const selection = useMemo(() => thereOf(chosen, board, document, graph), [chosen, board, document, graph]);
 
   const stage = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), world = useRef<SVGGElement>(null), bar = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLElement>(null), panel = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null);
@@ -369,8 +373,9 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   // The window of an editor is another one than that of the reading screen.
   useEffect(() => { if (loaded && !browsing) fit(); }, [browsing]);
   useEffect(() => { if (loaded && !lastFit.current && (board.nodes.length || document.groups.length)) fit(); }, [loaded, board.nodes.length, size.width]);
-  // Whoever has not moved the map since sees all of it in a window of another size too, as when a phone is turned.
-  useEffect(() => { if (lastFit.current && lastFit.current === cameraRef.current) fit(); }, [size.width, size.height]);
+  // Whoever has not moved the map since sees all of it in a window of another size too, as when a phone is turned, and with the cards of a new record.
+  const recorded = useMemo(() => graph.nodes.map((node) => node.id).join("\n"), [graph]);
+  useEffect(() => { if (lastFit.current && lastFit.current === cameraRef.current && !gesture.current) fit(); }, [size.width, size.height, recorded]);
   const zoom = (factor: number, anchor: Point = { x: size.width / 2, y: size.height / 2 }) => look(zoomed(cameraRef.current, factor, anchor, leastScale(bounds, size)));
   function turnWheel(event: WheelEvent) {
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1, dx = event.deltaX * unit, dy = event.deltaY * unit;
@@ -1017,7 +1022,14 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     else if (JSON.stringify(storeRef.current) !== savedRef.current) setNotice({ text: "편집을 저장해야 읽기 화면으로 갈 수 있어요.", act: "read" });
     else startReading();
   }
-  const desk: Desk = { editable, board, document, routeOf, participants, onChoose: browsing ? setSelection : choose, onSource: openSource };
+  const writes: Desk["writes"] = (card) => {
+    const node = graph.nodes.find(({ id }) => id === card), evidenceId = node?.writes === undefined ? undefined : node.evidenceIds[0], record = evidenceId === undefined || readOnly ? null : writers?.of(evidenceId);
+    return record ? { ...record, tell: (writer) => {
+      writers!.tell(evidenceId!, writer);
+      if (writer.me || writer.name) setNotice({ text: "‘" + node!.writes + "’ 자료를 " + (writer.me ? "내가 " + (record.spoken ? "한 말" : "쓴 글") : "‘" + writer.name + "’의 " + (record.spoken ? "말" : "글")) + "로 표시했어요. 관계도 아래 ‘보관한 자료’에서 다시 고를 수 있어요." });
+    } } : null;
+  };
+  const desk: Desk = { editable, board, document, routeOf, participants, onChoose: browsing ? setSelection : choose, onSource: openSource, writes };
   const starter = <Starter editable={editable} me={!!meNode} cards={board.nodes.length} materials={materials} onMe={addMe} onLinked={addLinked} onArrange={() => arrange("나 중심")} />;
   const toolHint = readOnly ? "잠긴 사건 · 관계도 읽기 전용" : !editable ? "" : tool === "connect" ? (connectFrom ? "도착할 카드를 누르세요." : "카드에서 카드로 끌거나, 출발할 카드와 도착할 카드를 차례로 누르세요.") : tool === "group" ? "배경을 끌어서 묶음 영역을 그리세요." : tool === "person" || tool === "note" ? "놓을 자리를 누르세요."
     : link ? "이을 카드 위에서 놓으세요. 빈 곳에 놓으면 새 인물이 생겨요." : selectedNode ? "카드 옆 화살표를 끌면 다른 카드와 이어져요." : selectedEdge ? "선의 손잡이를 끌면 그 부분이 옮겨져요." : mobile ? "카드를 눌러 고르고, 고른 카드는 끌어서 옮기세요." : "끌어서 배치하고, 두 번 눌러 이름을 고치세요.";

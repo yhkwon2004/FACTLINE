@@ -18,7 +18,9 @@ export type BriefEvent = {
   location?: string | null;
   basis?: string;
   evidenceName?: string;
-  /** Filed from the user's own words in the conversation rather than from a document. */
+  /** What it comes from, in words of the caller's; otherwise named by the two around this. */
+  source?: string;
+  /** The user's own words, from the conversation or a note, rather than a document that backs them. */
   textOnly?: boolean;
   /** Files linked to the record as backing, and how each compared with it. */
   supports?: Array<{ name: string; label: string }>;
@@ -54,7 +56,7 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
       relation ? POLARITY_NOTE[relation.polarity] : "",
       event.basis ?? "",
       event.location ?? "",
-      event.textOnly ? "글 기록" : event.evidenceName ? "근거 · " + event.evidenceName : "",
+      event.source ?? (event.textOnly ? "글 기록" : event.evidenceName ? "근거 · " + event.evidenceName : ""),
       event.supports?.length
         ? "연결 자료 · " + event.supports.map((s) => `${s.name}(${s.label})`).join(", ")
         : event.textOnly ? "근거 자료 미연결" : "",

@@ -15,7 +15,10 @@ export type SourceRelation={id:string;candidateId:string;actor:string;target:str
  /** Where `action` stands in `quote`, and the clauses of the quote that tell it. An analysis made before several acts of a sentence were read has neither. */actionAt?:number;clause?:{start:number;end:number};
  /** The sentence has whom it was done to for its subject (남편한테 맞았어요, 민수가 저한테 빌려 갔어요). */turned?:boolean;
  action:string;kind:string;typeLabel:string;score:number;polarity:"reported"|"denied"|"uncertain"|"planned";directed:boolean;amount:string|null;quote:string;sourceSpan:{start:number;end:number};mentions:Array<{text:string;kind:string;ambiguous:boolean;tentative?:boolean}>;model:string};
+/** Whose words a record is: the user's own, or somebody else's, by name where the user gives it. */
+export type Writer={me:boolean;name?:string};
 export type RelationshipNode={id:string;label:string;kind:"person"|"organization"|"action";evidenceIds:string[];ambiguous?:boolean;quote?:string;/** The user: the first person of records the user wrote. */self?:boolean;
+ /** The one a record is the words of, when nobody has said who that is; and what the record is called. */writes?:string;
  /** Read as a name only as a guess, in every sentence that gives it. */tentative?:boolean;
  /** Ids this card had before: a person's from when the case did not give one name for them (김도하 대리, 도하), an act's from when statements were numbered. A saved map is taken over from them (DiagramAdopt). */aliases?:string[]};
 export type RelationshipEdge={/** The record and the words of its sentence, so that what the user sets on a statement stays with it when the record is edited. */id:string;/** The id it had when statements were numbered. */alias?:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;
@@ -25,7 +28,9 @@ export type RelationshipEdge={/** The record and the words of its sentence, so t
 export type OffMap={evidenceId:string;candidateId:string;quote:string};
 export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number;/** What the records tell besides. */offMap?:OffMap[]};
 type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;audioRange?:{start:number;end:number}};
-type Input={id:string;name:string;/** The user's own account (a text record from the conversation), so its "저" and "나" are the user. */own?:boolean;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
+type Input=Source&{name:string;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
+/** Where a word for a person stands: whose words the record is says who its "저" and "나" are. */
+type Source={id:string;name?:string;/** The user's own account, such as a text record from the conversation. */own?:boolean;writer?:Writer;/** A recording: its words were said, not written. */spoken?:boolean};
 /** The one card every first-person word of the user's own records points to. */
 export const SELF_ID="person:나";
 const FIRST_PERSON=/^(?:나|저|제|내|본인)$/;
@@ -128,15 +133,16 @@ function readAgain(quote:string,name:string,vouched?:ReadonlySet<string>){
  */
 export type CasePeople={vouched:ReadonlySet<string>;identity:(label:string)=>string};
 type PersonRelation=Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"actorAmbiguous"|"targetAmbiguous"|"mentions"|"actorImplied"|"targetImplied"|"clause">>;
-export function casePeople(relations:Iterable<PersonRelation>,named:Iterable<string>=[]):CasePeople{
+export function casePeople(relations:Iterable<PersonRelation>,named:Iterable<string>=[],/** Those the user names as the writers of records. */writers:Iterable<string>=[]):CasePeople{
  const list=[...relations];
  const people=(r:PersonRelation)=>(r.mentions??[]).filter(m=>m.kind==="person"&&!m.ambiguous&&!m.tentative).map(m=>m.text.normalize("NFC").trim());
  const given=vouchedGivenNames(list.flatMap(people));
- for(const name of named)if(name.trim())given.add(name.normalize("NFC").trim());
+ const wrote=[...writers].flatMap(name=>{const who=calledBy(name);return who.kind==="person"&&!who.ambiguous&&!FIRST_PERSON.test(who.text)?[who.text]:[];});
+ for(const name of [...named,...wrote,...vouchedGivenNames(wrote)])if(name.trim())given.add(name.normalize("NFC").trim());
  const vouched=new Set(given);
  for(const r of list)for(const name of people(r))
   if(!vouched.has(name)&&wordToo(name)&&readAgain(r.quote,name,given)==="sure")vouched.add(name);
- const labels:string[]=[];
+ const labels:string[]=[...wrote];
  for(const stored of list){
   const r=repairRelation(stored,vouched);
   if(!r)continue;
@@ -154,30 +160,62 @@ export const guessed=(relation:Partial<Pick<SourceRelation,"mentions"|"actor"|"t
  :!!relation.mentions?.some(m=>m.kind==="person"&&m.tentative&&m.text===label)&&!relation.mentions.some(m=>m.kind==="person"&&!m.tentative&&m.text===label);
 export const participantId=(label:string,kind:"person"|"organization",fileId:string,ambiguous=false)=>
  kind+":"+label.normalize("NFC").trim()+(ambiguous?":"+fileId:"");
+const POSTS="사장|대표|팀장|부장|과장|차장|실장|원장|점장|본부장|이사장|이사|소장|국장|반장|교장|교감|지점장|센터장|관리소장|점주|상사|사수|동업자";
 /**
  * 남편, 큰언니, 팀장님, 윗집 아저씨: a word that is one and the same person every time one writer uses it. 친구, 손님, 애들
  * or 그 사람 may be someone else in the next record.
  */
-const ONE_TO_A_WRITER=/^(?:(?:전|새|구|현|친|외|시|큰|작은|첫째|둘째|셋째|넷째|막내|우리|제|내)\s?)*(?:남편|아내|와이프|집사람|신랑|마누라|배우자|남자친구|여자친구|남친|여친|애인|남편분|전남편|전처|전부인|전남친|전여친|애아빠|애엄마|아이아빠|아이엄마|엄마|아빠|어머니|아버지|어머님|아버님|부모님|부모|할머니|할아버지|외할머니|외할아버지|시어머니|시아버지|시어머님|시아버님|시부모님?|시댁|친정|친정엄마|친정어머니|친정아버지|장모님?|장인|장인어른|시누이?|시동생|처남|처제|처형|매형|형부|올케|제수씨|형수님?|며느리|사위|아들|딸|언니|오빠|누나|형|형님|동생|남동생|여동생|이모|이모부|고모|고모부|삼촌|외삼촌|숙모|큰아버지|작은아버지|큰엄마|작은엄마|첫째|둘째|셋째|막내|담임|담임쌤|담임선생님|집주인|임대인|세입자|임차인|건물주|사장|대표|팀장|부장|과장|차장|실장|원장|점장|본부장|이사장|이사|소장|국장|반장|교장|교감|지점장|센터장|관리소장|점주|상사|사수|동업자)님?$/;
+const ONE_TO_A_WRITER=new RegExp(String.raw`^(?:(?:전|새|구|현|친|외|시|큰|작은|첫째|둘째|셋째|넷째|막내|우리|제|내)\s?)*(?:남편|아내|와이프|집사람|신랑|마누라|배우자|남자친구|여자친구|남친|여친|애인|남편분|전남편|전처|전부인|전남친|전여친|애아빠|애엄마|아이아빠|아이엄마|엄마|아빠|어머니|아버지|어머님|아버님|부모님|부모|할머니|할아버지|외할머니|외할아버지|시어머니|시아버지|시어머님|시아버님|시부모님?|시댁|친정|친정엄마|친정어머니|친정아버지|장모님?|장인|장인어른|시누이?|시동생|처남|처제|처형|매형|형부|올케|제수씨|형수님?|며느리|사위|아들|딸|언니|오빠|누나|형|형님|동생|남동생|여동생|이모|이모부|고모|고모부|삼촌|외삼촌|숙모|큰아버지|작은아버지|큰엄마|작은엄마|첫째|둘째|셋째|막내|담임|담임쌤|담임선생님|집주인|임대인|세입자|임차인|건물주|${POSTS})님?$`);
+/** A씨, 김씨, 이 부장: a name the writer holds back or shortens. 가해자, 상대방, 판매자: whoever has that part in the case. 경찰: the police, and no one of them. */
+const HELD_BACK=new RegExp(String.raw`^(?:[A-Z]\s?(?:씨|양|군|님)?|[가-힣]\s?(?:씨|양|군|(?:${POSTS}|대리|주임|계장|매니저|교수|강사|코치|선생|기사|변호사)님?)|(?:가해|피해|판매|구매|채무|채권|신고|제보|고용|동거|스토)자|상대방?|상대편|피?고소인|피?고발인|피고|원고|의뢰인|사기[꾼범]|범인|스토커|사업주|고용주|상간[녀남자]|내연[녀남]|맞?선임|후임|관리인|경찰|검찰)님?$`);
 /** 윗집 아저씨, 학원 원장님, 같은 반 애들: told which one, and not only pointed at or counted. */
 const TOLD_WHICH=/^(?!(?:그|이|저|한|두|세|네|몇|어떤|다른|또|모르는|아는|웬|새로운)\s)\S+\s\S/;
+/** Whether a word, in the user's own records, is the same person in every one of them. 모 씨 is left of 최 모 씨 and 박 모 씨 alike. */
+const oneThroughout=(word:string)=>(ONE_TO_A_WRITER.test(word)||HELD_BACK.test(word)||TOLD_WHICH.test(word))&&!/^모\s?(?:씨|양|군)$/.test(word);
 const titleless=(word:string)=>word.replace(/(.{2,})님$/,"$1");
-export type Card={id:string;label:string;self?:true;/** Not known by name: told of only by a word for someone. */unnamed:boolean;/** The id it had before one card stood for all the ways the case names its person. */alias:string};
+/** A씨 and A, 김 씨 and 김씨, 이 부장님 and 이부장: one spelling for one person. */
+const spelled=(word:string)=>HELD_BACK.test(word)?titleless(word).replace(/\s/g,"").replace(/^([A-Z])[씨양군님]$/,"$1"):titleless(word);
+export type Card={id:string;label:string;kind:"person"|"organization";self?:true;/** What the record is called whose writer nobody has named. */writes?:string;/** Not known by name: told of only by a word for someone. */unnamed:boolean;/** Ids it had before one card stood for all the ways the case names its person. */aliases:string[]};
 /**
  * The card a participant stands on: one for the user, one for each name of the case, and one for whoever a word means in
  * one record or, in the records the user wrote, in all of them (남편 of two messages is one husband).
  */
-export function cardOf(label:string,kind:"person"|"organization",file:{id:string;own?:boolean},ambiguous:boolean,people:Pick<CasePeople,"identity">):Card{
- const word=label.normalize("NFC").trim(),alias=participantId(word,kind,file.id,ambiguous);
- if(kind==="person"&&FIRST_PERSON.test(word))
+export function cardOf(label:string,kind:"person"|"organization",file:Source,ambiguous:boolean,people:Pick<CasePeople,"identity">):Card{
+ const word=label.normalize("NFC").trim(),alias=participantId(word,kind,file.id,ambiguous),card=(id:string,label:string,unnamed:boolean,...before:string[]):Card=>({id,label,kind,unnamed,aliases:before.filter(one=>one!==id)});
+ if(kind==="person"&&FIRST_PERSON.test(word)){
   // "저를 밀쳤어요", "제가 말했어요", "나는 들었다": one person, the user in the user's own record and the writer in another.
-  return file.own?{id:SELF_ID,label:"나",self:true,unnamed:false,alias}:{id:participantId("나",kind,file.id,true),label:"나",unnamed:true,alias};
- if(kind==="organization")return {id:alias,label:word,unnamed:ambiguous,alias};
+  // Until the user says whose words a record is, its writer has a card of their own.
+  const {writer}=file,writes=participantId("나",kind,file.id,true),name=writer?.me?undefined:writer?.name?.normalize("NFC").trim();
+  if(file.own||writer?.me)return {...card(SELF_ID,"나",false,...(writer?.me?[writes,alias]:[])),self:true};
+  if(!name||FIRST_PERSON.test(name))return {...card(writes,file.spoken?"말한 사람":"글쓴이",true,alias),writes:file.name??""};
+  // 김민수, 남편: whoever that word means in the user's own records.
+  const who=calledBy(name),one=cardOf(who.text,who.kind,{id:file.id,own:true},who.ambiguous,people);
+  return {...one,label:one.unnamed?name:one.label,aliases:[...new Set([...one.aliases,writes,alias])]};
+ }
+ // 학교, 회사: one place in all the user wrote, though its name is not told.
+ if(kind==="organization")return card(file.own||file.writer?.me?participantId(word,kind,file.id):alias,word,ambiguous,alias);
  // 김도하 대리, 김도하 씨, 도하: one card for one person of the case.
- if(!ambiguous){const name=people.identity(label);return {id:participantId(name,kind,file.id),label:name,unnamed:false,alias};}
- if(file.own&&(ONE_TO_A_WRITER.test(word)||TOLD_WHICH.test(word)))return {id:participantId(titleless(word),kind,"나",true),label:word,unnamed:true,alias};
- return {id:participantId(titleless(word),kind,file.id,true),label:word,unnamed:true,alias};
+ if(!ambiguous){const name=people.identity(label);return card(participantId(name,kind,file.id),name,false,alias);}
+ return card(participantId(spelled(word),kind,(file.own||file.writer?.me)&&oneThroughout(word)?"나":file.id,true),word,true,alias);
 }
+/**
+ * Whom the user means by a word for the writer of a record: read as in a sentence of the user's own (남편한테 들었어요),
+ * and, where that gives only a part of it (한빛초등학교, 중고나라 판매자), the word as it is.
+ */
+export function calledBy(name:string):{text:string;kind:"person"|"organization";ambiguous:boolean}{
+ const word=name.normalize("NFC").trim().replace(/\s+/g," ");
+ let who=CALLED.get(word);
+ if(!who){
+  if(COMPANY.test(word))return {text:word,kind:"organization",ambiguous:false};
+  const bare=withoutTitle(word),sentence=word+"한테 들었어요.",heard=findMentions(sentence,tokenize(sentence),{}).filter(m=>[word,bare].includes(m.text)||word===m.text+"이"||word.endsWith(" "+m.text)&&!m.ambiguous);
+  who=heard.length===1?{text:heard[0].text,kind:heard[0].kind,ambiguous:heard[0].ambiguous}
+   :{text:bare,kind:personKind(word.split(" ").at(-1)!)==="office"?"organization":"person",ambiguous:bare===word&&(ROLE_NOUNS.has(word)||meansSomeone(word))};
+  if(CALLED.size>=200)CALLED.clear();
+  CALLED.set(word,who);
+ }
+ return who;
+}
+const CALLED=new Map<string,ReturnType<typeof calledBy>>(),withoutTitle=personIdentity([]),COMPANY=/^(?:주식회사|유한회사|\(주\)|㈜|[가-힣]{2}법인\s)|(?:주식회사|\(주\)|㈜)$/;
 /** The people a record gives by name. */
 export const namesIn=(relations:Iterable<Partial<Pick<SourceRelation,"mentions">>>)=>
  new Set([...relations].flatMap(r=>(r.mentions??[]).filter(m=>m.kind==="person"&&!m.ambiguous).map(m=>m.text)));
@@ -213,14 +251,15 @@ function drawnOf(told:Told[],files:Input[]):Told[]{
 /** The map of what the records tell; `files` are given from the oldest to the newest. */
 export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=casePeople(files.flatMap(file=>file.analysis?.relations??[]))):RelationshipMap {
  const nodes=new Map<string,RelationshipNode>(),edges:RelationshipEdge[]=[],read=new Set<string>();
- function entity(label:string,kind:"person"|"organization",file:{id:string;own?:boolean},ambiguous=false,tentative?:boolean){
+ function entity(label:string,kind:"person"|"organization",file:Source,ambiguous=false,tentative?:boolean){
   const card=cardOf(label,kind,file,ambiguous,people),existing=nodes.get(card.id);
   if(existing){
    if(!existing.evidenceIds.includes(file.id))existing.evidenceIds.push(file.id);
    if(existing.tentative&&tentative===false)delete existing.tentative;
-   if(!card.self&&card.alias!==card.id&&!existing.aliases?.includes(card.alias))(existing.aliases??=[]).push(card.alias);
+   if(existing.ambiguous&&!card.unnamed)existing.ambiguous=false;
+   for(const alias of card.aliases)if(!existing.aliases?.includes(alias))(existing.aliases??=[]).push(alias);
   }
-  else nodes.set(card.id,{id:card.id,label:card.label,kind,evidenceIds:[file.id],...(card.self?{self:true}:{ambiguous:card.unnamed}),...(tentative?{tentative}:{}),...(!card.self&&card.alias!==card.id?{aliases:[card.alias]}:{})});
+  else nodes.set(card.id,{id:card.id,label:card.label,kind:card.kind,evidenceIds:[file.id],...(card.self?{self:true}:{ambiguous:card.unnamed}),...(card.writes!==undefined?{writes:card.writes}:{}),...(tentative?{tentative}:{}),...(card.aliases.length?{aliases:card.aliases}:{})});
   return card.id;}
  const factsOf=new Map<string,Fact[]>(),keyOf=(evidenceId:string,quote:string)=>evidenceId+"\n"+quote;
  for(const fact of facts)for(const id of fact.evidenceIds){const key=keyOf(id,fact.rawStatement),same=factsOf.get(key);if(same)same.push(fact);else factsOf.set(key,[fact]);}

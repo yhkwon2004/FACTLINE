@@ -1,6 +1,7 @@
 "use client";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -46,6 +47,7 @@ import {
   knowledgeSources,
   caseScenes,
   isChatRecord,
+  isOwnWords,
   turnEvents,
   type DeviceState,
   type DeviceCase,
@@ -75,7 +77,9 @@ import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { vectorsFor } from "../../infrastructure/ai/understanding-model";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
-import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis } from "./case-ai";
+import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis, sourceTitle, writerLabel } from "./case-ai";
+import { WriterChoice } from "./WriterChoice";
+import type { Writer } from "../../domain/services/RelationshipGraph";
 import { SixWList } from "./SixWList";
 import { TimelineSupports } from "./TimelineSupports";
 function download(value: unknown, name: string) {
@@ -745,7 +749,8 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       original: string;
       value: string;
     } | null>(null),
-    [speechModel, setSpeechModel] = useState<"tiny" | "small">("tiny");
+    [speechModel, setSpeechModel] = useState<"tiny" | "small">("tiny"),
+    [memoWriter, setMemoWriter] = useState<Writer>({ me: true });
   const current = useRef(item);
   current.current = item;
   const e = item.evidence.find((e) => e.id === selected) ?? item.evidence[0];
@@ -798,23 +803,28 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     engineStatus().then((value) => { if (!stopped) setEngines(value); }).catch(() => { /* The device engine needs no server. */ });
     return () => { stopped = true; };
   }, []);
+  /** Reads a record on this device. Whose words it is says whether what it leaves out is told of the user. */
+  const inspected = useCallback(async (file: DeviceEvidence) => {
+    const engine = await deviceEngine();
+    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]), own: isOwnWords(current.current, file) });
+  }, [knownNames]);
   // Records are analysed on this device as soon as they have text. Each version is tried once.
   const attempted = useRef(new Set<string>());
   useEffect(() => {
-    const pending = pendingAnalysis(item).filter((f) => !attempted.current.has(f.id + ":" + f.date + ":" + f.text.length));
+    const version = (f: DeviceEvidence) => [f.id, f.date, f.text.length, f.writer?.me].join(":");
+    const pending = pendingAnalysis(item).filter((f) => !attempted.current.has(version(f)));
     if (!pending.length) return;
     let stopped = false;
     void (async () => {
       try {
-        const engine = await deviceEngine();
         for (const file of pending) {
           if (stopped) return;
-          attempted.current.add(file.id + ":" + file.date + ":" + file.text.length);
-          const analysis = engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]), own: file.origin === "chat" });
+          attempted.current.add(version(file));
+          const analysis = await inspected(file);
           await commit((s) => {
             const owner = s.cases.find((c) => c.id === item.id);
             const target = owner?.evidence.find((v) => v.id === file.id);
-            if (!owner || owner.locked || !target || target.analysis || target.text !== file.text || target.date !== file.date) return;
+            if (!owner || owner.locked || !target || target.analysis || target.text !== file.text || version(target) !== version(file)) return;
             target.analysis = analysis;
           });
         }
@@ -823,13 +833,20 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       }
     })();
     return () => { stopped = true; };
-  }, [item, knownNames, commit]);
+  }, [item, inspected, commit]);
   useEffect(() => {
     if (redacted) {
       setReview(redacted.text);
       setApproved(false);
     }
   }, [e?.text, terms]);
+  const writers = {
+    of(id: string) {
+      const file = item.evidence.find((v) => v.id === id);
+      return file && !isChatRecord(item, file) ? { spoken: file.type.startsWith("audio/"), writer: file.writer } : null;
+    },
+    tell: (id: string, writer: Writer) => void tellWriter(id, writer),
+  };
   const index = useMemo(() => indexCase(item), [item]);
   const reviewedRows = useMemo(()=>new Map(index.rows.filter(r=>r.reviewedId).map(r=>[r.reviewedId!,r])),[index]);
   const graph = index.graph;
@@ -850,8 +867,8 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
               approximate: v.approximate,
               location: v.location,
               basis: v.basis,
-              evidenceName: item.evidence.find((f) => f.id === v.evidenceId)?.name,
-              textOnly: item.evidence.some((f) => f.id === v.evidenceId && isChatRecord(item, f)),
+              source: sourceTitle(item, v.evidenceId),
+              textOnly: item.evidence.some((f) => f.id === v.evidenceId && isOwnWords(item, f)),
               supports: eventSupports(item, v).map((link) => ({ name: link.name, label: link.label })),
             })),
             documents: item.evidence
@@ -883,7 +900,26 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       setError(e instanceof Error ? e.message : "저장 실패");
     }
   }
-  async function add(file: File, archiveOnly = false) {
+  /** Says whose words a record is. It is read again where that changes who does what it leaves out. */
+  async function tellWriter(id: string, writer: Writer) {
+    setError("");
+    const file = current.current.evidence.find((v) => v.id === id);
+    if (!file) return;
+    try {
+      const told = { ...file, writer }, again = !!file.analysis && isOwnWords(current.current, told) !== isOwnWords(current.current, file);
+      const analysis = again ? await inspected(told) : file.analysis;
+      await commit((s) => {
+        const c = s.cases.find((c) => c.id === item.id)!, target = c.evidence.find((v) => v.id === id)!;
+        if (c.locked) throw Error("잠긴 사건입니다.");
+        if (again && (target.text !== file.text || target.date !== file.date)) throw Error("그사이 원문이나 기준일이 바뀌었어요. 다시 골라 주세요.");
+        target.writer = writer;
+        if (again) target.analysis = analysis;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "누가 쓴 글인지 저장하지 못했어요.");
+    }
+  }
+  async function add(file: File, { archiveOnly = false, writer }: { archiveOnly?: boolean; writer?: Writer } = {}) {
     if (!archiveOnly) setBusy("원본을 기기에 암호화해 보관하는 중…");
     setError("");
     let originalSaved = false;
@@ -904,6 +940,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           new URLSearchParams(location.search).get("recordingDate") ??
           new Date().toLocaleDateString("sv-SE"),
         createdAt: new Date().toISOString(),
+        ...(writer ? { writer } : {}),
       };
       await commit(s => {
         const target = s.cases.find(c => c.id === item.id);
@@ -942,7 +979,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     try {
       const engine = await deviceEngine();
       if (task === "inspect") {
-        const analysis = engine.inspectText(e.text, { referenceDate: e.date, segments: e.segments, knownNames, vectors: await vectorsFor([e.text]), own: e.origin === "chat" });
+        const analysis = await inspected(e);
         await commit((s) => {
           const target = s.cases.find((c) => c.id === item.id)!;
           if (target.locked) throw Error("잠긴 사건입니다.");
@@ -1193,7 +1230,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           {tab !== "legal-reference" && (
             <>
               <div className="device-add" id="capture">
-                <VoiceRecorder disabled={!!busy || item.locked} onSave={add} onArchive={file=>add(file,true)}/>
+                <VoiceRecorder disabled={!!busy || item.locked} onSave={add} onArchive={(file) => add(file, { archiveOnly: true })}/>
                 <label className="file-upload-action">
                   <Upload size={17} />
                   자료 추가
@@ -1227,9 +1264,12 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                               String(data.get("name") || "메모") + ".txt",
                               { type: "text/plain" },
                             ),
+                            { writer: memoWriter },
                           )
-                        )
+                        ) {
                           form.reset();
+                          setMemoWriter({ me: true });
+                        }
                       }
                     }}
                   >
@@ -1239,6 +1279,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                     <Field label="원문">
                       <Textarea name="text" required maxLength={60000} />
                     </Field>
+                    <WriterChoice live writer={memoWriter} disabled={!!busy || item.locked} onChange={setMemoWriter} />
                     <Button disabled={!!busy || item.locked}>
                       기기에 보관
                     </Button>
@@ -1282,6 +1323,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                 materials={item.evidence
                   .filter((e) => !isChatRecord(item, e))
                   .map((e) => ({ id: e.id, name: e.name }))}
+                writers={writers}
               /></div>
             </>
           )}
@@ -1297,7 +1339,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   <span>{v.name}</span>
                   <small>
                     {v.analysis
-                      ? `분석 완료 · 문장 ${v.analysis.candidates.length}`
+                      ? ["분석 완료", "문장 " + v.analysis.candidates.length, writerLabel(v.writer, v.type.startsWith("audio/"))].filter(Boolean).join(" · ")
                       : v.text
                         ? "기기에서 분석 중"
                         : "원문 읽기 필요"}
@@ -1373,6 +1415,9 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                     alt="기기에 보관한 원본"
                     className="device-photo"
                   />
+                )}
+                {e.text && !isChatRecord(item, e) && (
+                  <WriterChoice key={e.id} writer={e.writer} spoken={e.type.startsWith("audio/")} disabled={!!busy || item.locked} onChange={(writer) => void tellWriter(e.id, writer)} />
                 )}
                 <details>
                   <summary>원문 확인·수정</summary>
@@ -1684,9 +1729,9 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
     [error, setError] = useState(""),
     [bareOnly, setBareOnly] = useState(false);
   const scenes = caseScenes(item);
-  // A record rests on words alone when it was filed from the chat and no file is linked to it.
+  // A record rests on words alone when it is the user's own telling and no file is linked to it.
   const bare = (ev: CaseIndex["timeline"][number]) =>
-    !ev.supports?.length && item.evidence.some((f) => f.id === ev.evidenceId && isChatRecord(item, f));
+    !ev.supports?.length && item.evidence.some((f) => f.id === ev.evidenceId && isOwnWords(item, f));
   const bareCount = timeline.filter(bare).length;
   const shown = bareOnly ? timeline.filter(bare) : timeline;
   return (

@@ -59,7 +59,9 @@ const NOT_HONORIFIC = new Set(
   "아저씨 아가씨 날씨 솜씨 말씨 글씨 마음씨 맵시 불씨 하나님 하느님 임금님 달님 해님 스님 주인님 도련님 마님".split(" "),
 );
 const KIN_HONORIFIC = new Set("형님 누님 따님 아드님 사모님 고객님 회원님 어르신 사부님 부모님 손님".split(" "));
+/** 회사, 학교: which one is not said. 경찰서, 인사팀, 한빛초등학교 tell enough. */
 const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|학원|가게|매장|본사|업체|카페|식당|편의점|마트|사무실|사무소|부동산)$/;
+export const tellsWhichPlace = (word: string) => ORGANIZATION_SUFFIX.test(word) && !GENERIC_ORGANIZATION.test(word);
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; tentative?: boolean };
 
@@ -212,7 +214,7 @@ function classify(stem: string, context: MentionContext): Found | null {
   if (ROLE_NOUNS.has(stem) || KIN_HONORIFIC.has(stem))
     return { surface: stem, kind: "person", ambiguous: true };
   if (ORGANIZATION_SUFFIX.test(stem))
-    return { surface: stem, kind: "organization", ambiguous: GENERIC_ORGANIZATION.test(stem) };
+    return { surface: stem, kind: "organization", ambiguous: !tellsWhichPlace(stem) };
 
   if (isHangul(stem)) {
     // 우리나라, 고양이: a word of the word lists is no one's name, however it could be cut.

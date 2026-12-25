@@ -10,7 +10,7 @@ import { chatLine } from "./chat";
 import { classifyRelation } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
 import { decompose, finalOf } from "./hangul";
-import { findMentions, type Mention, type MentionContext } from "./mentions";
+import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { COUNTLESS, namesDoing } from "./acts";
 import { readActs, toldOf, type Act, type Party } from "./parties";
@@ -838,7 +838,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       const named = (party: Party) => {
         const word = written(party);
         return {
-          name: word ?? (party.speaker ? "나" : party.name), implied: !word, kind: kindOfParty(party), ambiguous: party.speaker || !party.mention || party.mention.ambiguous,
+          name: word ?? (party.speaker ? "나" : party.name), implied: !word, kind: kindOfParty(party), ambiguous: party.speaker || (party.mention?.ambiguous ?? !(party.office && tellsWhichPlace(word ?? party.name))),
           // 걔가, 오빠한테: the word of the sentence is kept, and beside it whom the text told of before.
           is: word && !party.speaker && party.name !== word ? party.name : undefined,
         };
