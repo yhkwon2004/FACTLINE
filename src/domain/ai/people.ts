@@ -47,9 +47,9 @@ const FIRM = /^(?:㈜|\(?[주유]\))[가-힣A-Za-z0-9]{2,}$|^[가-힣A-Za-z0-9]{
 export function firmAt(tokens: ReadonlyArray<{ text: string; stem: string; josa: string; start: number; end: number }>, at: number): number {
   const token = tokens[at], before = tokens[at - 1];
   if (FIRM.test(token.stem)) return at;
-  if (!before || before.josa || token.start - before.end !== 1 || !/^[가-힣A-Za-z0-9]{2,}$/.test(token.stem)) return -1;
+  if (!before || before.josa || token.start - before.end !== 1 || !/^[가-힣A-Za-z0-9○◯〇●△▲□■◇◆*]{2,}$/.test(token.stem)) return -1;
   if (FORM_OF_FIRM.test(before.text)) return FORM_OF_FIRM.test(token.stem) || personKind(token.stem) ? -1 : at - 1;
-  return FORM_OF_FIRM.test(token.stem) && /^[가-힣A-Za-z0-9]{2,}$/.test(before.text) && !personKind(before.text) && !/^(?:어떤|어느|우리|무슨|모든|다른|같은|또|그|이|저|해당)$/.test(before.text) ? at - 1 : -1;
+  return FORM_OF_FIRM.test(token.stem) && /^[가-힣A-Za-z0-9○◯〇●△▲□■◇◆*]{2,}$/.test(before.text) && !personKind(before.text) && !/^(?:어떤|어느|우리|무슨|모든|다른|같은|또|그|이|저|해당)$/.test(before.text) ? at - 1 : -1;
 }
 /** Whether a word, 들, 님 or 분 after it left aside, means someone or an office. */
 export function personKind(word: string): PersonKind | null {

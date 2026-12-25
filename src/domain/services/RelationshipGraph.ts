@@ -34,7 +34,7 @@ type Input=Source&{name:string;analysis?:{relations?:SourceRelation[];candidates
 type Source={id:string;name?:string;/** The user's own account, such as a text record from the conversation. */own?:boolean;writer?:Writer;/** A recording: its words were said, not written. */spoken?:boolean};
 /** The one card every first-person word of the user's own records points to. */
 export const SELF_ID="person:나";
-const FIRST_PERSON=/^(?:나|저|제|내|본인)$/;
+const FIRST_PERSON=/^(?:나|저|제|내|우리|저희|본인)$/;
 type Fact={id:string;title:string;rawStatement:string;actor?:string|null;evidenceIds:string[];candidateId?:string};
 const koreanTime = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Seoul", dateStyle:"short", timeStyle:"short"});
 function statementTime(candidate?: GraphCandidate) {
@@ -167,6 +167,8 @@ const POSTS="사장|대표|팀장|부장|과장|차장|실장|원장|점장|본�
  * or 그 사람 may be someone else in the next record.
  */
 const ONE_TO_A_WRITER=new RegExp(String.raw`^(?:(?:전|새|구|현|친|외|시|큰|작은|첫째|둘째|셋째|넷째|막내|우리|제|내)\s?)*(?:남편|아내|와이프|집사람|신랑|마누라|배우자|남자친구|여자친구|남친|여친|애인|남편분|전남편|전처|전부인|전남친|전여친|애아빠|애엄마|아이아빠|아이엄마|엄마|아빠|어머니|아버지|어머님|아버님|부모님|부모|할머니|할아버지|외할머니|외할아버지|시어머니|시아버지|시어머님|시아버님|시부모님?|시댁|친정|친정엄마|친정어머니|친정아버지|장모님?|장인|장인어른|시누이?|시동생|처남|처제|처형|매형|형부|올케|제수씨|형수님?|며느리|사위|아들|딸|언니|오빠|누나|형|형님|동생|남동생|여동생|이모|이모부|고모|고모부|삼촌|외삼촌|숙모|큰아버지|작은아버지|큰엄마|작은엄마|첫째|둘째|셋째|막내|담임|담임쌤|담임선생님|집주인|임대인|세입자|임차인|건물주|${POSTS})님?$`);
+/** 제 남편, 우리 남편: 남편, whom the writer has one of. 우리 애 keeps its word, for 애 alone may be any child. */
+const ownless=(word:string)=>ONE_TO_A_WRITER.test(word)?word.replace(/^(?:제|내|우리|저희)\s+/,""):word;
 /** A씨, 김씨, 이 부장: a name the writer holds back or shortens. 가해자, 상대방, 판매자: whoever has that part in the case. 경찰: the police, and no one of them. */
 const HELD_BACK=new RegExp(String.raw`^(?:[A-Z]\s?(?:씨|양|군|님)?|[가-힣]\s?(?:씨|양|군|(?:${POSTS}|대리|주임|계장|매니저|교수|강사|코치|선생|기사|변호사)님?)|(?:가해|피해|판매|구매|채무|채권|신고|제보|고용|동거|스토)자|상대방?|상대편|피?고소인|피?고발인|피고|원고|의뢰인|사기[꾼범]|범인|스토커|사업주|고용주|상간[녀남자]|내연[녀남]|맞?선임|후임|관리인|경찰|검찰)님?$`);
 /** 윗집 아저씨, 학원 원장님, 같은 반 애들: told which one, and not only pointed at or counted. */
@@ -185,7 +187,7 @@ function masked(word:string):string|null{
  return null;
 }
 /** A씨 and A, 김 씨 and 김씨, 이 부장님 and 이부장: one spelling for one person. */
-const spelled=(word:string)=>masked(word)??(HELD_BACK.test(word)?titleless(word).replace(/\s/g,"").replace(/^([A-Z])[씨양군님]$/,"$1"):titleless(word));
+const spelled=(word:string)=>masked(word)??(HELD_BACK.test(word)?titleless(word).replace(/\s/g,"").replace(/^([A-Z])[씨양군님]$/,"$1"):titleless(ownless(word)));
 export type Card={id:string;label:string;kind:"person"|"organization";self?:true;/** What the record is called whose writer nobody has named. */writes?:string;/** Not known by name: told of only by a word for someone. */unnamed:boolean;/** Ids it had before one card stood for all the ways the case names its person. */aliases:string[]};
 /**
  * The card a participant stands on: one for the user, one for each name of the case, and one for whoever a word means in
@@ -194,7 +196,7 @@ export type Card={id:string;label:string;kind:"person"|"organization";self?:true
 export function cardOf(label:string,kind:"person"|"organization",file:Source,ambiguous:boolean,people:Pick<CasePeople,"identity">):Card{
  const word=label.normalize("NFC").trim(),alias=participantId(word,kind,file.id,ambiguous),card=(id:string,label:string,unnamed:boolean,...before:string[]):Card=>({id,label,kind,unnamed,aliases:before.filter(one=>one!==id)});
  if(kind==="person"&&FIRST_PERSON.test(word)){
-  // "저를 밀쳤어요", "제가 말했어요", "나는 들었다": one person, the user in the user's own record and the writer in another.
+  // "저를 밀쳤어요", "제가 말했어요", "저희 집에 찾아왔어요": one person, the user in the user's own record and the writer in another.
   // Until the user says whose words a record is, its writer has a card of their own.
   const {writer}=file,writes=participantId("나",kind,file.id,true),name=writer?.me?undefined:writer?.name?.normalize("NFC").trim();
   if(file.own||writer?.me)return {...card(SELF_ID,"나",false,...(writer?.me?[writes,alias]:[])),self:true};
@@ -207,7 +209,7 @@ export function cardOf(label:string,kind:"person"|"organization",file:Source,amb
  if(kind==="organization")return card(file.own||file.writer?.me?participantId(word,kind,file.id):alias,word,ambiguous,alias);
  // 김도하 대리, 김도하 씨, 도하: one card for one person of the case.
  if(!ambiguous){const name=people.identity(label);return card(participantId(name,kind,file.id),name,false,alias);}
- return card(participantId(spelled(word),kind,(file.own||file.writer?.me)&&oneThroughout(word)?"나":file.id,true),word,true,alias);
+ return card(participantId(spelled(word),kind,(file.own||file.writer?.me)&&oneThroughout(word)?"나":file.id,true),ownless(word),true,alias);
 }
 /**
  * Whom the user means by a word for the writer of a record: read as in a sentence of the user's own (남편한테 들었어요),

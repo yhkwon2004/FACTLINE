@@ -10,11 +10,12 @@
  * small and can be read. `--cv` leaves writers out in turn and scores the reading of those left out; `--hold` learns
  * without some writers, whose statements scripts/check-records.ts then scores.
  */
-import { writeFileSync } from "node:fs";
-import { framesOf, participantsOf, type Frame } from "../src/domain/ai/acts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { framesOf, NO_ONE_IN_PARTICULAR, participantsOf, type Frame } from "../src/domain/ai/acts";
 import {
-  ACT_KINDS, advance, aheadOf, asideParties, directionFeatures, DIRECTIONS, factsOf, freshDiscourse, otherChoices, readActs, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type StoredWeights,
+  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights,
 } from "../src/domain/ai/parties";
+import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
 import { toBase64 } from "../src/domain/ai/softmax";
 import { splitSentences, tokenize } from "../src/domain/ai/text";
@@ -38,18 +39,21 @@ export function sameOne(a: string, b: string) {
   const [short, long] = x.length < y.length ? [x, y] : [y, x];
   return short.length >= 2 ? long.includes(short) : long.endsWith(short) || long.startsWith(short);
 }
-type Read = { by: string; text: string; sentences: Array<{ start: number; text: string; tokens: ReturnType<typeof tokenize>; frames: Frame[] }>; marks: Array<{ act: MarkedAct; start: number; end: number }> };
+type Read = { by: string; text: string; sentences: Array<{ start: number; text: string; tokens: ReturnType<typeof tokenize>; frames: Frame[] }>; marks: Array<{ act: MarkedAct; start: number; end: number; aside: boolean }>; asides: boolean };
 function readText(t: MarkedText): Read {
   const sentences = splitSentences(t.text);
   const context = { knownNames: namesInText(sentences.map((s) => s.text)) };
-  let from = 0;
-  const marks = t.acts.map((act) => {
-    const start = t.text.indexOf(act.say, from);
-    if (start >= 0) from = start + act.say.length;
-    return { act, start, end: start + act.say.length };
-  });
+  const placed = (acts: MarkedAct[], aside: boolean) => {
+    let from = 0;
+    return acts.map((act) => {
+      const start = t.text.indexOf(act.say, from);
+      if (start >= 0) from = start + act.say.length;
+      return { act, start, end: start + act.say.length, aside };
+    });
+  };
+  const marks = [...placed(t.acts, false), ...placed(t.asides ?? [], true)];
   return {
-    by: t.by, text: t.text, marks,
+    by: t.by, text: t.text, marks, asides: !!t.asides,
     sentences: sentences.map((s) => {
       const tokens = tokenize(s.text);
       return { start: s.start, text: s.text, tokens, frames: framesOf(tokens, participantsOf(tokens, findMentions(s.text, tokens, context))) };
@@ -64,22 +68,29 @@ const spanOf = (tokens: ReturnType<typeof tokenize>, frame: Frame, start: number
 function align(read: Read) {
   const pairs: Array<{ s: number; f: number; m: number; shared: number }> = [];
   read.sentences.forEach((sentence, s) => sentence.frames.forEach((frame, f) => {
-    if (frame.aside) return;
+    // Where a text is marked without the acts inside other clauses, nothing is known of them.
+    if (frame.aside && !read.asides) return;
     const span = spanOf(sentence.tokens, frame, sentence.start);
     read.marks.forEach((mark, m) => {
       const shared = Math.min(span.end, mark.end) - Math.max(span.start, mark.start);
-      if (mark.start >= 0 && shared > 0) pairs.push({ s, f, m, shared });
+      if (mark.start >= 0 && shared > 0) pairs.push({ s, f, m, shared: shared + (mark.aside === !!frame.aside ? 0.5 : 0) });
     });
   }));
   // The verb of the act stands at its end: a frame that ends with the mark is preferred to one that only touches it.
   pairs.sort((a, b) => b.shared - a.shared);
   const frames = new Map<string, number>(), taken = new Set<number>();
   for (const { s, f, m } of pairs) if (!frames.has(`${s}.${f}`) && !taken.has(m)) { frames.set(`${s}.${f}`, m); taken.add(m); }
-  return { frames, missed: read.marks.map((_, m) => m).filter((m) => !taken.has(m)) };
+  return { frames, missed: read.marks.map((_, m) => m).filter((m) => !taken.has(m) && !read.marks[m].aside), passed: read.marks.map((_, m) => m).filter((m) => !taken.has(m) && read.marks[m].aside) };
 }
+/** 누군가, 다들, 아무도: marked as someone unknown, whoever the sentence calls so. */
+const inParticular = (text: string | null | undefined) => !!text && !NO_ONE_IN_PARTICULAR.test(text);
 const answers = (choice: Choice, name: string | null) =>
   name === null ? choice.kind === "none" : name === "-" ? choice.kind === "thing" : name === "?" ? choice.kind === "unknown" : !!choice.person && (sameOne(choice.person.text, name) || (!!choice.here && sameOne(choice.here.text, name)));
 function goldChoice(choices: Choice[], name: string | null) {
+  if (name === "?") {
+    const said = choices.findIndex((c) => !!c.here && !inParticular(c.here.text));
+    if (said >= 0) return said;
+  }
   const exact = choices.findIndex((c) => c.person && name && plain(c.person.text) === plain(name));
   return exact >= 0 ? exact : choices.findIndex((c) => answers(c, name));
 }
@@ -87,21 +98,21 @@ function goldChoice(choices: Choice[], name: string | null) {
 // ---- learning ------------------------------------------------------------------------------------------------------
 
 type Instance = { choices: number[][]; gold: number };
-type Lessons = { subject: Instance[]; other: Instance[]; direction: Instance[]; kind: Instance[]; telling: Instance[]; denied: Instance[]; lost: string[] };
+type Lessons = { subject: Instance[]; other: Instance[]; direction: Instance[]; kind: Instance[]; telling: Instance[]; denied: Instance[]; nets: Record<NetPart, NetLesson[]>; lost: string[] };
 const labelled = (labels: readonly string[], features: number[], gold: string): Instance => ({ choices: labels.map((l) => forLabel(l, features)), gold: labels.indexOf(gold) });
 function lessonsOf(reads: Read[]): Lessons {
-  const lessons: Lessons = { subject: [], other: [], direction: [], kind: [], telling: [], denied: [], lost: [] };
+  const lessons: Lessons = { subject: [], other: [], direction: [], kind: [], telling: [], denied: [], nets: { subject: [], other: [] }, lost: [] };
   for (const read of reads) {
     const { frames } = align(read);
-    const discourse = freshDiscourse();
+    const discourse = freshDiscourse(read.sentences);
     read.sentences.forEach((sentence, s) => {
       let before: Frame | null = null;
       sentence.frames.forEach((frame, f) => {
         const m = frames.get(`${s}.${f}`);
         discourse.ahead = aheadOf(read.sentences, s, f);
-        const facts = factsOf(frame, sentence.tokens, discourse, before);
+        const facts = factsOf(frame, sentence.tokens, discourse, before), among = around(read.sentences, s, f, discourse);
         before = frame;
-        if (m === undefined) return void advance(discourse, frame, ...(frame.aside ? asideParties(frame, discourse) : [discourse.subject, discourse.other] as const));
+        if (m === undefined) return void advance(discourse, frame, facts, ...(frame.aside ? asideParties(frame, discourse) : [discourse.subject, discourse.other] as const));
         const { act } = read.marks[m];
         const about = tellingFeatures(frame, facts, sentence.tokens);
         lessons.kind.push(labelled(ACT_KINDS, about, act.kind));
@@ -111,19 +122,21 @@ function lessonsOf(reads: Read[]): Lessons {
         const subject = goldChoice(subjects, act.subj);
         if (subject < 0) {
           lessons.lost.push(`${act.subj} ← ${read.text}`);
-          return void advance(discourse, frame, null, null);
+          return void advance(discourse, frame, facts, null, null);
         }
         lessons.subject.push({ choices: subjects.map((c) => c.features), gold: subject });
+        lessons.nets.subject.push({ facts: [...facts, ...among].map(hashOf), choices: subjects.map((c) => c.states), gold: subject });
         const others = otherChoices(frame, facts, discourse, subjects[subject]);
         const other = goldChoice(others, act.other);
         if (other >= 0) {
           lessons.other.push({ choices: others.map((c) => c.features), gold: other });
+          lessons.nets.other.push({ facts: [...factsWith(facts, subjects[subject], frame), ...among].map(hashOf), choices: others.map((c) => c.states), gold: other });
           if (act.dir && others[other].kind !== "none") {
             const features = directionFeatures(frame, facts, subjects[subject], others[other]);
             lessons.direction.push(labelled(DIRECTIONS, features, act.dir));
           }
         } else lessons.lost.push(`${act.other} (상대) ← ${read.text}`);
-        advance(discourse, frame, subjects[subject].person ? subjects[subject].key : null, other >= 0 && others[other].person ? others[other].key : null);
+        advance(discourse, frame, facts, subjects[subject].person ? subjects[subject].key : null, other >= 0 && others[other].person ? others[other].key : null);
       });
     });
   }
@@ -163,6 +176,8 @@ function fit(instances: Instance[], l2: number): Map<number, number> {
   }
   return new Map([...index].map(([feature, i]) => [feature, w[i]]));
 }
+/** --nets=0 leaves the networks out; --width, --units, --netepochs, --drop and --least try others. */
+const NETS = { members: Number(option("nets", String(NET_SETTINGS.members))), width: Number(option("width", String(NET_SETTINGS.width))), units: Number(option("units", String(NET_SETTINGS.units))), epochs: Number(option("netepochs", String(NET_SETTINGS.epochs))), drop: Number(option("drop", String(NET_SETTINGS.drop))), least: Number(option("least", String(NET_SETTINGS.least))) };
 /** Weights smaller than this are left out, which changes next to no reading and keeps the file small: of the choices among people, and among labels. */
 const KEEP = Number(option("keep", "0.04")), KEEP_LABELS = Number(option("keepk", "0.1"));
 /** A model as the app keeps it (StoredWeights in parties.ts). */
@@ -182,9 +197,9 @@ function stored(model: Map<number, number>, least: number): StoredWeights["subje
 function learn(reads: Read[], l2 = L2): { model: StoredWeights; lessons: Lessons } {
   const lessons = lessonsOf(reads);
   const plain = Number(option("l2k", "0.5"));
-  const part = (name: keyof ActWeights, held: number) => stored(fit(lessons[name], held), held === plain ? KEEP_LABELS : KEEP);
+  const part = (name: "subject" | "other" | "direction" | "kind" | "telling" | "denied", held: number) => stored(fit(lessons[name], held), held === plain ? KEEP_LABELS : KEEP);
   return {
-    model: { subject: part("subject", l2), other: part("other", l2), direction: part("direction", l2), kind: part("kind", plain), telling: part("telling", plain), denied: part("denied", plain) },
+    model: { subject: part("subject", l2), other: part("other", l2), direction: part("direction", l2), kind: part("kind", plain), telling: part("telling", plain), denied: part("denied", plain), ...(NETS.members ? { nets: { subject: trainNets(lessons.nets.subject, NETS), other: trainNets(lessons.nets.other, NETS) } } : {}) },
     lessons,
   };
 }
@@ -202,8 +217,10 @@ function edgeOf(from: string, to: string, dir: Direction | null) {
 function score(reads: Read[], model: ActWeights, tally: Tally, shown: string[]) {
   const add = (key: string, by = 1) => { tally[key] = (tally[key] ?? 0) + by; };
   for (const read of reads) {
-    const { frames, missed } = align(read);
-    add("marks", read.marks.length); add("missed", missed.length);
+    const { frames, missed, passed } = align(read);
+    add("marks", read.marks.filter((m) => !m.aside).length); add("missed", missed.length);
+    add("asides", read.marks.filter((m) => m.aside).length); add("asides.passed", passed.length);
+    for (const m of passed) { const { act } = read.marks[m]; if (isSomeone(act.subj) && isSomeone(act.other)) add("asides.edges"); }
     const notes = missed.map((m) => `   놓친 술어 [${read.marks[m].act.say}]`);
     const people = new Set(read.sentences.flatMap((s) => s.frames.flatMap((f) => f.people.filter((p) => !p.speaker).map((p) => p.text))));
     const readings = readActs(read.sentences, model);
@@ -212,8 +229,9 @@ function score(reads: Read[], model: ActWeights, tally: Tally, shown: string[]) 
       readings[s].forEach((act, f) => {
         const m = frames.get(`${s}.${f}`);
         const said = sentence.text.slice(sentence.tokens[act.frame.nounAt ?? act.predicate.first].start, sentence.tokens[act.predicate.last].end);
-        const from = act.thing ? "-" : act.subject?.text ?? "?", to = act.other?.text ?? null;
-        if (act.edge && (m === undefined || read.marks[m].act.as !== "if")) {
+        const named = (party: Act["subject"]) => (party && !inParticular(party.text) ? "?" : party?.text);
+        const from = act.thing ? "-" : named(act.subject) ?? "?", to = named(act.other) ?? null;
+        if (act.edge && from !== "?" && to !== "?" && (m === undefined || read.marks[m].act.as !== "if")) {
           const wanted = m === undefined || !isSomeone(read.marks[m].act.subj) || !isSomeone(read.marks[m].act.other) ? null : edgeOf(read.marks[m].act.subj, read.marks[m].act.other!, read.marks[m].act.dir);
           const is = (party: { name: string; text: string }, name: string) => [party.name, party.text].some((n) => sameOne(name, n));
           const { from, to, both } = act.edge;
@@ -221,6 +239,7 @@ function score(reads: Read[], model: ActWeights, tally: Tally, shown: string[]) 
           edges.push({ p: act.edge.sure, right, stated: from.here && to.here });
         }
         if (m === undefined) {
+          if (act.frame.aside) { add("extra.aside"); if (isSomeone(from) && to) add("extra.aside.pairs"); return; }
           add("extra");
           if (isSomeone(from) && to) { curve.push({ p: act.sure.subject * act.sure.other, right: false, kind: "extra", both: false, stated: !!act.subject?.here && !!act.other?.here }); add("pairs"); notes.push(`   + 정답에 없는 술어 [${said}] ${from} ${act.dir} ${to}`); }
           return;
@@ -246,6 +265,12 @@ function score(reads: Read[], model: ActWeights, tally: Tally, shown: string[]) 
         const got = isSomeone(from) && to ? edgeOf(from, to, act.dir) : null;
         const crossed = matches(gold.subj, act.other, to) && matches(gold.other, act.subject, from);
         const agree = !!wanted && !!got && (gold.dir === act.dir ? ok && okOther : false || (gold.dir === "=" || act.dir === "=" ? (ok && okOther) || crossed : crossed));
+        if (read.marks[m].aside) {
+          if (wanted) { add("asides.edges"); if (agree) add("asides.edges.right"); }
+          if (got) { add("asides.pairs"); if (agree) add("asides.pairs.right"); }
+          if (!agree && (wanted || got)) notes.push(`   ✗ (안) [${said}] ${from}${act.subject?.here ? "" : "°"} ${act.dir ?? ""} ${to ?? "·"} — 정답 ${gold.subj}${gold.subjHere ? "" : "°"} ${gold.dir ?? ""} ${gold.other ?? "·"}`);
+          return;
+        }
         if (gold.as !== "if" && got) {
           const kind = agree ? "right" : !wanted ? (isSomeone(gold.subj) ? "none" : "thing") : !ok && !okOther ? "both" : !ok ? "subject" : !okOther ? "other" : "dir";
           curve.push({ p: act.sure.subject * act.sure.other, right: agree, kind, both: gold.subjHere && gold.otherHere, stated: !!act.subject?.here && !!act.other?.here });
@@ -266,6 +291,7 @@ function report(name: string, t: Tally) {
   console.log(`${name}  술어 놓침 ${t.missed ?? 0}/${t.marks} · 더 읽음 ${t.extra ?? 0} | 주어 ${right}/${all} (${((100 * right) / Math.max(1, all)).toFixed(1)}%) 쓰임 ${percent(t, "subject.here.right", "subject.here")} 생략 ${percent(t, "subject.left.right", "subject.left")}`);
   console.log(`   상대 쓰임 ${percent(t, "other.here.right", "other.here")} 생략 ${percent(t, "other.left.right", "other.left")} 없음 ${percent(t, "other.none.right", "other.none")} | 방향 ${percent(t, "dir.right", "dir")}`);
   console.log(`   누가→누구 정밀도 ${percent(t, "pairs.right", "pairs")} 재현율 ${percent(t, "edges.right", "edges")} (둘 다 쓰임 ${percent(t, "edges.said.right", "edges.said")})`);
+  if (t.asides) console.log(`   다른 말 안의 행위 ${t.asides} (못 찾음 ${t["asides.passed"] ?? 0}, 더 읽음 ${t["extra.aside"] ?? 0}): 누가→누구 정밀도 ${percent(t, "asides.pairs.right", "asides.pairs")} 재현율 ${percent(t, "asides.edges.right", "asides.edges")}`);
   tellings(t);
 }
 /** How well the sort of each act, the way it is told and its denial are read. */
@@ -276,7 +302,20 @@ function tellings(t: Tally) {
 }
 
 const reads = texts.map(readText);
-if (args.includes("--cv")) {
+// --on=FILE: learned from the statements above, scored on those of another file, by writer.
+const on = option("on", "");
+if (on) {
+  const { model } = learn(reads), others = readStatements(on).map(readText), total: Tally = {}, shown: string[] = [];
+  if (option("save", "")) writeFileSync(option("save", ""), JSON.stringify(model) + "\n");
+  for (const by of [...new Set(others.map((r) => r.by))]) {
+    const tally: Tally = {};
+    score(others.filter((r) => r.by === by), unpack(model), tally, shown);
+    report(by, tally);
+    for (const [key, value] of Object.entries(tally)) total[key] = (total[key] ?? 0) + value;
+  }
+  report("모두", total);
+  if (SHOW) console.log(shown.slice(0, SHOW).join("\n"));
+} else if (args.includes("--cv")) {
   // --part=1/4: a quarter of the writers, so that four processes may share the work (see cv.sh).
   const [part, parts] = option("part", "1/1").split("/").map(Number);
   // --of=W1,W2: only these writers are scored, learned from all the others.
@@ -285,20 +324,28 @@ if (args.includes("--cv")) {
   const everyone = [...new Set(reads.map((r) => r.by))];
   const folds = Number(option("folds", String(everyone.length)));
   const groups = Array.from({ length: folds }, (_, f) => everyone.filter((_, k) => k % folds === f)).filter((_, f) => f % parts === part - 1);
-  const total: Tally = {}, shown: string[] = [];
+  const total: Tally = {}, shown: string[] = [], each: Record<string, Tally> = {};
   for (const group of groups) {
     const scored = group.filter((w) => !of.length || of.includes(w));
     if (!scored.length) continue;
     const tally: Tally = {};
     const share = Number(option("share", "1"));
     let k = 0;
-    const { model } = learn(reads.filter((r) => !group.includes(r.by)).filter(() => (k++ * 0.6180339887) % 1 < share));
-    score(reads.filter((r) => scored.includes(r.by)), unpack(model), tally, shown);
-    report(scored.join(" "), tally);
+    // --models=FILE: what each fold learned is kept in FILE.<fold>.json, and read back where it is there already.
+    const kept = option("models", "") && `${option("models", "")}.${everyone.indexOf(group[0])}.json`;
+    const model: StoredWeights = kept && existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")) : learn(reads.filter((r) => !group.includes(r.by)).filter(() => (k++ * 0.6180339887) % 1 < share)).model;
+    if (kept) writeFileSync(kept, JSON.stringify(model));
+    for (const by of args.includes("--by") ? scored : [null]) {
+      const own: Tally = {};
+      score(reads.filter((r) => (by ? r.by === by : scored.includes(r.by))), unpack(model), own, shown);
+      report(by ?? scored.join(" "), own);
+      if (by) each[by] = own;
+      for (const [key, value] of Object.entries(own)) tally[key] = (tally[key] ?? 0) + value;
+    }
     for (const [key, value] of Object.entries(tally)) total[key] = (total[key] ?? 0) + value;
   }
   if (parts > 1) {
-    writeFileSync(option("out", "cv-part.json"), JSON.stringify({ total, curve, edges, shown }));
+    writeFileSync(option("out", "cv-part.json"), JSON.stringify({ total, curve, edges, shown, each }));
     process.exit(0);
   }
   report("모두", total);
@@ -316,6 +363,7 @@ if (args.includes("--cv")) {
   const { model, lessons } = learn(reads);
   writeFileSync(option("out", "src/domain/ai/models/acts.json"), JSON.stringify(model) + "\n");
   console.log(`글 ${texts.length} · 주어 ${lessons.subject.length} · 상대 ${lessons.other.length} · 방향 ${lessons.direction.length} · 후보에 없던 사람 ${lessons.lost.length}`);
-  console.log(`가중치 ${Object.entries(model).map(([name, part]) => `${name} ${Math.floor((part.weights.length * 3) / 4)}`).join(" · ")}`);
+  const { nets, ...tables } = model;
+  console.log(`가중치 ${Object.entries(tables).map(([name, part]) => `${name} ${Math.floor((part.weights.length * 3) / 4)}`).join(" · ")}${nets ? ` | 신경망 ${Object.entries(nets).map(([name, net]) => `${name} ${net.members.length}×${Math.floor(((net.members[0].facts.length + net.members[0].weights.length) * 3) / 4)}`).join(" · ")}` : ""}`);
   if (SHOW) console.log(lessons.lost.slice(0, SHOW).join("\n"));
 }

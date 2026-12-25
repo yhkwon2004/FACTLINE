@@ -27,7 +27,9 @@ describe("the acts a sentence tells", () => {
   it("keeps a verb and the word that denies it together, whatever noun the verb is written like", () => {
     assert.deepEqual(acts("사장님이 월급을 주지 않았어요."), ["주지 않았어요"]);
     assert.deepEqual(acts("저는 그 집에 가지도 못했어요."), ["가지도 못했어요"]);
-    assert.deepEqual(acts("저는 때리지만 않으면 참겠다고 했어요.")[0], "때리지만 않으면");
+    assert.deepEqual(acts("남편이 때리지만 않으면 저는 참을 수 있어요.")[0], "때리지만 않으면");
+    // What is said holds its own condition.
+    assert.deepEqual(acts("저는 때리지만 않으면 참겠다고 했어요."), ["참겠다고 했어요"]);
     assert.deepEqual(acts("언니가 돈을 내지 말라고 했어요."), ["내지 말라고 했어요"]);
   });
 
@@ -69,7 +71,7 @@ describe("who did what to whom", () => {
   it("points the arrow from who did it when the sentence is told of whom it was done to", () => {
     // The caption keeps who: beside an arrow from 남편, 맞았어요 alone would say that 남편 was hit.
     assert.deepEqual(told("지난주에 남편한테 맞았어요."), [["남편 → 나 (추정)", "남편한테 맞았어요", "reported"]]);
-    assert.deepEqual(told("저희 엄마가 의사한테 뺨을 맞았어요."), [["의사 → 엄마", "저희 엄마가 의사한테 뺨을 맞았어요", "reported"]]);
+    assert.deepEqual(told("저희 엄마가 의사한테 뺨을 맞았어요."), [["의사 → 저희 엄마", "저희 엄마가 의사한테 뺨을 맞았어요", "reported"]]);
     // Money goes from who gives it, whoever the sentence starts with.
     assert.deepEqual(told("김민수가 저한테 돈을 빌려 갔어요.").map(([who]) => who), ["저 → 김민수"]);
     assert.deepEqual(told("이서연한테 돈을 빌려줬어요.").map(([who]) => who), ["나 (추정) → 이서연"]);
@@ -131,5 +133,56 @@ describe("육하원칙 of a sentence whose acts were told apart", () => {
     const six = laid("김민수가 제 돈을 안 갚았기 때문에 제가 전화를 했어요.");
     assert.equal(six.why, "김민수가 제 돈을 안 갚았기 때문에");
     assert.equal(six.who, "제가");
+  });
+
+  it("reads the short and the spoken forms of a verb where the words around them show it", () => {
+    assert.deepEqual(acts("팀장이 회의 때마다 생색을 내요."), ["내요"]);
+    assert.deepEqual(acts("화장실에서 나와 다시 자리에 앉았어요."), ["나와", "앉았어요"]);
+    assert.deepEqual(acts("이서연은 나와 같은 동네에 살아요."), ["살아요"]);
+    assert.deepEqual(acts("이모가 중고로 산 건데 이서연이 가져갔어요."), ["산 건데", "가져갔어요"]);
+    assert.deepEqual(acts("옆집 사람이 보고 저한테 알려 줬어요."), ["보고", "알려 줬어요"]);
+    assert.deepEqual(acts("팀장이 보고 누락을 문제 삼았어요."), ["삼았어요"]);
+    assert.deepEqual(acts("이자만 냈을 뿐 원금은 안 갚았어요."), ["냈을 뿐", "안 갚았어요"]);
+    assert.deepEqual(acts("끝내 답을 못 들었어요."), ["못 들었어요"]);
+  });
+
+  it("reads what someone or something is, however the copula is written", () => {
+    for (const [text, last] of [["그 사람을 믿은 제가 바보지.", "바보지"], ["상대는 같은 동호회 여자고요.", "여자고요"], ["벌써 석 달째라니까요.", "달째라니까요"], ["그 번호는 결번이래요.", "결번이래요"], ["그건 친한 친구 얘긴데요.", "얘긴데요"]]) assert.equal(acts(text).at(-1), last, text);
+    // Every time it comes, not what it is.
+    assert.deepEqual(acts("주말이면 집 앞에 찾아와요."), ["찾아와요"]);
+  });
+
+  it("tells a noun with 하고 from the verb by what comes after it", () => {
+    assert.deepEqual(acts("경찰에 신고하고 병원에 갔어요."), ["신고하고", "갔어요"]);
+    assert.deepEqual(acts("김민수가 송금하고 영수증을 보냈어요."), ["송금하고", "보냈어요"]);
+    assert.deepEqual(acts("이서연이 편지하고 꽃을 보냈어요."), ["보냈어요"]);
+  });
+
+  it("keeps a condition or a reason inside what is said apart from one before the saying", () => {
+    assert.deepEqual(acts("김민수가 신고하면 가만 안 두겠다고 했어요."), ["안 두겠다고 했어요"]);
+    assert.deepEqual(acts("이서연은 집안에 일이 생겨서 못 온다고 했어요."), ["못 온다고 했어요"]);
+    assert.deepEqual(acts("이유를 물어보니까 모른다고 했어요."), ["물어보니까", "모른다고 했어요"]);
+    assert.deepEqual(acts("박지훈이 찾아와서 문을 열라고 했어요."), ["찾아와서", "열라고 했어요"]);
+  });
+
+  it("takes no one for someone where the word means a thing, a place or anyone at all", () => {
+    const people = (sentence: string) => { const tokens = tokenize(sentence); return participantsOf(tokens, findMentions(sentence, tokens)).map((person) => person.text); };
+    for (const text of ["지난달에 이사를 갔어요.", "소지품 검사를 받았대요.", "연인 사이에 무슨 돈 얘기냐고 했어요.", "단톡방에 사진이 올라왔어요.", "택배로 돌려보냈어요.", "누구한테 맞았냐고 물었어요."]) assert.deepEqual(people(text), [], text);
+    assert.deepEqual(people("담임이 우리 애만 혼냈어요."), ["담임", "우리 애"]);
+    assert.deepEqual(people("이사가 저를 밀쳤어요."), ["이사", "저"]);
+    assert.deepEqual(people("검사가 저를 불렀어요."), ["검사", "저"]);
+  });
+
+  it("knows whoever the statement names only later", () => {
+    const [first] = told("어제 또 맞았어요. 남편이 술만 마시면 그래요.");
+    assert.deepEqual(first, ["남편 (추정) → 나 (추정)", "또 맞았어요", "reported"]);
+  });
+
+  it("reads a long record of many people in a time that grows with its length", () => {
+    const names = ["김민수", "이서연", "박지훈", "최유나", "정하윤", "오세준", "한지민", "윤도현", "강예린", "임준호", "서지우", "조은서", "신동욱", "배수아", "문태오", "권나연"];
+    const record = Array.from({ length: 96 }, (_, k) => `${names[k % 16]}이 ${names[(k * 7 + 3) % 16]}한테 전화해서 욕을 하고 돈을 달라고 했어요.`).join(" ");
+    const started = performance.now();
+    assert.ok(relations(record).length > 60);
+    assert.ok(performance.now() - started < 12_000, `${Math.round(performance.now() - started)} ms`);
   });
 });

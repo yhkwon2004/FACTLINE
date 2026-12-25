@@ -6,7 +6,7 @@
  */
 import { isSavedChatLine } from "./chat";
 import { compose, decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
-import { hidesName, jamoInName, onlyMarks } from "./hidden-names";
+import { hidesName, jamoInName, jamoLetter, NUMBERED, onlyMarks } from "./hidden-names";
 import { FIRST_PERSON, ROLE_NOUNS } from "./lexicon";
 import { isGluedText, isOrdinaryWord, spacingContext, wordStarts, type SpacingContext } from "./spacing";
 import { headOf, isGivenName } from "./spacing-lattice";
@@ -304,7 +304,7 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
     const lastChar = stem.slice(-1);
     // Particles attach to words, not to punctuation or the middle of a number.
     // 김○○이, 이**가, ○○○은: marks for the syllables of a name, which either form of a particle follows.
-    const hidden = !isHangulSyllable(lastChar) && (hidesName(stem) || onlyMarks(stem));
+    const hidden = !isHangulSyllable(lastChar) && (hidesName(stem) || onlyMarks(stem) || jamoLetter(stem));
     if (!hidden && !/[가-힣A-Za-z0-9)]/.test(lastChar)) continue;
     const closed = isHangulSyllable(lastChar) ? hasFinal(stem) : hidden || /[0-9A-Za-z]/.test(lastChar) ? null : false;
     const agrees =
@@ -505,7 +505,7 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
       const bracketed = bare.includes("(");
-      const cuts = TAGGED_WORD.test(bare) || namesPlace(bare, context) ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
+      const cuts = TAGGED_WORD.test(bare) || namesPlace(bare, context) || ROLE_NOUNS.has(NUMBERED.exec(bare)?.[1] ?? "") ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
       const starts = [0, ...joinParticles(bare, cuts), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);

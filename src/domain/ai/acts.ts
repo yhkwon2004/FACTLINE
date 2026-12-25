@@ -11,11 +11,11 @@ import { compose, decompose, finalOf } from "./hangul";
 import { FIRST_PERSON, matchVerb, ORGANIZATION_SUFFIX, ROLE_NOUNS, verbConcepts, type Concept } from "./lexicon";
 import type { Mention } from "./mentions";
 import FRAMES from "./models/act-frames.json";
-import { hidesPlace } from "./hidden-names";
+import { hidesName, hidesPlace, letterFor, onlyMarks } from "./hidden-names";
 import { firmAt, personKind } from "./people";
-import { headOf } from "./spacing-lattice";
+import { headOf, isFunctionWord, isListedNoun, stemAmong } from "./spacing-lattice";
 import type { Eojeol } from "./text";
-import { isDictionaryWord, isVerbStem, stemOf } from "./names";
+import { isAdverbWord, isDictionaryWord, isVerbStem, stemOf } from "./names";
 
 // ---- what the dictionary says of a predicate -----------------------------------------------------------------------
 
@@ -31,6 +31,8 @@ for (const [code, words] of Object.entries(FRAMES as Record<string, string>)) {
   const said = [...[...ways].map((w) => `has${w}`), ...(ways.length === 1 ? [`only${ways}`] : []), side, does, ways[0] + side];
   for (const word of words.split(" ")) KINDS.set(word, said);
 }
+/** A verb the dictionary of predicates has. The copula is told apart by what stands before it. */
+const isKnownVerb = (stem: string) => stem !== "이" && KINDS.has(stem);
 /** 사과, 연락, 답장, 전화, 말: a noun that names something one does, so that there being none of it says what someone does not do. */
 export const namesDoing = (noun: string) => KINDS.has(noun + "+하") || /^(?:답|답장|대답|말|말씀|소식|반응|기별|인사|한마디|말|대꾸)$/.test(noun);
 /** 연락+오 and then 오; 사과하 as 사과+하: what is known of the predicate, or null. */
@@ -68,11 +70,53 @@ const CONJUNCTION =
 /** 대해서, 위해, 때문에, 따라: written like a verb, and only joins a noun to what follows it. */
 const JOINS_NOUN = /^(?:대해|대해서|대한|위해|위해서|위한|통해|통해서|관해|관해서|관한|인해|인해서|인한|의해|의해서|의한|비해|비해서|따라|향해|향해서|둘러싸고|걸쳐|걸쳐서|놓고도|한해|한해서|제외하고|포함해|포함해서|불구하고)$/;
 const LIGHT = /^(?:하|해|했|함|한(?!테)|할|합|헀)/;
+/** 번갈아, 뒤늦게, 덩달아, 빌다시피: written like a form of a verb, and tells how or when. */
+const TELLS_HOW =
+  /^(?:번갈아(?:가며|서)?|덩달아|연달아|잇달아|잇따라(?:서)?|통틀어(?:서)?|더불어|아울러|나아가|곧이어|뒤이어|뒤늦게|때늦게|마지못해(?:서)?|부득이|되도록|어떻든|웬만하면|웬만해선|가급적|공동하여|반복하여|거듭하여|계속하여|합하여|합쳐서?|가리켜|빗대어|미루어|비추어|아무쪼록|그렇고|이렇고|그렇다고|그렇다면|이렇다|저렇다|[가-힣]+다시피)$/;
 /** 아무도, 누구나, 아이고: written like a form of a verb, and none. */
 const NO_VERB = /^(?:(?:아무|누구|모두|다들|서로|각자|전부)(?:도|나|든|든지|라도)?|아이[고구]|에[고구]|어휴|에휴|하이고|아유|어우)$/;
+const notAct = (word: string) => CONJUNCTION.test(word) || JOINS_NOUN.test(word) || NO_VERB.test(word) || TELLS_HOW.test(word) || /^(?:위|대|관|통|의|인|비|향)하(?:여|어)(?:서|도)?$/.test(word);
 /** 입니다, 이에요, 인데요, 이라더니: the copula in a form that nothing else has. */
-const PLAIN_COPULA = /(?:입니다|이에요|예요|이었[가-힣]*|였(?:어|는|고|지|습|던|다|음|을|나)[가-힣]*|인데(?:요|도|도요)?|이고요?|이라서요?|이라는데요?|이라더니|이라며|이라면서|이라고(?:요|만)?|이야|이거든요?|이지만|이죠|이지요?|임)$/;
+const PLAIN_COPULA = /(?:입니다|입니까|이다|이며|이에요|예요|이었[가-힣]*|였(?:어|는|고|지|습|던|다|음|을|나)[가-힣]*|인데(?:요|도|도요)?|이고요?|이라서요?|이라는데요?|이라더니|이라며|이라면서|이라고(?:요|만)?|이야|이거든요?|이지만|이죠|이지요?|임)$/;
 const COPULA = /^(?:임$|이(?:에요|예요|었|어서|어도|라서|라고|라는|라며|라면|라|고|며|지만|지|니까|니|면|면서|거든|잖|래|더|던|네|죠|야|구|다|란)|인데|인지|인가|인걸|일까|일지|입니|예요|에요|여서|였|라서|라고|래요?$|야$|임$|죠$)/;
+/** 바보지, 여자고요, 저거든요, 실수잖아요, 결번이래요, 난리세요: how the copula goes on, after 이 or, where a vowel stands before it, without it. */
+const GOES_ON_FROM_I =
+  /^(?:지요?|죠|고요?|거든요?|라니까요?|라서요?|라며|라면서|라더니|라는데요?|라던데요?|라네요?|라더라|래요?|래서|랍니다|잖아요?|겠지요?|겠죠|겠네요?|더라고요?|더라구요?|더라|던데요?|네요|구나|군요|며|면|니까요?|야|여|임|라|세요|십니다|셨어요|인데요?)$/;
+/** 그대로야, 별로야: words that are no nouns and take the copula. */
+const TAKES_I = /^(?:그대로|이대로|반대로|별로|따로|진짜|가짜|최고|마찬가지|거기|여기|저기|나중|부터|까지)$/;
+/** 두 달째, 3개월짜리, 5일: a count, or ends as one does. */
+const COUNTS_SOME = /\d$|(?:\d|^[가-힣]{1,2})(?:째|짜리|살|번|명|등|층|학년|학기|개월|개월째|달째|주째|년째|일째|일|주|년|원|시|분|대\d+)$/;
+/** 식이고, 뜻이겠죠, 남이면: nouns of one syllable that no list of nouns holds. */
+const SHORT_NOUN = /^(?:식|일|뜻|말|탓|편|중|봄|짓|남|돈|꿈|쪽|곳|뿐|때문)$/;
+/** 후순위라, 포괄임금제라며: how a noun in a vowel ends that no list holds. */
+const ENDS_AS_NOUN = /(?:제|위|자|사|소|비|료|과|계|체|회)$/;
+/** 밤이면, 주말이면, 25일이면: every time it comes. */
+const WHENEVER = /(?:때|일|월|년|주|요일|아침|점심|저녁|밤|낮|새벽|명절|방학|주말|평일|철|날)$/;
+/** The noun the copula stands on in `word`, however it is written there, or null. */
+function nounOfCopula(word: string): string | null {
+  // 얘긴데요, 친군데, 부분데: 인데, whose ㄴ closes the last syllable of the noun.
+  const drawn = /^([가-힣]+)데요?$/.exec(word)?.[1], last = drawn ? decompose(drawn.slice(-1)) : null;
+  if (drawn && drawn.length > 1 && last?.final === "ㄴ") {
+    const noun = drawn.slice(0, -1) + compose(last.initial, last.vowel, "");
+    if ((isListedNoun(noun) || ROLE_NOUNS.has(noun)) && !isVerbStem(noun)) return noun;
+  }
+  for (let at = 1; at < word.length; at++) {
+    const noun = word.slice(0, at), rest = word.slice(at), number = COUNTS_SOME.test(noun);
+    // 60여 명, 점심때면, 25일이면, 언제고: how many and when.
+    if ((number && /^여/.test(rest)) || (/면$/.test(rest) && WHENEVER.test(noun)) || /^(?:언제|어디|누구|무엇)$/.test(noun) && /^고/.test(rest)) return null;
+    const listed = number || isListedNoun(noun) || ROLE_NOUNS.has(noun) || TAKES_I.test(noun) || SHORT_NOUN.test(noun);
+    const whole = /^(?:임|입니다|입니까|인데요?|이에요|예요)$/.test(rest);
+    if (whole && (number || (rest === "임" && at > 2 && finalOf(noun)))) return noun;
+    // 뜻이겠죠, 식이고, 남이면; not 속이고 or 죽이겠지, which are verbs.
+    if (rest.length > 1 && rest.startsWith("이") && (finalOf(noun) || number) && GOES_ON_FROM_I.test(rest.slice(1)) && !isVerbStem(noun + "이") && (listed || at > 2 || /뿐$/.test(noun))) return noun;
+    if ((!finalOf(noun) || number) && GOES_ON_FROM_I.test(rest) && !isVerbStem(noun)) {
+      if (listed && at > 1) return noun;
+      if (/^(?:저|너|애)$/.test(noun) || (noun === "나" && /^(?:야|거든|잖아|더라)/.test(rest))) return noun;
+      if (at > 2 && ENDS_AS_NOUN.test(noun) && /^(?:라|라서|라며|라면서|라더니|라는데요?|래요?)$/.test(rest)) return noun;
+    }
+  }
+  return null;
+}
 /** 때려 → 때리, 몰르 → 모르, 불르 → 부르: a stem the word lists have in the shape it takes before an ending, as the dictionary has it. */
 function dictionaryStem(stem: string) {
   const last = decompose(stem.slice(-1));
@@ -91,7 +135,7 @@ function dictionaryStem(stem: string) {
 const ONE_SYLLABLE_FORM = /^(?:해|돼|줘|봐|와|가|함|됨|옴|줌|감|탐|침|냄|씀|봄|갔|왔|했|됐|간|온|준|된|할|될|갈|올|본|쓴|낸|한)$/;
 /** 써 놨어요, 꺼 버렸어요, 나가버렸어요: forms too short to be read as a verb unless an auxiliary is written on to them. */
 const SHORT_A: Record<string, string> = {
-  써: "쓰", 꺼: "끄", 켜: "켜", 쳐: "치", 져: "지", 떠: "뜨", 펴: "펴", 서: "서", 사: "사", 자: "자", 차: "차", 타: "타", 짜: "짜", 싸: "싸", 파: "파", 까: "까", 따: "따", 나: "나", 대: "대", 내: "내",
+  써: "쓰", 꺼: "끄", 켜: "켜", 쳐: "치", 져: "지", 떠: "뜨", 펴: "펴", 서: "서", 사: "사", 자: "자", 차: "차", 타: "타", 짜: "짜", 싸: "싸", 파: "파", 패: "패", 까: "까", 따: "따", 나: "나", 대: "대", 내: "내",
   매: "매", 빼: "빼", 깨: "깨", 캐: "캐", 재: "재", 떼: "떼", 메: "메", 세: "세", 뛰어: "뛰", 나가: "나가", 나와: "나오", 들어가: "들어가", 돌아가: "돌아가", 도망가: "도망가", 따라가: "따라가", 가져가: "가져가", 만나: "만나",
 };
 /** 싸움, 서러움, 참 at the end of a note: a verb in ㅁ that is also a noun, as the last word of what is told. */
@@ -99,9 +143,33 @@ const VERB_IN_M: Record<string, string> = {
   싸움: "싸우", 서러움: "서럽", 괴로움: "괴롭", 외로움: "외롭", 두려움: "두렵", 무서움: "무섭", 어려움: "어렵", 그리움: "그립", 미움: "밉", 고마움: "고맙", 부끄러움: "부끄럽", 지겨움: "지겹", 울음: "울", 웃음: "웃",
   죽음: "죽", 만남: "만나", 헤어짐: "헤어지", 놀림: "놀리", 참: "차", 짐: "지", 믿음: "믿", 졸음: "졸", 도움: "돕", 녹음: "녹음하", 걸음: "걷", 꿈: "꾸", 춤: "추", 잠: "자",
 };
+/** 먹어유, 줬대유, 줍디다, 도망쳤구먼유, 없당께, 했는디, 하대예: the endings of a dialect or of old speech, and what stands for them elsewhere. */
+const SPOKEN_ENDINGS: Array<[RegExp, string]> = [
+  [/(?:구먼|구만|구마)(?:유|요|이라)?$/, "네요"], [/디다$/, "니다"], [/(?:당께|당게|단께|당게로)(?:요|유|로)?$/, "다"], [/는디(?:요|유|도)?$/, "는데"], [/슴다$/, "습니다"], [/쥬$/, "죠"], [/슈$/, "어요"], [/예$/, "요"], [/유$/, "요"],
+];
+/** The word with the ending the standard has, or null when it has it already. */
+const standardForm = (word: string) => {
+  if (word.length < 2 || /^(?:이유|자유|여유|우유|소유|사유|보유|경유|공유|명예|노예|연예|무예|문예|원예|수예|서예|아예)$/.test(word)) return null;
+  for (const [ending, standard] of SPOKEN_ENDINGS) if (ending.test(word) && word.replace(ending, "").length) return word.replace(ending, standard);
+  return null;
+};
+/** 는, 도, 가: a particle, which is all that may stand on a noun. 나도 and 내는 are more often 나 and 내 than 나다 and 내다. */
+const ONLY_PARTICLE = /^(?:도|만|은|는|이|가|을|를|의|와|과|랑|이랑|조차|마저|까지|이나|나|에|에서|한테|에게)$/;
+/**
+ * Whether a word that could be a form of a verb is as often a noun or a word with a particle: 사고, 밀고, 참고, 나도. The
+ * words around it have to tell (차를 사고, 문을 밀고).
+ */
+const doubtfulForm = (word: string, head: ReturnType<typeof headOf>) =>
+  isListedNoun(word) || isDictionaryWord(word) || isFunctionWord(word) || isAdverbWord(word) || (!!head && head.kind !== "v" && head.joint < word.length && ONLY_PARTICLE.test(word.slice(head.joint)) && (isListedNoun(head.head) || isFunctionWord(head.head) || head.joint === 1));
+/** 해지하 → 해지, 교부받 → 교부: the noun of a verb made with a light one. */
+const lightForm = (stem: string): Form => {
+  const light = /^(.{2,})(?:하|되|받|당하|시키)$/.exec(stem);
+  return light ? { stem, noun: light[1] } : { stem };
+};
 const FORMS = new Map<string, Form | null>();
 /** The predicate a word is, or null when it is none: 때린 → 때리, 신고했더니 → 신고하, 남편인데 → 이. */
-export function formOf(word: string): Form | null {
+export function formOf(written: string): Form | null {
+  const word = written.replace(/[ㄱ-ㅎㅏ-ㅣ]+$/, "");
   let known = FORMS.get(word);
   if (known === undefined) {
     known = readForm(word);
@@ -110,11 +178,23 @@ export function formOf(word: string): Form | null {
   }
   return known;
 }
+/** 했다고들, 놀리면서들, 가지들: 들 after an ending says that several do it. Not 경고들 or 사고들, which are nouns. */
+const SEVERAL = /^(.+(?:[다라냐자]고|[면아어]서|지|며))들$/;
 function readForm(word: string): Form | null {
   // 2학년입니다, 3명이에요, CCTV예요: a number or letters and the copula.
   const counted = /^[\dA-Za-z]/.test(word) ? PLAIN_COPULA.exec(word) : null;
   if (counted && counted.index > 0) return { stem: "이", copula: true, noun: word.slice(0, counted.index) };
-  if (!/^[가-힣]+$/.test(word) || word.length > 14 || CONJUNCTION.test(word) || JOINS_NOUN.test(word) || NO_VERB.test(word)) return null;
+  if (/\d/.test(word)) {
+    const noun = nounOfCopula(word);
+    if (noun) return { stem: "이", copula: true, noun };
+  }
+  if (!/^[가-힣]+$/.test(word) || word.length > 14 || notAct(word)) return null;
+  // 했다고들, 하면서들, 그러지들: said of several.
+  const several = SEVERAL.exec(word);
+  if (several) {
+    const form = formOf(several[1]);
+    if (form) return form;
+  }
   // 귀가하여, 심하여: 해 as it is written in a formal statement.
   const formal = /^([가-힣]+)(하|되)(?:여|어)(?:서|도|야)?$/.exec(word);
   if (formal && !/^(?:위|대|관|통|의|인|비)$/.test(formal[1])) return { stem: formal[1] + formal[2], noun: formal[1] };
@@ -131,6 +211,8 @@ function readForm(word: string): Form | null {
   // 사과도 안했어요, 연락을 못하고: 하다, denied, whose noun stands before it.
   if (/^[안못](?:하|해|했|함|한|할|합)/.test(word) && !/^안하무인/.test(word)) return { stem: "하", denied: true };
   if (/^(?:어떡해|어떡하|어쩌)/.test(word)) return { stem: "어떡하" };
+  // 회의 중이라, 별거 중임: in the middle of it.
+  if (/^중(?:이[가-힣]*|인데[가-힣]*|입니다|임)$/.test(word)) return { stem: "이", copula: true, noun: "중" };
   if (/^(?:와|와요|와서|와도)$/.test(word)) return { stem: "오" };
   // 돈 갚아 달라고 했더니, 달래요, 달랬는데: asks that it be given or done.
   // 제가 아는 걸, 전화 거는 척, 아세요?: read as a noun with a particle otherwise.
@@ -154,10 +236,12 @@ function readForm(word: string): Form | null {
     if (/^(?:시키|시켜|시켰|시킴|시킨|시킬|시킵)/.test(rest)) return { stem: noun + "시키", noun };
     if (/^(?:드리|드려|드렸|드림|드린|드릴|드립)/.test(rest)) return { stem: noun + "드리", noun };
     if (/^(?:받고|받아|받았|받은|받는|받음|받을|받지|받습|받으)/.test(rest)) return { stem: noun + "받", noun };
-    if (LIGHT.test(rest) && !isDictionaryWord(word)) return { stem: noun + "하", noun, ...(/^하고(?:는|도)?$/.test(rest) ? { hago: true as const } : {}) };
+    if (LIGHT.test(rest) && !isDictionaryWord(word) && !isFunctionWord(word) && !(isListedNoun(word) && !/^(?:했|해|합)/.test(rest))) return { stem: noun + "하", noun, ...(/^하고(?:는|도)?$/.test(rest) ? { hago: true as const } : {}) };
     if (/^아니$/.test(noun)) return { stem: "아니", copula: true };
+    // 치매라, 막내라며, 실수라는데: after a vowel the 이 of the copula is left out.
+    if (head.kind === "n" && !finalOf(noun) && /^(?:라(?:며|면서|는데|더니|길래|니까|네요?|던데|면)?|래요?|랍니다|랬어요?)$/.test(rest)) return { stem: "이", copula: true, noun };
     // 밤에요: 에 and 요, where the copula after ㅁ would be 이에요.
-    if (COPULA.test(rest) && !(/^에요/.test(rest) && finalOf(noun))) return { stem: "이", copula: true, noun };
+    if (COPULA.test(rest) && !(/^에요/.test(rest) && finalOf(noun)) && !(/^이?면$/.test(rest) && WHENEVER.test(noun))) return { stem: "이", copula: true, noun };
   }
   // 2년 전까지였어요, 학생의 어머니입니다: a word with a particle, or someone, and the copula.
   const copular = PLAIN_COPULA.exec(word);
@@ -168,6 +252,16 @@ function readForm(word: string): Form | null {
   if (!isDictionaryWord(word) && !marked) {
     const listed = stemOf(word, 2) ?? (/[았었였겠]|습니다$|십니다$/.test(word) ? stemOf(word) : null);
     if (listed) return { stem: dictionaryStem(listed) };
+  }
+  // 찢어서, 뿌리치고, 꾀었습니다, 들먹이며: a form of a verb of the dictionary of predicates that the lists of the lattice do not
+  // have, or that it took for a noun no dictionary has.
+  // 올라가, 돌아가: a verb whole, whatever 올라 and 돌아 are.
+  if (word.length > 2 && isKnownVerb(word) && endsOpenA(word) && !isListedNoun(word)) return { stem: word };
+  if (!doubtfulForm(word, head)) {
+    const among = stemAmong(word, isKnownVerb);
+    if (among && !(among.drawn && word.length === 1)) return lightForm(dictionaryStem(among.stem));
+    const joined = nounAndVerb(word);
+    if (joined) return joined;
   }
   // 해지하겠습니다, 연락받았는데: a noun the lists have and a light verb, where the reading as one word fails.
   for (let at = word.length - 1; at >= 2; at--) {
@@ -191,14 +285,39 @@ function readForm(word: string): Form | null {
   for (let at = word.length - 1; at >= 1; at--) {
     if (!endsOpenA(word.slice(0, at)) || !AUXILIARY.test(word.slice(at))) continue;
     const short = SHORT_A[word.slice(0, at)];
-    const first = short ? { stem: short } as Form : formOf(word.slice(0, at)), second = formOf(word.slice(at)) ?? (short && at + 2 <= word.length ? ({ stem: "" } as Form) : null);
+    const first = short ? { stem: short } as Form : formOf(word.slice(0, at)), second = formOf(word.slice(at)) ?? ((short && at + 2 <= word.length) || /^(?:둠|둔|놔|댐|뿌|뿟|부러|부렀)/.test(word.slice(at)) ? ({ stem: "" } as Form) : null);
     if (first && second && !first.copula && !second.copula) return first;
+  }
+  const copulaOn = isDictionaryWord(word) || isFunctionWord(word) ? null : nounOfCopula(word);
+  if (copulaOn) return { stem: "이", copula: true, noun: copulaOn };
+  if (doubtfulForm(word, head)) return null;
+  const standard = standardForm(word);
+  if (standard && standard !== word) {
+    const form = formOf(standard);
+    if (form) return form;
+  }
+  // 협의이혼했어요, 야반도주했거든요, 산회되었다: a noun no list has, and a light verb with an ending of its own.
+  const unlisted = word.length > 3 && !/(?:보관|사물|우편|편지|사서|투표|수거|분리|소화|비상|구급|공구|서랍|신발)함$/.test(word) ? stemAmong(word, (stem) => /^.{2,}(?:하|되|받|당하|시키)$/.test(stem)) : null;
+  return unlisted && !unlisted.drawn ? lightForm(unlisted.stem) : null;
+}
+/** 멍듦, 난리침, 눈치챘대요, 배탈나서, 잠수탐: a noun and the verb it goes with, written together. */
+function nounAndVerb(word: string): Form | null {
+  for (let at = Math.min(4, word.length - 1); at >= 1; at--) {
+    const noun = word.slice(0, at), found = stemAmong(word.slice(at), (stem) => KINDS.has(`${noun}+${stem}`));
+    if (found && !(found.drawn && word.length - at === 1)) return { stem: found.stem, noun };
   }
   return null;
 }
 /** 줬어요, 버렸어요, 놓고, 봤어요, 주셨어요: what goes with the 아/어 form of the verb before it. */
 const AUXILIARY =
-  /^(?:주|줘|줬|준|줄|줌|줍|드리|드려|드렸|드린|드릴|버리|버려|버렸|버린|버릴|버림|놓|놨|놔|두|둬|뒀|둔|둘|가|갔|간|갈|감|갑|오|와|왔|온|올|옴|옵|보|봐|봤|본|볼|봄|봅|대|댔|댄|댈|댐|있|내|냈|낸|낼|쌓|달라|달래|달랬|갖|계시|계셨|계세|지|져|졌|진|질|빠지|빠졌|하|해|했|한|할|함|합|먹)/;
+  /^(?:주|줘|줬|준|줄|줌|줍|드리|드려|드렸|드린|드릴|버리|버려|버렸|버린|버릴|버림|부러|부렀|부럿|뿌|뿟|놓|놨|놔|두|둬|뒀|둔|둘|둠|가|갔|간|갈|감|갑|오|와|왔|온|올|옴|옵|보|봐|봤|본|볼|봄|봅|대|댔|댄|댈|댐|있|내|냈|낸|낼|쌓|달라|달래|달랬|갖|계시|계셨|계세|지|져|졌|진|질|빠지|빠졌|하|해|했|한|할|함|합|먹)/;
+
+const HELPS = new Set("주 드리 버리 놓 놔 두 가 오 보 대 있 내 쌓 달라 달 가지 갖 계시 지 빠지 하 먹 지내 나가 다니 치우 놔두 내버리 주시 부리".split(" "));
+/** 주지도, 보고서야, 낼, 둔: auxiliaries in a form that is also a noun or too short to be read as a verb. */
+const HELPS_SHORT =
+  /^(?:줘|줬|준|줄|줌|봐|본|볼|봄|간|갈|갔|감|와|온|올|옴|왔|둔|둬|둠|놔|낸|낼|냄|댄|댐|댈|있|버|함|할|합|해|진|질|(?:주|보|가|두|놓|내|버리|드리|오|대)(?:지|고|자|면|려|려고|기|라|라고|라니|던|는|더|자고|려면|라며|라면서)(?:는|도|를|만|요|서|서야|가)?)$/;
+/** 버렸어요, 달라고, 낼: a verb that only helps the one before it. Not 갑자기, 대신 or 한 푼도, which begin like one. */
+const helps = (word: string) => AUXILIARY.test(word) && !/^(?:내가|내|한|해가|가게|지금)$/.test(word) && (HELPS_SHORT.test(word) || /^(?:부러|부렀|부린|부럿|뿌|뿟)/.test(word) || HELPS.has(formOf(word)?.stem ?? ""));
 
 /** How a predicate goes on into what follows it. */
 export type Link =
@@ -235,7 +354,7 @@ const QUOTES = /(?:[다라냐자]|달라|대|래|재|냬)(?:고|구)(?:들)?(?:�
 
 /** What the ending of `word`, a form of `form`, does before `next`. */
 export function linkOf(word: string, form: Form, next: string | undefined): Link {
-  const plain = word.replace(/요$/, ""), polite = plain !== word;
+  const spoken = standardForm(word) ?? word, plain = spoken.replace(/요$/, "").replace(SEVERAL, "$1"), polite = /요$/.test(spoken);
   if (!next) return "final";
   if (/(?:가지고|갖고|가지구|갖구|가꼬|가꾸)(?:는|도|서)?$/.test(plain) && plain.length > 3) return "so";
   if (TO_DENY.test(plain) && DENYING.test(next)) return "bridge";
@@ -254,6 +373,7 @@ export function linkOf(word: string, form: Form, next: string | undefined): Link
   if (/데(?:도|도요)?$/.test(plain) && (/(?:는|던|은)데(?:도)?$/.test(plain) || finalOf(plain.replace(/데도?$/, "")) === "ㄴ")) return "but";
   if (/(?:지만|더니|더니만|건만|으나)$/.test(plain)) return "but";
   if (/(?:니까|니깐|니까는|길래|느라고?|므로|기에)$/.test(plain)) return "so";
+  if (/서부터(?:는)?$/.test(plain)) return "and";
   if (/서(?:는|도|야)?$/.test(plain) && endsOpenA(plain.replace(/서(?:는|도|야)?$/, ""))) return "so";
   if (/(?:면|거든)$/.test(plain) && !polite) return "if";
   if (/[어아해여돼려켜쳐춰줘봐와가내세]야(?:만)?$/.test(plain) && endsOpenA(plain.replace(/야(?:만)?$/, ""))) return "bridge";
@@ -273,7 +393,7 @@ export function linkOf(word: string, form: Form, next: string | undefined): Link
   if (/(?:는|던)$/.test(plain)) return "noun";
   const last = finalOf(plain);
   if (last === "ㄴ" || last === "ㄹ") return "noun";
-  if (endsOpenA(plain) && AUXILIARY.test(next)) return "bridge";
+  if (endsOpenA(plain) && (helps(next) || (next === "한" && /(?:[워퍼파]|싫어|좋아|힘들어|미안해|귀찮아|나빠|기뻐|싶어)$/.test(plain)))) return "bridge";
   return "final";
 }
 
@@ -283,6 +403,37 @@ const isNoun = (word: string) => {
   const letters = Array.from(word), read = letters.length > 2 ? headOf(letters) : null;
   return read?.kind === "n" && read.joint === letters.length;
 };
+/** 안, 꾹, 발로, 자꾸: what stands before a verb and not before a noun. */
+const LEADS_TO_VERB =
+  /^(?:안|못|잘|막|또|계속|자꾸|맨날|매일|매번|꾹|그냥|다|더|같이|직접|겨우|억지로|많이|이미|벌써|몰래|먼저|빨리|처음|자주|혼자|서로|실컷|대신|결국|늘|항상|일부러|주로|거의|마구|세게|함께|홧김에|갑자기|괜히|아예|몽땅|전부|모두|싹|콱|확|툭|쿡|꽉|벌벌|펑펑|엉엉|덜덜|줄줄|조금|좀|덜|씩|[가-힣]+(?:히|게))$|씩$/;
+/** 겁이 나 문을 못 열었어요, 돈을 내 줬어요: a verb of one syllable in its short form, told by the noun it goes with. */
+const goesWith = (before: Eojeol | undefined, stem: string) => !!before && (!before.josa || /^(?:이|가|을|를|도|만|은|는)$/.test(before.josa)) && (KINDS.has(`${before.stem}+${stem}`) || (stem === "나" ? HAPPENS.test(before.stem) : stem === "내" && PAID.test(before.stem)));
+/** 화, 겁, 눈물, 소리: what 나다 says there is. */
+const HAPPENS = /(?:화|겁|열|땀|눈물|소리|냄새|티|탈|배탈|큰일|난리|소문|짜증|신경질|생각|기억|사고|불|피|코피|병|몸살|상처|구멍|고장|결론|판결|결정|차이|표시|힘|기침|혼|욕심|샘|멀미|현기증|신물|바람|끝장|펑크|동|반토막|동강|산산조각|들통|전염병|오류|에러|문제|적자|흑자|답|답장|허락|허가|차압|경매)$/;
+/** 돈, 월세, 화, 소리: what 내다 pays, shows or makes. */
+const PAID = /(?:돈|비|세|금|료|화|소리|성|짜증|신경질|혼|티|겁|용기|사고|상처|흉내|소문|욕심|시간|틈|값|병원비|이자|벌금|합의금|회비|과제|숙제|보고서|사표|사직서|휴가|월차|연차|반차|서류|문제|결론|속도|힘|멍|이름|책|기사|광고|가게|엄두|박살|작살|아작|망신|손해|적자|흠집|구멍|탄원서|진정서|고소장|답|답안|의견|턱|몫)$/;
+/** 남, 댐, 검, 듦: one-syllable notes of a verb at the end of what is told (눈물 남, 핑계 댐, 말 안 검). */
+const ONE_IN_M: Record<string, string> = { 남: "나", 댐: "대", 듦: "들", 뜀: "뛰", 튐: "튀", 검: "걸", 뗌: "떼", 뜸: "뜨", 깸: "깨", 뺌: "빼", 삠: "삐", 둠: "두", 쉼: "쉬", 삼: "사", 킴: "키", 낌: "끼", 맴: "매", 쏨: "쏘", 쌈: "싸", 팸: "패", 꿈: "꾸", 폄: "펴", 뜯음: "뜯", 놂: "놀", 욺: "울", 팖: "팔", 묾: "물", 밂: "밀", 턺: "털", 틂: "틀", 엶: "열", 앎: "알", 삶: "살", 얾: "얼", 돎: "돌", 만듦: "만들" };
+/**
+ * 차를 사고, 문을 밀고, 발로 차고, 꾹 참고, 운전을 배우는, 한 시간 기다림: a word that is as often a noun, or a noun with a particle,
+ * where the words around it show the verb.
+ */
+function shownAsVerb(tokens: Eojeol[], at: number): Form | null {
+  const text = tokens[at].text.replace(/[ㄱ-ㅎㅏ-ㅣ]+$/, ""), before = pausesAfter(tokens, at - 1) ? undefined : tokens[at - 1], next = pausesAfter(tokens, at) ? undefined : tokens[at + 1]?.text;
+  const found = text.length > 1 && !notAct(text) && !/^(?:하나|둘|셋|넷)$/.test(text) && !isAdverbWord(text) ? stemAmong(text, isKnownVerb) : null;
+  if (!found) return null;
+  // 기다림, 도망침 at the end of a note, after what was waited or run from. Not 그 기다림 or 엄마의 가르침.
+  if (/[ㅁㄻ]/.test(finalOf(text))) return !next && before && !MODIFIES.test(before.text) && (before.josa || LEADS_TO_VERB.test(before.text) || WHEN_OR_HOW_MANY.test(before.stem)) ? lightForm(found.stem) : null;
+  // 가요, 나요, 내요, 나면: a noun hardly anyone writes there.
+  if (/^(?:가|나|내)요$/.test(text)) return !next || LEADS_TO_VERB.test(before?.text ?? "") || !!before?.josa ? { stem: found.stem } : null;
+  if (/^(?:속이|이기|놀리|모이|지우|보이|망설이|헤어지|들먹이|움직이|설레|시달리)[는던]$/.test(text)) return { stem: found.stem };
+  const led = !!before && (before.role === "object" || LEADS_TO_VERB.test(before.text) || goesWith(before, found.stem));
+  // 우산에 맞아, 형한테 맞아요, 발로 차고: hit by, told to or done with.
+  const by = !!before && ((/^(?:맞|시달리|속|당하|깔리|치이|채이|밟히)$/.test(found.stem) && (/^(?:에|에게|한테|께|으로|로)/.test(before.josa) || /^(?:수회|수차례|번|차례|대|회)$/.test(before.text))) || (/^(?:차|밀|치|패|때리|누르|찌르|막)$/.test(found.stem) && /^(?:으로|로)$/.test(before.josa)));
+  const on = !!next && /고$/.test(text) && AFTER_GO.test(next) && !/^있/.test(next);
+  if (led || by || on) return lightForm(found.stem);
+  return null;
+}
 /** Whether a word is a verb, an adjective or a noun with the copula, given the words beside it. */
 export function predicateAt(tokens: Eojeol[], at: number, someone: (at: number) => boolean = () => false): Form | null {
   const token = tokens[at];
@@ -290,22 +441,59 @@ export function predicateAt(tokens: Eojeol[], at: number, someone: (at: number) 
   if (someone(at)) {
     // 남편이에요, 어머니입니다, 같은 반 친구인데: someone, and the copula.
     const copular = PLAIN_COPULA.exec(token.text);
-    return copular && copular.index > 0 ? { stem: "이", copula: true, noun: token.text.slice(0, copular.index) } : null;
+    if (copular && copular.index > 0) return { stem: "이", copula: true, noun: token.text.slice(0, copular.index) };
+    // 던진 게 저거든요, 상대는 같은 회사 여자고요, 범인은 우리 반 애야: not 애야, 이리 와 or 로하야.
+    const noun = /[가-힣](?:야|여)$/.test(token.text) && (next || !before) ? null : nounOfCopula(token.text);
+    return noun && !/^(?:이고?|이면|고|며|면|이며|여|이여)$/.test(token.text.slice(noun.length)) ? { stem: "이", copula: true, noun } : noun && /고$/.test(token.text) && before && /^(?:은|는|건|게)$|[은는건게]$/.test(before.text) ? { stem: "이", copula: true, noun } : null;
   }
+  // 가해 학생, 가해 관련 학생: who did it. 폭행을 가해 is the verb.
+  if (token.text === "가해" && before?.role !== "object") return null;
+  // 한 번만, 한 달, 한 시간쯤: one, whatever was done. 욕을 한 사람 is the verb, 웬 한 사람 is not.
+  if (token.text === "한" && (HOW_MUCH.test(next) || /^(?:주먹|발|판|방|살|층|집|반|쪽|편|동네|모금|입|숨|해|돈|바퀴|줄|명|동안|학기|가정|순간|차례)/.test(next) || (/^(?:사람|분|명|학생|엄마|아줌마|아저씨|여자|남자|아이|애|친구|직원|손님)/.test(next) && before?.role !== "object" && !goesWith(before, "하")))) return null;
   // 저를 보고 웃었어요, 그거 보고 연락했어요, 보고 나서: 보고 is "seeing" after what is seen, and a report elsewhere.
   if (/^보고(?:는|도)?$/.test(token.text)) {
-    const seen = before && (before.role === "object" || /^(?:그거|이거|저거|그걸|이걸|직접|몰래|다|같이|잘못|먼저)$/.test(before.text) || (!before.josa && !REPORTED.test(before.text) && headOf(Array.from(before.text))?.kind === "n" && !/^(?:받|하|드|올|했|해|서)/.test(next)));
+    // 기사님이 보고 알려 줬어요, 등기부를 떼 보고, 보고도 모른 척해요; not 팀장이 보고 누락을, 나 보고 나가래 or 보고 안 했다고.
+    if (token.text !== "보고" && next) return { stem: "보" };
+    const report = !next || /^(?:받|하|드|올|했|해|서|누락|체계|라인|내용|자료|의무|과정|대상|기한|일정|양식|메일|문서|회의|절차|안$|못$|및$|없이)/.test(next);
+    const seen = before && (before.role === "object" || /^(?:그거|이거|저거|그걸|이걸|직접|몰래|다|같이|잘못|먼저)$/.test(before.text) || (!REPORTED.test(before.text) && !report && (!!before.josa || !someone(at - 1)) && !/의$/.test(before.text)));
     return seen || AFTER_GO.test(next) ? { stem: "보" } : null;
   }
+  // 누나가 그러는데, 쉬는 시간마다 그래요, 또 그러면: says so or does so, where it does not join sentences.
+  if (/^(?:그러(?:는데|니까|면|고|더니|더라고?|길래|면서|기에|네|죠|지)|그래(?:서|도)?)요?$/.test(token.text) && before && !pausesAfter(tokens, at - 1)) {
+    const told = someone(at - 1) && (before.role === "subject" || /^(?:은|는|도|이|가|께서)$/.test(before.josa));
+    if (told || /^(?:또|자꾸|계속|맨날|매번|매일|늘|항상|왜|자주|가끔|다|다들|번씩)$|마다$|[에도]$/.test(before.text) || (/[다라냐자]$/.test(before.text) && /^그러/.test(token.text)) || (token.text === "그래요" && !next)) return { stem: "그러" };
+  }
+  if (/^참고$/.test(token.text) && /^(?:살|산[다대]|넘|견디|견뎠|버티|버텨|지내|지냈|기다)/.test(next)) return { stem: "참" };
+  if (/^신고(?:는|서)?$/.test(token.text) && /^(?:신발|신|운동화|구두|양말|슬리퍼|장화|부츠|덧신|실내화)(?:을|를|만|도)?$/.test(before?.text ?? "")) return { stem: "신" };
+  // 농담을 보내기에, 연락이 없기에: 기에, that gives the reason, after what the verb takes.
+  if (/[^여거저]기에$/.test(token.text) && token.text.length > 2 && next && /^(?:object|subject)$/.test(before?.role ?? "") && isVerbStem(token.text.slice(0, -2))) return { stem: token.text.slice(0, -2) };
+  // 제가 산 건데, 잘못 센 거래요, 문을 연 적이: a word of one syllable that is a noun elsewhere.
+  if (PAST_OF_ONE[token.text] && before && /^(?:(?:거|건|게|걸|것)(?:$|[가-힣])|적(?:이|은|도)?$)/.test(next) && !NUMBER_WORD.test(before.text)) return { stem: PAST_OF_ONE[token.text] };
+  // 괜찮다고 하지만, 충당하였다고 하나: what is said, and what goes against it.
+  if (/^하(?:지만|나|는데)$/.test(token.text) && /(?:[다라냐자]|달라)고(?:만|는|도)?$/.test(before?.text ?? "") && (token.text !== "하나" || pausesAfter(tokens, at) || !next)) return { stem: "하" };
+  // 애들이 저를 둘러싸고: around someone, not about something.
+  if (/^둘러싸(?:고|서)?$/.test(token.text) && someone(at - 1)) return { stem: "둘러싸" };
+  // 집 앞에 찾아와 소리를 질렀어요, 점장이 나와 사과했어요: 와 is of 오다, not "with".
+  if (token.text.length > 1 && /[가-힣]와(?:서|도|요)?$/.test(token.text)) {
+    const coming = token.text.replace(/와(?:서|도|요)?$/, "") + "오";
+    if (KINDS.has(coming) && (coming !== "나오" || !!before && (before.josa !== "" || /씩$/.test(before.text)) && !/^(?:둘|함께|같이)/.test(next))) return { stem: coming };
+  }
+  // 끝내 못했어요: in the end. 일을 끝내 줬어요 and 빨리 끝내 are the verb.
+  if (token.text === "끝내" && next && !helps(next)) return null;
   // 저 말고도, 이제 와서: not a verb there.
   if (/^말고(?:는|도)?$/.test(token.text) && !(/지$/.test(before?.text ?? "") && isVerbStem(before!.text.slice(0, -1)))) return null;
   if (/^와서$/.test(token.text) && /^(?:이제|여기)$/.test(before?.text ?? "")) return null;
   // 또 써, 벽을 쳐, 물이 새, 안 내요: a form of one syllable, where a sentence or a clause ends.
   const bare = SHORT_A[token.text.replace(/요$/, "")];
+  if (bare && goesWith(before, bare) && !/^(?:나|내|차|사|자|서|대|재|매|배|세)$/.test(token.text) && !helps(next)) return { stem: bare };
+  if (bare && /^(?:나|내)$/.test(token.text) && goesWith(before, bare) && before?.josa) return { stem: bare };
+  if (bare && /^(?:차|쳐|패|까|막아)$/.test(token.text) && /^(?:으로|로)$/.test(before?.josa ?? "") && !/^[가-힣]+(?:를|을)$/.test(next)) return { stem: bare };
   if (bare && (!next || pausesAfter(tokens, at)) && before && (before.role === "object" || before.role === "subject" || /^(?:안|못|또|계속|자꾸|막|다|잘|안|더|씩)$|씩$/.test(before.text) || (!before.josa && THING_BEFORE.test(before.text)))) return { stem: bare };
+  if (token.text === "샘" && !next && /^(?:물|빗물|비|가스|기름|오줌|바람)(?:이|가|도)?$/.test(before?.text ?? "")) return { stem: "새" };
+  if (ONE_IN_M[token.text] && !next && before && !pausesAfter(tokens, at - 1) && !MODIFIES.test(before.text) && (endsOpenA(before.text) || LEADS_TO_VERB.test(before.text) || before.josa !== "" || goesWith(before, ONE_IN_M[token.text]) || THING_BEFORE.test(before.text) || isListedNoun(before.text))) return { stem: ONE_IN_M[token.text] };
   if (VERB_IN_M[token.text]) return !next && !MODIFIES.test(before?.text ?? "") ? { stem: VERB_IN_M[token.text] } : null;
   // 사진으로, 학교에서, 회사와: a noun and its particle, whatever verb it could be a form of.
-  if (/^(?:으로|로|에|에서|에게|한테|께|와|과|의|을|를|부터|까지|처럼|보다)$/.test(token.josa) && isNoun(token.stem)) return null;
+  if (/^(?:으로|로|에|에서|에게|한테|께|와|과|의|을|를|부터|까지|처럼|보다)$/.test(token.josa) && (isNoun(token.stem) || isListedNoun(token.stem))) return null;
   // 사진도, 보일러가, 만남은: so is a noun with a particle that could also be an ending, where the noun is the likelier.
   // Not 지나도, 만나도 and 이혼하고, whose nouns no one writes.
   if (/^(?:은|는|이|가|도|만|이나|나|이랑|랑|조차|마저|밖에)$/.test(token.josa) && isNoun(token.stem)) {
@@ -315,19 +503,25 @@ export function predicateAt(tokens: Eojeol[], at: number, someone: (at: number) 
   }
   // 집은, 물을, 발은: nor of these, whose verbs are seldom written so.
   if (/^(?:집|물|발|시|짓|개|접시|안부|교감)(?:은|는|을|를)$/.test(token.text)) return null;
-  const form = formOf(token.text);
+  const form = formOf(token.text) ?? shownAsVerb(tokens, at);
   if (!form) return null;
   // 세게 잡아, 크게 싸웠어요: how, not an act of its own.
   if (/게$/.test(token.text) && (MANNER.has(form.stem) || /(?:심|강|약|친|편|급|이상|조용|천천|불편|당당|뻔뻔|멀쩡|깨끗|확실|분명|정확|과)하$/.test(form.stem)) && !AFTER_GE.test(next)) return null;
-  // 가방하고 지갑을: "and", before another thing. 연락하고 찾아와요: the verb.
-  if (form.hago && before?.role !== "object" && (tokens[at + 1]?.role === "object" || tokens[at + 1]?.role === "subject") && !/^(?:연락|전화|신고|이혼|결혼|욕|협박|말|얘기|이야기|부탁|약속|싸움|폭행)$/.test(form.noun ?? "")) return null;
+  // 가방하고 지갑을: "and", before another thing. 연락하고 찾아와요, 켜지는 것만 확인하고 돈을: the verb.
+  if (form.hago && before?.role !== "object" && (tokens[at + 1]?.role === "object" || tokens[at + 1]?.role === "subject") && (THINGS_DONE.test(form.noun!) || !(namesDoing(form.noun!) || isVerbStem(form.stem)))) return null;
   return form;
 }
 
+/** 선물하고 편지를: nouns that are things as well as what one does. */
+const THINGS_DONE = /^(?:선물|숙제|문자|카톡|빨래|밥|반찬|음식|게임|편지|메모|기록|사진|머리|옷|돈|커피|술|담배|약|글|노래|카드|현금|나무|불|도장|서류)$/;
 const THING_BEFORE = /^(?:문|벽|발|손|돈|물|열|불|전화|톡|카톡|문자|화|욕|침|약|술|담배|글|댓글|사진)$/;
 /** 업무 보고, 상황 보고: a report. */
 const REPORTED = /^(?:업무|결과|사건|상황|진행|주간|일일|월간|회의|서면|구두|경과|실적|경찰|중간|최종|사고|피해|현황)$/;
 const MODIFIES = /^(?:그|이|저|그런|이런|저런|어떤|무슨|심한|큰|첫|부부|말|몸|집안)$|의$/;
+/** 산 건데, 번 거예요, 뺀 적이: verbs of one syllable told of as done, before 거, 건 or 적. */
+const PAST_OF_ONE: Record<string, string> = {
+  산: "사", 번: "벌", 연: "열", 건: "걸", 판: "팔", 푼: "풀", 뺀: "빼", 깬: "깨", 찬: "차", 탄: "타", 든: "들", 문: "물", 민: "밀", 짠: "짜", 싼: "싸", 쓴: "쓰", 뜬: "뜨", 뗀: "떼", 센: "세", 캔: "캐", 킨: "키", 뛴: "뛰", 진: "지", 잰: "재", 딴: "따", 낀: "끼", 맨: "매", 벤: "베", 신은: "신", 쏜: "쏘", 운: "울", 친: "치", 턴: "털", 끈: "끄", 켠: "켜", 난: "나", 낸: "내", 꾼: "꾸", 튼: "틀", 잔: "자", 선: "서", 뀐: "뀌",
+};
 /** 세게, 크게, 늦게: the stems of adjectives whose 게 form says how something was done. */
 const MANNER = new Set("세 크 작 늦 빠르 짧 길 높 낮 많 적 좋 나쁘 예쁘 무겁 가볍 무섭 어렵 쉽 가깝 멀 깊 얇 두껍 차갑 뜨겁 시끄럽 갑작스럽 자연스럽 억지스럽 이렇 그렇 저렇 어떻 똑같 싸 비싸 곱 거칠 사납 매섭 부드럽 더럽 밝 어둡 춥 덥 덜 새롭 넘 자세하 몰래 엄하 험하 친절하".split(" "));
 /** 있어요, 싶어요, 나서, 보니까: what follows a verb in 고 without telling an act of its own. */
@@ -343,7 +537,7 @@ const HOW_OFTEN = /^(?:단|딱|겨우|한두|두세|서너|세|네|다섯|여러
 /** 갈 수가 없다, 한 적이 있다, 올 것 같다, 죽을 뻔했다: a noun that says more of the verb before it, and the verb it goes with. */
 const SAYS_MORE: Array<[RegExp, RegExp]> = [
   [/^수(?:가|는|도|밖에|조차)?$/, /^(?:있|없)/],
-  [/^(?:적|바)(?:이|은|도|만)?$/, /^(?:있|없|많|(?:번|차례|회)(?:이에|이었|이고|이야|이지|이다|이라|이며|이니|이나 되|인데|인가|임|입))/],
+  [/^(?:적|바|사실|일)(?:이|은|도|만)?$/, /^(?:있|없|많|(?:번|차례|회)(?:이에|이었|이고|이야|이지|이다|이라|이며|이니|이나 되|인데|인가|임|입))/],
   // 때린 것 같아요, 협박한 건 아니에요, 때린 건 맞아요, 빌린 건 사실이에요.
   [/^(?:것|거|게|건)(?:만|도|은|는|이)?$/, /^(?:같|아니|맞[아는습지]|사실(?:이|입|인))/],
   [/^(?:듯|만|뻔|척|체|둥|양)$/, /^(?:하|해|했|한|할|함|합|싶)/],
@@ -373,19 +567,21 @@ function countedTo(tokens: Eojeol[], at: number) {
 export const COUNTLESS = /(?:번|차례|회|처음|하루|이틀)(?:이|은)?\s*아(?:니|닌|님|닙)\S*|(?:셀|헤아릴)\s*수\S*\s*없\S*|수도?\s*없이/g;
 /** 거예요, 것 같아요, 건데, 뻔했어요, 척해요, 듯해요, 중이에요: such a noun and its verb written together. */
 const MORE_JOINED =
-  /^(?:거(?:예요|에요|야|죠|지|라|래|라서|라고|든|든요|니까|잖아|잖아요|였|였어요|였는데|같|고|구)|것(?:이|입|같)|건(?:데|가|지|가요|데요)|겁니다|듯(?:하|해|했|한|싶)|만(?:하|해|했|한)|뻔(?:하|해|했|한)|척(?:하|해|했|한|함)|체(?:하|해|했|한)|셈(?:이|입)|편(?:이|입)|모양(?:이|입)|중(?:이|인|입)|참(?:이|인)|터(?:라|인|이)|예정(?:이|인|입)|생각(?:이|인|입)|정도(?:예|였|로)|지경(?:이|입))/;
+  /^(?:거(?:예요|에요|야|죠|지|라|래|라서|라고|든|든요|니까|잖아|잖아요|였|였어요|였는데|같|고|구)|것(?:이|입|같)|건(?:데|가|지|가요|데요)|겁니다|듯(?:하|해|했|한|싶)|만(?:하|해|했|한)|뻔(?:하|해|했|한)|척(?:하|해|했|한|함)|체(?:하|해|했|한)|셈(?:이|입)|편(?:이|입)|모양(?:이|입)|중(?:이|인|입|임)|참(?:이|인)|터(?:라|인|이)|텐데|테니|예정(?:이|인|입)|생각(?:이|인|입)|정도(?:예|였|로)|지경(?:이|입)|뿐(?:이|입|임|인))/;
 /** 했어요, 말했어요, 협박했어요, 우겨요, 연락이 왔어요: the stems that say what a quotation says. */
 const SAYING = new Set(
   (
     "하 그러 그렇 말하 얘기하 이야기하 말씀하 말씀드리 묻 물어보 대답하 답하 소리치 소리지르 외치 우기 협박하 위협하 요구하 요청하 부탁하 통보하 전하 주장하 욕하 따지 화내 난리치 떼쓰 듣 들 생각하 느끼 적 쓰 보내 올리 " +
     "약속하 시키 명령하 지시하 설득하 재촉하 독촉하 조르 졸르 알리 연락하 전화하 문자하 카톡하 답장하 답하 오 되 퍼뜨리 퍼트리 소문내 거짓말하 핑계대 변명하 사과하 몰아붙이 몰아가 몰 비난하 놀리 비웃 믿 싶 울 빌 윽박지르 으르 다그치 닦달하 " +
     "겁주 겁박하 경고하 고집하 고집부리 설명하 안내하 답변하 제안하 권하 권유하 추궁하 항의하 신고하 호소하 애원하 사정하 밝히 인정하 부인하 해명하 진술하 증언하 착각하 오해하 의심하 후회하 걱정하 기대하 결심하 다짐하 마음먹 판단하 확인하 빈정대 비꼬 투덜대 " +
-    "투덜거리 불평하 중얼거리 속이 꾸짖 혼내 타이르 달래 꼬드기 꼬시 유혹하 이르 일러바치 고자질하 떠벌리 떠들 지껄이 내뱉 붙이 남기 부르 여기 치 잡아떼 발뺌하 둘러대 얼버무리"
+    "투덜거리 불평하 중얼거리 속이 꾸짖 혼내 타이르 달래 꼬드기 꼬시 유혹하 이르 일러바치 고자질하 떠벌리 떠들 지껄이 내뱉 붙이 남기 부르 여기 치 잡아떼 발뺌하 둘러대 얼버무리 " +
+    "지칭하 칭하 언급하 발언하 발표하 고지하 통지하 회신하 선고하 진단하 확약하 장담하 단언하 선언하 실토하 시인하 자백하 토로하 하소연하 반박하 대꾸하 되묻 되받아치 받아치 쏘아붙이 몰아세우 " +
+    "호통치 고함치 큰소리치 악쓰 비꼬 비아냥거리 비아냥대 빈정거리 빈정대 조롱하 헐뜯 수군거리 속삭이 농담하 조언하 귀띔하 털어놓 캐묻 여쭙 여쭈 나무라 혼내 꾀 부추기 말리 감싸 버티 매달리 강요하 청구하 반려하 거절하 되풀이하 변소하 문의하"
   ).split(" "),
 );
 /** 소리를 지르다, 연락이 오다, 난리를 치다, 문자를 보내다: the noun of the saying and its verb. */
-const SAYING_NOUN = /^(?:소리|고함|큰소리|난리|화|욕|욕설|문자|카톡|톡|연락|전화|메시지|메세지|디엠|답장|답|말|얘기|이야기|협박|독촉|통보|댓글|글|편지|쪽지|메일|떼|억지|거짓말|핑계|변명|으름장|엄포|생각|기분|느낌|소문|약속|부탁|대답|주장)(?:이|가|을|를|도|만|까지)?$/;
-const SAYING_NOUN_VERB = /^(?:지르|질러|질렀|지른|치|쳐|쳤|오|와|왔|온|보내|보냈|보낸|내|냈|부리|부려|부렸|하|해|했|한|남기|남겼|달|달았|올리|올렸|쓰|썼|놓|놨|들|들었|나|났|돌|돌았|대|댔|받|받았|퍼지|퍼졌|드|주|줬|되|됐|날리|날렸|걸|걸었)/;
+const SAYING_NOUN = /^(?:소리|고함|큰소리|난리|화|욕|욕설|문자|카톡|톡|연락|전화|메시지|메세지|디엠|답장|답|말|얘기|이야기|협박|독촉|통보|댓글|글|편지|쪽지|메일|떼|억지|거짓말|핑계|변명|으름장|엄포|생각|기분|느낌|소문|약속|부탁|대답|주장|폭언|막말|면박|핀잔|호통|잔소리|험담|비난|조롱|경고|통지|회신|답변|해명|반박|항의|요구|요청|지시|제안|각서|민원|시치미|겁|엄살|비명|불평|농담|조언|귀띔)(?:이|가|을|를|도|만|까지)?$/;
+const SAYING_NOUN_VERB = /^(?:퍼부|퍼붓|퍼봤|늘어놓|늘어놨|떼|뗐|뗀|지르|질러|질렀|지른|치|쳐|쳤|오|와|왔|온|보내|보냈|보낸|내|냈|부리|부려|부렸|하|해|했|한|남기|남겼|달|달았|올리|올렸|쓰|썼|놓|놨|들|들었|나|났|돌|돌았|대|댔|받|받았|퍼지|퍼졌|드|주|줬|되|됐|날리|날렸|걸|걸었)/;
 
 export type Span = { start: number; end: number };
 /** A predicate of a sentence: the tokens it is written in and how it goes on. */
@@ -404,7 +600,7 @@ export type Predicate = {
 };
 
 /** Whether something parts a token from the next one: a comma, a dash, two spaces. */
-export const pausesAfter = (tokens: Eojeol[], at: number) => !!tokens[at + 1] && tokens[at + 1].start - tokens[at].end > 1;
+export const pausesAfter = (tokens: Eojeol[], at: number) => !!tokens[at] && !!tokens[at + 1] && tokens[at + 1].start - tokens[at].end > 1;
 /** 밀어, 걸어, 감싸, 집어: the first of two verbs that tell one act. */
 const SERIAL = /^(?:밀어|걸어|감싸|집어|잡아|붙잡아|쫓아|따라|때려|찢어|뜯어|들어|끌어|몰아|훔쳐|뺏어|빼앗아|부숴|꺾어|걷어|껴|끼워|내려|올려|옮겨|갈아|털어|긁어|후려|받아|불러|억눌러|눌러|떠|들이|내|짓|파|둘러)$/;
 
@@ -443,6 +639,8 @@ export function predicatesOf(tokens: Eojeol[], someone: (at: number) => boolean 
     // 잠을 잘 수가 없어요: before 수, a word in ㄹ is a verb, whatever else it is.
     if (!form && /^수(?:가|는|도|밖에)?$/.test(text(at + 1) ?? "") && finalOf(tokens[at].text) === "ㄹ") form = { stem: tokens[at].text };
     if (closes && !form) form = { stem: "" };
+    // 시술은 원장이 아니라 상담실장이 했습니다, 해고가 아니라 권고사직이었다고: who or what it was not is no act of its own.
+    if (form && /^아니(?:라|고)$/.test(text(at)!) && text(at + 1) && !(at > 0 && /^(?:것이|게|건)$/.test(text(at - 1)!))) continue;
     if (!form) continue;
     let last = at, how: Link = closes ? "quote" : link(at, form), quote: number | undefined;
     if (how === "final" && /[ㅁ]/.test(finalOf(text(at)!)) && text(at + 1) && !pauses(at) && isDictionaryWord(text(at)!)) continue;
@@ -457,14 +655,14 @@ export function predicatesOf(tokens: Eojeol[], someone: (at: number) => boolean 
       const here = text(last)!;
       const then = formOf(word);
       const goesOn =
-        (how === "bridge" && (AUXILIARY.test(word) || DENYING.test(word) || (/야(?:만)?$/.test(here) && /^(?:하|했|해|한|할|되|됐|돼|된|될|겠|지)/.test(word)))) ||
-        (how === "and" && /고(?:는|도|만)?$/.test(here) && (AFTER_GO.test(word) || (ALONG.test(here) && !/^가지고/.test(here) && GOING.test(word)))) ||
+        (how === "bridge" && (helps(word) || word === "한" || DENYING.test(word) || (/야(?:만)?$/.test(here) && /^(?:하|했|해|한|할|되|됐|돼|된|될|겠|지)/.test(word)))) ||
+        (how === "and" && /고(?:는|도|만)?$/.test(here) && ((AFTER_GO.test(word) && !(word === "난" && !/^(?:뒤|후|다음|이후|직후|지)/.test(text(next + 1) ?? "뒤"))) || (/^참고/.test(here) && /^(?:살|산|넘|견디|견뎠)/.test(word)) || (ALONG.test(here) && !/^가지고/.test(here) && GOING.test(word)))) ||
         (how === "to" && /게$/.test(here) && AFTER_GE.test(word)) ||
         (how === "to" && /려(?:고|구)$/.test(here) && /^(?:하|했|해|한|함|할|들|드|그러|그랬)/.test(word)) ||
         (how === "to" && /러$/.test(here) && GOING.test(word)) ||
         (how === "if" && /면$/.test(here) && /^(?:되|돼|됐|된|좋겠|안돼|안되|어떡|싶)/.test(word)) ||
         (how === "nominal" && /^(?:시작|싫|힘들|힘든|어렵|어려|바라|바랍|원하|원합|하|했|해|한|일쑤|쉽|쉬)/.test(word)) ||
-        (how === "noun" && MORE_JOINED.test(word)) ||
+        (how === "noun" && (MORE_JOINED.test(word) || (/^(?:중|듯|생각|예정|계획|작정|참|판|셈)$/.test(word) && !text(next + 1)))) ||
         (/까$/.test(here) && /^(?:생각|고민|걱정)(?:$|중|이|하|했|해)/.test(word)) ||
         (/(?:나|가|까)$/.test(here) && /^(?:보|봐|봤|싶)/.test(word));
       if (goesOn) {
@@ -478,6 +676,12 @@ export function predicatesOf(tokens: Eojeol[], someone: (at: number) => boolean 
         last = next;
         how = /^때문이/.test(word) ? linkOf(word, { stem: "이", copula: true }, text(last + 1)) : "so";
         continue;
+      }
+      // 이자만 주었을 뿐 원금은, 말할 뿐이고: only that, against what comes after it.
+      if (how === "noun" && /^뿐(?:$|만|이고|이며|이지|인데|이나)/.test(word) && finalOf(here) === "ㄹ" && text(next + 1)) {
+        last = next;
+        how = "but";
+        break;
       }
       // 때린 게 한두 번이 아니에요, 때린 적이 셀 수도 없어요: the act told is the hitting.
       if (how === "noun" && /^(?:적|것|거|게|건|거|거는|일)(?:이|은|도|만)?$/.test(word) && text(next + 1)) {
@@ -535,7 +739,7 @@ function sayingAfter(tokens: Eojeol[], at: number): number | null {
       const verb = BETWEEN.test(tokens[k + 1].text) && tokens[k + 2] ? k + 2 : k + 1;
       if (SAYING_NOUN_VERB.test(tokens[verb].text)) return verb;
     }
-    if (form && !tokens[k].role) return SAYING.has(form.stem) || (form.noun && SAYING.has(form.noun + "하")) ? k : null;
+    if (form && (!tokens[k].role || /^(?:은|는)$/.test(tokens[k].josa))) return SAYING.has(form.stem) || (form.noun && SAYING.has(form.noun + "하")) ? k : null;
   }
   return null;
 }
@@ -567,11 +771,11 @@ export type Participant = {
 const PEOPLE = new Set(
   (
     "걔네 쟤네 얘네 걔네들 쟤네들 얘네들 그들 시댁식구 시댁식구들 시어른 엄마들 상대방측 경비아저씨 담당형사 담당자분 의사선생님 사장놈 팀장놈 남친놈 전남편놈 " +
-    "부동산사장님 집주인분 아들놈 딸아이 아들아이 큰애 작은애 시댁어른들 다들 둘다 귀하 시가 본가 일행 패거리 식구들 측 애 애들 놈 놈들 쌤 회원 아무도 한쪽 다른쪽"
+    "발신인 수신인 답변인 매도인 양도인 제3자 성명불상자 불상자 불상인 부동산사장님 집주인분 아들놈 딸아이 아들아이 큰애 작은애 시댁어른들 다들 둘다 귀하 시가 본가 일행 패거리 식구들 측 애 애들 놈 놈들 쌤 회원 아무도 한쪽 다른쪽"
   ).split(" "),
 );
 /** 112, 1366, 은행측: offices the word lists do not hold. */
-const OFFICE = /(?:^(?:1366|112|119|117|1388|귀사|당사|그쪽|저쪽)|[가-힣]{2,}(?:측|팀|부서|센터|의학과))$/;
+const OFFICE = /(?:^(?:1366|112|119|117|1388|귀사|당사|그쪽|저쪽|판매사|제조사|운송사|유통사|제작사|납품사|귀 ?조합|귀 ?기관|귀 ?법인)|[가-힣]{2,}(?:측|팀|부서|센터|의학과))$/;
 /** 제 휴대폰, 내 사진, 우리 애: the speaker's, before the noun it is written apart from. */
 const MINE = /^(?:제|내|우리|저희)$/;
 /** 저보고 나가래요, 나더러: 보고 and 더러 mark the one told something. */
@@ -584,6 +788,9 @@ function meansSomeone(word: string, sign: boolean): "person" | "office" | null {
   if (PEOPLE.has(word) || ROLE_NOUNS.has(word)) return "person";
   if (OFFICE.test(word) || hidesPlace(word) || (word.length > 3 && ORGANIZATION_SUFFIX.test(word))) return "office";
   if (/^(?:전|현|구)[가-힣]{2,}$/.test(word) && ROLE_NOUNS.has(word.slice(1))) return "person";
+  // 찾아가라고, 알아내, 받아들: verbs that end as 가, 아내 and 아들 do. 앞당기자, 남기자: and a verb in 자, not a 기자.
+  if (isKnownVerb(word) && !/^(?:배우|누이|견주|젖먹이|교감|사위)$/.test(word) && !(sign && word.length === 2)) return null;
+  if (/자$/.test(word) && word.length > 2 && !isListedNoun(word) && (isKnownVerb(word.slice(0, -1)) || headOf(Array.from(word))?.kind === "v")) return null;
   const kind = personKind(word);
   if (kind === "person" || kind === "office") return kind;
   if (kind === "maybe-office" || (kind && sign)) return kind === "maybe" ? "person" : "office";
@@ -616,12 +823,17 @@ function joinPeople(people: Participant[], tokens: Eojeol[]) {
   for (let k = people.length - 2; k >= 0; k--) {
     const first = people[k], then = people[k + 1];
     if (first.speaker || then.speaker || first.at + 1 !== then.from || pausesAfter(tokens, first.at) || first.points || then.points) continue;
+    // 누군가 고소인의 우편함을, 다들 선생님한테: someone, whoever it is, and another.
+    if (NO_ONE_IN_PARTICULAR.test(first.text) || /^(?:서로|둘 ?다)$/.test(first.text)) continue;
     const bare = first.particle === "" || tokens[first.at].text === first.text;
     if (!bare) continue;
-    const isName = (p: Participant) => !!p.mention && !p.office && p.mention.kind === "person" && !p.mention.ambiguous && !meansSomeone(p.text.split(" ").at(-1)!, true);
+    // 피해자 A가, 임대인 김○○은: a letter or marks are the name there.
+    const isName = (p: Participant) =>
+      !!p.mention && !p.office && p.mention.kind === "person" && (letterFor(p.text) || hidesName(p.text) || onlyMarks(p.text) || (!p.mention.ambiguous && !meansSomeone(p.text.split(" ").at(-1)!, true)));
     const [a, b] = [isName(first), isName(then)];
     if (a && b) continue;
-    if (then.office && !first.office) continue;
+    // 피고 조합과, 원고 회사는: a firm, by the side it takes in the case.
+    if (then.office && !first.office && !/^(?:원고|피고|피고인|신청인|피신청인|진정인|피진정인|고소인|피고소인|채권자|채무자|임대인|임차인|상대)$/.test(first.text)) continue;
     if (!a && !b && !first.office && PAIRED.test(first.text) && PAIRED.test(then.text)) continue;
     // 엄마 선생님한테 전화했어요: two people, where the first could not be whose the second is.
     if (/^(?:엄마|아빠|어머니|아버지|남편|아내|와이프)$/.test(first.text) && /^(?:선생님|쌤|샘|아저씨|아줌마|사장님|경찰|의사)$/.test(then.text)) continue;
@@ -630,6 +842,55 @@ function joinPeople(people: Participant[], tokens: Eojeol[]) {
   }
 }
 
+/** 누군가, 아무도, 다들: someone or no one in particular. */
+export const NO_ONE_IN_PARTICULAR = /^(?:누군가|누가|누군지|아무|아무도|다들|모두|모두가|각자|성명불상자|불상자|불상인)$/;
+/** 전 직장 상사, 전 남자친구, 전 배우자, 3년 전 여름: 전 before what one once had, or after how long ago. */
+const isFormer = (tokens: Eojeol[], at: number) => {
+  const next = tokens[at + 1]?.text ?? "", after = tokens[at + 2]?.text ?? "", before = tokens[at - 1]?.text ?? "";
+  if (/(?:년|달|주|주일|일|시간|분|개월|하루|이틀|사흘|나흘|며칠|얼마|훨씬|한참|오래|[기은는]|그|직|몇)$/.test(before) && tokens[at].start - tokens[at - 1].end === 1) return true;
+  if (/^(?:직장|회사|학교|직원|알바|동거|소속|거래|거주|집|주인|담당)/.test(next) || (next.length > 1 && (ROLE_NOUNS.has(tokens[at + 1].stem) || /^(?:person|maybe|office)/.test(personKind(tokens[at + 1].stem) ?? "")) && FORMER.test(tokens[at + 1].stem))) return true;
+  // 고소인의 전 배우자로: whose.
+  return /의$/.test(before) && !!after;
+};
+/** 남편, 애인, 임대인: someone one can once have had. */
+const FORMER = /(?:남편|아내|부인|와이프|배우자|남자\s?친구|여자\s?친구|남친|여친|남자|여자|애인|연인|약혼자|사위|며느리|시어머니|시아버지|장인|장모|동서|집주인|임대인|임차인|세입자|주인|건물주|사장|사장님|대표|점장|상사|부장|팀장|과장|동료|직원|직장인|매니저|알바생|동거인|룸메이트|룸메|파트너|동업자|회장|총무|총장|교장|이장|담임|담당자|후원자|코치|감독|보호자|운영자|관리자|소유자|소유주|조합장|위원장|대통령|의원|시장|비서|기사|간병인|거래처|고용주|업주)$/;
+/** 나와 같은 반이에요, 나와 사귀었어요, 나와 다퉜어요: what is done or shared with someone. */
+const WITH_EACH_OTHER = /^(?:같은|같이|함께|둘이|친한|친하|가까|가깝|비슷|닮|다르|다른|다투|다퉜|다툰|싸우|싸웠|싸운|사귀|사귄|만나|만났|만난|헤어|결혼|이혼|약속|계약|합의|동업|통화|연락|이야기|얘기|대화|말다툼|동갑|동기|상관|관계|사이|한집|한방|살|지내|일하|일했)/;
+/** 화가 나요, 월세를 안 내요, 소리만 나도, 점장이 나와: 나 and 내 as verbs, not the one who writes. */
+function isVerbAfterAll(tokens: Eojeol[], at: number) {
+  const { text } = tokens[at], before = tokens[at - 1];
+  if (!before || pausesAfter(tokens, at - 1)) return false;
+  // 말도 안 나와, 눈물이 나와, 집에서 나와: nothing after it that would be done with me.
+  if (text === "나와" && WITH_EACH_OTHER.test(tokens[at + 1]?.text ?? "") && !pausesAfter(tokens, at)) return false;
+  if (/^나와(?:서|요|도)?$/.test(text)) return (before.role === "subject" && !/^나|^저|^내|^제/.test(before.text)) || /씩$|에$|에서$|^(?:안|못|계속|자꾸|또|막)$/.test(before.text) || (!tokens[at + 1] && (/^(?:도|만)$/.test(before.josa) || text !== "나와"));
+  // 생색을 내요, 짜증을 내고: 내 with 요 or 고 is no one's.
+  if (/^내(?:요|고|고는|면|네요?)$/.test(text) && before.role === "object") return true;
+  if (/^(?:나|내)(?:요|면|네요?|고|고는|서|도)?$/.test(text) === false) return false;
+  const stem = text[0], thing = before.josa || !stem ? before : undefined;
+  // 안 내요, 못 내고: denied, and so is the noun before it (월세를 안 내요).
+  if (/^(?:안|못)$/.test(before.text)) return text.length > 1 || !tokens[at + 1];
+  return !!thing && /^(?:이|가|을|를|만|도|부터|까지)$/.test(thing.josa) && goesWith({ ...thing, josa: "" }, stem) && (text !== "나" || thing.role === "subject") && text !== "내";
+}
+
+/** 혐의를 부인하고, 회계를 감독하고: after what it is done to, a verb in 하다 whose noun is also someone. */
+const DOES_IT = /^(?:부인|감독|간호|경비|중개|대리|후원|지휘|담당|관리|보호|안내|상담|교육|감사|수사|조사|변호|대표)하고$/;
+const doneToObject = (tokens: Eojeol[], at: number) => at > 0 && /^(?:을|를)$/.test(tokens[at - 1].josa) && !meansSomeone(tokens[at - 1].stem, true) && !pausesAfter(tokens, at - 1) && DOES_IT.test(tokens[at].text);
+
+/** 단톡방에, 택배로, 누구랑: where, how and who it was asked of; no one an act is told of. */
+const NOT_ANYONE = /^(?:단톡방|단톡|톡방|카톡방|채팅방|대화방|단체방|오픈채팅방|단체대화방|택배|퀵|등기|누구|누구누구)$/;
+/** 이사 갔어요, 검사를 받았어요, 원고를 고쳤어요, 의사를 밝혔어요, 연인 사이에: a word that also means someone, meaning something else there. */
+function meansNoOne(tokens: Eojeol[], at: number, word: string) {
+  const { josa } = tokens[at], next = pausesAfter(tokens, at) ? "" : tokens[at + 1]?.text ?? "";
+  if (NOT_ANYONE.test(word)) return true;
+  if (word === "이사") return !/^(?:이|가|은|는|한테|에게|께|께서|의|와|과|랑|님)/.test(josa) || (/^(?:이|가|은|는)$/.test(josa) && (/^(?:다음|내일|모레|언제|아직|벌써|미루|미뤄|미뤘|늦|끝|취소|못|안|힘들|결정)/.test(next) || /^\d/.test(next)));
+  if (word === "검사") return /^(?:을|를|도|만|에|에서|하고|로|으로)$/.test(josa) || (!josa && /^(?:결과|비|소견|받|하|했|해|한|할|안|못|날짜|중|후|전|기록|항목)/.test(next)) || (/^(?:이|가|은|는)$/.test(josa) && /^(?:끝|나왔|나오|밀|다음|내일)/.test(next));
+  if (word === "원고") return josa === "를" && !tokens.some((t) => /^피고/.test(t.text));
+  if (word === "의사") return josa === "를" && /^(?:확인|밝|묻|물|표|전|존중|분명|무시)/.test(next);
+  return /^(?:부부|연인|친구|가족|남매|형제|자매|이웃|동료|선후배|사제|애인|남남)$/.test(word) && !josa && /^(?:사이|싸움|상담|관계|간에|간의|생활|문제|동반|모임)/.test(next);
+}
+
+/** 애, 딸, 엄마: who 우리 and 저희 stand before as their own. */
+const OF_THE_FAMILY = /^(?:애|아이|아기|애기|딸|딸아이|딸내미|아들|아들내미|아들놈|엄마|어머니|아빠|아버지|부모님|언니|오빠|형|누나|동생|남동생|여동생|남편|아내|와이프|신랑|집사람|할머니|할아버지|손주|손자|손녀|시어머니|시아버지|시댁|친정|장모님|장인어른|며느리|사위|조카|이모|고모|삼촌|외삼촌|이모부|고모부|형님|올케|매형|처남|처제)$/;
 /** Everyone a sentence tells of, in order: those the mention reader finds and those only an account of an act needs. */
 export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant[] {
   const out: Participant[] = [];
@@ -641,6 +902,7 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
     if (from < 0) continue;
     let at = from;
     while (tokens[at + 1] && tokens[at + 1].start < mention.end) at++;
+    if ((mention.firstPerson && isVerbAfterAll(tokens, at)) || doneToObject(tokens, at) || (from === at && meansNoOne(tokens, at, mention.text))) continue;
     // 김모(45) 씨가: with the title written apart after a note.
     if (/\([^()]*$/.test(tokens[at].text) && tokens[at + 1] && /^(?:씨|님|군|양)$/.test(tokens[at + 1].stem)) at++;
     // 민수 한테, 로하 가: a particle written apart belongs to who is before it.
@@ -655,8 +917,10 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
       speaker: mention.firstPerson, office, mention,
     });
   }
+  /** 동료들에 의하여, 경찰에 의해: by whom it was done. */
+  const byThem = (at: number) => /^(?:에|에게)$/.test(tokens[at].josa) && /^의(?:해|해서|하여|한)$/.test(tokens[at + 1]?.text ?? "");
   tokens.forEach((token, at) => {
-    if (covered.has(at)) return;
+    if (covered.has(at) || isVerbAfterAll(tokens, at) || doneToObject(tokens, at) || token.text === "본대요" || meansNoOne(tokens, at, token.stem)) return;
     const told = TOLD_TO.exec(token.text);
     // ㈜한빛에서, 한빛 주식회사에서: a firm by its name, where something was done.
     const firm = token.josa ? firmAt(tokens, at) : -1;
@@ -664,13 +928,16 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
       const open = /^[주유]\)/.test(tokens[firm].text) ? "(" : "";
       return void out.push({ text: open + tokens.slice(firm, at).map((t) => t.text).concat(token.stem).join(" "), start: tokens[firm].start - open.length, end: token.start + token.stem.length, from: firm, at, particle: token.josa, part: partOf(token), speaker: false, office: true });
     }
+    // A라는 매니저가, ㄱ이라는 사람이: a letter, and who is called by it.
+    const lettered = /^(.{1,3}?)(?:이)?(?:라는|라던|란)$/.exec(token.text)?.[1];
+    if (lettered && (letterFor(lettered) || onlyMarks(lettered)) && tokens[at + 1]) return void out.push({ text: lettered, start: token.start, end: token.start + lettered.length, from: at, at, particle: "", part: "loose", speaker: false, office: false });
     const word = told && (meansSomeone(told[1], true) === "person" || FIRST_PERSON.has(told[1]) || POINTS.test(told[1]) || told[1] === "너") ? told[1] : token.stem;
     const base = { start: token.start, end: token.start + word.length, from: at, at, particle: token.text.slice(word.length) };
     const next = tokens[at + 1];
     if (MINE.test(token.text) && next && !formOf(next.text)) return void out.push({ ...base, text: token.text, end: token.end, part: "genitive", speaker: true, office: false });
     if (FIRST_PERSON.has(word) && word !== "본인" && (told || token.josa || /^(?:나|저|우리|저희)$/.test(token.text)))
       return void out.push({ ...base, text: word, part: told ? "dative" : partOf(token), speaker: true, office: false });
-    if (/^(?:난|전)$/.test(token.text)) return void out.push({ ...base, text: token.text, end: token.end, part: "topic", speaker: true, office: false });
+    if (/^(?:난|전)$/.test(token.text) && !(token.text === "전" && isFormer(tokens, at)) && !(token.text === "난" && ((/고$/.test(tokens[at - 1]?.text ?? "") && /^(?:뒤|후|다음|이후|직후|지)/.test(next?.text ?? "")) || /^(?:거|것|게|건|걸|데|듯|모양|상태|사고|상처|소문|자리|불|병|일이|일로)/.test(next?.text ?? "")))) return void out.push({ ...base, text: token.text, end: token.end, part: "topic", speaker: true, office: false });
     // 자꾸 날 불러요, 걔가 날 때렸어요: 나를. Not 다음 날, 방학식 날 or 쉬는 날.
     if (/^(?:날|절)$/.test(token.text) && next && (at === 0 || tokens[at - 1].josa || /^(?:자꾸|계속|막|또|맨날|매일|매번|항상|늘|왜|진짜|다|다들|갑자기|몰래|억지로|일부러|먼저|괜히)$/.test(tokens[at - 1].text))) return void out.push({ ...base, text: token.text, end: token.end, part: "object", speaker: true, office: false });
     if (/^(?:제게|내게|나한테|저한테)/.test(token.text)) return void out.push({ ...base, text: token.text.slice(0, 1), end: token.start + 1, part: "dative", speaker: true, office: false });
@@ -703,6 +970,14 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
   });
   out.sort((a, b) => a.start - b.start);
   for (const person of out) if (!person.speaker && person.points === undefined && POINTS.test(person.text)) person.points = "";
+  // 가해 학생이 피해 학생을, 피해 관련 학생은, 피해 회사의: which side they are on tells them apart.
+  for (const person of out) {
+    if (person.speaker || person.from === 0) continue;
+    const first = tokens[person.from - 1].text === "관련" ? person.from - 2 : person.from - 1;
+    if (first < 0 || !/^(?:가해|피해|상대)$/.test(tokens[first].text) || pausesAfter(tokens, first) || out.some((o) => o !== person && o.at >= first && o.at < person.from)) continue;
+    Object.assign(person, { text: tokens.slice(first, person.from).map((t) => t.text).join(" ") + " " + person.text, start: tokens[first].start, from: first });
+  }
+  for (const person of out) if (byThem(person.at)) person.part = "source";
   // 손님 한 분이, 친구 두 명이: the count takes the particle of whoever it counts.
   for (let k = out.length - 2; k >= 0; k--) {
     const [who, count] = [out[k], out[k + 1]];
@@ -712,10 +987,24 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
   // 박서준이라는 선배가, 성윤서라고 하는 학생이, 김민수란 애가: the name and who is called by it are one person.
   for (let k = out.length - 2; k >= 0; k--) {
     const [named, called] = [out[k], out[k + 1]];
-    if (named.speaker || called.speaker || !named.mention || named.mention.kind !== "person" || named.mention.ambiguous || (called.mention && !called.mention.ambiguous)) continue;
+    const unnamed = letterFor(named.text) || hidesName(named.text) || onlyMarks(named.text);
+    if (named.speaker || called.speaker || (!unnamed && (!named.mention || named.mention.kind !== "person" || named.mention.ambiguous)) || (called.mention && !called.mention.ambiguous)) continue;
     const tail = tokens[named.at].text.slice(named.end - tokens[named.at].start);
     if (!/^(?:이)?(?:라는|라던|란|라고)$/.test(tail) || called.from !== named.at + 1 + (tail.endsWith("고") && /^(?:하는|하던|불리는|부르는)$/.test(tokens[named.at + 1].text) ? 1 : 0)) continue;
     out.splice(k, 2, { ...called, start: named.start, from: named.from, text: named.text, mention: named.mention, office: false, points: undefined, aka: [...(called.aka ?? []), called.text] });
+  }
+  // 채무자의 남동생이라는 사람이, 방장이라는 놈은, 아빠란 인간이: someone, by what they are or say they are.
+  for (let k = out.length - 2; k >= 0; k--) {
+    const [named, called] = [out[k], out[k + 1]];
+    if (named.speaker || called.speaker || named.office || named.points !== undefined || called.points !== undefined || called.from !== named.at + 1) continue;
+    if (!/^(?:이)?(?:라는|라던|란)$/.test(tokens[named.at].text.slice(named.end - tokens[named.at].start)) || !/^(?:사람|인간|놈|자|분|남자|여자|애|친구|년|녀석|작자|양반|남성|여성|아저씨|아줌마|학생|새끼)(?:들)?$/.test(called.text)) continue;
+    out.splice(k, 2, { ...called, start: named.start, from: named.from, text: tokens.slice(named.from, called.from).map((t) => t.text).join(" ").slice(named.start - tokens[named.from].start) + " " + called.text, aka: [...(named.aka ?? []), named.text] });
+  }
+  // 우리 애가, 저희 딸한테: the one, not the family and one of it, as 제 딸 is.
+  for (let k = out.length - 2; k >= 0; k--) {
+    const [ours, one] = [out[k], out[k + 1]];
+    if (!ours.speaker || !/^(?:우리|저희)$/.test(ours.text) || ours.at !== ours.from || one.from !== ours.at + 1 || one.speaker || one.office || one.points !== undefined || !OF_THE_FAMILY.test(one.text) || pausesAfter(tokens, ours.at)) continue;
+    out.splice(k, 2, { ...one, start: ours.start, from: ours.from, text: `${ours.text} ${one.text}`, aka: [...(one.aka ?? []), one.text] });
   }
   joinPeople(out, tokens);
   // 그 사람, 그 회사 사람, 이 인간: said of someone told of before.
@@ -753,12 +1042,16 @@ export type Frame = {
   out: Set<Participant>;
   /** 휴대폰이, 소문이: a noun with 이 or 가 that is no one. */
   thing?: string;
+  /** 계약은 만료되었습니다, 간판은 그대로예요: a noun with 은 or 는 that is no one. */
+  topicThing?: string;
   /** 증거가 없다고 넘어갔어요, 날이 밝으면 가라고 했어요: such a noun before a verb inside what is said or told of. */
   innerThing?: string;
   /** 그랬더니, 그래서, 근데: what joins the clause to the sentence before it. */
   joint?: string;
   /** 돈, 사진, 어깨: the nouns of the clause what is done is done to, the nearest first. */
   objects: string[];
+  /** 신고하면 죽이겠다고 했어요: what is said comes with a condition. */
+  onlyIf?: true;
   /** 남편이 저를 때린 (걸 신고했어요): an act inside the clause after it, told as what was seen, known, admitted or heard. */
   aside?: "seen" | "heard";
 };
@@ -771,7 +1064,7 @@ const WHEN_OR_HOW_MANY = /(?:째|동안|번|때|날|달|주|년|월|일|시|시�
 /** 한 통, 열 통씩, 두세 번도, 한마디도, 수백 번만: how many, in one word or two. */
 const HOW_MUCH = /^(?:마디|통|푼|차례|번|개|장|건|대|회|잔|끼|곳|군데|가지|명|분|시간|달|주|년|일|개월|원|만원|배|편|줄|자|글자|방울|톨|개비|끼니)(?:씩|째|쯤|정도|이나|밖에|도|만|은|는|을|를|이|가)*$/;
 const ONE_LITTLE = /^(?:한|단|두|세|네|몇|수십|수백|수|여러)?(?:마디|푼|통|번|차례)(?:도|만|씩|이나|밖에|째)*$/;
-const NUMBER_WORD = /^(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|한두|두세|서너|너댓|네댓|대여섯|예닐곱|일고여덟|(?:열|스물|서른|마흔|쉰)(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?|스무|몇|몇십|몇백|수십|수백|수천|여러|단|딱|하루|이틀|사흘|[일이삼사오육칠팔구십백천만]*[십백천만]|\d+)$/;
+const NUMBER_WORD = /^(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|한두|두세|서너|넉|석|서|너|너댓|네댓|대여섯|예닐곱|일고여덟|(?:열|스물|서른|마흔|쉰)(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?|스무|몇|몇십|몇백|수십|수백|수천|여러|단|딱|하루|이틀|사흘|[일이삼사오육칠팔구십백천만]*[십백천만]|\d+)$/;
 /** 아직도, 제대로, 한 번도, 말로도, 매일: a word between a noun and its verb that says how, how much or when. */
 function isAdverbial(tokens: Eojeol[], at: number) {
   const { text, josa, stem } = tokens[at];
@@ -784,6 +1077,8 @@ function isAdverbial(tokens: Eojeol[], at: number) {
 const SETTING =
   /^(?:때|뒤|후|다음|전|동안|대신|바람|통|탓|덕분|김|순간|사이|도중|와중|무렵|이후|직후|이래|걸|것|거|게|줄|적|지|말|얘기|이야기|소리|사실|소식|이유|조건|통보|문자|협박|글|댓글|소문|약속|각서|내용|제안|요구|명령|지시|주장|핑계|변명|식)(?:에|로|는|은|이|가|을|를|도|만|마다|부터|까지|에도|에는|에서|으로)*$/;
 
+/** 말, 얘기, 소리, 통보: what was said, whose content is a clause of its own. */
+const SAID_THING = /^(?:말|얘기|이야기|소리|통보|문자|협박|글|댓글|소문|약속|각서|제안|요구|명령|지시|주장|핑계|변명)(?:[가-힣]*)$/;
 /** 이상한, 심한, 무서운: an adjective tells of the noun after it, and no one before it is who it is about. */
 const describes = (stem: string) =>
   MANNER.has(stem) || /(?:심|이상|조용|당당|뻔뻔|멀쩡|깨끗|확실|분명|정확|과|중요|필요|가능|불가능|위험|황당|억울|답답|비슷|간단|복잡|유명|건강|친|편|착|순|못|독|악|천|귀)하$/.test(stem) || /^(?:모르|있|없|같|다르|아니|이|이렇|그렇|저렇|싶)$/.test(stem);
@@ -795,6 +1090,32 @@ const HEARD = /^(?:얘기|이야기|소문|소식|말|말씀)(?:를|을|가|이|
 const TOLD_ON = /^(?:듣|들|전해|귀띔|제보|일러|전달)/, GOES_ROUND = /^(?:돌|퍼지|퍼졌|나돌|떠돌|들려|들리|나$|났|나서|있)/;
 /** 없다, 바쁘다, 아프다: how things are with someone, which is not done to anyone. */
 const STATE = new Set("없 있 바쁘 아프 힘들 급하 피곤하 심심하 어렵 늦 배고프 졸리 많 적 비싸 멀 무섭 두렵 겁나 부끄럽 창피하 민망하 쑥스럽 귀찮 당황하 놀라".split(" "));
+/** 물어보면, 달라고 하면, 전화하면: turning to someone, after which what they say is an answer (바쁘다고만 해요). */
+const TURNS_TO = new Set("묻 물어보 여쭤보 여쭈 전화하 연락하 문의하 따지 항의하 재촉하 독촉하 얘기하 이야기하 말하 말씀드리 말 꺼내 찾아가 부탁하 요구하 요청하 혼내 뭐라하 지적하 인사하 부르 하 조르 보채 건의하 사정하 매달리 톡하 문자하 청구하 신청하".split(" "));
+/** 죽이겠다고; 나가라고, 끝내자고, 돌려 달라고: what is said of what is to come, by oneself and by others. */
+const WILL = /(?:겠다|[을를ㄹ] ?거라|거라)고(?:는|도|만|까지)?(?:요)?$/, BIDS = /(?:라|자|달라)고(?:는|도|만|까지)?(?:요)?$/;
+/** 예린이 말로는, 경찰 말에 따르면, 목격자에 의하면. */
+const BY_THEIR_ACCOUNT = /^(?:(?:말|말씀|얘기|이야기|주장|진술|설명)(?:로|으로|로는|으로는|론|으론|로도|대로|대로라면|대로면)|의하면|따르면)$/;
+/**
+ * Whether a clause is part of what the next one says (신고하면 죽이겠다고 했어요, 직접 만나서 얘기해 보라고 하셨어요) or
+ * comes before the saying of it (물어보니까 모른다고 했어요, 찾아와서 문을 열라고 했어요). `from` is where the clause starts.
+ */
+function saidWithin(tokens: Eojeol[], clause: Predicate, next: Predicate, people: Participant[], from: number) {
+  if (next.quote === undefined || clause.quote !== undefined) return false;
+  const stands = (p: Participant) => !p.speaker && /^(?:subject|topic)$/.test(p.part);
+  if (people.some((p) => p.at > clause.last && p.at < next.first && stands(p))) return false;
+  const { stem } = clause.form, word = tokens[clause.last].text, quoted = tokens[next.quote].text;
+  const will = WILL.test(quoted), bids = BIDS.test(quoted) && !next.form.copula;
+  // 저만 보면 네 탓이라고 해요: whenever they see me.
+  if (stem === "보" && /만$/.test(tokens[clause.first - 1]?.text ?? "")) return false;
+  if (clause.link === "if") return !TURNS_TO.has(stem) || will || bids || /(?:린다|버린다|죽는다)고(?:는|도|만)?$/.test(quoted);
+  if (clause.link === "and") return (will || bids) && tokens[clause.last + 1]?.text === "말고";
+  if (clause.link !== "so" || TURNS_TO.has(stem)) return false;
+  if (/^(?:와|나와|들어와|찾아와|내려와|올라와)서$/.test(word)) return will;
+  if (/^(?:가|만나|알아|앉아)서$/.test(word) || (/(?:니|니까)$/.test(word) && !/(?:더니|[았었했]으?니까?)$/.test(word))) return will || bids;
+  // 오빠는 새언니가 반대해서 못 모신다고 했어요: why, by the one who says so.
+  return /(?:^|[^달])다고?(?:는|도|만)?$/.test(quoted) && /(?:서|느라|으니|니까)$/.test(word) && people.some((p) => p.at >= from && p.at < clause.first && p.part === "topic" && !p.speaker);
+}
 /** The clauses of a sentence, each with its predicate and whoever stands in it. */
 export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
   const covered = new Set<number>();
@@ -806,8 +1127,19 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     if (!next.inner || next.link !== "noun" || predicates[k].inner || !/^(?:and|while|so|if|though)$/.test(predicates[k].link) || pausesAfter(tokens, predicates[k].last)) continue;
     const head = tokens[next.last + 1]?.text ?? "";
     if (!SETTING.test(head) || (/^(?:것|거|걸|게|줄|적|지)/.test(head) && predicates[k].link !== "and")) continue;
+    // 부탁했다가 쪼잔하다는 소리를 들었어요, 확인에 나섰고 결국 사실이 아닌 것으로: told by itself, whatever is said after it.
+    const tensed = /[았었했였됐갔왔샀봤줬났렸쳤졌겼섰냈]|[가-힣](?:쌌|뺐|깼|뗐|켰|꼈)/.test(tokens[predicates[k].last].text.slice(-3)) && /(?:고|다가|는데|지만|으나|더니)(?:는|도|요)?$/.test(tokens[predicates[k].last].text);
+    if (tensed || (SAID_THING.test(head) && !/^(?:if|and)$/.test(predicates[k].link)) || (predicates[k].link === "so" && next.first - predicates[k].last > 2)) continue;
     if (people.some((p) => p.at > predicates[k].last && p.at < next.first && (p.part === "subject" || p.part === "topic"))) continue;
     predicates[k] = { ...predicates[k], inner: true };
+  }
+  // 신고하면 죽이겠다고 했어요: what is said holds a condition of its own, and whoever is in that is not who says it.
+  const within = new Set<Predicate>();
+  for (let k = predicates.length - 2; k >= 0; k--) {
+    const next = predicates.slice(k + 1).find((p) => !p.inner);
+    if (predicates[k].inner || !next || !saidWithin(tokens, predicates[k], next, people, (predicates[k - 1]?.last ?? -1) + 1)) continue;
+    predicates[k] = { ...predicates[k], inner: true };
+    within.add(predicates[k]);
   }
   const outer = predicates.filter((p) => !p.inner);
   const frames: Frame[] = [];
@@ -824,25 +1156,36 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     const alone = STATE.has(predicate.form.stem) || (!!known && known.some((k) => /^only[DE]$/.test(k)) && !tokens.slice(predicate.verb, predicate.last).some((t) => /게$/.test(t.text)));
     if (next && alone && /^(?:so|and|while)$/.test(predicate.link) && predicate.quote === undefined)
       passed = own.filter((p) => (p.part === "dative" && p.at < predicate.first) || (p.part === "object" && !p.office && p.at < predicate.first - 1));
-    // 걔가 저한테 신고하면 죽이겠다고 했어요: the condition is part of what is said, and who says it, and to whom, stand before
-    // it, unless the clause after it names one of its own (제가 전화하면 대표는 바쁘다고 해요).
-    if (next && predicate.link === "if" && next.quote !== undefined && !people.some((p) => p.at > predicate.last && p.at < next.first && !p.speaker && /^(?:subject|topic)$/.test(p.part))) {
-      const says = own.find((p) => !p.speaker && /^(?:subject|topic)$/.test(p.part) && p.at < predicate.first);
-      const told = own.filter((p) => p.part === "dative" && p.at < predicate.first);
-      if (says) passed = [says, ...told.filter((p, k) => p.speaker || (k === 0 && told.length > 1))];
-    }
     own = own.filter((p) => !passed.includes(p));
     const nested = new Set<Participant>();
     // 채율이 대신 제가, 민수 말고 지훈이가, 형이 아니라 동생이: who did not do it, or was not the one. Not 채율이 대신 갔어요,
     // with no one else who went.
     const out = new Set(own.filter((p) => {
       const next = tokens[p.at + 1]?.text ?? "";
-      return /^아니[라고]$/.test(next) || (/^(?:대신|말고)$/.test(next) && !/^(?:subject|topic|dative|source)$/.test(p.part));
+      if (/^아니[라고]$/.test(next) || (/^(?:대신|말고)$/.test(next) && !/^(?:subject|topic|dative|source)$/.test(p.part))) return true;
+      // 예린이 말로는, 목격자에 의하면: by whose account. 네가 이상하다고 했어요: whoever was spoken to, as they were called then.
+      return BY_THEIR_ACCOUNT.test(next) || (/^(?:너|네|니|너희|당신)$/.test(p.text) && !p.mention?.firstPerson);
     }));
+    // 저는 이서연이 돈을 돌려줬다고 들었어요: whoever heard of an act stands before the one it is told of.
+    if (predicate.quote !== undefined && predicate.quote < predicate.last && /^(?:들[었은어으을음리]|듣)/.test(tokens[predicate.quote + 1].text)) {
+      const told = own.filter((p) => p.at < predicate.first && /^(?:subject|topic)$/.test(p.part));
+      if (told.length > 1 && told[0].part === "topic") nested.add(told[0]);
+    }
     let since = from;
     for (const clause of predicates.filter((p) => p.inner && p.first >= from && p.last <= predicate.first && !describes(p.form.stem))) {
       // 남편이 제가 모은 돈을: the last one with 이 or 가 before the verb is who it is about, the one before it is not.
       const before = own.filter((p) => p.at >= since && p.at < clause.first && p.part !== "topic");
+      if (within.has(clause)) {
+        // 걔가 저한테 신고하면 죽이겠다고 했어요: who says it, and to whom, stand before the condition. 제가 신고하면 is of me.
+        const says = own.find((p) => p.at < clause.first && /^(?:subject|topic)$/.test(p.part) && (!p.speaker || p.part === "topic"));
+        const told = before.filter((p) => p.part === "dative" && !p.office);
+        const takes = kindOfPredicate(clause.form.stem, clause.form.noun)?.some((k) => k === "hasA") && !/^(?:만나|헤어지|그만두|나가|떠나|지우|없|있|안)/.test(clause.form.stem);
+        const target = own.some((p) => p.at > (told[0]?.at ?? 0) && p.at < clause.first && /^(?:dative|place)$/.test(p.part));
+        const hears = told.find((p, k) => p.speaker || (k === 0 && (target || !takes)));
+        for (const p of before) if (p !== says && p !== hears) nested.add(p);
+        since = clause.last + 1;
+        continue;
+      }
       const subject = before.filter((p) => p.part === "subject").at(-1);
       for (const p of before) if (p.part !== "subject" ? !subject || p.at > subject.at || p.part === "object" : p === subject) nested.add(p);
       since = clause.last + 1;
@@ -879,12 +1222,13 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
       if (before >= from && !covered.has(before) && !isAdverbial(tokens, before) && CASELESS.test(token.josa.replace(/요$/, "")) && !formOf(token.text) && /^[가-힣]+$/.test(token.stem) && !(before === predicate.first - 1 && WHEN_OR_HOW_MANY.test(token.stem)))
         [noun, nounAt] = [token.stem, before];
     }
-    const within = new Set<number>();
-    for (const p of predicates) if (p.first >= from && p.last <= predicate.last) for (let k = p.first; k <= p.last; k++) within.add(k);
-    const free = tokens.map((token, k) => ({ token, k })).filter(({ k }) => k >= from && k <= to && !covered.has(k) && !within.has(k));
+    const verbal = new Set<number>();
+    for (const p of predicates) if (p.first >= from && p.last <= predicate.last) for (let k = p.first; k <= p.last; k++) verbal.add(k);
+    const free = tokens.map((token, k) => ({ token, k })).filter(({ k }) => k >= from && k <= to && !covered.has(k) && !verbal.has(k));
     const named = free.filter(({ token, k }) => k < predicate.first && token.role === "subject" && /^(?:이|가)$/.test(token.josa) && !CONJUNCTION.test(token.text)).at(-1);
     const innerThing = named && (predicate.quote !== undefined || predicates.some((p) => p.inner && p.first > named.k && p.last < predicate.first && !describes(p.form.stem))) ? named.token.stem : undefined;
     const thing = innerThing ? undefined : named?.token.stem;
+    const topical = free.find(({ token, k }) => k < predicate.first && /^(?:은|는)$/.test(token.josa) && !!token.stem && !WHEN_OR_HOW_MANY.test(token.stem) && isNoun(token.stem) && !CONJUNCTION.test(token.text))?.token.stem;
     const joint = tokens.slice(from, Math.min(from + 2, predicate.first)).find((t) => CONJUNCTION.test(t.text))?.text;
     const objects = free
       .filter(({ token }) => (token.role === "object" || (!token.josa && /^[가-힣]{1,6}$/.test(token.text) && !WHEN_OR_HOW_MANY.test(token.text) && headOf(Array.from(token.text))?.kind === "n")) && token.stem !== noun)
@@ -893,7 +1237,7 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
       .slice(0, 3);
     return {
       predicate, from, to, words: tokens.slice(predicate.first, predicate.last + 1).map((t) => t.text),
-      ...(noun ? { noun } : {}), ...(nounAt !== undefined ? { nounAt } : {}), people: own, nested, out, objects, ...(thing ? { thing } : {}), ...(innerThing ? { innerThing } : {}), ...(joint ? { joint } : {}),
+      ...(noun ? { noun } : {}), ...(nounAt !== undefined ? { nounAt } : {}), ...(predicates.some((p) => within.has(p) && p.link === "if" && p.first >= from && p.last < predicate.first) ? { onlyIf: true as const } : {}), people: own, nested, out, objects, ...(thing ? { thing } : {}), ...(innerThing ? { innerThing } : {}), ...(topical ? { topicThing: topical } : {}), ...(joint ? { joint } : {}),
     };
   }
 }

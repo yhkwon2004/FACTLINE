@@ -638,6 +638,8 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
  * statements of writers the model never saw are right; where the particles of the sentence give the same two, less will do.
  */
 const PAIR_SURE = 0.65, AGREED_SURE = 0.3;
+/** Less will do too right before or after an act that is sure between the same two: 민수 전화 와서 받았어. */
+const BESIDE_SURE = 0.5;
 /** Where neither is the one who writes and the clause leaves one of them out, half are right at that share: this many it takes. */
 const OTHERS_SURE = 0.8;
 const enough = ({ from, to }: NonNullable<Act["edge"]>) => (from.speaker || to.speaker || (from.here && to.here) ? PAIR_SURE : OTHERS_SURE);
@@ -665,12 +667,24 @@ const polarityOf = (act: Act, denied: boolean): SourceRelation["polarity"] =>
 /** 아는 사람이 없어요, 아무도 없었어요, 돕는 분이 있어요: that there is someone or no one, which no one does. */
 const ANYONE = /(?:^|\s)(?:사람|사람들|분|분들|이|애|애들|놈|아무도|아무|누구|누가)$/;
 const tellsThereIs = ({ predicate, subject }: Act) => /^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text);
+/** 최도윤이 온다는 걸 안 알려줬어요, 갚는다는 걸 안 지켰어요: the sentence tells of the telling or the keeping, not of what was to be told. */
+const PASSES_ON = /^(?:알려주|알리|말|얘기|이야기|전하|전달|밝히|털어놓|설명|숨기|속이|지키|어기|까먹|잊)/;
+const onlyPassedOn = (acts: Act[], act: Act) => !!act.frame.aside && /[다라]는$/.test(act.frame.words.at(-1)!) && PASSES_ON.test(acts.slice(acts.indexOf(act) + 1).find((next) => !next.frame.aside)?.predicate.form.stem ?? "");
+/** 민수 엄마 옴: of someone written right before the verb with no particle, where the model is not sure who it is told of. */
+const besideVerb = ({ edge, frame }: Act): Party | undefined =>
+  edge?.from.here && frame.people.some((p) => p.at === frame.predicate.first - 1 && p.part === "loose" && p.start === edge.from.span?.start) ? edge.from : undefined;
+/** Who an act that tells of no two people is shown to be of: one the sentence names. */
+function doerOf(act: Act): Party | undefined {
+  const { subject } = act;
+  return subject && (subject.here || subject.near) && act.sure.subject >= (subject.here ? 0.4 : SAME_SUBJECT) ? subject : act.sure.subject < 0.4 ? besideVerb(act) : undefined;
+}
 /** The act to show of a sentence that tells of no two people: the gravest whose doer the sentence names, or the first of them. */
-function aloneOf(acts: Act[]): Act | undefined {
+function aloneOf(acts: Act[]): { act: Act; doer: Party } | undefined {
   const rank = (act: Act) => (tellsHowOneIs(act) ? 9 : act.kind.sure >= 0.5 ? GRAVITY.indexOf(act.kind.label) : 6);
-  return acts
-    .filter((act) => act.subject && (act.subject.here || act.subject.near) && act.sure.subject >= (act.subject.here ? 0.4 : 0.5) && act.telling.label !== "if" && !tellsThereIs(act))
-    .reduce<Act | undefined>((first, act) => (first && rank(first) <= rank(act) ? first : act), undefined);
+  return acts.reduce<{ act: Act; doer: Party } | undefined>((first, act) => {
+    const doer = act.telling.label !== "if" && !tellsThereIs(act) && !onlyPassedOn(acts, act) ? doerOf(act) : undefined;
+    return doer && !(first && rank(first.act) <= rank(act)) ? { act, doer } : first;
+  }, undefined);
 }
 /**
  * 큰애가 아빠한테 전화해 봤지만, 박지훈은 최유나를 밀치지 않았다고 말했다: whom the clause itself marks as the one it was
@@ -692,7 +706,9 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
   const between = (a: Act["edge"], b: Act["edge"]) => !!a && !!b && a.both === b.both && same(a.from, b.from) && same(a.to, b.to);
   // 한수빈은 이서연이 돈을 돌려줬다는 말을 들었다: whoever heard of it is not whom it was done to; both have to stand in what was heard.
   const told = acts.filter((act) => act.edge && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && act.edge.to.here)));
-  const sure = told.filter((act) => act.edge!.sure >= enough(act.edge!));
+  const known = told.filter((act) => act.edge!.sure >= enough(act.edge!));
+  const beside = (act: Act) => act.edge!.sure >= BESIDE_SURE && [-1, 1].some((step) => known.some((other) => other === acts[acts.indexOf(act) + step] && between(other.edge, act.edge)));
+  const sure = told.filter((act) => known.includes(act) || beside(act));
   const shown = new Set(told.filter((act) => sure.includes(act) || (act.edge!.sure >= AGREED_SURE && agreed(act.edge!) && !sure.some((other) => between(other.edge, act.edge)))));
   for (const act of acts) {
     const { edge } = act, last = pairs.at(-1);
@@ -703,6 +719,9 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
     }
     const polarity = polarityOf(act, denies(act));
     if (open && last && last.polarity === polarity && last.both === edge.both && same(last.from, edge.from) && same(last.to, edge.to)) {
+      // 민수가 전화해서 받았어요: the one who writes took what is told already. Not 찾아와서 맞았어요, which tells more.
+      const before = last.acts.at(-1)!;
+      if (!edge.both && act.dir === "<" && before.dir !== "<" && GRAVITY.indexOf(act.kind.label) >= GRAVITY.indexOf(before.kind.label)) continue;
       last.acts.push(act);
       last.sure = Math.max(last.sure, edge.sure);
       if (edge.from.here && !last.from.here) last.from = edge.from;
@@ -811,7 +830,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       polarity: whole!.polarity, directed: whole!.kind !== "family" && !whole!.mutual && !!target,
       amount: amountOf(0, sentence.length), mentions,
     });
-    const alone = pairs.length ? undefined : aloneOf(acts[index]);
+    const { act: alone, doer } = (!pairs.length && aloneOf(acts[index])) || {};
     if (!pairs.length && !alone) {
       // A line of a conversation, or a sentence no clause of which could be read: by the particles of the whole of it.
       if (whole) results.push(byWhole(acts[index].length ? undefined : whole.target));
@@ -822,7 +841,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const hearer = alone?.frame.aside === "heard" ? acts[index].slice(acts[index].indexOf(alone)).find((act) => !act.frame.aside)?.subject : undefined;
     const beside = alone && !hearer ? markedBeside(alone) : undefined, back = beside && alone!.dir === "<";
     const told = alone
-      ? [{ from: hearer?.here && !hearer.speaker ? hearer : back ? beside! : alone.subject!, to: back ? alone.subject! : beside ?? null, both: !!beside && alone.dir === "=", polarity: polarityOf(alone, denied(alone)), acts: [alone] }]
+      ? [{ from: hearer?.here && !hearer.speaker ? hearer : back ? beside! : doer!, to: back ? doer! : beside ?? null, both: !!beside && alone.dir === "=", polarity: polarityOf(alone, denied(alone)), acts: [alone] }]
       : pairs;
     const found = told.map((pair, k): SourceRelation => {
       const after = acts[index].indexOf(pair.acts.at(-1)!) + 1, next = told[k + 1] ? acts[index].indexOf(told[k + 1].acts[0]) : acts[index].length;

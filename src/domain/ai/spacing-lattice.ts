@@ -435,7 +435,7 @@ const FUSED: Record<string, Fusion> = { ㅆ: "p", ㄴ: "n", ㄹ: "l", ㅂ: "b", 
  * The stem itself (기다리|고), with the vowel of the ending drawn in (기다려, 해) or a consonant under it (기다렸, 기다린,
  * 만든), 몰라 and 불렀 for 모르 and 부르, 고마워 and 무서운 for 고맙 and 무섭, 들어 for 듣, 지어 for 짓, 그래 and 그런 for 그렇.
  */
-function stemForms(chars: readonly string[], from: number, size: number): Array<[length: number, fusion: Fusion, stem: string]> {
+function stemForms(chars: readonly string[], from: number, size: number, known: (stem: string) => boolean = isStem): Array<[length: number, fusion: Fusion, stem: string]> {
   const forms: Array<[number, Fusion, string]> = [];
   if (from < 0 || from + size > chars.length) return forms;
   let head = "";
@@ -449,12 +449,12 @@ function stemForms(chars: readonly string[], from: number, size: number): Array<
     // 나왔어요: of 나와다, which a dictionary has by mistake, and 나오다 the form is of the one written.
     else if (isSeldomStem(same[2]) && !isSeldomStem(stem)) same[2] = stem;
   };
-  if (isStem(head + last)) {
+  if (known(head + last)) {
     add(size, "", head + last);
     if (!jamo.final && ABSORBING.has(jamo.vowel) && last !== "하") add(size, "a", head + last);
   }
   for (const candidate of stemSyllables(last)) {
-    if (candidate === last || !isStem(head + candidate)) continue;
+    if (candidate === last || !known(head + candidate)) continue;
     const stem = decompose(candidate)!;
     if (stem.vowel !== jamo.vowel) {
       // 어/아 drawn in (해, 줘, 써), with ㅆ under it or not; 가 never becomes 개.
@@ -466,31 +466,50 @@ function stemForms(chars: readonly string[], from: number, size: number): Array<
     } else if (FUSED[jamo.final]) add(size, FUSED[jamo.final], head + candidate);
   }
   // 내려놔, 털어놨어요: 놓아 and 놓았 drawn into one syllable. 계세요, 주무세요: the 시 of the stem with 어요.
-  if ((last === "놔" || last === "놨") && size >= 2 && isStem(head + "놓")) add(size, last === "놔" ? "a" : "p", head + "놓");
-  if (last === "세" && size >= 2 && chars[from + size] === "요" && isStem(head + "시")) add(size, "a", head + "시");
+  if ((last === "놔" || last === "놨") && size >= 2 && known(head + "놓")) add(size, last === "놔" ? "a" : "p", head + "놓");
+  if (last === "세" && size >= 2 && chars[from + size] === "요" && known(head + "시")) add(size, "a", head + "시");
   // 만든, 만드는, 만듭니다: the ㄹ of a stem dropped, where a ㄴ, a ㅅ, a ㅂ or 오 follows it (몰라도|아는 is no 돌다).
-  if ((jamo.final === "" ? /[나-닣사-싷오]/.test(chars[from + size] ?? "") : jamo.final === "ㄴ" || jamo.final === "ㅂ") && isStem(head + compose(jamo.initial, jamo.vowel, "ㄹ"))) add(size, jamo.final === "" ? "" : FUSED[jamo.final], head + compose(jamo.initial, jamo.vowel, "ㄹ"));
+  if ((jamo.final === "" ? /[나-닣사-싷오]/.test(chars[from + size] ?? "") : jamo.final === "ㄴ" || jamo.final === "ㅂ") && known(head + compose(jamo.initial, jamo.vowel, "ㄹ"))) add(size, jamo.final === "" ? "" : FUSED[jamo.final], head + compose(jamo.initial, jamo.vowel, "ㄹ"));
   // 몰라, 불렀어: 르 after a vowel turned into ㄹ + 라/러.
   if (size >= 2 && jamo.initial === "ㄹ" && (jamo.vowel === "ㅏ" || jamo.vowel === "ㅓ") && (jamo.final === "" || jamo.final === "ㅆ")) {
     const before = decompose(chars[from + size - 2]);
-    if (before?.final === "ㄹ" && isStem(head.slice(0, -1) + compose(before.initial, before.vowel) + "르")) add(size, jamo.final ? "p" : "a", head.slice(0, -1) + compose(before.initial, before.vowel) + "르");
+    if (before?.final === "ㄹ" && known(head.slice(0, -1) + compose(before.initial, before.vowel) + "르")) add(size, jamo.final ? "p" : "a", head.slice(0, -1) + compose(before.initial, before.vowel) + "르");
   }
   const next = chars[from + size];
   // 고마워, 무서운: the ㅂ of a stem turned into 우 or 오, one syllable more.
   const withB = head + compose(jamo.initial, jamo.vowel, "ㅂ");
   const bent = jamo.final === "" ? bForm(withB, next) : undefined;
-  if (bent !== undefined && isStem(withB)) add(size + 1, bent, withB);
+  if (bent !== undefined && known(withB)) add(size + 1, bent, withB);
   // 들어, 걸어서 (듣, 걷); 지어, 나아서 (짓, 낫): before a vowel.
   if (next !== undefined && /[어아으은을었았음]/.test(next)) {
-    if (jamo.final === "ㄹ" && isStem(head + compose(jamo.initial, jamo.vowel, "ㄷ"))) add(size, "", head + compose(jamo.initial, jamo.vowel, "ㄷ"));
-    if (jamo.final === "" && isStem(head + compose(jamo.initial, jamo.vowel, "ㅅ"))) add(size, "", head + compose(jamo.initial, jamo.vowel, "ㅅ"));
+    if (jamo.final === "ㄹ" && known(head + compose(jamo.initial, jamo.vowel, "ㄷ"))) add(size, "", head + compose(jamo.initial, jamo.vowel, "ㄷ"));
+    if (jamo.final === "" && known(head + compose(jamo.initial, jamo.vowel, "ㅅ"))) add(size, "", head + compose(jamo.initial, jamo.vowel, "ㅅ"));
   }
   // 그러면, 그런, 그럴, 그럼 (그렇); 그래, 그랬어 (ㅓ, ㅏ → ㅐ).
   if (size >= 2) {
-    if ((jamo.final === "" || jamo.final === "ㄴ" || jamo.final === "ㄹ" || jamo.final === "ㅁ") && isStem(head + compose(jamo.initial, jamo.vowel, "ㅎ"))) add(size, jamo.final === "" ? "" : FUSED[jamo.final], head + compose(jamo.initial, jamo.vowel, "ㅎ"));
-    if (jamo.vowel === "ㅐ" && (jamo.final === "" || jamo.final === "ㅆ") && (isStem(head + compose(jamo.initial, "ㅓ", "ㅎ")) || isStem(head + compose(jamo.initial, "ㅏ", "ㅎ")))) add(size, jamo.final ? "p" : "a", head + compose(jamo.initial, isStem(head + compose(jamo.initial, "ㅓ", "ㅎ")) ? "ㅓ" : "ㅏ", "ㅎ"));
+    if ((jamo.final === "" || jamo.final === "ㄴ" || jamo.final === "ㄹ" || jamo.final === "ㅁ") && known(head + compose(jamo.initial, jamo.vowel, "ㅎ"))) add(size, jamo.final === "" ? "" : FUSED[jamo.final], head + compose(jamo.initial, jamo.vowel, "ㅎ"));
+    if (jamo.vowel === "ㅐ" && (jamo.final === "" || jamo.final === "ㅆ") && (known(head + compose(jamo.initial, "ㅓ", "ㅎ")) || known(head + compose(jamo.initial, "ㅏ", "ㅎ")))) add(size, jamo.final ? "p" : "a", head + compose(jamo.initial, known(head + compose(jamo.initial, "ㅓ", "ㅎ")) ? "ㅓ" : "ㅏ", "ㅎ"));
   }
   return forms;
+}
+
+/**
+ * The stem of another list that `word` is a form of, the longest first: 뿌리쳤어요 → 뿌리치, 찢어서 → 찢, 움직이는 → 움직이. With
+ * how it is written, for telling a form whose vowel is drawn in (가, 사) from one with an ending of its own.
+ */
+export function stemAmong(word: string, known: (stem: string) => boolean): { stem: string; drawn: boolean; rare: boolean } | null {
+  const chars = Array.from(word);
+  for (let size = Math.min(chars.length, 8); size >= 1; size--) {
+    const forms = stemForms(chars, 0, size, known), last = decompose(chars[size - 1]);
+    // 거듦, 내밂, 떠밂: ㅁ written on to the ㄹ of a stem.
+    const rolled = last?.final === "ㄻ" ? chars.slice(0, size - 1).join("") + compose(last.initial, last.vowel, "ㄹ") : "";
+    if (rolled && known(rolled)) forms.push([size, "m", rolled]);
+    for (const [length, fusion, stem] of forms) {
+      const tail = chars.slice(length).join(""), fits = verbTail(tail, fusion);
+      if (fits) return { stem, drawn: fusion === "a" && !tail, rare: fits === 2 };
+    }
+  }
+  return null;
 }
 
 // ---- words --------------------------------------------------------------------------------------------------------

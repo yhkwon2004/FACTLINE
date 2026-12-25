@@ -6,6 +6,7 @@
  * sentence at a glance; a part the sentence does not state stays empty.
  */
 import { mainTime, timesIn } from "./dates";
+import { finalOf } from "./hangul";
 import { LOCATION_SUFFIX } from "./lexicon";
 import { findMentions, type Mention, type MentionContext } from "./mentions";
 import { quotedVerb, tokenize, type Eojeol } from "./text";
@@ -212,8 +213,13 @@ function ofActs(sentence: string, tokens: Eojeol[], mentions: Mention[], acts: r
   const act = acts.find((one) => !why || one.actionAt! >= why.end);
   if (!act) return null;
   // After the one who did it, when the sentence names them first: 팀장이 늦었다는 이유로 소리를 질렀다.
-  if (why && !act.actorImplied) why = reason(tokens, sentence.indexOf(act.actor)) ?? why;
-  const rest = trimmed(sentence.slice(act.actionAt!));
+  if (why && !act.actorImplied) {
+    const own = sentence.indexOf(act.actor, act.clause!.start);
+    why = reason(tokens, own >= 0 ? own : sentence.indexOf(act.actor)) ?? why;
+  }
+  // 돈을 못 받았어요 나중에 김민수가 줬어요, with no full stop between them: what comes after is a sentence of its own.
+  const own = trimmed(sentence.slice(act.actionAt!, act.clause!.end));
+  const rest = /(?:[요다죠음함임]|[가-힣]어)$/.test(own) && (!own.endsWith("어") || finalOf(own.at(-2)!) === "ㅆ") ? own : trimmed(sentence.slice(act.actionAt!));
   const what = objects(sentence, tokens, mentions, why, act.clause);
   const first = tokens.findIndex((token) => token.start === act.actionAt), thing = first > 0 ? tokens[first - 1] : undefined;
   // "로하 가방 던짐", "해솔 돈 안 갚음": the bare thing right before the act, its 을/를 left out as people write in a chat.

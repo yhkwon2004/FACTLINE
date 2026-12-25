@@ -103,3 +103,14 @@ test("a vault that says whose words a record is opens, and one from before does 
   for (const writer of [undefined, { me: true }, { me: false }, { me: false, name: "남편" }]) assert.doesNotThrow(() => validateState(state(writer) as never), JSON.stringify(writer));
   assert.throws(() => validateState(state("나") as never));
 });
+
+test("one's own husband and 저희 are one card however the user writes them", () => {
+  const own = (...texts: string[]) => caseOf(...texts.map((text, k) => told("own" + k, text)));
+  assert.deepEqual(names(own("제 남편이 저를 밀쳤어요.", "남편이 저한테 욕을 했어요.", "우리 남편이 생활비를 안 줘요.")), ["나", "남편"]);
+  assert.deepEqual(names(own("우리 팀장님이 저한테 소리를 질렀어요.", "팀장님이 저를 불렀어요.")), ["나", "팀장님"]);
+  // 저희 집에, 우리를: the user among others is still the user of the map.
+  assert.deepEqual(names(own("저희가 경찰에 신고했어요.", "이서연이 저희 집에 찾아왔어요.", "이서연이 우리를 협박했어요.")), ["경찰", "나", "이서연"]);
+  // 전 남편 is someone else, and 우리 애 keeps the word that tells whose child it is.
+  assert.deepEqual(names(own("남편이 저를 말렸어요.", "전 남편이 저를 밀쳤어요.")), ["나", "남편", "전 남편"]);
+  assert.deepEqual(names(own("이서연이 우리 애를 때렸어요.")), ["우리 애", "이서연"]);
+});

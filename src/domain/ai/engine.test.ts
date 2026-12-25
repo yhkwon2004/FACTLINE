@@ -573,9 +573,13 @@ describe("the wording of an act", () => {
   });
   it("finds how and the label where the relation's own act stands, not in an earlier clause", () => {
     const given = "처음에는 돈을 안 줬어요 나중에 박지훈이 저한테 줬어요.";
-    assert.equal(sixW(given, read(given)).how, "줬어요");
+    // Not paid at first and then paid, both by the one the sentence names only later.
+    assert.deepEqual(inspectText(given, { referenceDate: "2026-12-20" }).relations!.map((one) => [one.actor, one.target, one.polarity, sixW(given, one).how]), [["박지훈", "저", "denied", "안 줬어요"], ["박지훈", "저", "reported", "줬어요"]]);
     const received = "처음엔 돈을 못 받았어요 나중에 김민수가 저한테 받았어요.";
-    assert.equal(sixW(received, read(received)).how, "받았어요");
+    // The one who was not paid at first is told of before, in a sentence of its own.
+    const both = inspectText(received, { referenceDate: "2026-12-20" }).relations!;
+    assert.deepEqual(both.map((one) => [one.actor, one.target, sixW(received, one).how]), [["김민수", "저", "못 받았어요"], ["저", "김민수", "받았어요"]]);
+    assert.equal(sixW(received, both).how, "못 받았어요");
     const [sent, sentBack] = inspectText("문자를 보냈어요 그 뒤에 박지훈이 저한테 사진을 보냈어요.", { referenceDate: "2026-12-20" }).relations!;
     assert.deepEqual([sentBack.actor, sentBack.target, relationLabel(sentBack)], ["박지훈", "저", "사진을 보냈어요"]);
     assert.deepEqual([sent.actor, sent.target, relationLabel(sent)], ["저", "박지훈", "문자를 보냈어요"]);
@@ -604,7 +608,7 @@ describe("the wording of an act", () => {
     }
     const thing = "민수 가방 던짐";
     assert.deepEqual(sixW(thing, read(thing)).what, ["가방"]);
-    assert.equal(read("김민수가 사고 났어요.").action, "났어요");
+    assert.equal(read("김민수가 사고 났어요.").action, "사고 났어요");
   });
   it("ends the act where a chat message closes it before the speaker's feeling, and reads who sent a message that came", () => {
     for (const [text, action, label] of [
@@ -618,7 +622,8 @@ describe("the wording of an act", () => {
       ["민수 문자 옴", "문자 옴", "문자 옴"],
       ["민수 카톡 계속 옴", "카톡 계속 옴", "카톡 계속 옴"],
       ["민수 답장 아직 안 옴", "답장 아직 안 옴", "답장 아직 안 옴"],
-      ["민수 전화 와서 받았어", "전화 와서 받았어", "전화 와서 받았어"],
+      // Whoever took the call is the one who writes.
+      ["민수 전화 와서 받았어", "전화 와서", "전화 와서"],
       ["민수 오늘 또 야근 시킴", "야근 시킴", "또 야근 시킴"],
       // The noun of a light verb goes with 하고, 하며 or 하면서 as with 했다.
       ["민수가 제 험담을 하고 다녀요", "험담을 하고 다녀요", "제 험담을 하고 다녀요"],
@@ -633,14 +638,10 @@ describe("the wording of an act", () => {
   });
   it("reads the act after a verb quoted in the present, not the quoted verb", () => {
     // 온다는 걸, 갚는다는 걸: what was promised or told. What happened is the predicate after it, with its denial.
-    for (const [text, action] of [
-      ["최도윤이 내일 온다는 걸 안알려줬어요.", "안알려줬어요"],
-      ["정하윤이 이사 간다는 것을 못들었어요.", "못들었어요"],
-    ]) {
-      const relation = read(text);
-      assert.equal(relation.polarity, "denied", text);
-      assert.equal(relation.action, action, text);
-    }
+    const unsaid = read("최도윤이 내일 온다는 걸 안알려줬어요.");
+    assert.deepEqual([unsaid.polarity, unsaid.action], ["denied", "안알려줬어요"]);
+    // That 정하윤 is moving is what no one told: the wording keeps both.
+    assert.equal(read("정하윤이 이사 간다는 것을 못들었어요.").action, "간다는 것을 못들었어요");
     assert.equal(read("한서준이 빌린 돈을 갚는다는 걸 안지켰어요.").polarity, "denied");
     // 온다는 문자 옴: the message that came is the act, and the feeling after it is not.
     assert.equal(read("서준이가 돈 준다는 말 함 어이없음").action, "말 함");

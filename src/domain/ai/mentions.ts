@@ -9,7 +9,7 @@
  */
 import { chatLine, type ChatLine } from "./chat";
 import { compose, decompose, hasFinal, isHangul } from "./hangul";
-import { hidesName, hidesPlace, letterFor, onlyMarks, someoneOrOther } from "./hidden-names";
+import { callsParties, hidesName, hidesPlace, jamoLetter, letterFor, onlyMarks, PARTY_LETTERS, someoneOrOther } from "./hidden-names";
 import {
   COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
@@ -217,7 +217,11 @@ function hiddenPerson(stem: string): string | null {
 function classify(stem: string, context: MentionContext): Found | null {
   if (!stem) return null;
   if (MASKED.test(stem)) return { surface: stem, kind: "person", ambiguous: false };
+  // 갑은 을에게: the parties of a contract, where the text calls them so.
+  if (stem.length === 1 && (PARTY_LETTERS as readonly string[]).includes(stem)) return context.knownNames?.has("갑") ? { surface: stem, kind: "person", ambiguous: true } : null;
   if (isKnownName(stem, context)) return { surface: stem, kind: "person", ambiguous: false };
+  // ㄱ이, 친구2한테: by a letter, or by a number after what they are called.
+  if (jamoLetter(stem) || (/\d$/.test(stem) && ROLE_NOUNS.has(stem.replace(/\d{1,2}$/, "")))) return { surface: stem, kind: "person", ambiguous: true };
   const hidden = hiddenPerson(stem);
   if (hidden) return { surface: hidden, kind: "person", ambiguous: true };
   if (hidesPlace(stem)) return { surface: stem, kind: "organization", ambiguous: true };
@@ -3497,6 +3501,7 @@ export function findMentions(
   tokens: Eojeol[] = tokenize(sentence),
   context: MentionContext = {},
 ): Mention[] {
+  if (!context.knownNames?.has("갑") && callsParties(sentence)) context = { ...context, knownNames: new Set([...(context.knownNames ?? []), ...PARTY_LETTERS]) };
   const line = chatLine(sentence);
   const speaker = line && speakerOf(line, context);
   if (!line || !speaker) return mentionsIn(sentence, tokens, context);
@@ -3764,6 +3769,7 @@ export function namesInText(sentences: string[], context: MentionContext = {}): 
     const given = givenPart(name);
     if (given) names.add(given);
   }
+  if (callsParties(sentences.join(" "))) for (const letter of PARTY_LETTERS) names.add(letter);
   return names;
 }
 

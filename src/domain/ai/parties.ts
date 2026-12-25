@@ -13,6 +13,7 @@ import { verbConcepts } from "./lexicon";
 import type { Mention } from "./mentions";
 import { fromBase64, hashFeature } from "./softmax";
 import weights from "./models/acts.json";
+import { netScores, unpackNet, type Net, type StoredNet } from "./party-net";
 import type { Eojeol } from "./text";
 
 export type Party = {
@@ -72,8 +73,24 @@ export type Discourse = {
   ahead: Array<{ person: Participant; far: number }>;
   /** Whether the one who writes may be someone in it where no word says so: not in a record of others that never says 저 or 나. */
   writer: boolean;
+  /** How the whole text is told (styleOf), which every clause of it shares. */
+  style: string[];
+  /** The clauses told so far, the last first: what each says, and who was its subject and its other. */
+  past: Array<{ facts: string[]; subject: string | null; other: string | null }>;
+  /** Everyone the whole text names. */
+  cast: Cast;
 };
-export const freshDiscourse = (writer = true): Discourse => ({ people: [], subject: null, other: null, stem: "", clock: 0, topic: null, who: new Map(), ahead: [], writer });
+/** Who a text names, read through once before any clause is weighed: who each word stands for, how many clauses name each, and the one named most. */
+export type Cast = { who: Map<Participant, string>; named: Map<string, number>; lead: string | null };
+/** How many clauses back who was the subject or the other of one still counts, and how many people a clause is weighed of besides those it names. */
+const REMEMBERED = 40, WEIGHED = 9;
+const emptyDiscourse = (writer = true, style: string[] = []): Discourse => ({ people: [], subject: null, other: null, stem: "", clock: 0, topic: null, who: new Map(), ahead: [], writer, style, past: [], cast: { who: new Map(), named: new Map(), lead: null } });
+/** A text about to be read, of which nothing has been told yet. */
+export function freshDiscourse(text: Told[], own = true): Discourse {
+  const discourse = emptyDiscourse(namesWriter(text, own), styleOf(text));
+  discourse.cast = castOf(text);
+  return discourse;
+}
 export const ME = "나";
 const bare = (text: string) => text.replace(/\s+/g, "").replace(/(?:님|씨|분)$/, "") || text;
 export const keyOf = (p: { text: string; speaker: boolean }) => (p.speaker ? ME : bare(p.text));
@@ -83,8 +100,7 @@ export const keyOf = (p: { text: string; speaker: boolean }) => (p.speaker ? ME 
 const SEVERAL = /(?:들|네|무리|패거리|일행)$/;
 /** 그 사람, 그분, 그놈: a noun that says no more than that it is someone. */
 const ANYONE = /^(?:사람|사람들|분|분들|애|애들|아이|아이들|놈|놈들|녀석|녀석들|인간|새끼|자식|양반|자|남자|여자|친구|이|년|)$/;
-/** The person of the text a participant is: the same word, its other name, the one 걔 or 그 사람 points at, or null for someone new. */
-const knownAs = (p: Participant, discourse: Discourse) => known(p, discourse, []);
+/** The person of the text a participant is, `others` being taken: the same word, its other name, the one 걔 or 그 사람 points at, or null for someone new. */
 function known(p: Participant, discourse: Discourse, others: string[]): string | null {
   const word = bare(p.text);
   const people = discourse.people.filter((k) => !k.speaker).sort((a, b) => b.seen - a.seen);
@@ -93,6 +109,8 @@ function known(p: Participant, discourse: Discourse, others: string[]): string |
   const last = (k: Person) => bare(k.text.split(" ").at(-1)!);
   if (p.points !== undefined) {
     const free = people.filter((k) => !others.includes(k.key));
+    // 이 법원은, 그 회사가: an office is no person told of before.
+    if (p.office) return free.find((k) => k.office && (last(k) === bare(p.points!) || last(k).endsWith(bare(p.points!))))?.key ?? null;
     const crowd = SEVERAL.test(p.text) && !/^(?:자기네|자기들)$/.test(p.text);
     const noun = bare(p.points);
     if (noun && !ANYONE.test(p.points) && !ANYONE.test(noun)) {
@@ -115,6 +133,7 @@ function known(p: Participant, discourse: Discourse, others: string[]): string |
 /** Finds out who each participant of a clause is, before anything is chosen among them. */
 function identify(frame: Frame, discourse: Discourse) {
   const named: string[] = [];
+  discourse.who = new Map();
   for (const p of [...frame.people].sort((a, b) => Number(a.points !== undefined) - Number(b.points !== undefined))) {
     const key = p.speaker ? ME : known(p, discourse, named) ?? keyOf(p);
     discourse.who.set(p, key);
@@ -122,6 +141,19 @@ function identify(frame: Frame, discourse: Discourse) {
   }
 }
 const whoIs = (p: Participant, discourse: Discourse) => discourse.who.get(p) ?? keyOf(p);
+function castOf(text: Told[]): Cast {
+  const discourse = emptyDiscourse(), who: Cast["who"] = new Map(), named = new Map<string, number>(), offices = new Set<string>();
+  for (const { frames } of text) for (const frame of frames) {
+    identify(frame, discourse);
+    for (const [p, key] of discourse.who) who.set(p, key);
+    advance(discourse, frame, [], null, null);
+    for (const key of new Set(frame.people.filter((p) => !p.speaker).map((p) => whoIs(p, discourse)))) named.set(key, (named.get(key) ?? 0) + 1);
+    for (const p of frame.people) if (p.office) offices.add(whoIs(p, discourse));
+  }
+  let lead: string | null = null;
+  for (const [key, count] of named) if (!offices.has(key) && (lead === null || count > named.get(lead)!)) lead = key;
+  return { who, named, lead };
+}
 
 // ---- what is known of a clause ------------------------------------------------------------------------------------
 
@@ -176,8 +208,10 @@ const flags: Array<[string, RegExp]> = [
   ["fear", /까 ?봐/],
 ];
 
-/** Who someone is to the one who writes, by the word for them. */
+/** Who someone is to the one who writes, by the word for them; 고소인 and 피고소인 are who they are in a case. */
 const CLASSES: Array<[string, RegExp]> = [
+  ["accused", /(?:피고소인|피진정인|피신청인|피청구인|피고발인|피고|피고인|피의자|가해자|수신인|상대방|귀하|귀사|귀측|가해 ?(?:학생|아동|직원))(?:들|측)?$/],
+  ["claimant", /(?:고소인|진정인|신청인|청구인|고발인|원고|피해자|민원인|발신인|신고인|제보자|피해 ?(?:학생|아동|직원|여성|남성|근로자))(?:들|측)?$/],
   ["crowd", /(?:들|네|무리|패거리|일행|식구|가족|부부|남매|형제|자매)$/],
   ["partner", /(?:남편|아내|와이프|남친|여친|남자친구|여자친구|애인|신랑|신부|연인|영감|마누라|집사람|배우자|썸남|썸녀|애아빠|애엄마)$/],
   ["child", /(?:아들|딸|애|아이|아기|손주|손자|손녀|조카|며느리|사위|딸내미|아들놈|막내|첫째|둘째|셋째|꼬마)$/],
@@ -194,6 +228,42 @@ export function classOf(person: { text: string; speaker: boolean; office: boolea
   for (const [name, pattern] of CLASSES) if (pattern.test(word)) return name;
   if (person.office) return "office";
   return person.mention && person.mention.kind === "person" && !person.mention.ambiguous ? "name" : "one";
+}
+/**
+ * How a text is told: whether anyone in it is 저 or 나, whether it calls those in it by their part in a case (고소인,
+ * 피해자), and how its sentences end. A complaint or a ruling that never says 저 is about the people it names, and leaves
+ * them out of a clause as a letter leaves out 저.
+ */
+export function styleOf(text: Told[]): string[] {
+  const people = text.flatMap(({ frames }) => frames.flatMap((frame) => frame.people));
+  const me = people.some((p) => p.speaker), parties = people.some((p) => !p.speaker && /^(?:accused|claimant)$/.test(classOf(p)));
+  const ends: Record<string, number> = {};
+  for (const { tokens } of text) {
+    const last = tokens.at(-1)?.text.replace(/[ㅋㅎㅠㅜ~.!?…]+$/, "") ?? "";
+    const end = /(?:니다|니까|십시오)$/.test(last) ? "nida" : /요$/.test(last) ? "yo" : /[다]$/.test(last) ? "da" : finalOf(last) === "ㅁ" ? "ham" : "plain";
+    ends[end] = (ends[end] ?? 0) + 1;
+  }
+  const most = Object.entries(ends).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "none";
+  return [`d:${me ? "me" : "no"}${parties ? "+case" : ""}`, `ds:${most}`, `d:${me ? "me" : "no"}${parties ? "+case" : ""} ${most}`];
+}
+/** The two sides of a case or a contract, by the words for them. */
+const SIDES: Array<[string, string]> = [
+  ["원고", "피고"], ["피해자|피해 ?학생|피해 ?아동|피해 ?관련 ?학생", "가해자|가해 ?학생|가해 ?관련 ?학생|피고소인|피고"], ["임차인|전차인", "임대인|전대인"], ["매수인|양수인", "매도인|양도인"],
+  ["근로자", "사업주|사용자|대표이사"], ["채권자|대여인", "채무자|차용인"], ["도급인|발주자", "수급인|하수급인"],
+];
+/**
+ * Whether the one who writes may be someone in a text where no word says so. A complaint that calls them 고소인 or
+ * 신청인, or a ruling, tells everything of those it names, and never of an unnamed 나.
+ */
+export function namesWriter(text: Told[], own: boolean) {
+  const people = text.flatMap(({ frames }) => frames.flatMap((frame) => frame.people));
+  if (people.some((p) => p.speaker)) return true;
+  const party = (words: string) => people.some((p) => new RegExp(`^(?:${words})(?:들|측)?(?:$| )`).test(p.text));
+  if (!own || party("고소인|진정인|신청인|청구인|고발인|발신인|신고인")) return false;
+  // 피고인은 … 하였다, 임차인은 … 임대인에게: a formal account that names both sides, or who is tried, is of others.
+  if (!/^ds:(?:da|nida)$/.test(styleOf(text).find((s) => s.startsWith("ds:")) ?? "")) return true;
+  const letters = new Set(people.filter((p) => /^(?:[A-Zㄱ-ㅎ]|갑|을|병|정)$/.test(p.text)).map((p) => p.text));
+  return !(party("피고인|피의자|피해자 [A-Z]") || letters.size > 1 || SIDES.some(([one, other]) => party(one) && party(other)));
 }
 /** The facts of a clause a choice may turn on, whoever is chosen. */
 export function factsOf(frame: Frame, tokens: Eojeol[], discourse: Discourse, before: Frame | null): string[] {
@@ -228,6 +298,10 @@ export function factsOf(frame: Frame, tokens: Eojeol[], discourse: Discourse, be
   for (const part of new Set(others.map((p) => p.part))) facts.push(`they@${part}`);
   if (frame.thing) facts.push("thing", `t:${frame.thing}`, `tv:${frame.thing}+${stem}`);
   if (frame.innerThing) facts.push("inner-thing");
+  if (frame.topicThing) facts.push("topic-thing", `tt:${frame.topicThing}`);
+  if (frame.objects.length) facts.push("obj");
+  if (frame.onlyIf) facts.push("only-if");
+  facts.push(...discourse.style);
   if (frame.joint) facts.push(`j:${JOINTS.find(([, words]) => words.test(frame.joint!))?.[0] ?? "other"}`);
   // 두 달 됐는데, 2년 지났어, 12월까지인데: a length of time goes by, and no one does it.
   {
@@ -239,7 +313,7 @@ export function factsOf(frame: Frame, tokens: Eojeol[], discourse: Discourse, be
 
 // ---- the choices ---------------------------------------------------------------------------------------------------
 
-export type Choice = { key: string; kind: "me" | "person" | "office" | "thing" | "unknown" | "none"; person?: Person; here?: Participant; features: number[] };
+export type Choice = { key: string; kind: "me" | "person" | "office" | "thing" | "unknown" | "none"; person?: Person; here?: Participant; features: number[]; states: number[] };
 const PART_RANK = ["subject", "topic", "loose", "object", "dative", "source", "comitative", "genitive", "place"];
 
 type Standing = { person: Person; here: Participant[]; nested: boolean; recency: number; later: number };
@@ -254,21 +328,68 @@ function standings(frame: Frame, discourse: Discourse): Standing[] {
   const later = new Map<string, number>();
   for (const { person, far } of discourse.ahead) {
     if (person.speaker) continue;
-    const key = knownAs(person, discourse) ?? keyOf(person);
+    const key = discourse.cast.who.get(person) ?? keyOf(person);
     if (!later.has(key)) later.set(key, far);
     if (!known.has(key) && person.points === undefined) known.set(key, { key, text: person.text, speaker: false, office: person.office, seen: -1, aka: new Set(person.aka), mention: person.mention });
   }
   // 채율이 대신 제가 혼났어요: 채율 is not one the clause is about.
   for (const p of frame.out) { const key = whoIs(p, discourse); if (key !== ME && here.get(key)?.every((other) => frame.out.has(other))) known.delete(key); }
   const told = [...known.values()].filter((p) => !p.speaker && p.seen >= 0).sort((a, b) => b.seen - a.seen).map((p) => p.key);
-  return [...known.values()].map((person) => {
+  // Of a long record with many people in it, those told of last and those told of soonest.
+  const near = new Set([...here.keys(), ...told.slice(0, WEIGHED), ...[...later.keys()].slice(0, WEIGHED)]);
+  return [...known.values()].filter((person) => person.speaker || near.has(person.key)).map((person) => {
     const written = (here.get(person.key) ?? []).slice().sort((a, b) => PART_RANK.indexOf(a.part) - PART_RANK.indexOf(b.part));
     const free = written.filter((p) => !frame.nested.has(p));
     return { person, here: free.length ? free : written, nested: !free.length && !!written.length, recency: told.indexOf(person.key), later: later.get(person.key) ?? 0 };
   });
 }
+/** What a clause passes on to the one after it. */
+const PASSED_ON = /^(?:(?:v|n|nv|k|c|e|f|x|q|sv):|they@|me@|copula|denied|thing|quoting)/;
+/**
+ * What only the networks read of a clause: the words it is written in, and what it is told among — who the two clauses
+ * before it were of and what the last one said, what the next one says, and where in the text it stands.
+ */
+export function around(text: Told[], s: number, f: number, discourse: Discourse): string[] {
+  const out: string[] = [], { tokens, frames } = text[s], { words, people, from, predicate: { first, form } } = frames[f];
+  // Its verb as it is written, and its first and last syllables where it is one the training never saw; the nouns before it.
+  const last = words.at(-1)!.replace(/[ㅋㅎㅠㅜ~.!?]+$/, "");
+  out.push(`w3:${last.slice(-3)}`, `w2:${last.slice(-2)}`, `v1:${form.stem.slice(-1)}`, `v0:${form.stem.slice(0, 1)}`);
+  for (let k = from; k < first; k++) if (!people.some((p) => k >= p.from && k <= p.at)) out.push(`b:${tokens[k].stem}`);
+  const kind = (key: string | null) => (key === null ? "none" : key === ME ? "me" : "one");
+  discourse.past.slice(0, 2).forEach((clause, k) => {
+    out.push(`p${k + 1}:S=${kind(clause.subject)}`, `p${k + 1}:O=${kind(clause.other)}`, `p${k + 1}:${kind(clause.subject)}>${kind(clause.other)}`);
+    if (!k) for (const fact of clause.facts) if (PASSED_ON.test(fact)) out.push(`p1:${fact}`);
+  });
+  const same = frames[f + 1], after = same ?? text[s + 1]?.frames[0];
+  if (after) {
+    const at = same ? "n" : "N", { predicate, noun } = after;
+    out.push(`${at}:v:${predicate.form.stem}`, `${at}:e:${endingOf((same ? tokens : text[s + 1].tokens)[predicate.last].text)}`);
+    if (noun) out.push(`${at}:n:${noun}`);
+    for (const k of kindOfPredicate(predicate.form.stem, noun) ?? ["?"]) out.push(`${at}:k:${k}`);
+    for (const p of after.people) out.push(`${at}:${p.speaker ? "me" : "they"}@${after.nested.has(p) ? "nested" : p.part}`);
+  } else out.push("N:end");
+  out.push(`at:${Math.min(2, s)}`, `in:${Math.min(3, f)}/${Math.min(4, frames.length)}`);
+  return out;
+}
+/** How someone has stood in the text so far, and where the clauses after this one name them. */
+function stoodAs(person: Person, discourse: Discourse): string[] {
+  const { key } = person, { past } = discourse, upTo3 = (part: "subject" | "other") => Math.min(3, past.filter((c) => c[part] === key).length);
+  const was = (clause?: Discourse["past"][number]) => (!clause ? "" : clause.subject === key ? "S" : clause.other === key ? "O" : "-");
+  const out = [`+S${upTo3("subject")}`, `+O${upTo3("other")}`, `+2${was(past[1])}`, `+1${was(past[0])}2${was(past[1])}`];
+  out.push(person.seen >= 0 ? `+far${Math.min(5, discourse.clock - Math.floor(person.seen))}` : "+unseen");
+  if (discourse.topic === key) out.push("+topic");
+  if (!person.speaker && discourse.people.find((p) => !p.speaker)?.key === key) out.push("+first");
+  const next = discourse.ahead.find(({ person: p }) => (p.speaker ? ME : discourse.cast.who.get(p) ?? keyOf(p)) === key);
+  if (next) out.push(`+n${next.far}@${next.person.part}`);
+  if (!person.speaker) {
+    const { named, lead } = discourse.cast, others = [...named.keys()].filter((other) => other !== key).length;
+    out.push(`+all${Math.min(4, named.get(key) ?? 0)}`, `+${key === lead ? "lead" : "side"}/${Math.min(3, others)}`);
+  } else out.push(`+cast${Math.min(4, discourse.cast.named.size)}`);
+  return out;
+}
+const LOOSE_AS: Array<[string, RegExp]> = [["도", /^(?:도|까지도|마저도?|조차도?)$/], ["만", /^(?:만|만은|만이|밖에)$/], ["까지", /^(?:까지|부터)$/]];
 /** How a candidate stands: what it is, the particle it has here and what part it had just before. */
-function statesOf(s: Standing, discourse: Discourse, count = 0): string[] {
+function statesOf(s: Standing, discourse: Discourse, frame: Frame, count = 0): string[] {
   const kind = s.person.speaker ? "me" : s.person.office ? "office" : "one";
   const part = s.here.length ? (s.nested ? `in-${s.here[0].part}` : s.here[0].part) : "no";
   const past = discourse.subject === s.person.key ? "S" : discourse.other === s.person.key ? "O" : s.person.seen >= 0 ? "seen" : s.here.length ? "new" : s.later ? `ahead${s.later}` : "never";
@@ -276,13 +397,29 @@ function statesOf(s: Standing, discourse: Discourse, count = 0): string[] {
   if (!s.person.speaker && s.recency >= 0) states.push(`${kind}#${Math.min(2, s.recency)}`);
   // Who they are, and how many there are to choose from.
   if (!s.person.speaker) states.push(`:${classOf(s.person)}`, `:${classOf(s.person)}@${part}`);
+  // 민수도 때렸어요, 민수만 빼고, 엄마 저 때렸어요: a particle that tells no part, or none.
+  if (s.here[0]?.part === "loose") states.push(`:~${LOOSE_AS.find(([, words]) => words.test(s.here[0].particle))?.[0] ?? "0"}`);
+  // 구청에서는 안 된대요, 회사에서도 몰라요: told of as who acts, more than 회사에서 만났어요.
+  if (s.here[0]?.part === "place") states.push(`:@${/(?:는|도|선)$/.test(s.here[0].particle) ? "에서는" : /^에서/.test(s.here[0].particle) ? "에서" : "에"}`);
+  // 정우가 사고는 제가 낸 거라고 말했어요, 저는 남편이 나가라고 해서 나왔어요: which of those who might be the subject comes first,
+  // whether they stand before what was said or after it, and who stands next to the verb.
+  if (s.here.length && !s.nested) {
+    const p = s.here[0], { quote, first } = frame.predicate;
+    const side = quote === undefined ? "" : p.at > quote ? "q>" : "q<";
+    if (/^(?:subject|topic)$/.test(p.part)) {
+      const rivals = frame.people.filter((o) => !frame.nested.has(o) && /^(?:subject|topic)$/.test(o.part));
+      if (side || rivals.length > 1) states.push(`:s${rivals.length < 2 ? "only" : rivals[0] === p ? "first" : rivals.at(-1) === p ? "last" : "mid"}${side}`);
+    } else if (side) states.push(`:${p.part}${side}`);
+    const last = frame.people.filter((o) => !frame.nested.has(o) && o.at < first).at(-1);
+    if (frame.people.length > 1) states.push(last === p ? ":near" : ":far");
+  }
   states.push(`${kind}/${Math.min(3, count)}`, `${kind}/${Math.min(3, count)}<${past}`);
   return states;
 }
 /** The states told apart by the facts of the clause: what the candidate is, its particle here and its part before; and, for the plainer facts, who they are. */
 const CROSSES = (state: string, k: number) => k < 3 || state.startsWith(":");
 /** The facts a candidate's kind of person is weighed by; the words of the clause are too many to tell apart by that as well. */
-const COARSE = /^(?:j|inner-thing|k|c|f|e|l|x|lx|pk|nx|out|q|s|honour|denied|quoting|copula|thing|lapse|who|they@|me@)/;
+const COARSE = /^(?:d|ds|topic-thing|obj|only-if|j|inner-thing|k|c|f|e|l|x|lx|pk|nx|out|q|s|honour|denied|quoting|copula|thing|lapse|who|they@|me@)/;
 /**
  * A feature is a number of 24 bits: the hash of its wording, or of a state of a candidate and a fact of the clause
  * together. The models hold these numbers and no words, so they are small, and a clause is weighed quickly.
@@ -313,29 +450,34 @@ function crossed(states: string[], facts: Hashed): number[] {
   return out;
 }
 
+/** What a candidate is weighed by: in the tables, its states and the facts of the clause together; in the networks, its states and how it has stood before. */
+const weighed = (states: string[], facts: Hashed, stood: string[] = []): Pick<Choice, "features" | "states"> => ({ features: crossed(states, facts), states: [...states, ...stood].map(hashOf) });
+
 /** Who or what the predicate of a clause may be about. */
 export function subjectChoices(frame: Frame, said: string[], discourse: Discourse): Choice[] {
   const facts = hashed(said);
   const all = standings(frame, discourse), count = all.filter((s) => !s.person.speaker).length;
   const choices: Choice[] = all.map((s) => ({
     key: s.person.key, kind: s.person.speaker ? "me" : s.person.office ? "office" : "person", person: s.person, here: s.nested ? undefined : s.here[0],
-    features: crossed(statesOf(s, discourse, count), facts),
+    ...weighed(statesOf(s, discourse, frame, count), facts, stoodAs(s.person, discourse)),
   }));
-  choices.push({ key: "-", kind: "thing", features: crossed(["thing"], facts) });
-  choices.push({ key: "?", kind: "unknown", features: crossed(["unknown"], facts) });
+  choices.push({ key: "-", kind: "thing", ...weighed(["thing"], facts) });
+  choices.push({ key: "?", kind: "unknown", ...weighed(["unknown"], facts) });
   return choices;
 }
+/** The facts of a clause whose subject is chosen. */
+export const factsWith = (facts: string[], subject: Choice, frame: Frame) => [...facts, `s:${subject.kind}`, `s:${subject.kind}@${subject.here?.part ?? "no"}`, `s:${subject.kind}+${frame.predicate.form.stem}`];
 /** Whom the act may be done to, by or with, the subject chosen. */
 export function otherChoices(frame: Frame, facts: string[], discourse: Discourse, subject: Choice): Choice[] {
-  const about = hashed([...facts, `s:${subject.kind}`, `s:${subject.kind}@${subject.here?.part ?? "no"}`, `s:${subject.kind}+${frame.predicate.form.stem}`]);
+  const about = hashed(factsWith(facts, subject, frame));
   const all = standings(frame, discourse), count = all.filter((s) => !s.person.speaker).length;
   const choices: Choice[] = all
     .filter((s) => s.person.key !== subject.key)
     .map((s) => ({
       key: s.person.key, kind: s.person.speaker ? "me" : s.person.office ? "office" : "person", person: s.person, here: s.nested ? undefined : s.here[0],
-      features: crossed(statesOf(s, discourse, count), about),
+      ...weighed(statesOf(s, discourse, frame, count), about, stoodAs(s.person, discourse)),
     }));
-  choices.push({ key: "", kind: "none", features: crossed(["none"], about) });
+  choices.push({ key: "", kind: "none", ...weighed(["none"], about) });
   return choices;
 }
 /** What tells the direction of an act between a subject and its counterpart. */
@@ -347,28 +489,33 @@ export function directionFeatures(frame: Frame, facts: string[], subject: Choice
 export const DIRECTIONS: Direction[] = [">", "<", "="];
 /** What tells the sort of an act, how it is told and whether it is denied: the facts of its clause and the words of its predicate. */
 export function tellingFeatures(frame: Frame, facts: string[], tokens: Eojeol[]): number[] {
-  const { words, predicate } = frame;
+  const { predicate } = frame;
+  // 때린 게 한두 번이 아니에요: the count says often, and its 아니에요 denies nothing.
+  const uncounted = frame.words.join(" ").replace(COUNTLESS, "").trim(), words = uncounted ? uncounted.split(" ") : frame.words;
   const last = words.at(-1)!.replace(/[ㅋㅎㅠㅜ~.!?]+$/, "");
   const next = tokens[predicate.last + 1]?.text;
   const clause: string[] = [];
   {
     const people = new Set(frame.people.flatMap((p) => Array.from({ length: p.at - p.from + 1 }, (_, k) => p.from + k)));
     for (let k = frame.from; k <= frame.to; k++) {
-      if (people.has(k)) continue;
+      if (people.has(k) || (k >= predicate.first + words.length && k <= predicate.last)) continue;
       const token = tokens[k];
       clause.push(`b:${token.stem}`);
       if (k < predicate.first) for (const concept of verbConcepts(token.text)) clause.push(`bc:${concept}`);
     }
     for (const p of frame.people) clause.push(`p:${classOf(p)}`, `p:${classOf(p)}@${p.part}`);
   }
-  return ["bias", ...new Set(clause), ...facts, ...words.map((w) => `w:${w}`), `w3:${last.slice(-3)}`, `w2:${last.slice(-2)}`, ...(words.length > 1 ? [`ww:${words.at(-2)!.slice(-1)} ${last.slice(0, 2)}`] : []), ...(next ? [`+:${next}`] : ["+."])].map(hashOf);
+  return ["bias", ...new Set(clause), ...facts, ...words.map((w) => `w:${w}`), `w3:${last.slice(-3)}`, `w2:${last.slice(-2)}`, `v1:${predicate.form.stem.slice(-1)}`, `v0:${predicate.form.stem.slice(0, 1)}`, ...(words.length > 1 ? [`ww:${words.at(-2)!.slice(-1)} ${last.slice(0, 2)}`] : []), ...(next ? [`+:${next}`] : ["+."])].map(hashOf);
 }
 
 // ---- reading -------------------------------------------------------------------------------------------------------
 
 /** What each feature a model holds is worth. */
 export type Weights = { get(feature: number): number | undefined };
-export type ActWeights = { subject: Weights; other: Weights; direction: Weights; kind: Weights; telling: Weights; denied: Weights };
+type Tables = Record<"subject" | "other" | "direction" | "kind" | "telling" | "denied", Weights>;
+/** What the networks read: whose a clause is, and whom it is done to. */
+export type NetPart = "subject" | "other";
+export type ActWeights = Tables & { nets?: Record<NetPart, Net> };
 const sum = (table: Weights, features: number[]) => {
   let total = 0;
   for (const f of features) total += table.get(f >>> 8) ?? 0;
@@ -386,8 +533,8 @@ const sumFor = (table: Weights, label: string, features: number[]) => {
  * A model as it is stored: its features in rising order, each as how far it is from the one before (seven bits a byte,
  * the lowest first, the eighth set while more follow), and their weights in whole numbers from -127 to 127 of `unit`.
  */
-export type StoredWeights = Record<keyof ActWeights, { unit: number; features: string; weights: string }>;
-export function unpack(stored: StoredWeights): ActWeights {
+export type StoredWeights = Record<keyof Tables, { unit: number; features: string; weights: string }> & { nets?: Record<NetPart, StoredNet> };
+export function unpack({ nets, ...stored }: StoredWeights): ActWeights {
   const read = ({ unit, features, weights }: StoredWeights["subject"]) => {
     const steps = fromBase64(features), worth = fromBase64(weights), table = new Map<number, number>();
     let feature = 0, step = 0, shift = 0, at = 0;
@@ -400,7 +547,15 @@ export function unpack(stored: StoredWeights): ActWeights {
     }
     return table;
   };
-  return Object.fromEntries(Object.entries(stored).map(([name, part]) => [name, read(part)])) as unknown as ActWeights;
+  const tables = Object.fromEntries(Object.entries(stored).map(([name, part]) => [name, read(part)])) as unknown as Tables;
+  return nets ? { ...tables, nets: { subject: unpackNet(nets.subject), other: unpackNet(nets.other) } } : tables;
+}
+/** What the table and the networks beside it make of each candidate, each heard as much as the other. */
+function scoresOf(model: ActWeights, part: NetPart, choices: Choice[], facts: string[]): number[] {
+  const scores = choices.map((c) => sum(model[part], c.features));
+  if (!model.nets) return scores;
+  const more = netScores(model.nets[part], facts.map(hashOf), choices.map((c) => c.states));
+  return scores.map((s, k) => (s + more[k]) / 2);
 }
 let loaded: ActWeights | null = null;
 const trained = () => (loaded ??= unpack(weights as unknown as StoredWeights));
@@ -419,8 +574,10 @@ export function asideParties(frame: Frame, discourse: Discourse): [string | null
   return [by ? whoIs(by, discourse) : discourse.subject, to ? whoIs(to, discourse) : null];
 }
 /** Brings what the text has told so far up to date with one act. */
-export function advance(discourse: Discourse, frame: Frame, subject: string | null, other: string | null) {
+export function advance(discourse: Discourse, frame: Frame, facts: string[], subject: string | null, other: string | null) {
   discourse.clock += 1;
+  discourse.past.unshift({ facts, subject, other });
+  if (discourse.past.length > REMEMBERED) discourse.past.pop();
   for (const p of frame.people) {
     const key = whoIs(p, discourse);
     const known = discourse.people.find((k) => k.key === key);
@@ -446,86 +603,110 @@ const partyOf = (choice: Choice): Party => ({
 });
 
 export type Told = { tokens: Eojeol[]; frames: Frame[] };
-/** Whoever the clauses after one name: those of its sentence and of the two sentences after it. */
+/** 어깨를 밀쳐서 넘어졌어요. 병원에 갔어요. 남자친구는 장난이었대요: how many sentences on whoever did it may be named. */
+const LOOKS_AHEAD = 8;
+/** Whoever the clauses after one name: those of its sentence and of the sentences after it. */
 export function aheadOf(text: Told[], s: number, f: number): Discourse["ahead"] {
   const out: Discourse["ahead"] = [];
   text[s].frames.slice(f + 1).forEach((frame, k) => out.push(...frame.people.map((person) => ({ person, far: k ? 2 : 1 }))));
-  for (const [k, next] of text.slice(s + 1, s + 3).entries()) for (const frame of next.frames) out.push(...frame.people.map((person) => ({ person, far: 3 + k })));
+  for (const [k, next] of text.slice(s + 1, s + 1 + LOOKS_AHEAD).entries()) for (const frame of next.frames) out.push(...frame.people.map((person) => ({ person, far: Math.min(5, 3 + k) })));
   return out;
 }
 /** The clauses of a sentence with whoever stands in them. */
 export const toldOf = (tokens: Eojeol[], mentions: Mention[]): Told => ({ tokens, frames: framesOf(tokens, participantsOf(tokens, mentions)) });
 
+/** How many ways of reading a text are followed at once, and how much less likely than the likeliest one of them may be. */
+const READINGS = 3, FAR_BEHIND = 0.1;
+/** One way of reading the text so far: who each clause was of, the last first, and how likely that is among the ways followed. */
+type Reading = { discourse: Discourse; share: number; last: Step | null };
+type Step = { subject: Choice; other: Choice; sure: { subject: number; other: number }; who: Map<Participant, string>; before: Step | null };
+/** A discourse that goes its own way from here. */
+const copyOf = (d: Discourse): Discourse => ({ ...d, people: d.people.map((p) => ({ ...p, aka: new Set(p.aka) })), past: d.past.slice() });
 /**
  * The acts of each sentence of a text, with who did each to whom, the text read from its first sentence to its last.
+ * Whom a clause leaves out is mostly told by the ones before it, so the likeliest few ways of reading those are followed
+ * together, and what comes later settles which of them it was: 어깨를 밀쳤어요. 넘어져서 병원에 갔어요 is of one who pushed 나.
  * `own` tells that the one who writes tells what they went through (때렸어요 is mostly of them); a document of a case that
  * never says 저 or 나 is of the people it names alone.
  */
 export function readActs(text: Told[], model: ActWeights = trained(), own = true): Act[][] {
-  const discourse = freshDiscourse(own || text.some(({ frames }) => frames.some((frame) => frame.people.some((p) => p.speaker))));
-  return text.map((_, s) => readSentence(text, s, discourse, model));
-}
-/** The likeliest pair of doer and receiver of a clause, over every way it may be read. */
-function likelyEdge(frame: Frame, facts: string[], discourse: Discourse, subjects: Choice[], likely: number[], model: ActWeights): Act["edge"] {
-  const edges = new Map<string, { from: Choice; to: Choice; both: boolean; sure: number }>();
-  subjects.forEach((subject, s) => {
-    if (!subject.person || likely[s] < 0.01) return;
-    const others = otherChoices(frame, facts, discourse, subject);
-    const odds = shares(others.map((c) => sum(model.other, c.features)));
-    others.forEach((other, k) => {
-      if (!other.person || odds[k] * likely[s] < 0.005) return;
-      const features = directionFeatures(frame, facts, subject, other);
-      const ways = shares(DIRECTIONS.map((d) => sumFor(model.direction, d, features)));
-      DIRECTIONS.forEach((d, w) => {
-        const both = d === "=", [from, to] = d === "<" ? [other, subject] : [subject, other];
-        const key = both ? "=" + [from.key, to.key].sort().join("\u0000") : [from.key, to.key].join("\u0000");
-        const edge = edges.get(key), share = likely[s] * odds[k] * ways[w];
-        if (edge) edge.sure += share;
-        else edges.set(key, { from, to, both, sure: share });
+  let readings: Reading[] = [{ discourse: freshDiscourse(text, own), share: 1, last: null }];
+  const told: Array<Omit<Act, "subject" | "thing" | "other" | "dir" | "sure"> & { facts: string[] }> = [];
+  text.forEach(({ tokens, frames }, s) => frames.forEach((frame, at) => {
+    const ahead = aheadOf(text, s, at), before = frames[at - 1] ?? null, pairs: Pairs = new Map();
+    const ways: Array<{ from: Reading; subject: Choice; other: Choice; share: number; sure: { subject: number; other: number }; facts: string[] }> = [];
+    let facts: string[] = [];
+    for (const from of readings) {
+      const { discourse } = from;
+      discourse.ahead = ahead;
+      facts = factsOf(frame, tokens, discourse, before);
+      const among = around(text, s, at, discourse), subjects = subjectChoices(frame, facts, discourse);
+      const likely = shares(scoresOf(model, "subject", subjects, [...facts, ...among])), top = Math.max(...likely);
+      subjects.forEach((subject, k) => {
+        if (likely[k] < 0.01 && likely[k] < top) return;
+        const others = otherChoices(frame, facts, discourse, subject), odds = shares(scoresOf(model, "other", others, [...factsWith(facts, subject, frame), ...among])), most = Math.max(...odds);
+        others.forEach((other, j) => {
+          const share = from.share * likely[k] * odds[j];
+          if (odds[j] === most || share > 0.01) ways.push({ from, subject, other, share, sure: { subject: likely[k], other: odds[j] }, facts });
+          if (subject.person && other.person && share >= 0.0025) addPair(pairs, frame, facts, subject, other, share, model);
+        });
       });
-    });
-  });
-  let top: { from: Choice; to: Choice; both: boolean; sure: number } | null = null;
-  for (const edge of edges.values()) if (!top || edge.sure > top.sure) top = edge;
-  return top && { from: partyOf(top.from), to: partyOf(top.to), both: top.both, sure: top.sure };
-}
-function readSentence(text: Told[], s: number, discourse: Discourse, model: ActWeights): Act[] {
-  const acts: Act[] = [];
-  let before: Frame | null = null;
-  const { tokens, frames } = text[s];
-  for (const [at, frame] of frames.entries()) {
-    discourse.ahead = aheadOf(text, s, at);
-    const facts = factsOf(frame, tokens, discourse, before);
-    const subjects = subjectChoices(frame, facts, discourse);
-    const subjectScores = subjects.map((c) => sum(model.subject, c.features));
-    const chosen = best(subjectScores);
-    const subject = subjects[chosen.index];
-    const others = otherChoices(frame, facts, discourse, subject);
-    const o = best(others.map((c) => sum(model.other, c.features)));
-    const other = others[o.index];
-    const features = other.kind === "none" ? null : directionFeatures(frame, facts, subject, other);
-    const dir: Direction | null = features ? DIRECTIONS[best(DIRECTIONS.map((d) => sumFor(model.direction, d, features))).index] : null;
-    const edge = likelyEdge(frame, facts, discourse, subjects, shares(subjectScores), model);
+    }
+    ways.sort((a, b) => b.share - a.share);
     const about = tellingFeatures(frame, facts, tokens);
     const kind = best(ACT_KINDS.map((k) => sumFor(model.kind, k, about))), telling = best(TELLINGS.map((k) => sumFor(model.telling, k, about))), denial = sum(model.denied, about);
-    acts.push({
-      frame, predicate: frame.predicate,
-      subject: subject.person ? partyOf(subject) : null, thing: subject.kind === "thing",
-      other: other.person ? partyOf(other) : null, dir,
-      sure: { subject: chosen.share, other: o.share }, edge,
+    told.push({
+      frame, predicate: frame.predicate, facts, edge: likeliest(pairs),
       kind: { label: ACT_KINDS[kind.index], sure: kind.share },
       telling: frame.aside ? { label: frame.aside === "heard" ? "heard" : "fact", sure: 1 } : { label: TELLINGS[telling.index], sure: telling.share },
       denied: { is: denial > 0, sure: 1 / (1 + Math.exp(-Math.abs(denial))) },
     });
-    advance(discourse, frame, subject.person ? subject.key : null, other.person ? other.key : null);
-    before = frame;
-  }
-  const written = frames.flatMap((frame) => frame.people);
-  for (const act of acts)
-    for (const party of [act.subject, act.other, act.edge?.from, act.edge?.to]) {
-      if (!party || party.here) continue;
-      const word = written.find((p) => whoIs(p, discourse) === party.key);
-      if (word) party.near = { text: word.text, start: word.start, end: word.end };
-    }
-  return acts;
+    const kept = ways.slice(0, READINGS).filter((way) => way.share >= ways[0].share * FAR_BEHIND), total = kept.reduce((sum, way) => sum + way.share, 0);
+    readings = kept.map(({ from, subject, other, share, sure, facts }) => {
+      const discourse = kept.length > 1 ? copyOf(from.discourse) : from.discourse;
+      advance(discourse, frame, facts, subject.person ? subject.key : null, other.person ? other.key : null);
+      return { discourse, share: share / total, last: { subject, other, sure, who: from.discourse.who, before: from.last } };
+    });
+  }));
+  // Back from the last clause of the likeliest way to its first.
+  const steps: Step[] = [];
+  for (let step = readings[0].last; step; step = step.before) steps.unshift(step);
+  let n = 0;
+  return text.map(({ frames }) => {
+    const mine = steps.slice(n, n + frames.length), acts = told.slice(n, n + frames.length).map(({ facts, ...act }, k): Act => {
+      const { subject, other, sure } = mine[k];
+      const features = other.kind === "none" ? null : directionFeatures(act.frame, facts, subject, other);
+      return {
+        ...act, subject: subject.person ? partyOf(subject) : null, thing: subject.kind === "thing", other: other.person ? partyOf(other) : null, sure,
+        dir: features ? DIRECTIONS[best(DIRECTIONS.map((d) => sumFor(model.direction, d, features))).index] : null,
+      };
+    });
+    n += frames.length;
+    const written = frames.flatMap((frame) => frame.people);
+    for (const act of acts)
+      for (const party of [act.subject, act.other, act.edge?.from, act.edge?.to]) {
+        if (!party || party.here) continue;
+        const word = written.find((p) => mine.some(({ who }) => who.get(p) === party.key));
+        if (word) party.near = { text: word.text, start: word.start, end: word.end };
+      }
+    return acts;
+  });
+}
+/** How likely each pair of a doer and a receiver of a clause is, over every way it may be read. */
+type Pairs = Map<string, { from: Choice; to: Choice; both: boolean; sure: number }>;
+function addPair(pairs: Pairs, frame: Frame, facts: string[], subject: Choice, other: Choice, share: number, model: ActWeights) {
+  const features = directionFeatures(frame, facts, subject, other);
+  const ways = shares(DIRECTIONS.map((d) => sumFor(model.direction, d, features)));
+  DIRECTIONS.forEach((d, w) => {
+    const both = d === "=", [from, to] = d === "<" ? [other, subject] : [subject, other];
+    const key = both ? "=" + [from.key, to.key].sort().join("\u0000") : [from.key, to.key].join("\u0000");
+    const pair = pairs.get(key);
+    if (pair) pair.sure += share * ways[w];
+    else pairs.set(key, { from, to, both, sure: share * ways[w] });
+  });
+}
+function likeliest(pairs: Pairs): Act["edge"] {
+  let top: { from: Choice; to: Choice; both: boolean; sure: number } | null = null;
+  for (const pair of pairs.values()) if (!top || pair.sure > top.sure) top = pair;
+  return top && { from: partyOf(top.from), to: partyOf(top.to), both: top.both, sure: top.sure };
 }
