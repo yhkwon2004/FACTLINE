@@ -4,6 +4,7 @@ import { PRONOUNS, ROLE_NOUNS } from "../ai/lexicon";
 import { wordClass } from "../ai/names";
 import { tokenize } from "../ai/text";
 import { isCommonWord } from "../ai/vocabulary";
+import { hidesName, someoneOrOther } from "../ai/hidden-names";
 import { personKind } from "../ai/people";
 import { predicatesOf } from "../ai/acts";
 import { chatLine } from "../ai/chat";
@@ -171,10 +172,20 @@ const HELD_BACK=new RegExp(String.raw`^(?:[A-Z]\s?(?:씨|양|군|님)?|[가-힣]
 /** 윗집 아저씨, 학원 원장님, 같은 반 애들: told which one, and not only pointed at or counted. */
 const TOLD_WHICH=/^(?!(?:그|이|저|한|두|세|네|몇|어떤|다른|또|모르는|아는|웬|새로운)\s)\S+\s\S/;
 /** Whether a word, in the user's own records, is the same person in every one of them. 모 씨 is left of 최 모 씨 and 박 모 씨 alike. */
-const oneThroughout=(word:string)=>(ONE_TO_A_WRITER.test(word)||HELD_BACK.test(word)||TOLD_WHICH.test(word))&&!/^모\s?(?:씨|양|군)$/.test(word);
+const oneThroughout=(word:string)=>(ONE_TO_A_WRITER.test(word)||HELD_BACK.test(word)||TOLD_WHICH.test(word)||masked(word)!==null)&&!/^(?:모\s?(?:씨|양|군)|[○◯〇]+|O{2,3}|ㅇ{2,3})$/.test(word);
 const titleless=(word:string)=>word.replace(/(.{2,})님$/,"$1");
+/**
+ * 김○○, 김OO 부장, 김 ○○ 씨 and 김ㅇㅇ, or 최 모 씨, 최모씨 and 최모 군: one name held back, one way of writing it. Null for any other word,
+ * 이모 and 고모 among them.
+ */
+function masked(word:string):string|null{
+ const [,name]=/^(.+?)\s?(?:씨|양|군|님|(?:사장|대표|팀장|부장|과장|차장|실장|원장|점장|대리|주임|계장|이사|선생|교수|학생)님?)?$/.exec(word)!,bare=name.replace(/\s/g,"");
+ if(hidesName(bare))return bare.replace(/[○◯〇●OX*×△▲□■◇◆0ㅇㅁ]/g,"○");
+ if(someoneOrOther(bare)&&(/\s/.test(name)||name!==word))return bare+"씨";
+ return null;
+}
 /** A씨 and A, 김 씨 and 김씨, 이 부장님 and 이부장: one spelling for one person. */
-const spelled=(word:string)=>HELD_BACK.test(word)?titleless(word).replace(/\s/g,"").replace(/^([A-Z])[씨양군님]$/,"$1"):titleless(word);
+const spelled=(word:string)=>masked(word)??(HELD_BACK.test(word)?titleless(word).replace(/\s/g,"").replace(/^([A-Z])[씨양군님]$/,"$1"):titleless(word));
 export type Card={id:string;label:string;kind:"person"|"organization";self?:true;/** What the record is called whose writer nobody has named. */writes?:string;/** Not known by name: told of only by a word for someone. */unnamed:boolean;/** Ids it had before one card stood for all the ways the case names its person. */aliases:string[]};
 /**
  * The card a participant stands on: one for the user, one for each name of the case, and one for whoever a word means in

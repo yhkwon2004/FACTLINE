@@ -9,6 +9,7 @@
  */
 import { chatLine, type ChatLine } from "./chat";
 import { compose, decompose, hasFinal, isHangul } from "./hangul";
+import { hidesName, hidesPlace, letterFor, onlyMarks, someoneOrOther } from "./hidden-names";
 import {
   COMPOUND_SURNAMES, FIRST_PERSON, HONORIFICS, NAME_SYLLABLES, ORGANIZATION_SUFFIX, PRONOUNS, ROLE_NOUNS, SURNAMES,
 } from "./lexicon";
@@ -18,6 +19,7 @@ import {
   CARRYING, RAN_OFF, TREATED_AS, actsAsSubject, becameSo, clauseHeadName, nameLike, ongoingAt, onShift, readGivenName, speaksAfter, suffered, wordClass,
   type GivenName,
 } from "./names";
+import { firmAt, namesFirm } from "./people";
 import { isOneSyllableVerb, looksVerbal, quotedVerb, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { THINGS, countedSpan, idiomApart, idiomJoined } from "./things";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord, isVerbalWord } from "./vocabulary";
@@ -61,7 +63,7 @@ const NOT_HONORIFIC = new Set(
 const KIN_HONORIFIC = new Set("형님 누님 따님 아드님 사모님 고객님 회원님 어르신 사부님 부모님 손님".split(" "));
 /** 회사, 학교: which one is not said. 경찰서, 인사팀, 한빛초등학교 tell enough. */
 const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|학원|가게|매장|본사|업체|카페|식당|편의점|마트|사무실|사무소|부동산)$/;
-export const tellsWhichPlace = (word: string) => ORGANIZATION_SUFFIX.test(word) && !GENERIC_ORGANIZATION.test(word);
+export const tellsWhichPlace = (word: string) => (ORGANIZATION_SUFFIX.test(word) && !GENERIC_ORGANIZATION.test(word)) || namesFirm(word);
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; tentative?: boolean };
 
@@ -202,10 +204,23 @@ const occupationWord = (word: string) => {
   const given = word.slice(1), kind = wordClass(given);
   return !(SURNAMES.has(word[0]) && (/^(?:listed|known|widely|wordlike)$/.test(kind) || (/^(?:shared|unknown)$/.test(kind) && nameShape(given) >= NAME_THRESHOLDS.dictionaryEvidence)));
 };
+/** 김○○, 박OO씨, ○○이, A학생, ㄱ씨, 최모씨: someone whose name the text hides, by the marks or with the title a letter has. */
+function hiddenPerson(stem: string): string | null {
+  if (hidesName(stem) || onlyMarks(stem)) return stem;
+  if (stem.endsWith("이") && (hidesName(stem.slice(0, -1)) || onlyMarks(stem.slice(0, -1)))) return stem.slice(0, -1);
+  const title = stem.endsWith("학생") ? "학생" : HONORIFICS.find((one) => stem.length > one.length && stem.endsWith(one));
+  if (!title) return null;
+  const base = stem.slice(0, -title.length);
+  if (hidesName(base) || onlyMarks(base)) return base;
+  return letterFor(base) || (someoneOrOther(base) && !ROLE_NOUNS.has(stem)) ? stem : null;
+}
 function classify(stem: string, context: MentionContext): Found | null {
   if (!stem) return null;
   if (MASKED.test(stem)) return { surface: stem, kind: "person", ambiguous: false };
   if (isKnownName(stem, context)) return { surface: stem, kind: "person", ambiguous: false };
+  const hidden = hiddenPerson(stem);
+  if (hidden) return { surface: hidden, kind: "person", ambiguous: true };
+  if (hidesPlace(stem)) return { surface: stem, kind: "organization", ambiguous: true };
   // SNS, CCTV, PDF: capitals of three letters or more are an abbreviation, as are a few shorter ones.
   if (LATIN.test(stem)) return ABBREVIATION.test(stem) ? null : { surface: stem, kind: "person", ambiguous: stem.length === 1 };
   if (!/^[가-힣A-Za-z0-9·]+$/.test(stem)) return null;
@@ -213,7 +228,8 @@ function classify(stem: string, context: MentionContext): Found | null {
     return { surface: stem, kind: "person", ambiguous: true, firstPerson: FIRST_PERSON.has(stem) };
   if (ROLE_NOUNS.has(stem) || KIN_HONORIFIC.has(stem))
     return { surface: stem, kind: "person", ambiguous: true };
-  if (ORGANIZATION_SUFFIX.test(stem))
+  // 관리사무소에, 한빛전자가, 쿠팡이: an office or a firm. 공사 alone is what is being built.
+  if ((ORGANIZATION_SUFFIX.test(stem) && stem !== "공사") || (stem.length > 1 && namesFirm(stem)))
     return { surface: stem, kind: "organization", ambiguous: !tellsWhichPlace(stem) };
 
   if (isHangul(stem)) {
@@ -344,6 +360,86 @@ function isNameToken(token: Eojeol, context: MentionContext) {
     (word.length === 3 && word.endsWith("이") && looksLikeName(word.slice(0, 2)))
   );
 }
+
+/** Those nobody has of their own, as they have a friend or a teacher (예린이 경찰에: 예린 and the police). */
+const NOBODYS = new Set("경찰 경찰관 형사 순경 검사 판사 기자 소방관 구급대원".split(" "));
+/** 때려서, 때렸다고, 때린, 때리니까: the clause says why, what or which, and another follows it. */
+const holdsClause = (word: string) => /(?:서|니까|길래|[다라자냐]고|자마자|면|[는은]데)$/.test(word) || describing(word);
+/**
+ * 강예린이 친구를, 박도현이 팀장님께: after a full name 이 says who acts. Whose friend someone is, is told with the bare full
+ * name (강예린 친구를) or with a given name and 이 (예린이 친구를). So these are two people. Only where the second one is all
+ * there is to act they stay one (강예린이 친구가 저를 때렸어요), not where the second acts within what the first does
+ * (강예린이 남편이 때려서 집을 나왔어요).
+ */
+function actsHerself(tokens: Eojeol[], at: number, context: MentionContext): boolean {
+  const name = tokens[at - 1], second = tokens[at];
+  if (name.josa !== "이") return false;
+  if (!surnamed(name.stem) || !(looksLikeName(name.stem) || isKnownName(name.stem, context))) return name.stem.length === 2 && NOBODYS.has(second.stem);
+  if (!/^(?:이|가|께서)$/.test(second.josa)) return true;
+  const verbs = tokens.map((_, k) => k).filter((k) => k > at && isVerbalWord(tokens[k].text));
+  return verbs.length > 1 && holdsClause(tokens[verbs[0]].text) && !tokens.slice(at + 1, verbs[0]).some((word) => FIRST_PERSON.has(word.stem));
+}
+
+/** 이 양이 많아요, 전 군에 알렸어요: before an amount or an army, a word that is a surname as well. */
+const NOT_BEFORE_YOUNG = new Set(Array.from("이한전두천만백반각어양군"));
+/**
+ * 최 모 씨, 박모 부장, A 씨, ㄱ 군, 김○○ 씨, B 학생, 김 씨, 박 군, A의 친구: someone hidden behind a letter, marks or no more than
+ * a surname, with the title or the word for who they are written apart. Where from, and what they are called by.
+ */
+function hiddenBefore(sentence: string, tokens: Eojeol[], at: number): { start: number; surface: string } | null {
+  const token = tokens[at], before = withoutNote(tokens[at - 1]);
+  const title = SPACED_TITLE.has(token.stem) || YOUNG_TITLE.has(token.stem);
+  if (!title && !ROLE_NOUNS.has(token.stem) && !HONORIFICS.includes(token.stem) && token.stem !== "학생") return null;
+  if (before.josa && !(before.josa === "의" && !title)) return null;
+  const word = before.josa ? before.stem : before.text, noted = before !== tokens[at - 1];
+  if (!noted && sentence[tokens[at - 1].end] === ")") return null;
+  // 김모(45) 씨, A(33) 씨: with a note between, what stands before the note.
+  const whole = (start: number) => ({ start, surface: noted ? sentence.slice(start, before.start + word.length) : sentence.slice(start, token.start + token.stem.length) });
+  if (hidesName(word) || onlyMarks(word)) return title ? { start: before.start, surface: word } : whole(before.start);
+  if (letterFor(word)) return whole(before.start);
+  if (before.josa) return null;
+  const first = tokens[at - 2];
+  if (word === "모" && first && !first.josa && (SURNAMES.has(first.text) || letterFor(first.text)) && /^\s+$/.test(sentence.slice(first.end, before.start))) return whole(first.start);
+  // 이모 아들, 고모 사장님: the aunt's. 이모 씨 is a Lee.
+  if (someoneOrOther(word) && (title || !ROLE_NOUNS.has(word))) return whole(before.start);
+  return title && word.length === 1 && SURNAMES.has(word) && (token.stem === "씨" || (YOUNG_TITLE.has(token.stem) && !NOT_BEFORE_YOUNG.has(word))) ? whole(before.start) : null;
+}
+/** 45, 남, 여·23세, 당시 17세, 010-1234-5678: what is told in brackets of whoever stands right before them, named or not. */
+const NOTE_ON_SOMEONE = /^(?:(?:당시|만|남|여|남성|여성|남자|여자|남학생|여학생|\d{1,2}(?:세|살)?|01\d-?[\d*X]{3,4}-?[\d*X]{4})(?:\s?[,·/]\s?|\s)?){1,4}$/;
+/** 김모(45), 김민수(남, 45세): the word before a note in brackets, as if the note were not there. */
+function withoutNote(token: Eojeol): Eojeol {
+  const noted = /^([^()\s]+)\(([^()]+)\)?$/.exec(token.text);
+  return noted && NOTE_ON_SOMEONE.test(noted[2]) ? { ...token, text: noted[1], stem: noted[1], josa: "", role: null } : token;
+}
+/**
+ * A(33)가, 김○○(남, 45세)은, 김모(45)씨가, 김민수(45)씨와, 친구(여)한테, 박지훈(010-1234-5678)에게: someone with a note in brackets, and
+ * the title after them. Who is known to be a person without the note; annotatedName reads the rest.
+ */
+function notedPerson(sentence: string, tokens: Eojeol[], at: number, context: MentionContext): (Found & { start: number }) | null {
+  const token = tokens[at];
+  const noted = /^([^()\s]{1,6})\(([^()]+)(?:\)(씨|님|군|양|쌤)?)?$/.exec(token.stem);
+  if (!noted) return null;
+  // 박모(가해자)가, A(팀장)한테: who the one is that goes unnamed.
+  const who = ROLE_NOUNS.has(noted[2]) && (hidesName(noted[1]) || onlyMarks(noted[1]) || letterFor(noted[1]) || someoneOrOther(noted[1]));
+  if (who && !noted[3]) return { surface: noted[1], start: token.start, kind: "person", ambiguous: true };
+  if (!NOTE_ON_SOMEONE.test(noted[2])) return null;
+  const [, word, , title = ""] = noted;
+  const next = tokens[at + 1];
+  // 김모(45) 씨가: read at the title.
+  if (!token.josa && !title && next && (SPACED_TITLE.has(next.stem) || YOUNG_TITLE.has(next.stem))) return null;
+  const surname = tokens[at - 1];
+  if (word === "모" && title && surname && !surname.josa && SURNAMES.has(surname.text)) return { surface: sentence.slice(surname.start, token.start + 1), start: surname.start, kind: "person", ambiguous: true };
+  const entity = classify(word + title, context);
+  if (entity?.kind !== "person" || (entity.surface !== word && !word.startsWith(entity.surface) && !entity.ambiguous)) return null;
+  // 이모(45)씨: with the note and the title, no aunt.
+  return { ...entity, surface: word.startsWith(entity.surface) ? entity.surface : ROLE_NOUNS.has(word) ? token.stem : word, start: token.start };
+}
+/** 비타민 C, 플랜 B, 등급이 A: what a letter tells apart, other than people. */
+const LETTERED =
+  /^(?:비타민|플랜|등급|그룹|학점|성적|유형|문항|옵션|구역|코스|타입|케이스|시나리오|항목|섹션|파트|방안|안건|건물|블록|구간|상품|제품|모델|동|열|형|급|선택지|보기|정답|간염|독감|혈액형|영역|단계|레벨|출구|게이트|노선|좌석|창구|주차장|계획|안)$/;
+
+/** 같은, 옆, 우리, 3: before 반, 조 or 팀, which of them. */
+const AMONG_US = /^(?:같은|다른|옆|앞|뒷|우리|저희|제|내|그|이|저|\d+)$/;
 
 const SPACED_TITLE = new Set(["씨", "님"]);
 /** 양, 군: what a young person is called by after their name (해솔 양, 로하 군), and an amount or an army as well. */
@@ -2603,6 +2699,26 @@ function readMentions(
       });
       continue;
     }
+    const known = notedPerson(sentence, tokens, i, context);
+    if (known) {
+      while (found.length && found.at(-1)!.start >= known.start) found.pop();
+      found.push({
+        at: i, text: known.surface, start: known.start, end: known.start + known.surface.length, particle: baseParticle(token.josa),
+        role: token.role ?? (token.josa ? "subject" : bracketRole(tokens[i + 1])), kind: "person", ambiguous: known.ambiguous, firstPerson: false, settled: true,
+      });
+      continue;
+    }
+    // (주)한빛이, 한빛(주)는, 주식회사 한빛에: a firm by its name.
+    const firm = token.josa ? firmAt(tokens, i) : -1;
+    if (firm >= 0) {
+      const begin = tokens[firm].start - (/^[주유]\)/.test(tokens[firm].text) && sentence[tokens[firm].start - 1] === "(" ? 1 : 0);
+      while (found.length && found.at(-1)!.start >= begin) found.pop();
+      // 한빛 주식회사에서: where, and no name of 한빛 before it. acts.ts reads what was done there.
+      if (!token.role) continue;
+      const surface = sentence.slice(begin, token.start + token.stem.length);
+      found.push({ at: i, text: surface, start: begin, end: begin + surface.length, particle: baseParticle(token.josa), role: token.role!, kind: "organization", ambiguous: false, firstPerson: false, settled: true });
+      continue;
+    }
     const noted = annotatedName(sentence, tokens, i, context);
     if (noted) {
       found.push({
@@ -2825,6 +2941,19 @@ function readMentions(
     const groupNoun = GROUP_AFTER_NAME.has(groupStem) || PAIR_AFTER_NAME.has(groupStem) ? token.stem : !token.role ? groupThenCopula(token.text) : null;
     const group = !!groupNoun;
     if (personIs && !introduced) continue;
+    // 김모(45) 씨가: a note may close between the name and its title.
+    const hidden = i > 0 && /^\)?\s*$/.test(sentence.slice(tokens[i - 1].end, token.start)) ? hiddenBefore(sentence, tokens, i) : null;
+    // ○○을 샀어요: two marks alone are a person only where someone acts, is told something or is with someone.
+    if (entity && entity.surface.length === 2 && token.stem === entity.surface && onlyMarks(entity.surface) && !/^(?:subject|dative|source|comitative)$/.test(token.role ?? "")) entity = null;
+    // 비타민 C가, 플랜 B를: a letter that tells things apart. 업체 B가, 은행 C에서: a firm.
+    // 같은 반 A가, 우리 팀 C한테: someone there.
+    if (entity && letterFor(token.stem) && previous && !previous.josa && !ROLE_NOUNS.has(previous.text) && !(/^(?:조|반|팀)$/.test(previous.text) && i > 1 && AMONG_US.test(tokens[i - 2].text))) {
+      if (ORGANIZATION_SUFFIX.test(previous.text)) {
+        start = previous.start;
+        entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "organization", ambiguous: true };
+        while (found.length && found.at(-1)!.start >= start) found.pop();
+      } else if (LETTERED.test(previous.text)) entity = null;
+    }
     if (introduced) {
       start = introduced.token.start;
       entity = { surface: introduced.name, kind: "person", ambiguous: false };
@@ -2833,6 +2962,10 @@ function readMentions(
       start = pointedAt.token.start;
       entity = { surface: pointedText(pointedAt.token)!, kind: "person", ambiguous: false, ...(pointedAt.tentative ? { tentative: true } : {}) };
       while (found.length && found.at(-1)!.start >= pointedAt.token.start) found.pop();
+    } else if (hidden) {
+      start = hidden.start;
+      entity = { surface: hidden.surface, kind: "person", ambiguous: true };
+      while (found.length && found.at(-1)!.start >= start) found.pop();
     } else if (
       previous &&
       (ROLE_NOUNS.has(token.stem) || (token.stem.length > 1 && token.stem.endsWith("님") && ROLE_NOUNS.has(token.stem.slice(0, -1))) ||
@@ -2847,7 +2980,7 @@ function readMentions(
         const kind = before ? wordClass(before.name, context.unlistedNames) : null;
         // 진수 일가와, 보람 가족이: before a family a name of the lists that is also a word is the name.
         if (before && (kind === "dictionary" || kind === "everyday" || (kind === "wordlike" && !FAMILY_GROUP.has(noun.stem.replace(/들$/, ""))))) before = null;
-        if ((isNameToken(previous, context) && !becameSoBefore(sentence, tokens, i - 1, context)) || before) {
+        if ((isNameToken(previous, context) && !becameSoBefore(sentence, tokens, i - 1, context) && !actsHerself(tokens, i, context)) || before) {
           start = previous.start;
           entity = { surface: sentence.slice(start, token.start + noun.stem.length), kind: "person", ambiguous: false, tentative: before ? !before.strong : undefined };
           const last = found.at(-1);
@@ -2892,7 +3025,7 @@ function readMentions(
         // "옆집 아저씨가": someone of next door.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
-      } else if (isNameToken(previous, context) || (before = givenNameBefore(previous, token, context))) {
+      } else if (!actsHerself(tokens, i, context) && (isNameToken(previous, context) || (before = givenNameBefore(previous, token, context)))) {
         // "박서준 대리가", "지훈이 엄마가", "민수의 누나가": the role belongs to the named person. 라온 팀장님 stays a guess.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false, tentative: before ? !before.strong : undefined };
@@ -2904,12 +3037,12 @@ function readMentions(
       // 하나 씨, 김하나 씨: a name that ends like a particle (하 + 나) is put back together before its title.
       (previous.josa
         ? !!splitName(previous, context, token.stem) || (previous.text.length === 3 && looksLikeName(previous.text))
-        : titledApart(previous.text, token.stem, context))
+        : titledApart(withoutNote(previous).text, token.stem, context))
     ) {
-      // "지원 씨가", "하람 님이": a name and its title written apart. The title is the evidence, so the name
+      // "지원 씨가", "하람 님이", "김민수(45) 씨가": a name and its title written apart. The title is the evidence, so the name
       // need not be a listed one.
       start = previous.start;
-      entity = { surface: previous.text, kind: "person", ambiguous: false };
+      entity = { surface: withoutNote(previous).text, kind: "person", ambiguous: false };
       // What was read inside the name on its own (김하 of 김하나) gives way to it.
       const last = found.at(-1);
       if (last && last.start >= previous.start && last.end <= previous.end) found.pop();

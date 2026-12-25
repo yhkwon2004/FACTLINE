@@ -6,8 +6,10 @@
  */
 import { isSavedChatLine } from "./chat";
 import { compose, decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
-import { isOrdinaryWord, spacingContext, wordStarts } from "./spacing";
-import { headOf } from "./spacing-lattice";
+import { hidesName, jamoInName, onlyMarks } from "./hidden-names";
+import { FIRST_PERSON, ROLE_NOUNS } from "./lexicon";
+import { isGluedText, isOrdinaryWord, spacingContext, wordStarts, type SpacingContext } from "./spacing";
+import { headOf, isGivenName } from "./spacing-lattice";
 
 export type Span = { start: number; end: number };
 export type Sentence = Span & { text: string };
@@ -301,8 +303,10 @@ function splitOnce(word: string): { stem: string; josa: string; role: Role | nul
     if (candidate.form.startsWith("한태") && ((stem.length < 2 && !ONE_SYLLABLE_WITH.has(stem)) || (candidate.form === "한태도" && isOrdinaryWord(stem)))) continue;
     const lastChar = stem.slice(-1);
     // Particles attach to words, not to punctuation or the middle of a number.
-    if (!/[가-힣A-Za-z0-9)]/.test(lastChar)) continue;
-    const closed = isHangulSyllable(lastChar) ? hasFinal(stem) : /[0-9A-Za-z]/.test(lastChar) ? null : false;
+    // 김○○이, 이**가, ○○○은: marks for the syllables of a name, which either form of a particle follows.
+    const hidden = !isHangulSyllable(lastChar) && (hidesName(stem) || onlyMarks(stem));
+    if (!hidden && !/[가-힣A-Za-z0-9)]/.test(lastChar)) continue;
+    const closed = isHangulSyllable(lastChar) ? hasFinal(stem) : hidden || /[0-9A-Za-z]/.test(lastChar) ? null : false;
     const agrees =
       !candidate.after || closed === null || (candidate.after === "final") === closed ||
       // ㄹ-final nouns take 로, not 으로.
@@ -341,6 +345,8 @@ const isPicture = (code: number) =>
  * the words around it (“…냐”라고 is one word as written). Offsets are in UTF-16 units from the start of `chunk`.
  */
 export function piecesOf(chunk: string): Array<{ text: string; at: number }> {
+  // 김ㅇㅇ이, ㄱ씨가: small jamo that stand for a name are no piece of their own.
+  if (jamoInName(chunk)) return [{ text: chunk, at: 0 }];
   const out: Array<{ text: string; at: number }> = [];
   let from = 0;
   const cut = (to: number) => {
@@ -434,6 +440,23 @@ const TAGGED_WORD = /^@[가-힣]{2,4}(?:님|씨|쌤)?(?:은|는|이|가|을|를|
  */
 const LONE_PARTICLE = /^(?:로|으로|를|을|에|에게|의|는|은|랑|께|한테)$/;
 
+/** 새빛초등학교, 가람아파트, 해오름유치원: a name of its own and what kind of place it is. */
+const NAMED_PLACE =
+  /^([가-힣]{2,4})(?:(?:여자)?(?:초등|중|고등|대)학교|여중|여고|유치원|어린이집|경찰서|파출소|지구대|소방서|우체국|요양원|요양병원|병원|의원|한의원|치과|아파트|빌라|오피스텔|빌딩|맨션|상가|교회|성당|학원|도서관|복지관|주민센터|복지센터|마트|부동산|산업|건설|전자|물산|상사|식품|유통|물류)$/;
+/**
+ * 새빛초등학교에서, 가람아파트에: in a text that has its spaces, a place written as one word whose name no list has is one
+ * word, though the spacing model would cut it (새빛|초등|학교, 가람아|파트). Not 채율이병원에서 or 제가학원에서, where who
+ * acts has lost the space after it, nor a word the dictionary has before the place, which the model weighs. In a text of
+ * long words (새빛초등학교에서 연락했어요 as much as one without its spaces) the name must not end as a particle would.
+ */
+function namesPlace(word: string, context: SpacingContext) {
+  const name = NAMED_PLACE.exec(splitJosa(word).stem)?.[1];
+  // 제가다닌초등학교, 다니던학원: a verb before the place, not its name.
+  if (!name || isOrdinaryWord(name) || looksVerbal(name) || /^(?:제가|내가|저는|나는|우리|저희)|[^가-힣]|(?:던|는)$/.test(name)) return false;
+  const { stem, role } = splitJosa(name);
+  return !role || (!isGluedText(context) && !(FIRST_PERSON.has(stem) || ROLE_NOUNS.has(stem) || isGivenName(stem) || (stem.endsWith("이") && isGivenName(stem.slice(0, -1)))));
+}
+
 /** @로|하님한테물어봐, @서은|님께서: a cut inside the handle of a word tagged with @, or right before its title. */
 const insideHandle = (word: string, cut: number) => word.startsWith("@") && (cut <= 2 || /^(?:님|씨|쌤)/.test(word.slice(cut)));
 
@@ -466,9 +489,12 @@ function quotedWord(text: string): { stem: string; josa: string; role: Role | nu
   return split.stem === word && split.josa === particle ? split : null;
 }
 
+/** B(여, 23세)를, 이현(남, 만 17세)이: the age and the sex a report puts in brackets right after someone are part of the word, spaces and all. */
+const CHUNK_WITH_NOTE = /[^\s()]+\((?:(?:가명|당시|만|남|여|남성|여성|남자|여자|남학생|여학생|\d{1,2}(?:세|살)?)(?:\s?[,·/]\s?|\s)?){1,4}\)\S*|\S+/;
+
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   const out: Eojeol[] = [];
-  const word = /\S+/g;
+  const word = sentence.includes("(") ? new RegExp(CHUNK_WITH_NOTE, "g") : /\S+/g;
   const context = spacingContext(sentence);
   for (let match = word.exec(sentence); match; match = word.exec(sentence)) {
     for (const piece of piecesOf(match[0])) {
@@ -479,7 +505,7 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
       const bracketed = bare.includes("(");
-      const cuts = TAGGED_WORD.test(bare) ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
+      const cuts = TAGGED_WORD.test(bare) || namesPlace(bare, context) ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
       const starts = [0, ...joinParticles(bare, cuts), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);

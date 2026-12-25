@@ -41,6 +41,8 @@ const GLUED = new Set(["s", "6", "7"]);
 /** Which split holds for text spaced as `context` says; shared by training and the engine. */
 export const splitOf = (context: SpacingContext, splits: Pick<SpacingModel, "split" | "glued">) =>
   GLUED.has(context.density) ? splits.glued ?? splits.split : splits.split;
+/** Whether the text leaves its spaces out, all of them or most. */
+export const isGluedText = (context: SpacingContext) => GLUED.has(context.density);
 /** The split for text spaced as `context` says. */
 export const splitFor = (context: SpacingContext) => splitOf(context, SPACING);
 const WEIGHTS = new Map(Object.entries(SPACING.weights));

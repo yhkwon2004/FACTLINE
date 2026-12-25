@@ -8,10 +8,11 @@
  * name them there, and what is shown to the user has to say so.
  */
 import { compose, decompose, finalOf } from "./hangul";
-import { FIRST_PERSON, matchVerb, ROLE_NOUNS, verbConcepts, type Concept } from "./lexicon";
+import { FIRST_PERSON, matchVerb, ORGANIZATION_SUFFIX, ROLE_NOUNS, verbConcepts, type Concept } from "./lexicon";
 import type { Mention } from "./mentions";
 import FRAMES from "./models/act-frames.json";
-import { personKind } from "./people";
+import { hidesPlace } from "./hidden-names";
+import { firmAt, personKind } from "./people";
 import { headOf } from "./spacing-lattice";
 import type { Eojeol } from "./text";
 import { isDictionaryWord, isVerbStem, stemOf } from "./names";
@@ -581,7 +582,7 @@ const WHO_THEY_ARE = /^(?:그|이|저|어떤|어느|웬|모르는|낯선|같은|
 /** Someone or an office a word means by itself, or null. A word that means someone only at times needs a sign of it. */
 function meansSomeone(word: string, sign: boolean): "person" | "office" | null {
   if (PEOPLE.has(word) || ROLE_NOUNS.has(word)) return "person";
-  if (OFFICE.test(word)) return "office";
+  if (OFFICE.test(word) || hidesPlace(word) || (word.length > 3 && ORGANIZATION_SUFFIX.test(word))) return "office";
   if (/^(?:전|현|구)[가-힣]{2,}$/.test(word) && ROLE_NOUNS.has(word.slice(1))) return "person";
   const kind = personKind(word);
   if (kind === "person" || kind === "office") return kind;
@@ -640,6 +641,8 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
     if (from < 0) continue;
     let at = from;
     while (tokens[at + 1] && tokens[at + 1].start < mention.end) at++;
+    // 김모(45) 씨가: with the title written apart after a note.
+    if (/\([^()]*$/.test(tokens[at].text) && tokens[at + 1] && /^(?:씨|님|군|양)$/.test(tokens[at + 1].stem)) at++;
     // 민수 한테, 로하 가: a particle written apart belongs to who is before it.
     for (let k = from; k <= at; k++) covered.add(k);
     const token = tokens[at];
@@ -655,6 +658,12 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
   tokens.forEach((token, at) => {
     if (covered.has(at)) return;
     const told = TOLD_TO.exec(token.text);
+    // ㈜한빛에서, 한빛 주식회사에서: a firm by its name, where something was done.
+    const firm = token.josa ? firmAt(tokens, at) : -1;
+    if (firm >= 0) {
+      const open = /^[주유]\)/.test(tokens[firm].text) ? "(" : "";
+      return void out.push({ text: open + tokens.slice(firm, at).map((t) => t.text).concat(token.stem).join(" "), start: tokens[firm].start - open.length, end: token.start + token.stem.length, from: firm, at, particle: token.josa, part: partOf(token), speaker: false, office: true });
+    }
     const word = told && (meansSomeone(told[1], true) === "person" || FIRST_PERSON.has(told[1]) || POINTS.test(told[1]) || told[1] === "너") ? told[1] : token.stem;
     const base = { start: token.start, end: token.start + word.length, from: at, at, particle: token.text.slice(word.length) };
     const next = tokens[at + 1];

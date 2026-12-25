@@ -71,13 +71,15 @@ test("what was set on the card of a writer stays when the user says who that is"
 
 test("a name held back or shortened, and a part in the case, is one person in all the user wrote", () => {
   const twice = (first: string, second: string, writer?: Writer) => cards(caseOf(by("m1", first + " 저를 밀쳤어요.", writer), by("m2", "어제도 " + second + " 저를 밀쳤어요.", writer))).filter((node) => !node.self && node.writes === undefined).length;
-  for (const [first, second] of [["A씨가", "A가"], ["김씨가", "김 씨가"], ["이 부장님이", "이부장이"], ["상대방이", "상대방이"], ["가해자가", "가해자가"], ["판매자가", "판매자가"]]) {
+  for (const [first, second] of [["A씨가", "A가"], ["김씨가", "김 씨가"], ["이 부장님이", "이부장이"], ["상대방이", "상대방이"], ["가해자가", "가해자가"], ["판매자가", "판매자가"], ["서○○이", "서○○ 부장이"], ["서OO이", "서ㅇㅇ이"], ["서 모 씨가", "서모씨가"]]) {
     assert.equal(twice(first, second, { me: true }), 1, first);
     // In what others wrote it may be somebody else each time.
     assert.equal(twice(first, second), 2, first);
   }
   // Friends are many, and so are those of whom only 모 씨 is left.
-  for (const word of ["친구가", "모 씨가"]) assert.equal(twice(word, word, { me: true }), 2, word);
+  for (const word of ["친구가", "모 씨가", "○○이"]) assert.equal(twice(word, word, { me: true }), 2, word);
+  // 이모 씨 is a Lee, and 이모 an aunt.
+  assert.equal(twice("이모 씨가", "이모가", { me: true }), 2);
 });
 
 test("a school or a company is one place in all the user wrote, and one institution reads the same wherever it stands", () => {
