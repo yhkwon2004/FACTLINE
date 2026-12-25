@@ -111,6 +111,12 @@ export function meCentredDocument(drawn: { nodes: BoardNode[]; edges: BoardEdge[
     Object.assign(group, { ...frame, width: Math.max(180, frame.width), height: Math.max(150, frame.height) });
     return true;
   });
+  // A frame without cards would seem to hold those that are laid out anew over it: it goes below the map.
+  const holds = (group: { id: string }) => board.nodes.some((node) => next.nodes[node.id]?.groupId === group.id);
+  const drawnOver = [...[...boxes.values()].map(({ left, bottom }) => ({ left, bottom })), ...next.groups.filter(holds).map((group) => ({ left: group.x, bottom: group.y + group.height }))];
+  let left = Math.min(...drawnOver.map((one) => one.left));
+  const under = Math.max(...drawnOver.map((one) => one.bottom)) + 60;
+  for (const group of next.groups) if (!holds(group)) { Object.assign(group, { x: Math.round(left), y: Math.round(under) }); left += group.width + 40; }
   return next;
 }
 
@@ -132,14 +138,13 @@ export function placeBeside(card: Point, side: CardSide, taken: Point[], routes:
   return clear ?? spots[0] ?? { x: card.x + (level ? out * 360 : 0), y: card.y + (level ? 0 : out * 240) };
 }
 
-/** A free place for a new card in `role` around the centre card: its role's side first, then round the ring. */
-export function placeAround(centre: Point, role: DiagramRole, taken: Point[]): Point {
-  for (let ring = 1; ring <= 4; ring++) {
-    for (const offset of [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]) {
-      const angle = radians(roleInfo[role].angle + offset);
-      const point = { x: Math.round((centre.x + Math.cos(angle) * RING * ring) / 20) * 20, y: Math.round((centre.y + Math.sin(angle) * RING * ring * 0.82) / 20) * 20 };
-      if (!taken.some((other) => Math.abs(other.x - point.x) < CARD.width - 30 && Math.abs(other.y - point.y) < CARD.height - 15)) return point;
-    }
-  }
-  return { x: centre.x + RING, y: centre.y + RING };
+/** A free place for a new card in `role` around the centre card: its role's side first, then round the ring. It keeps out of the frames, which nobody has put it in. */
+export function placeAround(centre: Point, role: DiagramRole, taken: Point[], frames: DiagramDocument["groups"] = []): Point {
+  const free = (point: Point) => !taken.some((other) => Math.abs(other.x - point.x) < CARD.width - 30 && Math.abs(other.y - point.y) < CARD.height - 15);
+  const outside = (point: Point) => !frames.some((frame) => point.x + 100 > frame.x && point.x - 100 < frame.x + frame.width && point.y + 70 > frame.y && point.y - 76 < frame.y + frame.height);
+  const spots = [1, 2, 3, 4].flatMap((ring) => [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map((offset) => {
+    const angle = radians(roleInfo[role].angle + offset);
+    return { x: Math.round((centre.x + Math.cos(angle) * RING * ring) / 20) * 20, y: Math.round((centre.y + Math.sin(angle) * RING * ring * 0.82) / 20) * 20 };
+  })).filter(free);
+  return spots.find(outside) ?? spots[0] ?? { x: centre.x + RING, y: centre.y + RING };
 }

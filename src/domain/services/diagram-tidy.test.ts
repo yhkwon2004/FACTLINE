@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { emptyDiagram } from "./DiagramDocument";
 import type { BoardNode } from "./DiagramLayout";
-import { placeBeside } from "./DiagramRoles";
+import { meCentredDocument, placeAround, placeBeside } from "./DiagramRoles";
 import { boardRoutes, cardBox, inside, routesFrom } from "./DiagramRouting";
-import { aligned, evenly, frameUnder, freeSpot, settleInFrames } from "./DiagramTidy";
+import { aligned, evenly, frameUnder, freeSpot, moveIntoFrame, settleInFrames } from "./DiagramTidy";
 
-const card = (id: string, x: number, y: number, more: Partial<BoardNode> = {}): BoardNode => ({ id, label: id, subtitle: "", kind: "person", color: "plain", manual: true, originalLabel: id, silhouette: "plain", x, y, ...more });
+const card = (id: string, x: number, y: number, more: Partial<BoardNode> = {}): BoardNode => ({ id, label: id, subtitle: "", originalSubtitle: "", kind: "person", color: "plain", manual: true, originalLabel: id, silhouette: "plain", x, y, ...more });
 const line = (id: string, source: string, target: string) => ({ id, source, target, action: "연락했다", label: "연락했다", detail: "", kind: "communication", amount: null, polarity: "reported" as const, directed: true, confirmed: false, quote: "", evidenceId: null, candidateId: null, score: 0, color: "blue", manual: false, dashed: true, route: "straight" as const, relation: "communication" as const });
 const meet = (nodes: BoardNode[]) => nodes.map(cardBox).some((a, i, all) => all.some((b, k) => k > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
 const moved = (nodes: BoardNode[], at: Map<string, { x: number; y: number }>) => nodes.map((node) => ({ ...node, ...at.get(node.id) }));
@@ -43,6 +43,55 @@ test("evenly spaced cards move further out where they would lie on each other", 
   assert.equal(meet(after), false);
   assert.equal(after[1].x - after[0].x, after[2].x - after[1].x);
   assert.equal(after[1].x, 100);
+});
+
+test("evenly spaced cards keep off one that was not chosen", () => {
+  const nodes = [card("가", 80, -360), card("나", 80, -200), card("다", 80, 280), card("서 있는 카드", 80, -40)], spread = evenly(nodes, new Set(["가", "나", "다"]), "y"), after = moved(nodes, spread.at);
+  assert.equal(spread.apart, true);
+  assert.equal(meet(after), false);
+  assert.equal(after[1].y - after[0].y, after[2].y - after[1].y);
+  assert.deepEqual(after[3], nodes[3]);
+  // Beside the column it is in nobody's way.
+  assert.deepEqual([...evenly([...nodes.slice(0, 3), card("옆 카드", 480, -40)], new Set(["가", "나", "다"]), "y").at.values()].map((p) => p.y), [-360, -40, 280]);
+});
+
+const framed = (id: string, x: number, y: number, width: number, height: number) => ({ id: "group:" + id, label: id, x, y, width, height, color: "slate" as const });
+test("a card that is given a frame stands in it, and one that is taken out stands outside", () => {
+  const nodes = [card("안쪽", 200, 160, { groupId: "group:틀" }), card("먼 카드", 1200, 900)], document = { ...emptyDiagram(), groups: [framed("틀", 0, 0, 560, 380)], nodes: { 안쪽: { x: 200, y: 160, groupId: "group:틀" as string | null }, "먼 카드": { x: 1200, y: 900, color: "rose" as const } } };
+  const place = (id: string) => ({ ...nodes.find((node) => node.id === id)!, ...document.nodes[id as "안쪽"] }) as BoardNode;
+  moveIntoFrame(document, nodes, "먼 카드", "group:틀");
+  assert.equal(frameUnder(document.groups, place("먼 카드"))?.id, "group:틀");
+  assert.equal(document.nodes["먼 카드"].color, "rose");
+  assert.equal(meet([nodes[0], place("먼 카드")]), false);
+  assert.deepEqual(document.groups[0], framed("틀", 0, 0, 560, 380));
+  // The next small move does not take it out again.
+  settleInFrames(document, [place("먼 카드")], new Set(["먼 카드"]));
+  assert.equal((document.nodes["먼 카드"] as { groupId?: string | null }).groupId, "group:틀");
+  moveIntoFrame(document, [nodes[0], place("먼 카드")], "안쪽", null);
+  assert.equal(document.nodes.안쪽.groupId, null);
+  assert.equal(frameUnder(document.groups, place("안쪽")), undefined);
+  assert.equal(meet([place("안쪽"), place("먼 카드")]), false);
+});
+
+test("a frame that has no room for a card grows round it, away from the cards of others", () => {
+  const nodes = [card("안쪽", 130, 140, { groupId: "group:틀" }), card("오른쪽 이웃", 420, 140), card("들어갈 카드", 900, 200)], document = { ...emptyDiagram(), groups: [framed("틀", 0, 0, 260, 240)], nodes: {} as Record<string, { x: number; y: number; groupId?: string | null }> };
+  moveIntoFrame(document, nodes, "들어갈 카드", "group:틀");
+  const at = { ...nodes[2], ...document.nodes["들어갈 카드"] } as BoardNode;
+  assert.equal(frameUnder(document.groups, at)?.id, "group:틀");
+  assert.equal(meet([nodes[0], nodes[1], at]), false);
+  assert.equal(frameUnder(document.groups, nodes[1]), undefined);
+});
+
+test("cards that are laid out anew do not end up in a frame they do not belong to", () => {
+  const nodes = [card("나", 0, 0, { role: "me" }), ...["김가", "이나", "박다", "최라", "정마"].map((name, i) => card(name, 700 + 260 * i, 900))], edges = nodes.slice(1).map((node) => line("선 " + node.id, "나", node.id));
+  const next = meCentredDocument({ nodes, edges }, { ...emptyDiagram(), groups: [framed("학교 친구", 250, -120, 420, 260), framed("회사 사람", -700, -200, 400, 300)] }), after = nodes.map((node) => ({ ...node, ...next.nodes[node.id] }));
+  assert.equal(next.groups.length, 2);
+  assert.deepEqual(after.map((node) => frameUnder(next.groups, node)), nodes.map(() => undefined));
+  const again = meCentredDocument({ nodes: after, edges }, structuredClone(next));
+  assert.deepEqual(again.groups, next.groups);
+  // Nor does a card that is added beside "나".
+  const at = placeAround({ x: 0, y: 0 }, "perpetrator", [{ x: 0, y: 0 }], [framed("틀", 220, -160, 420, 320)]);
+  assert.equal(frameUnder([framed("틀", 220, -160, 420, 320)], card("새 카드", at.x, at.y)), undefined);
 });
 
 test("a card belongs to the frame it was put down in, and to none outside of all", () => {

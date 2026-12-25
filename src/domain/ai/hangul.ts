@@ -54,6 +54,15 @@ export function finalOf(text: string) {
 
 export const hasFinal = (text: string) => finalOf(text) !== "";
 
+/** The sounds that digits and Latin letters end in when they are read aloud: 일, 삼, 육, 엘, 엠. */
+const READ_ALOUD: Record<string, string> = { 0: "ㅇ", 1: "ㄹ", 3: "ㅁ", 6: "ㄱ", 7: "ㄹ", 8: "ㄹ", l: "ㄹ", r: "ㄹ", m: "ㅁ", n: "ㄴ" };
+/** The form of a particle that goes with the last sound of `word`, whatever marks close it: 묶음 ‘친구’는. */
+export function particle(word: string, pair: "이/가" | "은/는" | "을/를" | "과/와" | "으로/로") {
+  const [closed, open] = pair.split("/"), last = word.replace(/[^\p{L}\p{N}]+$/u, "").slice(-1), final = finalOf(last) || READ_ALOUD[last.toLowerCase()];
+  // After ㄹ there is nothing between: 서울로, 1로.
+  return final && !(final === "ㄹ" && open === "로") ? closed : open;
+}
+
 export const isHangul = (text: string) =>
   text.length > 0 && Array.from(text).every(isHangulSyllable);
 

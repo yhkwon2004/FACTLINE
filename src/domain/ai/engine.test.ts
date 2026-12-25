@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { answerQuestion, particle, questionKind } from "./answer";
+import { answerQuestion, questionKind } from "./answer";
 import { buildIndex, searchIndex } from "./bm25";
 import { caseBrief } from "./brief";
 import { classifyEvent, classifyIntent, classifyRelation } from "./classifiers";
 import { parseDate } from "./dates";
 import { featurize } from "./features";
 import { amountsIn, guardAnswer, parseWon, verifyGrounding } from "./grounding";
-import { compose, decompose, matchStem } from "./hangul";
+import { compose, decompose, matchStem, particle } from "./hangul";
 import { inspectText } from "./inspect";
 import { detectIntent, followUpOptions, interviewTurn, parseInterviewContext } from "./interview";
 import { relationLabel } from "./labels";
@@ -373,6 +373,9 @@ describe("grounded answers", () => {
     assert.equal(particle("이서연", "이/가"), "이");
     assert.equal(particle("김민수", "이/가"), "가");
     assert.equal(particle("인물A", "은/는"), "는");
+    assert.equal(particle("‘학교 친구’", "은/는"), "는");
+    assert.equal(particle("‘반장’", "을/를"), "을");
+    assert.deepEqual(["서울", "부산", "제주"].map((place) => particle(place, "으로/로")), ["로", "으로", "로"]);
   });
   it("builds a brief from confirmed records only", () => {
     const analysed = documents.map((d) => ({ ...d, analysis: inspectText(d.text, { referenceDate: d.date }) }));

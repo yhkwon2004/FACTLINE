@@ -67,6 +67,8 @@ export function shifted(patch:DiagramEdgePatch,dx:number,dy:number):DiagramEdgeP
  if(next.points)next.points=next.points.map(p=>({x:x(p.x),y:y(p.y)}));
  return next;
 }
+/** What a map says, whichever order its settings were made in. */
+export const canonical=(document:DiagramDocument)=>JSON.stringify(document,(_,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:1)):value);
 /** Moves what a hand put on a line along with the line's two cards; when they no longer lie as they did on `board`, the line finds its own way again. */
 export function carryLines(board:{nodes:Array<{id:string;x:number;y:number}>;edges:Array<{id:string;source:string;target:string}>},next:DiagramDocument,settled?:ReadonlySet<string>){
  const before=new Map(board.nodes.map(n=>[n.id,n]));
@@ -83,6 +85,6 @@ export function rememberingGone(before:DiagramDocument,after:DiagramDocument):Di
  return gone.length?{...after,dropped:[...new Set([...(after.dropped??[]),...gone])].slice(-MOST_KEPT.dropped)}:after;
 }
 export function nextDiagram(current:DiagramSnapshot,revision:number,document:DiagramDocument):DiagramSnapshot{
- if(current.revision!==revision)throw Object.assign(new Error("다른 화면에서 저장한 변경이 있습니다. 새 버전을 불러온 뒤 다시 편집해 주세요."),{code:"DIAGRAM_CONFLICT"});
+ if(current.revision!==revision)throw Object.assign(new Error("다른 화면에서 저장한 변경이 있어요. 새 버전을 불러온 뒤 다시 편집해 주세요."),{code:"DIAGRAM_CONFLICT"});
  return {revision:current.revision+1,updatedAt:new Date().toISOString(),document,...(current.unread===undefined?{}:{unread:current.unread})};
 }

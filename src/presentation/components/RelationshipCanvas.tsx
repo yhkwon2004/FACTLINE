@@ -1,22 +1,24 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
+import { flushSync } from "react-dom";
 import { CircleUserRound, Focus, Grid2X2, Group, Hand, Link2, List, Maximize2, Minimize2, MousePointer2, Network, Redo2, Save, Sparkles, StickyNote, Trash2, Undo2, UserRound, X, ZoomIn, ZoomOut } from "lucide-react";
+import { particle } from "../../domain/ai/hangul";
 import { adoptDiagram } from "../../domain/services/DiagramAdopt";
 import { arrangements } from "../../domain/services/DiagramChoice";
-import { carryLines, diagramSchema, emptyDiagram, loosened, rememberingGone, shifted, type DiagramDocument, type DiagramEdgePatch, type DiagramNodePatch, type DiagramRelation, type DiagramRole, type DiagramSnapshot } from "../../domain/services/DiagramDocument";
+import { canonical, carryLines, diagramSchema, emptyDiagram, loosened, rememberingGone, shifted, type DiagramDocument, type DiagramEdgePatch, type DiagramNodePatch, type DiagramRelation, type DiagramRole, type DiagramSnapshot } from "../../domain/services/DiagramDocument";
 import { drawioFile, plainXml, READING_NOTE } from "../../domain/services/DiagramDrawio";
 import { drawioNotice, mergeDrawio } from "../../domain/services/DiagramDrawioMerge";
-import { arrangeDiagram, boardBounds, composeBoard, proposeLayouts, type BoardEdge, type BoardNode, type Point } from "../../domain/services/DiagramLayout";
+import { arrangeDiagram, composeBoard, proposeLayouts, type BoardEdge, type BoardNode, type Point } from "../../domain/services/DiagramLayout";
 import { factsOf, hiddenStatements, legendOf } from "../../domain/services/DiagramLegend";
 import { placeNewCards } from "../../domain/services/DiagramPlace";
 import { meCentredDocument, placeAround, placeBeside, roleInfo, type CardSide } from "../../domain/services/DiagramRoles";
 import { bent, boardRoutes, captionBox, cardBox, drawingBounds, gripsOf, routesFrom, type Grip, type Rect, type Route } from "../../domain/services/DiagramRouting";
 import { textWidth, wrapDiagramText } from "../../domain/services/DiagramText";
-import { aligned, evenly, frameUnder, freeSpot, settleInFrames } from "../../domain/services/DiagramTidy";
+import { aligned, evenly, frameUnder, freeSpot, moveIntoFrame, settleInFrames } from "../../domain/services/DiagramTidy";
 import { shownDiagram, type Drawn } from "../../domain/services/DiagramView";
 import type { RelationshipMap, Writer } from "../../domain/services/RelationshipGraph";
-import { isSourceFrame } from "../../domain/services/StructureLayout";
-import { brought, EDGES, fitted, held, leastScale, PHONE_PAGE, pushed, sees, zoomed, type Camera, type Edges, type Size } from "./diagram-camera";
+import { frameAround, isSourceFrame } from "../../domain/services/StructureLayout";
+import { brought, EDGES, fitted, held, isClear, leastScale, PHONE_PAGE, pushed, sees, zoomed, type Camera, type Edges, type Size } from "./diagram-camera";
 import { mapsLeft, type DiagramDraft, type DiagramHistory } from "./diagram-memory";
 import { MapCard, MapFrame } from "./DiagramDrawing";
 import { TitleField, TypingContext, type Typing } from "./DiagramFields";
@@ -38,6 +40,8 @@ type Gesture = {
   id?: string; /** The part of a line that is dragged. */ grip?: Grip; /** The handle a new line is drawn from. */ side?: CardSide; distance?: number; moved?: boolean;
   /** What is chosen, or made, if the pointer comes up where it went down. */
   hit?: Hit; make?: "person" | "note";
+  /** Shift, Ctrl or Cmd was held: what is pressed or drawn round joins what is chosen, or leaves it. */
+  adds?: boolean;
 };
 const TITLE = "사건 관계도", FRAME_NAME = "관계 묶음", FAR = 19000;
 /** What changes the map while it is dragged. */
@@ -59,6 +63,10 @@ const portraitFrom = (file: File) => squarePhoto(file, [[160, 0.86], [160, 0.7],
 const spot = (at: Point): Rect => ({ left: at.x - 112, right: at.x + 112, top: at.y - 92, bottom: at.y + 84 });
 /** The letter of a key, whichever script the keyboard is set to. */
 const letterOf = ({ key, code }: { key: string; code: string }) => (/^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key[A-Z]$/.test(code) ? code[3].toLowerCase() : "");
+/** Whether a press adds to what is chosen. */
+const isAdding = (event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => event.shiftKey || event.ctrlKey || event.metaKey;
+/** The smallest box round several. */
+const around = (boxes: Rect[]): Rect | null => boxes.length ? { left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)), top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) } : null;
 const hitOf = (target: Element | null): Hit => {
   const read = (name: string) => target?.closest("[data-" + name + "]")?.getAttribute("data-" + name) ?? undefined, grip = read("grip");
   return { node: read("node"), label: read("label"), row: !target?.closest("rect[data-label]"), edge: read("edge"), grip: grip === undefined ? undefined : Number(grip), side: read("link") as CardSide | undefined, group: read("group"), resize: read("resize") };
@@ -94,6 +102,8 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null), [link, setLink] = useState<{ from: string; to: Point; over: string | null } | null>(null), [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   /** Something is being dragged: the lines are drawn in one quick round then and settle when it is let go. */
   const [dragging, setDragging] = useState(false);
+  /** The space bar is held down: the pointer moves the paper. */
+  const [spaced, setSpaced] = useState(false);
   const page = mobile ? PHONE_PAGE : undefined;
 
   // What was set under an earlier id of a person or a statement goes by today's.
@@ -111,12 +121,12 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   const selection = useMemo(() => thereOf(chosen, board, document, graph), [chosen, board, document, graph]);
 
   const stage = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), world = useRef<SVGGElement>(null), bar = useRef<HTMLDivElement>(null);
-  const editor = useRef<HTMLElement>(null), panel = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null);
+  const editor = useRef<HTMLElement>(null), panel = useRef<HTMLElement>(null), heading = useRef<HTMLHeadingElement>(null), note = useRef<HTMLDivElement>(null);
   const storeRef = useRef(stored), docRef = useRef(document), graphRef = useRef(graph), savedRef = useRef(saved), revisionRef = useRef(revision), cameraRef = useRef(camera), loadedRef = useRef(false), saveRef = useRef(false);
   storeRef.current = stored; docRef.current = document; graphRef.current = graph; savedRef.current = saved; revisionRef.current = revision; cameraRef.current = camera;
   const history = useRef<DiagramHistory>({ past: [], future: [] });
-  /** What is being changed little by little, and until when more of it is the same step to undo. */
-  const running = useRef<{ name: string; until: number } | null>(null);
+  /** What is being changed little by little, until when more of it is the same step to undo, and what the map was before: as it is drawn and as it is stored. */
+  const running = useRef<{ name: string; until: number; from: string; stored: DiagramDocument } | null>(null);
   const gesture = useRef<Gesture | null>(null), gestureStart = useRef(stored), gestureBoard = useRef(board), gestureRoutes = useRef(routeOf), pointers = useRef(new Map<number, Point>()), lastTap = useRef<(Point & { at: number }) | null>(null);
   const transportRef = useRef(transport), draftsRef = useRef(drafts);
   transportRef.current = transport; draftsRef.current = drafts;
@@ -155,16 +165,20 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   }
   /** Makes `next` the map. What is changed under the same name of a `run`, letters that are typed or a card that is nudged, is one step to undo. */
   function apply(next: DiagramDocument, run?: string) {
-    if (!editable || JSON.stringify(next) === JSON.stringify(docRef.current)) return;
-    const goesOn = !!run && running.current?.name === run && Date.now() < running.current.until;
-    if (!goesOn) remember(storeRef.current);
-    running.current = run ? { name: run, until: run.startsWith("nudge") ? Date.now() + 1000 : Infinity } : null;
-    raw(rememberingGone(docRef.current, next));
+    const now = canonical(docRef.current);
+    if (!editable || canonical(next) === now) return;
+    const going = run && running.current?.name === run && Date.now() < running.current.until ? running.current : null, stored = storeRef.current;
     setError("");
-    if (!goesOn) return;
-    // Typed and taken back again is no step.
-    const { past } = history.current;
-    if (JSON.stringify(past[past.length - 1]) === JSON.stringify(storeRef.current)) { past.pop(); running.current = null; }
+    if (going && canonical(next) === going.from) {
+      // Typed and taken back again is no step.
+      history.current.past.pop();
+      running.current = null;
+      raw(going.stored);
+    } else {
+      if (!going) remember(stored);
+      running.current = run ? { ...(going ?? { from: now, stored }), name: run, until: run.startsWith("nudge") ? Date.now() + 1000 : Infinity } : null;
+      raw(rememberingGone(docRef.current, next));
+    }
     setHistoryTick((tick) => tick + 1);
   }
   /** Where the cards were before a step was taken back or made again. */
@@ -196,7 +210,10 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   const pending = useRef(new Set<() => void>());
   const flush = () => { for (const write of [...pending.current]) write(); };
   function settle(json: string) { savedRef.current = json; setSaved(json); }
+  /** How many times a map came in from the store. */
+  const installs = useRef(0);
   function install(snapshot: DiagramSnapshot, keepUndo = false) {
+    installs.current++;
     if (keepUndo) remember(storeRef.current); else history.current = { past: [], future: [] };
     const own = adoptDiagram(graphRef.current, snapshot.document);
     raw(own);
@@ -224,9 +241,11 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   useEffect(() => () => {
     const typed = storeRef.current, left = mapsLeft.get(caseId);
     flush();
-    if (!left || storeRef.current === typed) return;
-    left.draft = { revision: revisionRef.current, document: storeRef.current };
+    if (!left) return;
+    // What was dragged last got its step to undo after the map had been handed over.
     left.history = history.current;
+    if (storeRef.current === typed) return;
+    left.draft = { revision: revisionRef.current, document: storeRef.current };
     draftsRef.current?.keep(left.draft);
   }, [caseId]);
   // A record that came in can give a card another id. That alone is no edit to save.
@@ -243,7 +262,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       try {
         if (globalThis.document.hidden && loadedRef.current) return;
         const response = await request("/api/cases/" + caseId + "/diagram", { signal: controller.signal, cache: "no-store" }), found = await response.json();
-        if (!response.ok) throw Error(found.error || "관계도를 불러오지 못했습니다.");
+        if (!response.ok) throw Error(found.error || "관계도를 불러오지 못했어요.");
         const kept = loadedRef.current || found.isLocked ? null : await draftsRef.current?.read() ?? null;
         if (stopped) return;
         // What went wrong the last time is over.
@@ -303,79 +322,95 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
 
   // ---- What the window shows
 
-  /** The view that the map was last fitted to the window with. */
-  const lastFit = useRef<Camera | null>(null);
+  /** The view that the map was last fitted to the window with, and whether the user asked for all of it. */
+  const lastFit = useRef<{ camera: Camera; all: boolean } | null>(null);
   const look = (next: Camera) => { cameraRef.current = next; setCamera(next); };
   /** The window as it is now: a render can be behind it. */
   const windowSize = (): Size => ({ width: stage.current?.clientWidth || size.width, height: stage.current?.clientHeight || size.height });
-  function fit(box = bounds, nodes = board.nodes, lines = routes) {
-    const at = stage.current?.getBoundingClientRect(), buttons = bar.current?.getBoundingClientRect();
-    // The buttons are wider for as long as they say that cards are out of sight.
-    const over = at && buttons ? { left: buttons.left - at.left, right: buttons.left - at.left + Math.min(buttons.width, 205), top: buttons.top - at.top, bottom: buttons.bottom - at.top } : null;
-    look(fitted(box, windowSize(), [...nodes.map(cardBox), ...lines.filter((route) => route.caption.width).map(captionBox)], over));
-    lastFit.current = cameraRef.current;
+  /** Where the zoom buttons stand in the window, without the words that one of them has for as long as cards are out of sight. */
+  function buttonsAt(): Rect[] {
+    const at = stage.current?.getBoundingClientRect(), buttons = bar.current?.getBoundingClientRect(), wide = bar.current?.querySelector<HTMLElement>(".diagram-overview"), plain = wide?.previousElementSibling as HTMLElement | null | undefined;
+    return at && buttons ? [{ left: buttons.left - at.left, right: buttons.right - at.left - (wide && plain ? wide.offsetWidth - plain.offsetWidth : 0), top: buttons.top - at.top, bottom: buttons.bottom - at.top }] : [];
   }
-  /** What of the window is taken: the screen ends there, the panel lies over it, or the zoom buttons stand in it. */
+  function fit(box = bounds, nodes = board.nodes, lines = routes, buttons = buttonsAt()) {
+    look(fitted(box, windowSize(), [...nodes.map((node) => cardBox(node)), ...lines.filter((route) => route.caption.width).map(captionBox)], buttons));
+    lastFit.current = { camera: cameraRef.current, all: false };
+  }
+  function showAll() { fit(); lastFit.current!.all = true; }
+  const phoneEdgeId = mobile && browsing ? displayedEdge?.id : undefined;
+  /** What a window starts with: all of the map, or on a phone the line that is read there, unless all of it is hardly smaller. */
+  function show() {
+    const edge = phoneEdgeId && board.edges.find((one) => one.id === phoneEdgeId), route = edge && routeOf.get(edge.id), room = windowSize();
+    const ends = edge ? board.nodes.filter((node) => node.id === edge.source || node.id === edge.target) : [], box = route && drawingBounds(ends, [], [route]);
+    if (!box || fitted(bounds, room).scale >= fitted(box, room).scale * 0.8) { fit(); return; }
+    // The button that then says how much is out of sight is not there yet.
+    fit(box, ends, [route], [...buttonsAt(), { left: room.width - 185, right: room.width - 10, top: room.height - 50, bottom: room.height - 10 }]);
+  }
+  /** What of the window is taken: the screen ends there, or a notice or the panel lies over it. */
   function taken(): Edges & { over: boolean } {
-    const edge = { ...EDGES, over: false }, at = stage.current?.getBoundingClientRect(), sheet = panel.current?.getBoundingClientRect();
+    const edge = { top: 0, right: 0, bottom: 0, left: 0, over: false }, at = stage.current?.getBoundingClientRect(), sheet = panel.current?.getBoundingClientRect(), said = note.current?.firstElementChild?.getBoundingClientRect();
     if (!at) return edge;
-    edge.top = Math.max(edge.top, 14 - at.top);
-    edge.bottom = Math.max(edge.bottom, at.bottom - innerHeight + 14);
+    edge.top = Math.max(0, -at.top, said ? said.bottom - at.top : 0);
+    edge.bottom = Math.max(0, at.bottom - innerHeight);
     edge.over = !!sheet?.width && sheet.top < at.bottom && sheet.bottom > at.top && sheet.left < at.right - 1 && sheet.right > at.left + 1;
-    if (edge.over && sheet!.width > at.width * 0.7) edge.bottom = Math.max(edge.bottom, at.bottom - sheet!.top + 14);
-    else if (edge.over) edge.right = Math.max(edge.right, at.right - sheet!.left + 14);
+    if (edge.over && sheet!.width > at.width * 0.7) edge.bottom = Math.max(edge.bottom, at.bottom - sheet!.top);
+    else if (edge.over) edge.right = at.right - sheet!.left;
     return edge;
   }
-  const bring = (box: Rect) => look(brought(cameraRef.current, box, windowSize(), taken()));
+  /** Moves the map just far enough to show something, if it cannot be seen as it is. */
+  function bring(box: Rect) {
+    const room = windowSize(), edge = taken();
+    if (isClear(cameraRef.current, box, room, edge, buttonsAt())) return;
+    look(brought(cameraRef.current, box, room, { top: edge.top + EDGES.top, right: edge.right + EDGES.right, bottom: Math.max(edge.bottom + 14, EDGES.bottom), left: EDGES.left }));
+  }
   /** Where the map was before the panel came up over it, and where it was moved to for that. */
   const lifted = useRef<{ from: Camera; to: Camera } | null>(null);
   /** Whether what was chosen last comes from a list, so that it can be out of sight. */
   const fromList = useRef(false);
   function choose(picked: Selection) { fromList.current = true; setListing(false); setSelection(picked); }
+  const placeOf = (picked: NonNullable<Selection>) => around(picked.kind === "node" ? board.nodes.filter((node) => picked.ids.includes(node.id)).map((node) => cardBox(node))
+    : picked.kind === "edge" ? [captionBox(routeOf.get(picked.ids[0])!)]
+    : document.groups.filter((group) => picked.ids.includes(group.id)).map((group) => ({ left: group.x, right: group.x + group.width, top: group.y, bottom: group.y + group.height })));
+  const recorded = useMemo(() => graph.nodes.map((node) => node.id).join("\n"), [graph]);
+  /** What the view was last set for. */
+  const viewed = useRef<{ room: Size; browsing: boolean; selection: Selection; line?: string; drawn: Drawn; recorded: string; installs: number } | null>(null);
+  // Whoever has not moved the map goes on seeing all of it, in a window of another size and with a new record too; whoever has keeps the place.
   // What is chosen in a list is shown. On a phone the panel also comes up over the lower part of the map, and what was chosen moves out from under it.
   useEffect(() => {
-    const asked = fromList.current;
+    // Nothing moves under a pointer that is down. When it comes up, this runs again.
+    if (!loaded || gesture.current || !(board.nodes.length || document.groups.length)) return;
+    const was = viewed.current, now = { room: windowSize(), browsing, selection, line: phoneEdgeId, drawn, recorded, installs: installs.current }, asked = fromList.current;
+    viewed.current = now;
     fromList.current = false;
+    const lift = lifted.current?.to === cameraRef.current ? lifted.current : null, rest = lift?.from ?? cameraRef.current, picked = was?.selection !== selection;
+    const wider = was ? now.room.width - was.room.width : 0, higher = was ? now.room.height - was.room.height : 0;
+    const another = !was || was.browsing !== browsing, reads = !!phoneEdgeId && was?.line !== phoneEdgeId, news = !!was && (was.drawn !== drawn || was.recorded !== recorded || was.installs !== now.installs);
+    let set = true;
+    if (another || (rest === lastFit.current?.camera && (wider || higher || reads || news))) { if (lastFit.current?.all && !another && !reads) showAll(); else show(); }
+    else if (wider) look({ ...rest, x: rest.x + wider / 2, y: rest.y + higher / 2 });
+    else set = false;
     if (!selection) {
-      // Whoever has moved the map since keeps it as it is.
-      if (lifted.current?.to === cameraRef.current) look(lifted.current.from);
+      if (lift && !set) look(rest);
       lifted.current = null;
       return;
     }
-    if (browsing || gesture.current?.moved) return;
-    const { over } = taken(), before = lifted.current?.to === cameraRef.current ? lifted.current.from : cameraRef.current;
-    if (!asked && !over) return;
-    const at = stage.current?.getBoundingClientRect();
-    if (at && Math.min(at.bottom, innerHeight) - Math.max(at.top, 0) < 200) stage.current!.scrollIntoView({ block: "nearest" });
-    const boxes = selection.kind === "node" ? board.nodes.filter((node) => selection.ids.includes(node.id)).map(cardBox)
-      : selection.kind === "edge" ? [captionBox(routeOf.get(selection.ids[0])!)]
-      : document.groups.filter((group) => selection.ids.includes(group.id)).map((group) => ({ left: group.x, right: group.x + group.width, top: group.y, bottom: group.y + group.height }));
-    if (boxes.length) bring({ left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)), top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) });
-    if (over && !asked) lifted.current = { from: before, to: cameraRef.current };
-  }, [selection, fullscreen]);
+    const box = (picked || set) && placeOf(selection);
+    if (!box) return;
+    const from = set ? cameraRef.current : rest, lost = !sees(cameraRef.current, box, now.room);
+    if (browsing) { if ((picked && asked) || lost) bring(box); return; }
+    const { over } = taken();
+    if (!asked && !over && !(set && lost)) return;
+    const at = stage.current!.getBoundingClientRect();
+    if (picked && Math.min(at.bottom, innerHeight) - Math.max(at.top, 0) < 200) stage.current!.scrollIntoView({ block: "nearest" });
+    bring(box);
+    lifted.current = over && !asked ? { from, to: cameraRef.current } : null;
+  });
   useEffect(() => {
     if (!stage.current) return;
     const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
     observer.observe(stage.current);
     return () => observer.disconnect();
   }, []);
-  const phoneEdgeId = mobile && browsing ? displayedEdge?.id : undefined;
-  useEffect(() => {
-    if (!loaded || !(fullscreen || browsing)) return;
-    const edge = phoneEdgeId && board.edges.find((one) => one.id === phoneEdgeId), route = edge && routeOf.get(edge.id);
-    if (edge && route) {
-      const ends = board.nodes.filter((node) => node.id === edge.source || node.id === edge.target), box = drawingBounds(ends, [], [route]), room = windowSize();
-      // Where all of the map is hardly smaller, all of it is shown.
-      if (fitted(bounds, room).scale < fitted(box, room).scale * 0.8) { fit(box, ends, [route]); return; }
-    }
-    fit();
-  }, [loaded, fullscreen, browsing, size.width, size.height, phoneEdgeId]);
-  // The window of an editor is another one than that of the reading screen.
-  useEffect(() => { if (loaded && !browsing) fit(); }, [browsing]);
-  useEffect(() => { if (loaded && !lastFit.current && (board.nodes.length || document.groups.length)) fit(); }, [loaded, board.nodes.length, size.width]);
-  // Whoever has not moved the map since sees all of it in a window of another size too, as when a phone is turned, and with the cards of a new record.
-  const recorded = useMemo(() => graph.nodes.map((node) => node.id).join("\n"), [graph]);
-  useEffect(() => { if (lastFit.current && lastFit.current === cameraRef.current && !gesture.current) fit(); }, [size.width, size.height, recorded]);
   const zoom = (factor: number, anchor: Point = { x: size.width / 2, y: size.height / 2 }) => look(zoomed(cameraRef.current, factor, anchor, leastScale(bounds, size)));
   function turnWheel(event: WheelEvent) {
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1, dx = event.deltaX * unit, dy = event.deltaY * unit;
@@ -494,7 +529,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     if (!board.edges.some((edge) => edge.id === id)) return;
     const next = clone(docRef.current), patch = { ...next.edges[id] };
     revise(patch);
-    next.edges[id] = patch;
+    if (Object.keys(patch).length) next.edges[id] = patch; else delete next.edges[id];
     apply(next, run && run + ":" + id);
   }
   /** Puts cards somewhere else. A line between two that move alike goes along, and each card belongs to the frame it then lies in. */
@@ -551,31 +586,50 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       setError("");
     } catch (error) { setError(reasonOf(error, "사진을 올리지 못했어요.")); }
   }
-  const tooMany = () => setError("직접 추가하는 요소는 60개, 연결선은 120개까지 사용할 수 있어요.");
-  /** Adds "나" if the map has no such card yet; returns the card's id and place. */
-  function withMe(next: DiagramDocument) {
-    if (meNode) return { id: meNode.id, at: { x: meNode.x, y: meNode.y } };
+  /** Puts a card into a frame, or takes it out of the one it is in, which moves it. */
+  function putIntoFrame(id: string, frame: string | null) {
+    const next = clone(docRef.current);
+    moveIntoFrame(next, board.nodes, id, frame);
+    carryLines(board, next);
+    apply(next);
+    const card = composeBoard(graph, next).nodes.find((node) => node.id === id);
+    if (card) bring(cardBox(card));
+  }
+  const tooMany = () => setError("직접 만드는 카드는 60장, 연결선은 120개까지 둘 수 있어요.");
+  /** Puts a card drawn by hand on `next`. It belongs to the frame that it lies in. */
+  function drawCard(next: DiagramDocument, card: { id: string; label: string; kind: "person" | "note" }, patch: DiagramNodePatch) {
+    next.manualNodes.push(card);
+    next.nodes[card.id] = patch;
+    settleInFrames(next, composeBoard(graph, next).nodes.filter((node) => node.id === card.id), new Set([card.id]));
+  }
+  /** `next` with "나" on it, and where: the one of the user's own records, if they have one that is hidden or stands for something else, or a new card. */
+  function withMe(next: DiagramDocument): { next: DiagramDocument; id: string; at: Point } | null {
+    if (meNode) return { next, id: meNode.id, at: { x: meNode.x, y: meNode.y } };
+    const own = graph.nodes.find((node) => node.self), patch = own && next.nodes[own.id];
+    if (patch) {
+      delete patch.hidden; delete patch.role;
+      const again = placeNewCards(graph, next, new Set([own.id])), { x, y } = again.nodes[own.id];
+      return { next: again, id: own.id, at: { x, y } };
+    }
     if (next.manualNodes.length >= 60) return null;
     const id = "manual:" + crypto.randomUUID(), at = placeFree(board.nodes.length ? viewCentre() : { x: 0, y: 0 });
-    next.manualNodes.push({ id, label: "나", kind: "person" });
-    next.nodes[id] = { x: at.x, y: at.y, role: "me" };
-    return { id, at };
+    drawCard(next, { id, label: "나", kind: "person" }, { x: at.x, y: at.y, role: "me" });
+    return { next, id, at };
   }
   function addMe() {
     if (!editable || meNode) return;
-    const next = clone(docRef.current), me = withMe(next);
+    const me = withMe(clone(docRef.current));
     if (!me) { tooMany(); return; }
-    apply(next); bring(spot(me.at)); setSelection({ kind: "node", ids: [me.id] });
+    apply(me.next); bring(spot(me.at)); setSelection({ kind: "node", ids: [me.id] });
     setNotice({ text: "‘나’ 카드를 놓았어요. 이어질 사람이나 증거를 추가해 보세요." });
   }
   /** A card in `role`, tied to "나" by a line and placed on that role's side of it. */
   function addLinked(role: DiagramRole, label?: string, subtitle?: string) {
     if (!editable) return;
-    const next = clone(docRef.current), me = withMe(next);
-    if (!me || next.manualNodes.length >= 60 || next.manualEdges.length >= 120) { tooMany(); return; }
-    const info = roleInfo[role], id = "manual:" + crypto.randomUUID(), at = placeAround(me.at, role, [...board.nodes.map(({ x, y }) => ({ x, y })), me.at]);
-    next.manualNodes.push({ id, label: (label ?? "새 " + info.label).slice(0, 80), kind: info.card === "note" ? "note" : "person" });
-    next.nodes[id] = { x: at.x, y: at.y, role, subtitle: subtitle ?? (info.card === "note" ? "내용을 입력하세요." : "") };
+    const me = withMe(clone(docRef.current));
+    if (!me || me.next.manualNodes.length >= 60 || me.next.manualEdges.length >= 120) { tooMany(); return; }
+    const { next } = me, info = roleInfo[role], id = "manual:" + crypto.randomUUID(), at = placeAround(me.at, role, [...board.nodes.map(({ x, y }) => ({ x, y })), me.at], next.groups);
+    drawCard(next, { id, label: (label ?? "새 " + info.label).slice(0, 80), kind: info.card === "note" ? "note" : "person" }, { x: at.x, y: at.y, role, subtitle: subtitle ?? (info.card === "note" ? "내용을 입력하세요." : "") });
     // A map begun from "나" is one of straight lines round it; one that has lines keeps to theirs.
     if (!board.edges.length) next.lines = "straight";
     next.manualEdges.push({ id: "manual:" + crypto.randomUUID(), source: me.id, target: id, label: info.link, directed: false });
@@ -583,11 +637,9 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     if (label) setSelection({ kind: "node", ids: [id] }); else edit({ kind: "node", ids: [id] });
   }
   function addNode(kind: "person" | "note", at: Point) {
-    const next = clone(docRef.current), id = "manual:" + crypto.randomUUID(), x = snap(at.x), y = snap(at.y), label = kind === "person" ? "새 인물" : "설명 카드", subtitle = kind === "note" ? "내용을 입력하세요." : "";
+    const next = clone(docRef.current), id = "manual:" + crypto.randomUUID(), x = snap(at.x), y = snap(at.y);
     if (next.manualNodes.length >= 60) { tooMany(); return; }
-    next.manualNodes.push({ id, label, kind });
-    next.nodes[id] = { x, y, subtitle };
-    settleInFrames(next, [{ id, label, originalLabel: label, subtitle, kind, color: "plain", manual: true, silhouette: "plain", x, y }], new Set([id]));
+    drawCard(next, { id, label: kind === "person" ? "새 인물" : "설명 카드", kind }, { x, y, subtitle: kind === "note" ? "내용을 입력하세요." : "" });
     apply(next); bring(spot({ x, y })); setTool("select"); edit({ kind: "node", ids: [id] });
   }
   /** Draws a line between two cards; `at` makes the second one first. */
@@ -595,8 +647,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     const next = clone(docRef.current), line = "manual:" + crypto.randomUUID(), target = to ?? "manual:" + crypto.randomUUID();
     if (next.manualEdges.length >= 120 || (!to && next.manualNodes.length >= 60)) { tooMany(); return; }
     if (!to) {
-      next.manualNodes.push({ id: target, label: "새 인물", kind: "person" });
-      next.nodes[target] = { x: snap(at!.x), y: snap(at!.y), subtitle: "" };
+      drawCard(next, { id: target, label: "새 인물", kind: "person" }, { x: snap(at!.x), y: snap(at!.y), subtitle: "" });
       bring(spot(at!));
     }
     // Until the user names it, the line has no words.
@@ -606,7 +657,8 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     if (to) edit({ kind: "edge", ids: [line] }); else { edit({ kind: "node", ids: [target] }); followUp.current = { card: target, line }; }
   }
   function connect(id: string) {
-    if (!connectFrom) { setConnectFrom(id); setSelection({ kind: "node", ids: [id] }); return; }
+    // The card it was to begin from can have left the map since.
+    if (!connectFrom || !nodeNames.has(connectFrom)) { setConnectFrom(id); setSelection({ kind: "node", ids: [id] }); return; }
     if (connectFrom !== id) tie(connectFrom, id);
     setConnectFrom(null);
   }
@@ -615,13 +667,14 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     if (!selection || !editable) return;
     const next = clone(docRef.current), { kind, ids } = selection, drawnCards = ids.filter((id) => next.manualNodes.some((node) => node.id === id)), drawnLines = ids.filter((id) => next.manualEdges.some((edge) => edge.id === id));
     if (kind === "node") {
-      const told = board.edges.filter((edge) => !edge.manual && (ids.includes(edge.source) || ids.includes(edge.target))).length, names = ids.length === 1 ? "‘" + nodeNames.get(ids[0]) + "’ 카드" : "카드 " + ids.length + "장";
+      const told = board.edges.filter((edge) => !edge.manual && (ids.includes(edge.source) || ids.includes(edge.target))).length, own = drawnCards.length, hidden = ids.length - own;
+      const name = ids.length === 1 ? "‘" + nodeNames.get(ids[0]) + "’ 카드" : (own && hidden ? "기록에서 온 카드 " + hidden : "카드 " + ids.length) + "장";
       next.manualNodes = next.manualNodes.filter((node) => !ids.includes(node.id));
       for (const id of drawnCards) delete next.nodes[id];
       next.manualEdges = next.manualEdges.filter((edge) => !drawnCards.includes(edge.source) && !drawnCards.includes(edge.target));
       for (const node of board.nodes) if (!node.manual && ids.includes(node.id)) next.nodes[node.id] = { x: node.x, y: node.y, ...next.nodes[node.id], hidden: true };
       apply(next);
-      setNotice({ text: drawnCards.length === ids.length ? names + "를 지웠어요." : names + (told ? "와 이어진 진술 " + told + "건을" : "를") + " 관계도에서 숨겼어요. 원문은 그대로 있어요.", act: "undo" });
+      setNotice({ text: !hidden ? name + particle(name, "을/를") + " 지웠어요." : (own ? "직접 만든 카드 " + own + "장은 지우고, " : "") + name + (told ? particle(name, "과/와") + " 이어진 진술 " + told + "건을" : particle(name, "을/를")) + " 관계도에서 숨겼어요. 원문은 그대로 있어요.", act: "undo" });
     } else if (kind === "edge") {
       next.manualEdges = next.manualEdges.filter((edge) => !ids.includes(edge.id));
       for (const id of ids) if (drawnLines.includes(id)) delete next.edges[id]; else next.edges[id] = { ...next.edges[id], hidden: true };
@@ -633,15 +686,16 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       apply(next);
       setNotice({ text: "묶음을 풀었어요. 카드는 그대로 있어요.", act: "undo" });
     }
-    setSelection(null);
+    setSelection(null); setConnectFrom(null);
   }
   /** Draws a frame round the cards that are chosen, or an empty one in the middle of the window. */
   function makeGroup() {
     const next = clone(docRef.current), id = "group:" + crypto.randomUUID(), members = selection?.kind === "node" ? board.nodes.filter((node) => selection.ids.includes(node.id)) : [];
     if (next.groups.length >= 30) { setError("묶음은 30개까지 만들 수 있어요."); return; }
     if (members.length > 1) {
-      const around = boardBounds(members);
-      next.groups.push({ id, label: FRAME_NAME, x: around.x + 25, y: around.y + 15, width: around.width - 50, height: around.height - 30, color: "slate" });
+      const inside = new Set(members.map((node) => node.id)), lines = routes.filter(({ caption, edges: [{ source, target }] }) => caption.width && inside.has(source) && inside.has(target));
+      const room = frameAround(members.map((node) => cardBox(node)), lines.map(captionBox)), x = Math.floor(room.x), y = Math.floor(room.y);
+      next.groups.push({ id, label: FRAME_NAME, x, y, width: Math.ceil(room.x + room.width) - x, height: Math.ceil(room.y + room.height) - y, color: "slate" });
       for (const node of members) next.nodes[node.id] = { x: node.x, y: node.y, ...next.nodes[node.id], groupId: id };
     } else {
       const at = viewCentre();
@@ -685,13 +739,17 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       for (const node of free) { const at = layout.positions[node.id]; next.nodes[node.id] = { ...next.nodes[node.id], x: at.x * scale, y: at.y * scale }; }
       carryLines(board, next);
     }
-    if (!diagramSchema.safeParse(next).success) { setError("현재 묶음 크기로는 이 배치를 적용할 수 없습니다."); return; }
-    if (JSON.stringify(next) !== JSON.stringify(storeRef.current)) { remember(storeRef.current); raw(rememberingGone(docRef.current, next)); }
-    fitTo(next);
+    if (!diagramSchema.safeParse(next).success) { setError("지금 묶음 크기로는 이 배치를 쓸 수 없어요."); return; }
+    if (canonical(next) === canonical(document)) {
+      fit();
+      setNotice({ text: best ? "이미 가장 읽기 쉬운 ‘" + best.name + "’ 배치로 놓여 있어요." : "이미 ‘" + name + "’ 배치로 놓여 있어요." });
+      return;
+    }
+    remember(storeRef.current); raw(rememberingGone(docRef.current, next)); fitTo(next);
     // Round "나" a frame can be left with cards of others in it; it is let go then, and the user is told which.
     const loose = document.groups.filter((group) => !isSourceFrame(group) && !next.groups.some((one) => one.id === group.id)).map((group) => "‘" + group.label + "’");
-    setNotice({ act: "undo", text: (best ? "여러 배치를 그려 보고 가장 읽기 쉬운 ‘" + best.name + "’ 배치로 정리했어요. 다른 배치는 ‘정렬·버전’에서 고를 수 있어요." : name + " 배치를 적용했어요.")
-      + (loose.length ? " 카드가 떨어져 놓이는 묶음 " + loose.join(", ") + "은 풀었어요. 실행 취소를 누르면 돌아와요." : "") });
+    setNotice({ act: "undo", text: (best ? "여러 배치를 그려 보고 가장 읽기 쉬운 ‘" + best.name + "’ 배치로 정리했어요. 다른 배치는 ‘정렬·버전’에서 고를 수 있어요." : "‘" + name + "’ 배치로 정리했어요.")
+      + (loose.length ? " 카드가 떨어져 놓이는 묶음 " + loose.join(", ") + particle(loose[loose.length - 1], "은/는") + " 풀었어요. 실행 취소를 누르면 돌아와요." : "") });
   }
   /** Shows all of a map that is not drawn yet. */
   function fitTo(next: DiagramDocument) {
@@ -701,20 +759,19 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
 
   // ---- The pointer
 
-  /** What pressing something chooses. A line can carry several statements: its caption's rows pick one, the line keeps the one that is being read. */
+  /** What pressing something chooses, or with `add` adds to what is chosen and takes out of it. A line can carry several statements: its caption's rows pick one, the line keeps the one that is being read. */
   function pick(hit: Hit, add = false): Selection {
-    if (hit.node) {
-      const own = selection?.kind === "node" ? selection.ids : [];
-      if (!add || !own.length) return own.includes(hit.node) ? selection : { kind: "node", ids: [hit.node] };
+    const own = selection?.kind === "node" ? selection.ids : [];
+    if (hit.node && add && own.length) {
       const ids = own.includes(hit.node) ? own.filter((id) => id !== hit.node) : [...own, hit.node];
       return ids.length ? { kind: "node", ids } : null;
     }
-    const line = hit.label ?? hit.edge, route = line ? routeOf.get(line) : undefined, frame = hit.resize ?? hit.group;
-    if (route) {
-      const reading = selection?.kind === "edge" ? selection.ids[0] : undefined;
-      return { kind: "edge", ids: [hit.label && hit.row ? hit.label : route.edges.find((edge) => edge.id === reading)?.id ?? line!] };
-    }
-    return frame ? { kind: "group", ids: [frame] } : null;
+    const line = hit.label ?? hit.edge, route = line ? routeOf.get(line) : undefined, frame = hit.resize ?? hit.group, reading = selection?.kind === "edge" ? selection.ids[0] : undefined;
+    const picked: Selection = hit.node ? { kind: "node", ids: [hit.node] }
+      : route ? { kind: "edge", ids: [hit.label && hit.row ? hit.label : route.edges.find((edge) => edge.id === reading)?.id ?? line!] }
+      : frame ? { kind: "group", ids: [frame] } : null;
+    // What is chosen already is not chosen anew, or the map would be moved for it once more.
+    return picked && selection?.kind === picked.kind && selection.ids.length === 1 && selection.ids[0] === picked.ids[0] ? selection : picked;
   }
   const isChosen = (hit: Hit) => {
     const line = hit.label ?? hit.edge;
@@ -731,9 +788,11 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     gesture.current = null;
     calm();
   }
-  function startPointer(event: ReactPointerEvent<SVGSVGElement>) {
-    if (event.button !== 0 && event.button !== 1) return;
-    editor.current?.focus({ preventScroll: true });
+  /** Ends a drag. What lies again where it was taken up has not changed. */
+  function settleDrag(going: Gesture) {
+    if (canonical(docRef.current) === canonical(going.before)) raw(gestureStart.current); else remember(gestureStart.current);
+  }
+  function startPointer(event: ReactPointerEvent<SVGSVGElement>, hit: Hit) {
     if (!pointers.current.size) { gestureStart.current = storeRef.current; gestureBoard.current = board; gestureRoutes.current = routeOf; }
     const screen = { x: event.clientX, y: event.clientY }, touch = event.pointerType === "touch";
     pointers.current.set(event.pointerId, screen);
@@ -741,14 +800,14 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     if (pointers.current.size > 1) {
       const going = gesture.current, [a, b] = [...pointers.current.values()], middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       if (pointers.current.size > 2) return;
-      if (going?.moved && CHANGING.has(going.mode)) remember(gestureStart.current);
+      if (going?.moved && CHANGING.has(going.mode)) settleDrag(going);
       calm();
       gesture.current = { mode: "pinch", start: worldPoint(middle), screen: middle, before: docRef.current, camera: cameraRef.current, selection: null, touch, distance: Math.hypot(a.x - b.x, a.y - b.y) };
       return;
     }
-    const hit = hitOf(event.target as Element), start = worldPoint(screen);
-    const starts = (rest: Partial<Gesture> & Pick<Gesture, "mode">) => { gesture.current = { start, screen, before: clone(docRef.current), camera: cameraRef.current, selection, touch, hit: touch ? hit : undefined, ...rest }; };
-    if (tool === "hand" || event.button === 1) { starts({ mode: "pan", hit: undefined }); return; }
+    const start = worldPoint(screen), adds = isAdding(event);
+    const starts = (rest: Partial<Gesture> & Pick<Gesture, "mode">) => { gesture.current = { start, screen, before: clone(docRef.current), camera: cameraRef.current, selection, touch, hit: touch ? hit : undefined, adds, ...rest }; };
+    if (tool === "hand" || event.button === 1 || space.current) { starts({ mode: "pan", hit: undefined }); return; }
     // Someone who reads moves the paper from anywhere. What was pressed is chosen when the pointer comes up where it went down.
     if (!editable) { starts({ mode: "pan", hit }); return; }
     if (hit.side || (hit.node && tool === "connect")) { starts({ mode: "link", id: hit.side ? selection!.ids[0] : hit.node, side: hit.side }); return; }
@@ -757,19 +816,31 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     // A finger takes only what it has chosen before, or a swipe over the map would carry cards along.
     if (touch && tool !== "group" && (make || !(hit.node || line || frame) || !isChosen(hit) || (hit.edge && !hit.label))) { starts({ mode: "pan", hit, make }); return; }
     if (make) { addNode(make, start); return; }
-    if (hit.node || line || frame) {
-      const picked = pick(hit, event.shiftKey);
+    // Several cards move together, whichever of them is taken hold of. Only when the pointer comes up where it went down is it about that one.
+    if (hit.node && isChosen(hit)) { starts({ mode: "node", hit }); return; }
+    // Someone who adds to the chosen cards can begin the box round some more of them on a line or in a frame.
+    const joins = adds && selection?.kind === "node" && !hit.node;
+    if ((hit.node || line || frame) && !joins) {
+      const picked = pick(hit, adds);
       setSelection(picked);
-      if (!picked) return;
       if (hit.node) starts({ mode: "node", selection: picked });
       else if (hit.label) starts({ mode: "label", selection: picked, id: routeOf.get(hit.label)!.id });
       else if (frame && !line) starts({ mode: hit.resize ? "resize" : "group", selection: picked, id: frame });
       return;
     }
-    setSelection(null);
+    if (!joins || tool !== "select") setSelection(null);
     if (tool === "connect") { setConnectFrom(null); return; }
-    starts({ mode: tool === "group" ? "frame" : "marquee", selection: null });
+    starts({ mode: tool === "group" ? "frame" : "marquee", hit: undefined });
     setMarquee({ a: start, b: start });
+  }
+  const startRef = useRef(startPointer);
+  startRef.current = startPointer;
+  /** What was typed is on the map before anything there is taken hold of. */
+  function press(event: ReactPointerEvent<SVGSVGElement>) {
+    if (event.button !== 0 && event.button !== 1) return;
+    const hit = hitOf(event.target as Element);
+    flushSync(() => { setNotice((said) => (said?.act ? said : null)); editor.current?.focus({ preventScroll: true }); });
+    startRef.current(event, hit);
   }
   function movePointer(event: ReactPointerEvent<SVGSVGElement>) {
     if (!pointers.current.has(event.pointerId)) return;
@@ -800,15 +871,17 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     setDragging(true);
     const next = clone(going.before), before = gestureBoard.current, exact = !grid || event.altKey, delta = { x: exact ? dx : snap(dx), y: exact ? dy : snap(dy) };
     let lines: { x?: number; y?: number } = {};
+    const ids = going.mode === "node" ? going.selection?.ids ?? [] : [], moving = before.nodes.filter((node) => ids.includes(node.id));
+    if (moving.length === 1 && !event.altKey) {
+      // One card goes into line with another that it comes near.
+      const [card] = moving, others = before.nodes.filter((node) => node !== card), x = others.find((node) => Math.abs(node.x - card.x - dx) < 8)?.x, y = others.find((node) => Math.abs(node.y - card.y - dy) < 8)?.y;
+      if (x !== undefined) delta.x = x - card.x;
+      if (y !== undefined) delta.y = y - card.y;
+      lines = { x, y };
+    }
+    // Where it was taken up, nothing has changed, and nothing counts as put there by hand.
+    if (!delta.x && !delta.y) { setGuides(lines); raw(next); return; }
     if (going.mode === "node") {
-      const ids = going.selection?.ids ?? [], moving = before.nodes.filter((node) => ids.includes(node.id));
-      if (moving.length === 1 && !event.altKey) {
-        // One card goes into line with another that it comes near.
-        const [card] = moving, others = before.nodes.filter((node) => node !== card), x = others.find((node) => Math.abs(node.x - card.x - dx) < 8)?.x, y = others.find((node) => Math.abs(node.y - card.y - dy) < 8)?.y;
-        if (x !== undefined) delta.x = x - card.x;
-        if (y !== undefined) delta.y = y - card.y;
-        lines = { x, y };
-      }
       const now = moving.map((node) => ({ ...node, x: far(node.x + delta.x), y: far(node.y + delta.y) }));
       for (const { id, x, y } of now) next.nodes[id] = { ...next.nodes[id], x, y };
       for (const edge of before.edges) if (next.edges[edge.id] && ids.includes(edge.source) && ids.includes(edge.target)) next.edges[edge.id] = shifted(next.edges[edge.id], delta.x, delta.y);
@@ -827,9 +900,9 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     raw(next);
   }
   /** A press that did not move chooses what lies there. A finger that does it twice opens the name. */
-  function tap({ hit = {}, make, start, touch }: Gesture, screen: Point) {
-    const last = lastTap.current, again = touch && !!last && performance.now() - last.at < 350 && Math.hypot(last.x - screen.x, last.y - screen.y) < 30, picked = pick(hit);
-    lastTap.current = again ? null : { ...screen, at: performance.now() };
+  function tap({ hit = {}, make, start, touch, adds }: Gesture, screen: Point) {
+    const last = lastTap.current, again = touch && !!last && performance.now() - last.at < 350 && Math.hypot(last.x - screen.x, last.y - screen.y) < 30, picked = pick(hit, adds);
+    lastTap.current = again || !touch ? null : { ...screen, at: performance.now() };
     setListing(false);
     if (make) { addNode(make, start); return; }
     if (tool === "connect") setConnectFrom(null);
@@ -857,7 +930,8 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     if (going.mode === "link") endLink(going, screen);
     else if (going.mode === "marquee" && marquee && going.moved) {
       const [left, right] = [marquee.a.x, marquee.b.x].sort((a, b) => a - b), [top, bottom] = [marquee.a.y, marquee.b.y].sort((a, b) => a - b), ids = board.nodes.filter((node) => node.x >= left && node.x <= right && node.y >= top && node.y <= bottom).map((node) => node.id);
-      setSelection(ids.length ? { kind: "node", ids } : null);
+      const own = going.adds && selection?.kind === "node" ? selection.ids : [], all = [...new Set([...own, ...ids])];
+      setSelection(all.length ? { kind: "node", ids: all } : null);
     } else if (going.mode === "frame") {
       if (marquee && going.moved && editable) {
         const next = clone(going.before), id = "group:" + crypto.randomUUID();
@@ -868,7 +942,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       }
       setTool("select");
     } else if (!going.moved) { if (going.hit) tap(going, screen); }
-    else if (CHANGING.has(going.mode) && JSON.stringify(docRef.current) !== JSON.stringify(going.before)) remember(gestureStart.current);
+    else if (CHANGING.has(going.mode)) settleDrag(going);
     gesture.current = null;
     calm();
   }
@@ -890,18 +964,26 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   }
   /** A double click opens the name of what lies under it. The pointer is captured by the drawing, so the event itself does not tell. */
   function doubleClick(event: ReactMouseEvent) {
-    if (!editable || tool !== "select") return;
+    if (!editable || tool !== "select" || isAdding(event)) return;
     const picked = pick(hitOf(globalThis.document.elementFromPoint(event.clientX, event.clientY)));
     if (picked?.ids.length === 1) edit(picked, true);
   }
 
   // ---- The keys
 
+  /** The field of the panel that something was typed into since it got the focus. */
+  const typed = useRef<EventTarget | null>(null);
+  /** Whether the space bar is held down over the map. */
+  const space = useRef(false);
+  function holdSpace(on: boolean) { if (space.current !== on) { space.current = on; setSpaced(on); } }
   function keyDown(event: ReactKeyboardEvent) {
-    const target = event.target as HTMLElement, command = event.ctrlKey || event.metaKey, letter = letterOf(event);
+    const target = event.target as HTMLElement, command = event.ctrlKey || event.metaKey, letter = letterOf(event), field = target.closest("input,textarea,select,[contenteditable=true]");
     const only = (act: () => void) => { event.preventDefault(); act(); };
     if (command && letter === "s") { only(() => void save()); return; }
-    if (target.closest("input,textarea,select,[contenteditable=true]") || event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing) return;
+    // Letters are taken back by the field they were typed into; where there are none, a step of the map is.
+    if (command && !event.altKey && !gesture.current && (letter === "z" || letter === "y") && !(field && typed.current === target && !target.matches("select,[type=checkbox]"))) { only(letter === "y" || event.shiftKey ? redo : undo); return; }
+    if (field) return;
     // Until the pointer is let go, the only key that counts is the one that takes everything back.
     if (gesture.current) { if (event.key === "Escape") only(dropGesture); else if (event.key !== "Tab" && event.key !== "Shift" && event.key !== "Alt") event.preventDefault(); return; }
     if (event.key === "Escape") {
@@ -911,13 +993,13 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       return;
     }
     if (command && !event.altKey) {
-      if (letter === "z") only(event.shiftKey ? redo : undo);
-      else if (letter === "y") only(redo);
-      else if (letter === "a" && !browsing) only(() => setSelection(board.nodes.length ? { kind: "node", ids: board.nodes.map((node) => node.id) } : null));
+      if (letter === "a" && !browsing) only(() => setSelection(board.nodes.length ? { kind: "node", ids: board.nodes.map((node) => node.id) } : null));
       return;
     }
     // Every other combination belongs to the browser.
     if (command || event.altKey) return;
+    // On a button the space bar presses it, and on a page that is read it goes on.
+    if (event.key === " " && target === editor.current && !browsing) { only(() => holdSpace(true)); return; }
     if (event.key === "Delete" || event.key === "Backspace") {
       // On a control of the panel it is a slip of the hand.
       if (editable && selection && (target === heading.current || !panel.current?.contains(target))) only(removeSelection);
@@ -929,7 +1011,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       only(() => put(new Map(board.nodes.filter((node) => selection.ids.includes(node.id)).map((node) => [node.id, { x: node.x + (level ? by : 0), y: node.y + (level ? 0 : by) }])), "nudge:" + selection.ids.join()));
       return;
     }
-    if (event.key === "0") { only(() => fit()); return; }
+    if (event.key === "0") { only(showAll); return; }
     const wanted = browsing ? undefined : toolItems.find(({ key }) => key.toLowerCase() === letter);
     if (wanted && (editable || wanted.id === "select" || wanted.id === "hand")) { setTool(wanted.id); setConnectFrom(null); }
   }
@@ -1017,9 +1099,9 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
 
   // ---- The page
 
-  function startReading() { setBrowsing(true); setTool("select"); setSelection(null); setListing(false); setNotice(null); }
+  function startReading() { setBrowsing(true); setTool("select"); setSelection(null); setConnectFrom(null); setListing(false); setNotice(null); }
   function switchMode() {
-    if (browsing) { setBrowsing(false); setTool("select"); setSelection(null); }
+    if (browsing) { setBrowsing(false); setTool("select"); setSelection(null); setConnectFrom(null); }
     else if (JSON.stringify(storeRef.current) !== savedRef.current) setNotice({ text: "편집을 저장해야 읽기 화면으로 갈 수 있어요.", act: "read" });
     else startReading();
   }
@@ -1030,16 +1112,20 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
       if (writer.me || writer.name) setNotice({ text: "‘" + node!.writes + "’ 자료를 " + (writer.me ? "내가 " + (record.spoken ? "한 말" : "쓴 글") : "‘" + writer.name + "’의 " + (record.spoken ? "말" : "글")) + "로 표시했어요. 관계도 아래 ‘보관한 자료’에서 다시 고를 수 있어요." });
     } } : null;
   };
-  const desk: Desk = { editable, board, document, routeOf, participants, onChoose: browsing ? setSelection : choose, onSource: openSource, writes };
+  const desk: Desk = { editable, board, document, routeOf, participants, onChoose: choose, onSource: openSource, writes };
   const starter = <Starter editable={editable} me={!!meNode} cards={board.nodes.length} materials={materials} onMe={addMe} onLinked={addLinked} onArrange={() => arrange("나 중심")} />;
   const toolHint = readOnly ? "잠긴 사건 · 관계도 읽기 전용" : !editable ? "" : tool === "connect" ? (connectFrom ? "도착할 카드를 누르세요." : "카드에서 카드로 끌거나, 출발할 카드와 도착할 카드를 차례로 누르세요.") : tool === "group" ? "배경을 끌어서 묶음 영역을 그리세요." : tool === "person" || tool === "note" ? "놓을 자리를 누르세요."
-    : link ? "이을 카드 위에서 놓으세요. 빈 곳에 놓으면 새 인물이 생겨요." : selectedNode ? "카드 옆 화살표를 끌면 다른 카드와 이어져요." : selectedEdge ? "선의 손잡이를 끌면 그 부분이 옮겨져요." : mobile ? "카드를 눌러 고르고, 고른 카드는 끌어서 옮기세요." : "끌어서 배치하고, 두 번 눌러 이름을 고치세요.";
+    : link ? "이을 카드 위에서 놓으세요. 빈 곳에 놓으면 새 인물이 생겨요." : selectedNode ? "카드 옆 화살표를 끌면 다른 카드와 이어져요." : selectedEdge ? "선의 손잡이를 끌면 그 부분이 옮겨져요." : mobile ? "카드를 눌러 고르고, 고른 카드는 끌어서 옮기세요." : "끌어서 배치하고, 두 번 눌러 이름을 고치세요. Shift를 누른 채 누르면 여러 장을 골라요.";
+  // What the button that takes the chosen things away does with them.
+  const cards = selection?.kind === "node" ? board.nodes.filter((node) => selection.ids.includes(node.id)) : [], ownCards = cards.filter((node) => node.manual).length, mixed = ownCards > 0 && ownCards < cards.length;
+  const removal = selectedGroup ? "묶음 풀기" : mixed ? "관계도에서 빼기" : selectedEdge ? (selectedEdge.manual ? "연결선 지우기" : "관계도에서 숨기기") : ownCards ? "카드 지우기" : "관계도에서 숨기기";
   const overview = loaded && lastFit.current && inSight < board.nodes.length ? "화면 밖 " + (board.nodes.length - inSight) + "장 · 전체 보기" : "";
   // The frames that take in the card that is being dragged.
   const into = new Set(dragging && gesture.current?.mode === "node" ? board.nodes.filter((node) => gesture.current!.selection?.ids.includes(node.id)).map((node) => node.groupId) : []);
   const handles = 1 / clamp(camera.scale, 0.35, 1), linkFrom = link && board.nodes.find((node) => node.id === link.from), linkOver = link?.over && board.nodes.find((node) => node.id === link.over);
-  return <TypingContext.Provider value={typing}><section ref={editor} tabIndex={-1} onKeyDown={keyDown} onFocus={() => { hadFocus.current = true; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) hadFocus.current = false; }}
-    className={"diagram-editor" + (browsing ? " is-reading" : "") + (fullscreen ? " is-fullscreen" : "") + (selection && !connectFrom ? " has-choice" : "") + (listing ? " is-listing" : "")} aria-label="관계도 편집기" data-history={historyTick}>
+  return <TypingContext.Provider value={typing}><section ref={editor} tabIndex={-1} onKeyDown={keyDown} onKeyUp={(event) => { if (event.key === " ") holdSpace(false); }} onInput={(event: FormEvent) => { typed.current = event.target; }}
+    onFocus={() => { hadFocus.current = true; typed.current = null; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { hadFocus.current = false; holdSpace(false); } }}
+    className={"diagram-editor" + (browsing ? " is-reading" : "") + (fullscreen ? " is-fullscreen" : "") + (tool === "select" ? "" : " is-armed") + (selection && !connectFrom ? " has-choice" : "") + (listing ? " is-listing" : "")} aria-label="관계도 편집기" data-history={historyTick}>
     <header className="diagram-header">
       <div className="min-w-0">
         {browsing ? <h2>{document.title}</h2> : <TitleField value={document.title} placeholder={TITLE} disabled={!editable} onWrite={(text) => { const next = clone(docRef.current); next.title = text.trim() ? text : TITLE; apply(next, "title"); }} />}
@@ -1065,16 +1151,17 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     </div>
     {remote && <div className="diagram-banner" role="alert"><span>다른 화면에서 새 버전을 저장했어요. 여기에서 한 편집은 그대로 있어요.</span><button type="button" onClick={() => void reload()}>저장된 버전 불러오기</button></div>}
     {error && <div className="diagram-banner" role="alert"><span>{error}</span><button type="button" aria-label="오류 알림 닫기" onClick={() => setError("")}><X size={14} /></button></div>}
-    <div role="status">{notice && <div className="diagram-banner is-notice"><span>{notice.text}</span><div>
-      {notice.act === "undo" && editable && <button type="button" onClick={undo}>실행 취소</button>}
-      {notice.act === "read" && <button type="button" disabled={saving} onClick={() => void save().then((done) => { if (done) startReading(); })}>저장하고 보기</button>}
-      <button type="button" aria-label="알림 닫기" onClick={() => setNotice(null)}><X size={14} /></button></div></div>}</div>
     <div className="diagram-body">
       <div className="diagram-stage-wrap">
         {toolHint && <p className="diagram-hint">{toolHint}</p>}
         <div className="diagram-stage" ref={stage}>
-          <svg ref={svg} width="100%" height="100%" viewBox={"0 0 " + size.width + " " + size.height} aria-label="관계도 캔버스" className={"tool-" + tool} role="application"
-            onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={(event) => endPointer(event)} onPointerCancel={(event) => endPointer(event, true)} onTouchEnd={(event) => { /* The click that would follow could land in the panel that has just come up there. */ if (event.cancelable) event.preventDefault(); }}
+          {/* It lies over the map: a band above it would move the map each time it comes and goes. */}
+          <div className="diagram-notice" role="status" ref={note}>{notice && <div className="diagram-banner is-notice"><span>{notice.text}</span><div>
+            {notice.act === "undo" && editable && <button type="button" onClick={undo}>실행 취소</button>}
+            {notice.act === "read" && <button type="button" disabled={saving} onClick={() => void save().then((done) => { if (done) startReading(); })}>저장하고 보기</button>}
+            <button type="button" aria-label="알림 닫기" onClick={() => setNotice(null)}><X size={14} /></button></div></div>}</div>
+          <svg ref={svg} width="100%" height="100%" viewBox={"0 0 " + size.width + " " + size.height} aria-label="관계도 캔버스" className={"tool-" + (spaced ? "hand" : tool)} role="application"
+            onPointerDown={press} onMouseDown={(event) => { /* The browser would take the focus out of the name of a card that was just put here. */ event.preventDefault(); }} onPointerMove={movePointer} onPointerUp={(event) => endPointer(event)} onPointerCancel={(event) => endPointer(event, true)} onTouchEnd={(event) => { /* The click that would follow could land in the panel that has just come up there. */ if (event.cancelable) event.preventDefault(); }}
             onDoubleClick={doubleClick} onContextMenu={(event) => event.preventDefault()}>
             <defs>
               <Arrowheads scope={caseId} />
@@ -1086,7 +1173,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
                 {into.has(group.id) && <rect data-editor-only="" x={group.x} y={group.y} width={group.width} height={group.height} rx="14" fill="#195bb6" fillOpacity=".07" stroke="#195bb6" strokeWidth="3" />}
                 {selectedGroup === group && editable && <g data-editor-only="">
                   <rect x={group.x} y={group.y} width={group.width} height={group.height} rx="14" fill="none" stroke="#195bb6" strokeWidth="2" />
-                  <g data-resize={group.id} transform={"translate(" + (group.x + group.width) + "," + (group.y + group.height) + ") scale(" + handles + ")"} style={{ cursor: "nwse-resize" }}><circle r="20" fill="transparent" /><rect x="-9" y="-9" width="18" height="18" fill="#fff" stroke="#195bb6" strokeWidth="2" rx="3" /></g>
+                  <g data-resize={group.id} transform={"translate(" + (group.x + group.width) + "," + (group.y + group.height) + ") scale(" + handles + ")"} style={{ cursor: "nwse-resize" }}><circle r="22" fill="transparent" /><rect x="-9" y="-9" width="18" height="18" fill="#fff" stroke="#195bb6" strokeWidth="2" rx="3" /></g>
                 </g>}
               </MapFrame>)}
               {routes.map((route) => <RouteLine key={route.id} route={route} scope={caseId} selected={!!displayedEdge && routeOf.get(displayedEdge.id) === route} title={route.edges.map(edgeTitle).join("\n")} />)}
@@ -1103,10 +1190,10 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
           {!board.nodes.length && !document.groups.length && <div className="diagram-empty"><Network size={35} /><h3>사람과 사건을 한눈에</h3><p>자료에서 추출한 관계가 여기에 나타나요.<br />인물과 설명 카드를 직접 추가할 수도 있어요.</p>
             {editable && <p className="diagram-empty-actions"><button type="button" className="is-primary" onClick={addMe}>‘나’부터 시작하기</button><button type="button" onClick={() => addNode("person", viewCentre())}>첫 인물 추가</button></p>}</div>}
           {/* On a phone the zoom buttons of the reading screen stand below the map, and only this lies over it. */}
-          {browsing && overview && <button type="button" className="diagram-outside" onClick={() => fit()}><Focus size={15} />{overview}</button>}
+          {browsing && overview && <button type="button" className="diagram-outside" onClick={showAll}><Focus size={15} />{overview}</button>}
           <div className="diagram-camera" ref={bar} role="group" aria-label="확대와 이동">
             <button type="button" aria-label="축소" onClick={() => zoom(1 / 1.2)}><ZoomOut size={17} /></button><span>{Math.round(camera.scale * 100)}%</span><button type="button" aria-label="확대" onClick={() => zoom(1.2)}><ZoomIn size={17} /></button>
-            <button type="button" className={overview ? "diagram-overview" : undefined} aria-label={overview ? undefined : "전체 맞춤"} title="전체 맞춤 (0)" onClick={() => fit()}><Focus size={17} />{overview && <b>{overview}</b>}</button>
+            <button type="button" className={overview ? "diagram-overview" : undefined} aria-label={overview ? undefined : "전체 맞춤"} title="전체 맞춤 (0)" onClick={showAll}><Focus size={17} />{overview && <b>{overview}</b>}</button>
             {!browsing && <button type="button" className="diagram-snap" aria-label="격자 맞춤" title="격자에 맞추기" aria-pressed={grid} onClick={() => setGrid((on) => !on)}><Grid2X2 size={16} /></button>}
           </div>
         </div>
@@ -1123,7 +1210,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
         stage.current?.scrollIntoView({ block: "nearest" });
       }} /> : <aside className="diagram-inspector" aria-label="관계도 속성" ref={panel} onTouchEnd={tapAgain}>
         <div className="diagram-inspector-title">
-          <h3 ref={heading} tabIndex={-1}>{selectedNode ? "요소 편집 · " + selectedNode.label : selectedEdge ? "연결 편집" : selectedGroup ? "묶음 편집" : selection ? "선택한 요소" : "구성 요소"}</h3>
+          <h3 ref={heading} tabIndex={-1}>{selectedNode ? "카드 편집 · " + selectedNode.label : selectedEdge ? "연결 편집" : selectedGroup ? "묶음 편집" : cards.length ? "카드 " + cards.length + "장 선택" : "카드와 연결"}</h3>
           {(selection || listing) && <button type="button" aria-label={selection ? "선택 해제" : "목록 닫기"} onClick={() => { setSelection(null); setListing(false); }}><X size={16} /></button>}
         </div>
         {selectedNode ? <CardFields key={selectedNode.id} desk={desk} node={selectedNode} hasMe={!!meNode && meNode !== selectedNode} images={imageEvidence} act={{
@@ -1132,7 +1219,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
           onMove: (axis, to) => put(new Map([[selectedNode.id, { x: selectedNode.x, y: selectedNode.y, [axis]: to }]]), "place-" + axis + ":" + selectedNode.id),
           // Choosing a role gives the card that role's colour and silhouette; both can be changed afterwards.
           onRole: (role) => reviseNode(selectedNode.id, (patch) => { if (role) patch.role = role; else delete patch.role; delete patch.color; delete patch.silhouette; }),
-          onPhoto: (file) => void choosePhoto(selectedNode.id, file), onTie: (to) => tie(selectedNode.id, to),
+          onPhoto: (file) => void choosePhoto(selectedNode.id, file), onTie: (to) => tie(selectedNode.id, to), onFrame: (frame) => putIntoFrame(selectedNode.id, frame),
         }}>{selectedNode.role === "me" && starter}</CardFields>
         : selectedEdge ? <LineFields key={selectedEdge.id} desk={desk} edge={selectedEdge} waiting={busy} dirty={dirty} legalHref={legalHref ?? "/cases/" + caseId + "/legal-reference"} recording={(selectedEdge.evidenceId && sourceUrl(selectedEdge.evidenceId)) || ""} act={{
           onPatch: (patch, run) => reviseEdge(selectedEdge.id, (own) => { Object.assign(own, patch); }, run),
@@ -1146,15 +1233,16 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
           onAccept: () => onAccept(selectedEdge.evidenceId!, selectedEdge.candidateId!),
         }} />
         : selectedGroup ? <FrameFields key={selectedGroup.id} desk={desk} group={selectedGroup} onPatch={(patch, run) => patchGroup(selectedGroup.id, patch, run && "frame-" + run)} onPlace={(key, to) => placeFrame(selectedGroup.id, key, to)} />
-        : selection ? <SeveralFields count={selection.ids.length} disabled={!editable} onGroup={makeGroup} onAlign={(axis) => arrangeChosen(aligned, axis)} onSpread={(axis) => arrangeChosen(evenly, axis)} />
-        : <>{starter}<PartsList desk={desk} onCard={(id) => { if (tool === "connect") connect(id); else choose({ kind: "node", ids: [id] }); }} /></>}
-        {selection && <button type="button" disabled={!editable} className="diagram-delete" onClick={removeSelection}><Trash2 size={15} />{selectedGroup ? "묶음 해제" : (selectedNode && !selectedNode.manual) || (selectedEdge && !selectedEdge.manual) ? "관계도에서 숨기기" : "선택 요소 삭제"}</button>}
+        : selection ? <SeveralFields count={cards.length} disabled={!editable} onGroup={makeGroup} onAlign={(axis) => arrangeChosen(aligned, axis)} onSpread={(axis) => arrangeChosen(evenly, axis)} />
+        : <>{!listing && starter}<PartsList desk={desk} onCard={(id) => { if (tool === "connect") connect(id); else choose({ kind: "node", ids: [id] }); }} />{listing && starter}</>}
+        {selection && <button type="button" disabled={!editable} className="diagram-delete" onClick={removeSelection}><Trash2 size={15} />{removal}</button>}
+        {mixed && <p className="diagram-note">직접 만든 카드 {ownCards}장은 지우고, 기록에서 온 카드 {cards.length - ownCards}장은 숨겨요.</p>}
         <details className="diagram-options"><summary>정렬·버전</summary>
           <label>배치 방식<select aria-label="배치 방식" value="" disabled={!editable} onChange={(event) => { if (event.target.value) arrange(event.target.value); }}><option value="">배치 선택</option>{LAYOUTS.map((name) => <option key={name}>{name}</option>)}</select></label>
-          <button type="button" disabled={!editable || ![...Object.values(document.nodes), ...Object.values(document.edges)].some((patch) => patch.hidden)} onClick={showHidden}>숨긴 원본 요소 다시 표시</button>
-          <p>여러 배치를 그려 보고 겹침·교차·간격을 비교합니다. 새 자료가 들어와도 저장한 위치는 유지됩니다.</p>
+          <button type="button" disabled={!editable || ![...Object.values(document.nodes), ...Object.values(document.edges)].some((patch) => patch.hidden)} onClick={showHidden}>숨긴 카드와 진술 다시 표시</button>
+          <p>‘AI 정렬’은 여러 배치를 그려 보고 겹침·교차·간격을 견주어 골라요. 새 자료가 들어와도 저장한 자리는 그대로예요.</p>
           <button type="button" onClick={() => void reload()} disabled={!loaded}>저장된 버전 불러오기</button>
-          <p>직접 작성·표시 편집은 원본 증거나 AI의 근거 판단을 바꾸지 않습니다.</p>
+          <p>여기서 고치거나 더한 것은 원본 자료와 기록을 바꾸지 않아요.</p>
         </details>
         <div className="diagram-sheet-legend"><DiagramLegend legend={legend} /></div>
       </aside>}

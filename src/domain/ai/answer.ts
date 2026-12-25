@@ -10,7 +10,6 @@
 import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { buildIndex, searchIndex } from "./bm25";
-import { hasFinal } from "./hangul";
 import { isDenial, relationLabel, relationPeople } from "./labels";
 import { conceptCounts } from "./lexicon";
 import { ENGINE_NAME, inspectText } from "./inspect";
@@ -43,16 +42,6 @@ export type RecordStatus = {
 
 export const ANSWER_MODEL = ENGINE_NAME + " · 근거 문장 추출 답변";
 export const ANSWER_NOTICE = "기록에 있는 문장만 골라 정리한 초안입니다. 인용 원문을 확인해 주세요.";
-
-/** Pick the particle form that agrees with the final sound of `word`. */
-export function particle(word: string, pair: "이/가" | "은/는" | "을/를" | "과/와" | "으로/로") {
-  const [closed, open] = pair.split("/");
-  const last = word.trim().slice(-1);
-  if (/[가-힣]/.test(last)) return hasFinal(last) ? closed : open;
-  // Digits and Latin letters by how they are read aloud.
-  if (/[013678]/.test(last) || /[lmnrLMNR]/.test(last)) return closed;
-  return open;
-}
 
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 const dayOnly = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric" });

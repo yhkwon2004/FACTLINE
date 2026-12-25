@@ -11,7 +11,7 @@ export {
   interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, recordable, readDetail, INTENTS, CHIPS,
   type InterviewInput, type InterviewReply, type Intent, type Pending, type TurnAction,
 } from "./interview";
-export { answerQuestion, questionKind, particle, timeLabel, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";
+export { answerQuestion, questionKind, timeLabel, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";
 export { corroborate, SUPPORT_LABEL, type Corroboration, type Material, type SupportStatus } from "./corroborate";
 export { relationLabel } from "./labels";
 export { sixW, SIX_W_LABELS, type SixW } from "./sixw";

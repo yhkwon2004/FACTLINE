@@ -47,7 +47,7 @@ export async function embedPhotos(drawing: Element, read: (href: string) => Prom
     const href = image.getAttribute("href");
     if (!href || href.startsWith("data:")) continue;
     const response = await read(href);
-    if (!response.ok) throw Error("사진 원본을 읽지 못했습니다.");
+    if (!response.ok) throw Error("사진 원본을 읽지 못했어요.");
     image.setAttribute("href", await squarePhoto(await response.blob(), [[320, 0.86], [320, 0.7], [200, 0.7], [120, 0.6]]));
   }
 }

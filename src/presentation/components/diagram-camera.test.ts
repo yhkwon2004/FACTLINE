@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brought, fitted, held, leastScale, onScreen, pushed, sees, zoomed, EDGES } from "./diagram-camera";
+import { brought, fitted, held, isClear, leastScale, onScreen, pushed, sees, zoomed, EDGES } from "./diagram-camera";
 
 const size = { width: 800, height: 600 }, still = { x: 0, y: 0, scale: 1 };
 const card = (x: number, y: number) => ({ left: x - 90, right: x + 90, top: y - 66, bottom: y + 42 });
@@ -18,13 +18,32 @@ test("the whole map stands in the middle, as large as there is room", () => {
 
 test("a card is not left under the zoom buttons", () => {
   const box = { x: 0, y: 0, width: 752, height: 552 }, bar = { left: 20, right: 240, top: 535, bottom: 580 }, corner = card(120, 500);
-  const free = fitted(box, size, [card(400, 200)], bar), clear = fitted(box, size, [corner], bar);
+  const free = fitted(box, size, [card(400, 200)], [bar]), clear = fitted(box, size, [corner], [bar]);
   assert.equal(free.scale, 1);
   assert.ok(clear.scale < 1);
   assert.ok(onScreen(corner, clear).bottom < bar.top);
   // Where the width decides how large it is, it only moves up.
   const wide = { x: 0, y: 0, width: 1504, height: 900 };
-  assert.equal(fitted(wide, size, [card(200, 890)], bar).scale, fitted(wide, size).scale);
+  assert.equal(fitted(wide, size, [card(200, 890)], [bar]).scale, fitted(wide, size).scale);
+});
+
+test("the lowest of several buttons that a card would lie under does not count, the highest does", () => {
+  const box = { x: 0, y: 0, width: 752, height: 552 }, left = { left: 20, right: 240, top: 540, bottom: 580 }, right = { left: 615, right: 790, top: 500, bottom: 560 }, corners = [card(120, 500), card(660, 500)];
+  const both = fitted(box, size, corners, [left, right]);
+  assert.ok(onScreen(corners[1], both).bottom < right.top);
+  assert.ok(both.scale < fitted(box, size, corners, [left]).scale);
+  // One that nothing lies under changes nothing.
+  assert.deepEqual(fitted(box, size, [corners[0]], [left, right]), fitted(box, size, [corners[0]], [left]));
+});
+
+test("what can be seen as it is stays where it is", () => {
+  const none = { top: 0, right: 0, bottom: 0, left: 0 }, bar = { left: 20, right: 240, top: 535, bottom: 580 };
+  assert.equal(isClear(still, card(400, 550), size, none, [bar]), true);
+  assert.equal(isClear(still, card(200, 550), size, none, [bar]), false);
+  assert.equal(isClear(still, card(80, 300), size, none), false);
+  // A panel lies over the right of the window.
+  assert.equal(isClear(still, card(400, 300), size, { ...none, right: 300 }), true);
+  assert.equal(isClear(still, card(480, 300), size, { ...none, right: 300 }), false);
 });
 
 test("the paper moves only as far as it has to for a card to be seen", () => {

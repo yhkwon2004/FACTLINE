@@ -55,7 +55,7 @@ export function LinkHandles({ box, size, taken }: { box: Rect; size: number; tak
     if (taken.some((one) => Math.hypot(Math.max(one.left - at.x, 0, at.x - one.right), Math.max(one.top - at.y, 0, at.y - one.bottom)) < reach)) return null;
     return <g key={side} data-link={side} transform={`translate(${at.x},${at.y}) scale(${size})`} style={{ cursor: "crosshair" }}>
       <title>{name + "으로 끌어 다른 카드에 이으세요. 누르면 새 인물이 이어져요."}</title>
-      <circle r="17" fill="transparent" />
+      <circle className="diagram-grab" r="17" fill="transparent" />
       <circle r="10" fill="#ffffff" stroke="#195bb6" strokeWidth="1.8" />
       <path d="M-4.2 0H3.6M.4 -3.6L4 0L.4 3.6" transform={`rotate(${turn})`} fill="none" stroke="#195bb6" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </g>;

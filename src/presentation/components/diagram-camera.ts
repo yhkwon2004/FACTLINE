@@ -5,9 +5,9 @@ import type { Rect } from "../../domain/services/DiagramRouting";
 export type Camera = { x: number; y: number; scale: number };
 export type Size = { width: number; height: number };
 type Box = { x: number; y: number; width: number; height: number };
-/** How much of the window is taken at each edge: by the zoom buttons, by a panel that lies over it, or because the screen ends there. */
+/** How much of the window is taken at each edge, by a panel that lies over it or because the screen ends there. */
 export type Edges = { top: number; right: number; bottom: number; left: number };
-/** The zoom buttons stand at the bottom. */
+/** The room that something brought into sight keeps to the edges of the window. The zoom buttons stand at the bottom. */
 export const EDGES: Edges = { top: 14, right: 14, bottom: 70, left: 14 };
 /** The window of the map on a phone is about as wide as high: the parts of a first drawing go below each other there. */
 export const PHONE_PAGE = 1;
@@ -23,11 +23,16 @@ function centred(box: Box, { width, height }: Size, edge: Edges): Camera {
 }
 const round = ({ width, height }: Size): Edges => { const edge = width < 500 || height < 320 ? 10 : 24; return { top: edge, right: edge, bottom: edge, left: edge }; };
 
-/** The whole of `box`, as large as the window has room for it. Where one of the `things` in it would lie under `bar`, the zoom buttons, it stands above them. */
-export function fitted(box: Box, size: Size, things: Rect[] = [], bar: Rect | null = null): Camera {
-  const edge = round(size), whole = centred(box, size, edge);
-  const under = bar && things.some((thing) => { const at = onScreen(thing, whole); return at.right > bar.left - 4 && at.left < bar.right + 4 && at.bottom > bar.top - 4 && at.top < bar.bottom + 4; });
-  return under ? centred(box, size, { ...edge, bottom: Math.max(edge.bottom, size.height - bar.top + 8) }) : whole;
+const under = (at: Rect, button: Rect) => at.right > button.left - 4 && at.left < button.right + 4 && at.bottom > button.top - 4 && at.top < button.bottom + 4;
+/** The whole of `box`, as large as the window has room for it. Where one of the `things` in it would lie under one of the `buttons` at the bottom of the window, it stands above them. */
+export function fitted(box: Box, size: Size, things: Rect[] = [], buttons: Rect[] = []): Camera {
+  const edge = round(size), whole = centred(box, size, edge), over = buttons.filter((button) => things.some((thing) => under(onScreen(thing, whole), button)));
+  return over.length ? centred(box, size, { ...edge, bottom: Math.max(edge.bottom, size.height - Math.min(...over.map((button) => button.top)) + 8) }) : whole;
+}
+/** Whether all of `box` can be seen as it is: within the window less what is taken of it, and not under one of the `buttons`. */
+export function isClear(camera: Camera, box: Rect, { width, height }: Size, taken: Edges, buttons: Rect[] = []) {
+  const at = onScreen(box, camera);
+  return at.left >= taken.left && at.right <= width - taken.right && at.top >= taken.top && at.bottom <= height - taken.bottom && !buttons.some((button) => under(at, button));
 }
 
 /** Moves the paper just far enough to show `box` clear of what lies over the window. One that is larger than the room there stands in its middle. */

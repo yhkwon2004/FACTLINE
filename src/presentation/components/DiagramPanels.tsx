@@ -86,6 +86,8 @@ export type CardActions = {
   onRole: (role?: DiagramRole) => void;
   onPhoto: (file?: File) => void;
   onTie: (to: string) => void;
+  /** Puts the card into a frame, or takes it out of the one it is in. */
+  onFrame: (frame: string | null) => void;
 };
 /** What can be changed of a card. */
 export function CardFields({ desk, node, hasMe, images, act, children }: { desk: Desk; node: BoardNode; /** Whether another card is "나". */ hasMe: boolean; images: Stored; act: CardActions; children?: ReactNode }) {
@@ -93,8 +95,8 @@ export function CardFields({ desk, node, hasMe, images, act, children }: { desk:
   const roles = node.kind === "note" ? noteRoles : node.kind === "organization" ? personRoles.filter((role) => role !== "me") : personRoles;
   return <div className="diagram-fields">{children}
     <Unnamed desk={desk} node={node} />
-    <TextField label="표시 이름" value={node.label} placeholder={node.originalLabel} maxLength={80} disabled={!editable} onWrite={(text) => act.onRevise((patch) => { if (text.trim()) patch.label = text; else delete patch.label; }, "name")} />
-    <TextField label="설명" name="요소 설명" long value={node.subtitle} maxLength={240} disabled={!editable} onWrite={(subtitle) => act.onPatch({ subtitle }, "said")} />
+    <TextField label="표시 이름" value={node.label} placeholder={node.originalLabel} maxLength={80} disabled={!editable} onWrite={(text) => act.onRevise((patch) => { if (text.trim() && text !== node.originalLabel) patch.label = text; else delete patch.label; }, "name")} />
+    <TextField label="설명" name="카드 설명" long value={node.subtitle} maxLength={240} disabled={!editable} onWrite={(text) => act.onRevise((patch) => { if (text !== node.originalSubtitle) patch.subtitle = text; else delete patch.subtitle; }, "said")} />
     {board.nodes.length > 1 && <Field label="다른 카드와 잇기"><select aria-label="다른 카드와 잇기" value="" disabled={!editable} onChange={(event) => act.onTie(event.target.value)}>
       <option value="" disabled>이을 카드를 고르세요</option>
       {board.nodes.filter((one) => one.id !== node.id).map((one) => <option key={one.id} value={one.id}>{one.label}</option>)}
@@ -116,9 +118,9 @@ export function CardFields({ desk, node, hasMe, images, act, children }: { desk:
           <option value="">보관한 사진에서 고르기</option>{images.map((image) => <option key={image.id} value={image.id}>{image.name}</option>)}</select>}
         <p className="diagram-note">올린 사진은 작게 줄여 이 관계도에만 저장해요. 증거 자료로 등록되지 않아요.</p></div>
     </>}
-    <Field label="소속 묶음"><select aria-label="소속 묶음" value={node.groupId ?? ""} disabled={!editable} onChange={(event) => act.onPatch({ groupId: event.target.value || null })}><option value="">묶음 없음</option>{document.groups.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}</select></Field>
+    <Field label="소속 묶음"><select aria-label="소속 묶음" value={node.groupId ?? ""} disabled={!editable} onChange={(event) => act.onFrame(event.target.value || null)}><option value="">묶음 없음</option>{document.groups.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}</select></Field>
     <div className="diagram-position">{(["x", "y"] as const).map((axis) => <NumberField key={axis} label={axis.toUpperCase()} name={axis.toUpperCase() + " 좌표"} value={node[axis]} min={-FAR} max={FAR} disabled={!editable} onWrite={(to) => act.onMove(axis, to)} />)}</div>
-    <p className="diagram-note">{node.manual ? "직접 추가한 설명 요소입니다. 사실 확인과 구분해 주세요." : "원문 이름: " + node.originalLabel + ". 표시 이름을 바꿔도 원본 사실은 유지됩니다."}{" 역할·실루엣·사진은 내가 고른 표시이며, 기록의 내용이나 책임을 판단하지 않아요."}</p>
+    <p className="diagram-note">{node.manual ? "직접 만든 카드예요. 기록에서 확인한 사실과 구분해 주세요." : "기록에 나온 이름: " + node.originalLabel + ". 표시 이름을 바꿔도 기록은 그대로예요."}{" 역할·실루엣·사진은 내가 고른 표시이며, 기록의 내용이나 책임을 판단하지 않아요."}</p>
   </div>;
 }
 
@@ -138,8 +140,8 @@ export type LineActions = {
 export function LineFields({ desk, edge, waiting, dirty, legalHref, recording, act }: { desk: Desk; edge: BoardEdge; waiting: boolean; dirty: boolean; legalHref: string; recording: string; act: LineActions }) {
   const { editable, document } = desk, route = desk.routeOf.get(edge.id)!, patch = document.edges[edge.id], drawn = document.edges[route.id];
   const lengths = route.segments.map(({ a, b }) => Math.hypot(a.x - b.x, a.y - b.y)), longest = lengths.indexOf(Math.max(...lengths)), { a, b } = route.segments[longest], along = a.x === b.x ? "x" as const : "y" as const;
-  // A statement whose words are taken away shows the words of its record again.
-  const word = (key: "label" | "detail") => (text: string) => act.onRevise((next) => { if (text.trim() || edge.manual) next[key] = text; else delete next[key]; }, key);
+  // A statement whose words are taken away, or typed back, shows the words of its record.
+  const told = edge.reworded ?? edge, word = (key: "label" | "detail") => (text: string) => act.onRevise((next) => { if (edge.manual || (text.trim() && text !== told[key])) next[key] = text; else delete next[key]; }, key);
   return <div className="diagram-fields">
     <p className="diagram-connection-names">{desk.participants(edge)}</p>
     <TextField label="행위·관계" value={edge.label} placeholder={edge.reworded?.label || "예: 돈을 빌려줌"} maxLength={120} disabled={!editable} onWrite={word("label")} />
@@ -151,13 +153,13 @@ export function LineFields({ desk, edge, waiting, dirty, legalHref, recording, a
     {(patch?.apart || route.edges.length > 1) && <label className="diagram-check"><input type="checkbox" checked={!!patch?.apart} disabled={!editable} onChange={(event) => act.onPatch({ apart: event.target.checked })} />이 진술만 다른 선으로 그리기</label>}
     <p className="diagram-note">선에 보이는 손잡이를 끌면 그 부분이 옮겨지고, 문구는 끌어서 놓은 자리에 남아요.</p>
     {isPlaced(drawn) && <button type="button" className="diagram-loosen" disabled={!editable} onClick={act.onLoosen}><Undo2 size={14} />선과 문구를 자동 위치로</button>}
-    <details className="diagram-options"><summary>라벨·꺾임 위치</summary><div className="diagram-position">
-      {(["x", "y"] as const).map((axis) => <NumberField key={axis} label={"라벨 " + axis.toUpperCase()} name={"label" + axis.toUpperCase() + " 좌표"} value={(axis === "x" ? drawn?.labelX : drawn?.labelY) ?? route.label[axis]} min={-FAR} max={FAR} disabled={!editable} onWrite={(to) => act.onLabel(axis, to)} />)}
+    <details className="diagram-options"><summary>문구·꺾임 위치</summary><div className="diagram-position">
+      {(["x", "y"] as const).map((axis) => <NumberField key={axis} label={"문구 " + axis.toUpperCase()} name={"문구 " + axis.toUpperCase() + " 좌표"} value={(axis === "x" ? drawn?.labelX : drawn?.labelY) ?? route.label[axis]} min={-FAR} max={FAR} disabled={!editable} onWrite={(to) => act.onLabel(axis, to)} />)}
       {edge.route === "elbow" && <NumberField key={"stretch-" + along} label={"긴 구간 " + along.toUpperCase()} name={"긴 구간 " + along.toUpperCase() + " 좌표"} value={a[along]} min={-FAR} max={FAR} disabled={!editable} onWrite={(to) => act.onStretch(longest, along, to)} />}
     </div></details>
     <div className="diagram-source"><strong>{edge.manual ? "직접 작성 · 근거 미연결" : TOLD_AS[edge.polarity] + " · " + (edge.confirmed ? "사용자 확인" : "자동 추출")}</strong>
-      {edge.quote ? <><blockquote>{edge.quote}</blockquote><p>표시 문구와 색은 원문이나 확인 상태를 변경하지 않습니다.</p></> : <p>직접 연결한 선은 원문에서 확인된 사실로 처리되지 않습니다.</p>}
-      {edge.evidenceId && <button type="button" className="diagram-source-open" onClick={() => desk.onSource(edge.evidenceId!)}>근거 원본 선택 <ArrowUpRight size={13} /></button>}
+      {edge.quote ? <><blockquote>{edge.quote}</blockquote><p>문구와 색을 바꿔도 원문과 확인 상태는 그대로예요.</p></> : <p>직접 그은 선은 원문에서 확인한 사실로 다루지 않아요.</p>}
+      {edge.evidenceId && <button type="button" className="diagram-source-open" onClick={() => desk.onSource(edge.evidenceId!)}>근거 원문 보기 <ArrowUpRight size={13} /></button>}
       {edge.evidenceId && edge.candidateId && !edge.confirmed && <><Button disabled={waiting || dirty} onClick={act.onAccept}>원문 확인·반영</Button>{dirty && <p>관계도 편집을 저장하면 누를 수 있어요.</p>}</>}
       {edge.audioRange && edge.evidenceId && <AudioTranscript src={recording} segments={[{ ...edge.audioRange, text: "근거 녹음 재생" }]} />}
     </div>
@@ -167,19 +169,19 @@ export function LineFields({ desk, edge, waiting, dirty, legalHref, recording, a
 
 /** What can be changed of a frame. */
 export function FrameFields({ desk, group, onPatch, onPlace }: { desk: Desk; group: Frame; onPatch: (patch: Partial<Frame>, run?: string) => void; onPlace: (key: "x" | "y" | "width" | "height", to: number) => void }) {
-  const names = { x: "X", y: "Y", width: "너비", height: "높이" }, least = { x: -FAR, y: -FAR, width: 180, height: 150 }, most = { x: FAR, y: FAR, width: 10000, height: 10000 };
+  const names = { x: "X", y: "Y", width: "너비", height: "높이" }, spoken = { x: "묶음 X 좌표", y: "묶음 Y 좌표", width: "묶음 너비", height: "묶음 높이" }, least = { x: -FAR, y: -FAR, width: 180, height: 150 }, most = { x: FAR, y: FAR, width: 10000, height: 10000 };
   return <div className="diagram-fields">
     <TextField label="묶음 이름" value={group.label} placeholder="관계 묶음" maxLength={80} disabled={!desk.editable} onWrite={(text) => onPatch({ label: text.trim() ? text : "관계 묶음" }, "name")} />
     <Colors value={group.color} disabled={!desk.editable} onChange={(color) => onPatch({ color })} />
     <details className="diagram-options"><summary>크기·위치</summary><div className="diagram-position">{(["x", "y", "width", "height"] as const).map((key) =>
-      <NumberField key={key} label={names[key]} name={"묶음 " + key} value={group[key]} min={least[key]} max={most[key]} disabled={!desk.editable} onWrite={(to) => onPlace(key, to)} />)}</div></details>
+      <NumberField key={key} label={names[key]} name={spoken[key]} value={group[key]} min={least[key]} max={most[key]} disabled={!desk.editable} onWrite={(to) => onPlace(key, to)} />)}</div></details>
     <p className="diagram-note">묶음을 옮기면 그 안의 카드가 함께 움직여요. 카드를 끌어 넣거나 밖으로 꺼낼 수 있고, 오른쪽 아래 손잡이로 크기를 바꿔요.</p>
   </div>;
 }
 
 /** What can be done with several cards at once. */
 export function SeveralFields({ count, disabled, onGroup, onAlign, onSpread }: { count: number; disabled: boolean; onGroup: () => void; onAlign: (axis: "x" | "y") => void; onSpread: (axis: "x" | "y") => void }) {
-  return <div className="diagram-fields"><p>{count}개 요소 선택</p>
+  return <div className="diagram-fields"><p>한꺼번에 옮기거나 줄을 맞출 수 있어요. Shift를 누른 채 누르면 더 고르거나 빼요.</p>
     <Button disabled={disabled} variant="outline" onClick={onGroup}><Group size={16} />묶음 만들기</Button>
     <div className="diagram-align">
       <button type="button" disabled={disabled} onClick={() => onAlign("x")}><AlignHorizontalJustifyCenter size={16} />세로 정렬</button>
@@ -205,7 +207,7 @@ export function Starter({ editable, me, cards, materials, onMe, onLinked, onArra
 export function PartsList({ desk, onCard }: { desk: Desk; onCard: (id: string) => void }) {
   const { board, document, participants, onChoose } = desk;
   return <div className="diagram-layers">
-    <p className="sr-only">카드와 연결선을 선택해 편집하세요. 여러 요소는 Shift+클릭 또는 배경 드래그로 선택합니다.</p>
+    <p className="sr-only">카드와 연결선을 골라 편집하세요. 관계도에서 Shift를 누른 채 누르거나 빈 곳을 끌면 카드 여러 장을 고를 수 있어요.</p>
     {document.groups.map((group) => <button type="button" key={group.id} onClick={() => onChoose({ kind: "group", ids: [group.id] })}><Group size={14} /><span>{group.label}</span></button>)}
     {board.nodes.map((node) => <button type="button" key={node.id} onClick={() => onCard(node.id)}>{node.kind === "person" ? <UserRound size={14} /> : <StickyNote size={14} />}<span>{node.label}</span></button>)}
     {board.edges.map((edge) => <button type="button" key={edge.id} onClick={() => onChoose({ kind: "edge", ids: [edge.id] })}><Link2 size={14} /><span>{edge.label || "문구 없는 연결"}<small>{participants(edge)}</small></span></button>)}

@@ -708,7 +708,9 @@ function placeCaptions(ways: Way[], lines: Map<string, Point[]>, solid: Rect[]) 
         if (cost < HIDDEN) {
           // Off the lines of others, and not so close beside one that it seems to belong to it.
           for (const other of passing) if (overlaps(other.box, near)) {
-            if (inside(other.a, other.b, box) > 0) cost += 170;
+            const hidden = inside(other.a, other.b, box);
+            // The longer the piece of the other line that it hides, the less there is left to follow.
+            if (hidden > 0) cost += 170 + 6 * Math.max(0, hidden - 20);
             else if (inside(other.a, other.b, near) > 0) cost += 40;
           }
           // The thin line from a caption beside its line shows whole.

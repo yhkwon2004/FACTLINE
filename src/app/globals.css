@@ -960,8 +960,8 @@ button {
 /* The row is as tall as the screen allows, not as tall as the side panel: the canvas keeps the whole map in view and the panel scrolls. */
 .is-fullscreen .diagram-body{flex:1;grid-template-rows:minmax(0,1fr)}
 .diagram-stage-wrap{min-width:0;display:flex;flex-direction:column}
-.diagram-stage{position:relative;height:620px;min-height:400px;background:#fcfcf9;overflow:hidden;isolation:isolate}
-.is-fullscreen .diagram-stage{height:100%;flex:1}
+.diagram-stage{position:relative;height:620px;min-height:400px;background:#fcfcf9;overflow:hidden;overflow:clip;isolation:isolate}
+.is-fullscreen .diagram-stage{height:100%;min-height:0;flex:1}
 .diagram-stage svg{display:block;touch-action:none;user-select:none}
 .diagram-stage .tool-hand{cursor:grab}
 .diagram-stage .tool-person,.diagram-stage .tool-note,.diagram-stage .tool-connect,.diagram-stage .tool-group{cursor:crosshair}
@@ -1015,7 +1015,7 @@ button {
 .diagram-options label{display:grid;gap:6px;margin-top:14px}
 .diagram-options p{line-height:1.7;margin-top:10px;word-break:keep-all}
 .diagram-options>button{display:block;color:#33604a;margin-top:12px;text-decoration:underline}
-.diagram-empty{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);text-align:center;width:85%;max-width:360px;color:#8c9b8e;pointer-events:none}
+.diagram-empty{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);text-align:center;width:85%;max-width:360px;color:#5b6b80;pointer-events:none}
 .diagram-empty svg{margin:0 auto 17px;color:#789c85}
 .diagram-empty h3{font-size:17px;color:#57745f;font-weight:650}
 .diagram-empty p{font-size:12px;line-height:1.9;margin-top:8px}
@@ -1024,7 +1024,12 @@ button {
 .diagram-banner>div{display:flex;align-items:center;gap:14px;flex-shrink:0}
 .diagram-banner.is-notice{background:#edf6ee;color:#2d5c39;border-color:#e3eee1}
 .diagram-banner button{flex-shrink:0;text-decoration:underline;font-size:12px;font-weight:650;display:flex;align-items:center}
+/* What has just been done is told over the map, which stays where it is, and in sight however far the page has gone on. */
+.diagram-notice{position:sticky;top:0;z-index:3;display:flex;justify-content:center;align-items:flex-start;height:0;padding:0 10px;pointer-events:none}
+.diagram-notice>.diagram-banner{margin-top:10px;max-width:min(620px,100%);padding:9px 14px;border:1px solid #cfe3cd;border-radius:14px;box-shadow:0 6px 22px #1b2f2329;word-break:keep-all;overflow-wrap:anywhere;pointer-events:auto}
 .diagram-editor button:focus-visible,.diagram-editor input:focus-visible,.diagram-editor textarea:focus-visible,.diagram-editor select:focus-visible{outline:2px solid #5a9a7a;outline-offset:3px}
+/* The list cuts off what stands out of it. */
+.diagram-layers button:focus-visible{outline-offset:-2px}
 @media(max-width:1050px){.diagram-toolset button>span{display:none}.diagram-toolset .diagram-ai>span{display:inline}.diagram-body{grid-template-columns:minmax(0,1fr) 205px}.diagram-toolbar{padding:8px}.diagram-toolset button{padding:8px}}
 @media(max-width:767px){.evidence-studio:has(.diagram-editor) .evidence-composer{display:block}.evidence-studio:has(.diagram-editor) .evidence-composer>details{margin-top:10px}.diagram-header{padding:13px;gap:7px}.diagram-header input{font-size:17px}.diagram-eyebrow{font-size:8px}.diagram-header-actions{gap:0}.diagram-header-actions>button:not(:last-child){padding:7px}.diagram-header-actions>button:first-child>span{display:none}.diagram-header-actions>button:last-child{padding:8px;min-width:36px}.diagram-header-actions>button:last-child>span{display:none}.diagram-toolbar{flex-wrap:wrap;gap:4px}.diagram-toolset button{min-width:37px;min-height:40px;padding:9px}.diagram-toolbar>.diagram-toolset:last-child{margin-left:auto}.diagram-body{display:flex;flex-direction:column}.diagram-stage{height:540px;min-height:380px}.diagram-stage-footer>span:first-child{display:none}.diagram-inspector{border-left:0;border-top:1px solid #e6ebe5;max-height:390px;padding:15px}.diagram-inspector-title{margin-bottom:12px}.diagram-fields input,.diagram-fields textarea,.diagram-fields select{font-size:14px!important;min-height:44px!important}.diagram-fields{gap:13px}.diagram-layers{max-height:260px}.diagram-editor.is-fullscreen{inset:0;border-radius:0}.diagram-toolset .diagram-ai{margin-left:2px}}
 
@@ -1231,6 +1236,7 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .diagram-empty-actions button.is-primary{background:#0b57d0;border-color:#0b57d0;color:#fff}
 .diagram-list{order:-1}
 .diagram-toolset .diagram-list,.diagram-hint,.diagram-sheet-legend{display:none}
+.diagram-hint{margin:0;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:12px;line-height:30px;background:#f1f5fc;color:#33507a}
 .diagram-inspector-title h3:focus{outline:none}
 .diagram-inspector-title h3:focus-visible{outline:2px solid #5a9a7a;outline-offset:3px;border-radius:4px}
 .relation-reworded{margin:0 0 14px;padding:9px 11px;border-radius:9px;background:#fff;border:1px solid #dbe3ee;font-size:12px;line-height:1.7;color:#455468}
@@ -1246,9 +1252,11 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 /* On a small screen, what is chosen is edited in a sheet that lies over the map, not below the end of the screen. */
 @media(max-width:767px){
   .diagram-toolset .diagram-list{display:flex}
-  .diagram-hint{display:block;margin:0;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:12px;line-height:30px;background:#f1f5fc;color:#33507a}
+  .diagram-hint{display:block}
   .diagram-inspector-title{position:sticky;top:-20px;z-index:1;margin:-20px -20px 12px;padding:14px 20px 10px;background:#fff}
-  .diagram-editor:is(.has-choice,.is-listing) .diagram-inspector{position:sticky;bottom:var(--dock,0px);z-index:4;max-height:min(46dvh,420px);border-top:1px solid #dfe5ee;border-radius:18px 18px 0 0;box-shadow:0 -10px 28px #18243526}
+  .diagram-editor:is(.has-choice,.is-listing) .diagram-inspector{position:sticky;bottom:var(--dock,0px);z-index:4;max-height:min(46dvh,420px);border-top:1px solid #dfe5ee;border-radius:18px 18px 0 0;box-shadow:0 -10px 28px #18243526;overscroll-behavior:contain}
+  /* The sheet is scrolled, not a list inside it. */
+  .diagram-layers{max-height:none}
   .is-reading .diagram-body,.is-fullscreen .diagram-body{display:flex;flex-direction:column}
   /* First the map, right below it what is read there, and then what explains the map. */
   .is-reading .diagram-stage-wrap{display:contents}
@@ -1287,6 +1295,19 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 @media(max-height:480px){
   .diagram-editor:not(.is-fullscreen) .diagram-stage{height:max(220px,calc(100dvh - var(--dock,0px) - 24px));min-height:0}
   .is-fullscreen .diagram-header{padding-block:6px}.is-fullscreen .diagram-toolbar{padding-block:4px}
+  /* While it is edited over the whole screen, the tools and the buttons of the header share one row. The name of the map waits for a higher window. */
+  .diagram-editor.is-fullscreen{inset:0;border-radius:0}
+  .is-fullscreen:not(.is-reading){display:grid;grid-template:auto auto auto minmax(0,1fr)/minmax(0,1fr) auto}
+  .is-fullscreen:not(.is-reading)>*{grid-column:1/-1}
+  .is-fullscreen:not(.is-reading)>.diagram-toolbar{grid-area:1/1;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overscroll-behavior:contain;border-bottom:0}
+  .is-fullscreen:not(.is-reading)>.diagram-toolbar .diagram-toolset{flex:none;flex-wrap:nowrap}
+  .is-fullscreen:not(.is-reading)>.diagram-header{grid-area:1/2;padding:4px 10px;border-bottom:0}
+  .is-fullscreen:not(.is-reading)>.diagram-header>div:first-child{display:none}
+  .is-fullscreen:not(.is-reading)>.diagram-body{grid-row:4;border-top:1px solid #edf0f4}
+  .is-fullscreen .diagram-files>div{right:0;top:calc(100% + 4px);width:min(320px,calc(100vw - 48px));max-height:calc(100dvh - 66px);overflow:auto}
+  /* What a tool waits for is said in any case. */
+  .is-fullscreen .diagram-hint{display:none}
+  .is-fullscreen.is-armed .diagram-hint{display:block}
 }
 @media(max-width:767px) and (max-height:480px){
   .is-fullscreen:is(.has-choice,.is-listing) .diagram-inspector{inset:0 0 0 auto;width:min(290px,45%);max-height:none;border-top:0;border-left:1px solid #dfe5ee;border-radius:0}
@@ -1302,16 +1323,19 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
   .diagram-toolset button{min-width:44px;min-height:46px}
   .diagram-toolset:first-child{flex:1 1 300px;flex-wrap:nowrap}
   .diagram-toolset:first-child button{flex:1 1 0;min-width:0;flex-direction:column;gap:3px;padding:6px 1px}
+  .is-fullscreen .diagram-toolbar .diagram-toolset:first-child button{min-width:55px}
   .diagram-toolset:first-child button>span,.diagram-toolset .diagram-list>span{display:inline;font-size:11px;letter-spacing:-.04em;white-space:nowrap}
-  .diagram-header-actions>button,.diagram-files>summary{min-width:44px;min-height:44px;justify-content:center}
+  .diagram-editor .diagram-header-actions>button:nth-child(n),.diagram-files>summary{min-width:44px;min-height:44px;justify-content:center}
+  .diagram-fields :is(input:not([type=checkbox]),select),.diagram-options select{min-height:44px!important}
   .diagram-camera button,.diagram-inspector-title button,.diagram-banner button{min-width:44px;min-height:44px;justify-content:center}
   .diagram-inspector-title button{margin:-9px -12px -9px 0}
+  .diagram-notice>.diagram-banner{padding-block:1px}
   .diagram-options summary{padding-block:13px}
   :is(.diagram-roles,.diagram-starter-roles,.diagram-photo,.diagram-align,.diagram-options,.diagram-hidden,.diagram-layers) button,.diagram-starter :is(.diagram-starter-me,.diagram-starter-arrange,select),.diagram-loosen,.diagram-delete,.diagram-source-open,.diagram-legal,.diagram-check{min-height:44px}
   .diagram-roles button{min-width:44px}
-  .diagram-swatches{gap:5px}.diagram-swatches button{width:40px;height:40px}
+  .diagram-swatches{gap:4px}.diagram-swatches button{width:44px;height:44px}
   .diagram-silhouettes button{width:50px;height:50px}
-  .diagram-grab{r:21px}
+  .diagram-grab{r:22px}
 }
 .device-report-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
 /* The map in the report, and the sentences its numbers stand for. */
