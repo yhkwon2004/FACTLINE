@@ -5,7 +5,7 @@ import {diagramSchema,emptyDiagram} from "./DiagramDocument";
 import type {RelationshipMap} from "./RelationshipGraph";
 import {arrangeBlocks,type Block,type Tie} from "./DiagramArrange";
 import {cardBox} from "./DiagramRouting";
-import {structureOrder} from "./StructureLayout";
+import {structureDocument,structureOrder} from "./StructureLayout";
 import run from "../../../ai/training/structure-order-run.json";
 
 test("the browser evaluates the trained layer order model with Python parity",()=>{
@@ -74,6 +74,16 @@ test("a frame with multiple displayed action types has a neutral caption",()=>{
   mixed.edges.push({...mixed.edges[0],id:"payment:1",kind:"payment",evidenceId:"separate-receipt"});
   const next=arrangeDiagram(mixed,emptyDiagram());
   assert.equal(next.groups.find(g=>g.id===next.nodes.a.groupId)?.label,"함께 언급된 항목");
+});
+
+test("cards that start between two pixels are put on whole ones, those of a column exactly below each other",()=>{
+  const loose={...graph,edges:graph.edges.map(edge=>({...edge,evidenceId:undefined}))} as unknown as RelationshipMap, document=emptyDiagram();
+  graph.nodes.forEach(({id},i)=>{document.nodes[id]={x:301.1*i+i/3,y:97.3*(i%3)+i/7};});
+  const next=structureDocument(composeBoard(loose,document),document);
+  const cards=composeBoard(loose,next).nodes;
+  assert.ok(cards.every(({x,y})=>Number.isInteger(x)&&Number.isInteger(y)),JSON.stringify(cards.map(({x,y})=>[x,y])));
+  const across=[...new Set(cards.map(({x})=>x))].sort((a,b)=>a-b);
+  assert.ok(across.every((x,i)=>!i||x-across[i-1]>20),JSON.stringify(across));
 });
 
 test("a pair that no tie joins to the rest lies flat below it on a square page and stands beside it on a wide one",()=>{

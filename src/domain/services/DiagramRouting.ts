@@ -57,7 +57,7 @@ export const ARROW_BACK = 9;
 const HEAD = 20;
 /** How far from its card a line turns, the first of these there is room for; an arrowhead takes some of it. */
 const TURNS = { headed: [44, 34, 27, STUB], plain: [32, 27, STUB] };
-const COST = { bend: 64, cross: 130, beside: 4, caption: 5, hug: 0.12 };
+const COST = { bend: 64, cross: 130, beside: 4, upon: 36, caption: 5, hug: 0.12 };
 /** The statements one caption lists; the rest are counted in its last row. */
 const LISTED = 5;
 /** What follows a statement whose sentence does not say who, or whom: worked out from what is told around it. */
@@ -387,9 +387,12 @@ function elbow(way: Way, whole: Scene, taken: { from: Point[]; to: Point[] }, de
       const y = floorIndex(ys, p.y + ((xs[x] - p.x) * (q.y - p.y)) / (q.x - p.x));
       if (y >= 0 && y + 1 < ny) down[y * nx + x] += COST.cross;
     }
-    if (upright || level) over(upright ? { left: p.x - LANE + 3, right: p.x + LANE - 3, top: low, bottom: high } : { left, right, top: p.y - LANE + 3, bottom: p.y + LANE - 3 }, (steps, index, length) => {
-      if (steps === (upright ? down : across)) steps[index] += length * COST.beside;
-    });
+    // Close beside another line is worse than further off, and on top of it the two would read as one.
+    if (upright || level) for (const [room, each] of [[LANE - 3, COST.beside], [6, COST.upon]]) {
+      over(upright ? { left: p.x - room, right: p.x + room, top: low, bottom: high } : { left, right, top: p.y - room, bottom: p.y + room }, (steps, index, length) => {
+        if (steps === (upright ? down : across)) steps[index] += length * each;
+      });
+    }
   }
 
   const xAt = new Map(xs.map((value, index) => [value, index])), yAt = new Map(ys.map((value, index) => [value, index]));
@@ -439,7 +442,8 @@ function elbow(way: Way, whole: Scene, taken: { from: Point[]; to: Point[] }, de
     return top;
   };
   const reach = (state: number, cost: number, from: number) => {
-    if (cost >= best[state]) return;
+    // Lanes can lie closer together than a sum of this size can tell: a state that is settled must not look cheaper from the next one.
+    if (done[state] || cost >= best[state]) return;
     best[state] = cost; came[state] = from;
     push(cost + ahead(state), state);
   };

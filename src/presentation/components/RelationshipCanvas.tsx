@@ -11,7 +11,7 @@ import { factsOf, hiddenStatements, legendOf } from "../../domain/services/Diagr
 import { placeNewCards } from "../../domain/services/DiagramPlace";
 import { meCentredDocument, placeAround, placeBeside, roleInfo, type CardSide } from "../../domain/services/DiagramRoles";
 import { bent, boardRoutes, captionBox, cardBox, drawingBounds, gripsOf, routesFrom, type Grip, type Rect, type Route } from "../../domain/services/DiagramRouting";
-import { wrapDiagramText } from "../../domain/services/DiagramText";
+import { textWidth, wrapDiagramText } from "../../domain/services/DiagramText";
 import { aligned, evenly, frameUnder, freeSpot, settleInFrames } from "../../domain/services/DiagramTidy";
 import { shownDiagram, type Drawn } from "../../domain/services/DiagramView";
 import type { RelationshipMap, Writer } from "../../domain/services/RelationshipGraph";
@@ -20,7 +20,7 @@ import { brought, EDGES, fitted, held, leastScale, PHONE_PAGE, pushed, sees, zoo
 import { mapsLeft, type DiagramDraft, type DiagramHistory } from "./diagram-memory";
 import { MapCard, MapFrame } from "./DiagramDrawing";
 import { TitleField, TypingContext, type Typing } from "./DiagramFields";
-import { anonymous, DiagramFileMenu, DiagramLegend, embedPhotos, legendMarkup, pictureOf, pngOf, saveFile, squarePhoto } from "./DiagramFiles";
+import { anonymous, DiagramFileMenu, DiagramLegend, embedPhotos, holdWidths, legendMarkup, lineWidth, pictureOf, pngOf, saveFile, squarePhoto } from "./DiagramFiles";
 import { Arrowheads, CaptionBox, LineGrips, LinkHandles, LinkPreview, RouteLine } from "./DiagramLines";
 import { CardFields, FrameFields, LineFields, PartsList, ReadingPanel, SeveralFields, Starter, type Desk, type Selection } from "./DiagramPanels";
 import { Button } from "./UI";
@@ -948,6 +948,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   /** The map as a drawing of its own, with its title and legend. */
   async function drawing() {
     const copy = svg.current!.cloneNode(true) as SVGSVGElement;
+    holdWidths(copy, svg.current!);
     copy.querySelectorAll("[data-editor-only]").forEach((element) => element.remove());
     copy.removeAttribute("role"); copy.removeAttribute("class");
     const group = copy.querySelector("[data-world]")!;
@@ -971,7 +972,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
     name.textContent = document.title;
     copy.prepend(name);
     const caption = (text: string, y: number, size: number, weight: number, fill: string) => {
-      const line = make("text", { x: bounds.x + 30, y, "font-size": size, "font-weight": weight, fill });
+      const line = make("text", { x: bounds.x + 30, y, "font-size": size, "font-weight": weight, fill, ...lineWidth(textWidth(text, size, weight)) });
       line.textContent = text;
       group.append(line);
     };

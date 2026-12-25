@@ -52,6 +52,16 @@ export async function embedPhotos(drawing: Element, read: (href: string) => Prom
   }
 }
 
+/** Keeps the lines of a copied drawing as wide as they are here: a program without these letters would run them out of their boxes. */
+export function holdWidths(copy: Element, drawn: Element) {
+  const lines = drawn.querySelectorAll("text");
+  copy.querySelectorAll("text").forEach((line, index) => {
+    const width = lines[index].getComputedTextLength();
+    if (width) for (const [name, value] of Object.entries(lineWidth(width))) line.setAttribute(name, value);
+  });
+}
+export const lineWidth = (width: number) => ({ textLength: width.toFixed(1), lengthAdjust: "spacingAndGlyphs" });
+
 /** Takes out of a copied drawing what only the app reads: ids that name a record's people, and the case's own id. */
 export function anonymous(drawing: Element, caseId: string) {
   for (const element of [drawing, ...Array.from(drawing.querySelectorAll("*"))]) for (const name of element.getAttributeNames()) {
@@ -137,7 +147,7 @@ export function legendMarkup(legend: Legend, x: number, y: number, width: number
     if (across && (across + wide > width || ("first" in rest && rest.first))) { across = 0; row++; }
     const at = across;
     across += wide + 22;
-    return `<g transform="translate(${x + at},${y + row * 24})">${sample}<text x="${room + 7}" y="11" font-size="14" font-weight="500" fill="#475569">${label}</text></g>`;
+    return `<g transform="translate(${x + at},${y + row * 24})">${sample}<text x="${room + 7}" y="11" font-size="14" font-weight="500" fill="#475569" textLength="${(wide - room - 7).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${label}</text></g>`;
   }).join("");
   return { markup, height: items.length ? (row + 1) * 24 : 0 };
 }

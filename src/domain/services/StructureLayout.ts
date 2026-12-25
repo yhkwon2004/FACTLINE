@@ -203,17 +203,18 @@ export function structureDocument(drawn:{nodes:BoardNode[];edges:BoardEdge[]}, d
     if (!one) joined.set(key,tie);
     else Object.assign(one,{weight:one.weight+tie.weight/3,lines:one.lines+tie.lines,width:Math.max(one.width,tie.width),height:one.height+tie.height+8});
   }
-  const points=arrangeBlocks(boxes,[...joined.values()],startsOf,undefined,wish.page).map((middle,i)=>({x:Math.round(64+middle.x-boxes[i].width/2),y:Math.round(80+middle.y-boxes[i].height/2)}));
+  const middles=arrangeBlocks(boxes,[...joined.values()],startsOf,undefined,wish.page).map(({x,y})=>({x:64+x,y:80+y}));
   next.groups.forEach((g,i)=>{
-    const dx=points[i].x-origins[i].x, dy=points[i].y-origins[i].y;
+    const dx=Math.round(middles[i].x-boxes[i].width/2-origins[i].x), dy=Math.round(middles[i].y-boxes[i].height/2-origins[i].y);
     g.x+=dx; g.y+=dy;
     for(const n of board.nodes.filter(n=>unitFor(n.id)===g.id)) {
       next.nodes[n.id].x+=dx; next.nodes[n.id].y+=dy;
     }
   });
+  // Cards of one column stand on whole pixels exactly below each other, however wide each of them is.
   free.forEach((n,i)=>{
-    const p=points[next.groups.length+i];
-    next.nodes[n.id]={...next.nodes[n.id],x:p.x+n.x-cards[i].left,y:p.y+n.y-cards[i].top};
+    const {x,y}=middles[next.groups.length+i], own=middle([cards[i]]);
+    next.nodes[n.id]={...next.nodes[n.id],x:Math.round(x+n.x-own.x),y:Math.round(y+n.y-own.y)};
   });
   carryLines(board,next);
   // Do not replace a valid hand-edited board if large pre-existing frames exceed editor limits.

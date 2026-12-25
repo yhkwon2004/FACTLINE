@@ -53,6 +53,25 @@ test("a long list of statements is cut and counted", () => {
   assert.deepEqual([route.caption.rows.length, route.caption.more, route.edges.length], [4, 3, 7]);
 });
 
+test("a way is found among cards that stand a rounding error out of line", () => {
+  const nodes = [card("a", 545, 820.9999999999999), card("b", 951, 1291), card("c", 545, 1056), card("d", 951, 821), card("e", 951, 586), card("f", 1323, 1056), card("g", 1323, 586), card("h", 950.9999999999999, 1056)];
+  const edges = ["ab 전화했어요", "ad 밀쳤어요", "ed 돈을 보냈어요", "hg 도와줬어요", "bd 욕을 했어요", "fa 돈을 보냈어요", "hc 도와줬어요", "gd 신고했어요", "ah 욕을 했어요", "ha 신고했어요"]
+    .map((text, i) => said("" + i, text[0], text[1], text.slice(3), { route: "elbow" }));
+  const routes = boardRoutes(nodes, edges, emptyDiagram());
+  assert.equal(routes.length, 10);
+  assert.ok(routes.every((route) => route.points.length >= 2 && route.points.length < 12));
+});
+
+test("two lines never run on top of each other", () => {
+  const nodes = [card("a", 660, 500), card("b", 330, 0), card("c", 0, 500), card("d", 0, 250)];
+  const edges = ["bc 전화했어요", "dc 사과했어요", "ad 욕을 했어요"].map((text, i) => said("" + i, text[0], text[1], text.slice(3), { route: "elbow" }));
+  const [one, two, three] = boardRoutes(nodes, edges, emptyDiagram());
+  for (const [p, q] of [[one, two], [one, three], [two, three]]) for (const { a, b } of p.segments) for (const { a: c, b: d } of q.segments) for (const [flat, along] of [["x", "y"], ["y", "x"]] as const) {
+    if (a[flat] !== b[flat] || c[flat] !== d[flat] || Math.abs(a[flat] - c[flat]) >= 6) continue;
+    assert.ok(Math.min(Math.max(a[along], b[along]), Math.max(c[along], d[along])) - Math.max(Math.min(a[along], b[along]), Math.min(c[along], d[along])) < 6);
+  }
+});
+
 test("a straight line goes round a card that stands in its way", () => {
   const nodes = [card("a", 0, 0), card("b", 400, 0), card("c", 800, 0)];
   const [route] = boardRoutes(nodes, [said("1", "a", "c", "전화했어요")], emptyDiagram());
