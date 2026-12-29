@@ -5,7 +5,8 @@
  */
 import { COMPOUND_SURNAMES, HONORIFICS, ORGANIZATION_SUFFIX, SURNAMES } from "./lexicon";
 
-const SURNAME = `(?:${[...COMPOUND_SURNAMES].join("|")}|[${[...SURNAMES].join("")}])`;
+/** 나 among them: 나○○, 나모 씨. */
+const SURNAME = `(?:${[...COMPOUND_SURNAMES].join("|")}|[${[...SURNAMES].join("")}나])`;
 /** What is written for a syllable. A zero and a small jamo do so too, but only where a surname or a title says it. */
 const MARK = "[○◯〇●OX*×△▲□■◇◆]";
 /** 김○○, 남궁OO, 김00, 이ㅇㅇ; 김○수, 최*수; 김민○, 박지*. */

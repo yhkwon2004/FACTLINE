@@ -63,10 +63,12 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, b
     return out;
   };
   const within = (word: { start: number; end: number }, list: Array<{ start: number; end: number }>) => list.some((span) => span.start < word.end && word.start < span.end);
+  // 이모가 언니 때림, 언니가 이서연 씨 밀쳤어요: right before the act, with nothing of theirs between.
+  const whom = BARE_VERB.test(action) ? words.at(/^(?:씨|님)$/.test(words.at(-1)?.text ?? "") ? -2 : -1) : undefined;
   // 다른 사람의 물건을, 우리 반 친구 돈을: whose it is, every word of it.
   const marked = (list: Array<{ start: number; end: number }>, bare: boolean) => list.filter((span) => {
     const last = words.find((word) => word.start < span.end && span.end <= word.end);
-    return !last || !(WHOSE.test(last.text) || (bare && !last.josa));
+    return !last || !(WHOSE.test(last.text) || (bare && !last.josa && last !== whom));
   });
   const did = marked([...spans(actor), ...others.flatMap(spans)], false), had = marked(spans(target), true), paid = spans(amount), when = timesIn(quote);
   const notOnly = /(?:^|[^다라자냐는] )(?:게|것이|건|것은|거) ?아[니닌닙님녔닐]/.test(action);
@@ -93,6 +95,8 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, b
     if (told < 0 && turned) for (told = past; told > first && !words[told - 1].josa && !isVerbalWord(words[told - 1].text) && !said(words[told - 1]); ) told--;
     first = told < 0 ? past : told;
     while (first > 0 && told >= 0 && !said(words[first - 1]) && (WHOSE.test(words[first - 1].text) || describes(words[first - 1]))) first--;
+    // 이서연 씨의 가방을 제가 봤어요: with the name before its title.
+    if (first > 0 && /^(?:씨|님|양|군)의$/.test(words[first]?.text ?? "") && !words[first - 1].josa) first--;
     while (first < words.length && told < 0 && said(words[first])) first++;
   }
   // Too long for a caption: fewer of the clauses it goes on with, then fewer of the words before the act.

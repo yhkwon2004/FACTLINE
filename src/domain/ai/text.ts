@@ -288,14 +288,17 @@ function quotedBeforeNoun(word: string): boolean {
 /** 왔다는 → 왔다, 온다는 → 온다: the verb that a word quotes before a noun, or null for any other word. */
 export const quotedVerb = (word: string) => (quotedBeforeNoun(word) ? word.slice(0, -1) : null);
 
+/** 예요 of 김민수예요, 라고 of 김민수 씨라고: what the last word of whoever is named goes on with after `end`, past a title. */
+export const afterName = (token: Eojeol, end: number) => token.text.slice(Math.max(0, end - token.start)).replace(/^(?:씨|님)/, "");
+
 function splitOnce(word: string): { stem: string; josa: string; role: Role | null; agrees: boolean } {
   if (ADVERBS.has(word) || WHOLE_WORDS.has(word) || goesOnWithDaga(word) || doingBeforeNoun(word) || verbBeforeNoun(word) || quotedBeforeNoun(word)) return { stem: word, josa: "", role: null, agrees: true };
   let fallback: { stem: string; josa: string; role: Role | null; agrees: boolean } | null = null;
   for (const candidate of RULES) {
     if (word.length <= candidate.form.length || !word.endsWith(candidate.form)) continue;
     const stem = word.slice(0, -candidate.form.length);
-    // 함께는: the 께 is of the word. 5만엔, 천엔: money, not 에는.
-    if (candidate.form.startsWith("께") && stem.length < 2) continue;
+    // 함께는: the 께 is of the word, unless a word for someone stands before it (씨께서, 님께, 형께서). 5만엔, 천엔: money, not 에는.
+    if (candidate.form.startsWith("께") && stem.length < 2 && !/^[씨님분형]$/.test(stem)) continue;
     if (candidate.form === "엔" && (stem.length < 2 ? !/[밤낮집앞뒤옆안밖속끝곳때전후날땅]/.test(stem) : /[0-9천만백억]$/.test(stem) || isOrdinaryWord(word))) continue;
     // 도로는, 경로도, 과로만: the 로 belongs to the word when the dictionary has the word with it.
     if (/^으?로./.test(candidate.form) && isOrdinaryWord(stem + candidate.form.slice(0, candidate.form.indexOf("로") + 1))) continue;
@@ -433,6 +436,9 @@ function joinParticles(word: string, cuts: number[]): number[] {
   return kept;
 }
 
+/** 유포했다|더라고요, 온다|던데요, 부르래|더라: 더라, 던데 and their like never stand as a word, so a cut before one is none. Not 때렸다|더군다나. */
+const beforeEnding = (word: string, cut: number) => /[다라냐자래대]$/.test(word.slice(0, cut)) && /^(?:더라|던데|더군(?!다나)|더니|더구나|던가|던걸)/.test(word.slice(cut));
+
 /** @로하님한테, @김로하님: a word tagged with @ that is only a handle, a title and a particle, which the spacing model would cut. */
 const TAGGED_WORD = /^@[가-힣]{2,4}(?:님|씨|쌤)?(?:은|는|이|가|을|를|아|야|도|만|한테|한텐|에게|께|께서|의|랑|이랑|이나|나|요|이요|까지|부터)?$/;
 
@@ -507,7 +513,7 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
       const closes = CLOSING_QUOTE.test(piece.text.slice(lead + bare.length));
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
       const bracketed = bare.includes("(");
-      const cuts = TAGGED_WORD.test(bare) || namesPlace(bare, context) || ROLE_NOUNS.has(NUMBERED.exec(bare)?.[1] ?? "") ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
+      const cuts = TAGGED_WORD.test(bare) || namesPlace(bare, context) || ROLE_NOUNS.has(NUMBERED.exec(bare)?.[1] ?? "") ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !beforeEnding(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
       const starts = [0, ...joinParticles(bare, cuts), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);

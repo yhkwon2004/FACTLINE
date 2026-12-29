@@ -2210,3 +2210,31 @@ describe("words for people as a statement speaks of them", () => {
     assert.ok(people("오지훈이라고 회사 동료가 있는데요 그 사람이 욕했어요.").includes("오지훈/subject"));
   });
 });
+
+describe("a full name with the copula or before what is theirs, and a verb that goes as a name does", () => {
+  const people = (text: string) => findMentions(text).filter((m) => m.kind === "person" && !m.firstPerson).map((m) => `${m.text}/${m.role}`);
+  it("reads whoever the copula names, and leaves the words that only have the letters of a name", () => {
+    for (const [text, name] of [
+      ["범인은 오하늘이에요.", "오하늘"], ["제 이름은 문태오입니다.", "문태오"], ["집주인은 강예린이고 세입자는 저예요.", "강예린"], ["저를 밀친 사람은 서지안이었어요.", "서지안"],
+    ]) assert.deepEqual(named(text), [name], text);
+    for (const text of ["주차장은 공사중이라고 했어요.", "내일이 정산일이라고 했어요.", "먼저 나가시길 바랍니다.", "이번 주가 고비라고 했어요.", "그날은 이사날이었어요."]) assert.deepEqual(named(text), [], text);
+  });
+  it("reads whose a thing is by a full name with no particle", () => {
+    assert.deepEqual(people("김민수가 이서연 사진을 퍼뜨렸어요."), ["김민수/subject", "이서연/genitive"]);
+    assert.deepEqual(people("이서연 일기가 없어졌어요."), ["이서연/genitive"]);
+    assert.deepEqual(people("언니가 한로하 비밀번호를 바꿨어요."), ["언니/subject", "한로하/genitive"]);
+    // 김민수 may as well be the one who did it.
+    assert.deepEqual(people("김민수 문을 걷어찼어요."), ["김민수/subject"]);
+    for (const text of ["경비실이 부서진 유리를 치웠어요.", "언니가 망가진 우산을 버렸어요.", "이모가 어려운 책을 빌렸어요."]) assert.deepEqual(named(text), [], text);
+  });
+  it("does not take what someone did for their name", () => {
+    for (const [text, who] of [
+      ["저를 키운 이모가 화를 냈어요.", "이모"], ["제 사진을 지운 언니가 사과했어요.", "언니"], ["제 폰을 부순 선배가 도망갔어요.", "선배"], ["그날 저를 기다린 언니가 울었어요.", "언니"],
+      ["제 명의를 도용한 사장님을 신고했어요.", "사장님"], ["물건을 배송한 기사님이 전화했어요.", "기사님"], ["1등을 차지한 친구가 저를 놀렸어요.", "친구"], ["방을 세준 사장님이 연락을 끊었어요.", "사장님"],
+    ]) assert.deepEqual(findMentions(text).filter((m) => m.kind === "person" && !m.firstPerson).map((m) => m.text), [who], text);
+    // The names of the lists stay names where nothing before them is what the verb would take.
+    assert.deepEqual(people("세준 오빠가 저를 때렸어요."), ["세준 오빠/subject"]);
+    assert.deepEqual(people("아린 언니가 저를 불렀어요."), ["아린 언니/subject"]);
+    assert.deepEqual(findNames("이주한 대리님이 저를 밀쳤어요.", undefined, { knownNames: namesInText(["이주한 씨는 사과도 안 했어요."]) }).map((m) => m.text), ["이주한"]);
+  });
+});

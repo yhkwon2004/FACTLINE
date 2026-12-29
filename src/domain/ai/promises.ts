@@ -1,0 +1,91 @@
+/**
+ * What the words someone is told to have said amount to: 자료를 보내겠다고 했어요 is a promise, 사진을 회사에 보내겠다고 했어요 a threat,
+ * though both say 보내겠다. What tells them apart is not the verb alone but what is shown to whom, whether it harms, what it hangs
+ * on (신고하면 …), how it is said (으름장을 놓다) and the few phrases only a threat uses (가만두지 않겠다). Each of these is a fact
+ * for the model that sorts acts; where one of them stands, or none does, the model is not left to guess from how often promises
+ * and threats are told of in what it learned from.
+ */
+import { belittles, formOf, kindOfPredicate, nounWith, sortOf, type Frame } from "./acts";
+import { keepsFrom, saidAs, type TellsBy } from "./telling";
+import type { Eojeol } from "./text";
+
+/** 안 주겠다고, 가만두지 않겠다고, 답이 없다고. Not 못생겼다고, 안내하겠다고. */
+const SAID_NOT = /(?:^| )(?:안|못)(?! ?(?:생|나[다고]|난|된|마땅|쓰게|타깝|녕|심|내하)) ?[가-힣]|지(?:도|는|를)? ?(?:않|안|못|말|마)|없/;
+/** Where whatever is put is seen by many. */
+const SEEN_BY_ALL = /(?:단톡방|단톡|단체방|채팅방|게시판|인터넷|커뮤니티|카페|유튜브|인스타|인스타그램|페이스북|페북|블라인드|에브리타임|에타|에스엔에스|SNS|sns|트위터|블로그|밴드|뉴스|방송|온라인|사이트)$/;
+/** What one would not have others see or hear of, and what is done with it: 사진을 올리겠다고, 비밀을 다 말하겠대요. */
+const KEPT_TO_ONESELF = /(?:사진|영상|비밀|대화|캡처|캡쳐|녹음|녹취|과거|신상|정보|약점|일기|얼굴|실명|이름|빚|몰카)$/;
+const SHOWS = /^(?:올리|보내|알리|말하|이르|일러바치|공개하|넘기|보여주|전달하|전송하|돌리|붙이|게시하|까|까발리|불|털|풀)$/;
+/** 퍼뜨리, 폭로하: to show others what one would not have shown, whatever it is. */
+const SPREADS = /^(?:퍼뜨리|퍼트리|유포하|폭로하|까발리|소문내|소문나게하|매장하|매장시키|신상털)$/;
+const TELLS = /^(?:알리|말하|이르|전화하|연락하|일러바치|불|얘기하|이야기하|떠벌리)$/;
+/** 가만 안 두겠다고, 두고 보자고, 망하게 해 주겠다고: what only a threat says. */
+const DARES = /가만(?:히)? ?(?:안 ?|못 ?)?(?:놔 ?)?(?:두|둔|둘|안 ?있|있지 ?(?:않|못))|두고 ?보(?:자|라|겠|시|래)|각오(?:하|해|를 ?하)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심|재미없을|뼈도 못/;
+/** 신고하, 고소하: what one says one will do by law. */
+const BY_LAW = /^(?:신고|고소|고발|소송|기소|제소|압류|청구|항소|공증|법적)(?:하|걸|조치하|대응하|당하게하)?$/, LAW = /^(?:소송|민원|고소장|압류|손해배상|법적|경찰|신고)$/;
+/** 월세를 올리겠다고, 시급을 깎겠다고: a loss, told as terms and not as harm. */
+const TERMS = /^(?:올리|깎|줄이|떼|인상하)$/;
+
+export type Cue = "dares" | "shows" | "harms" | "names" | "keeps" | "law" | "comes" | "tells" | "spoils" | "if" | "voice";
+export type Said = {
+  /** How it is said to be: will, coming, bids, lets, asks, wants, did, does, is or so (telling.ts). */
+  how: string;
+  not: boolean;
+  harm: "h" | "g" | "n" | "?";
+  sort: string;
+  /** 고쳐 주겠다고: done for someone. */
+  gives: boolean;
+  /** Whom it is to be done to, or before. */
+  to: Set<string>;
+  /** What makes a threat of it, apart from its verb. */
+  cues: Cue[];
+  facts: string[];
+};
+
+/** What the words that a clause gives as someone's come to, or null where it gives none. */
+export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy): Said | null {
+  const { quote, first, last, form } = frame.predicate;
+  if (quote === undefined && ending !== "speaks" && ending !== "said") return null;
+  const to = quote ?? last, quoted = tokens.slice(first, to + 1).map((token) => token.text).join(" ").replace(/[ㅋㅎㅠㅜ~.!?]+$/, ""), facts: string[] = [];
+  for (let k = to + 1; k <= last; k++) {
+    const says = formOf(tokens[k].text), noun = says?.noun ?? (k - 1 > to ? tokens[k - 1].stem : undefined);
+    if (says) { facts.push(`y:${says.stem}`, ...(noun ? [`yn:${noun}+${says.stem}`] : []), `ys:${sortOf(says.stem, noun ? [noun] : []) ?? "?"}`); break; }
+  }
+  const nouns = [...(frame.noun ? [frame.noun] : []), ...frame.objects], how = saidAs(quoted, !!form.copula), not = SAID_NOT.test(quoted), kept = keepsFrom(quoted.split(" "));
+  const does = kindOfPredicate(form.stem, frame.noun ?? nounWith(form.stem, frame.objects)), harm = (kept ? "h" : does?.find((k) => /^[hgn]$/.test(k)) ?? "?") as Said["harm"], sort = sortOf(form.stem, nouns) ?? "?";
+  const gives = /(?:^| |[가-힣])(?:주|드리)겠|(?:^| |[가-힣])(?:줄|드릴) ?[거것]|(?:^| |[가-힣])(?:준|드린)(?:다|대)/.test(quoted);
+  const whom = new Set<string>(frame.people.filter((p) => /^(?:dative|place)$/.test(p.part) && !frame.nested.has(p)).map((p) => (p.speaker ? "me" : p.office ? "office" : "person")));
+  if (tokens.slice(frame.from, first).some((t) => /^에(?:다|다가)?$/.test(t.josa ?? "") && SEEN_BY_ALL.test(t.stem))) whom.add("all");
+  const others = whom.has("office") || whom.has("person") || whom.has("all"), will = !gives && !not, clause = tokens.slice(Math.max(0, Math.min(frame.from, first - 2)), to + 1).map((token) => token.text).join(" ");
+  const has: Record<Cue, boolean> = {
+    shows: !gives && (others || !whom.has("me")) && (SPREADS.test(form.stem) || (/^(?:뿌리|터뜨리|터트리)$/.test(form.stem) ? !nouns.length || nouns.some((n) => KEPT_TO_ONESELF.test(n)) : SHOWS.test(form.stem) && nouns.some((n) => KEPT_TO_ONESELF.test(n)))),
+    harms: harm === "h" && !not && !(sort === "payment" && TERMS.test(form.stem)),
+    dares: DARES.test(clause), names: sort === "threat", keeps: kept,
+    law: will && (BY_LAW.test(form.stem) || nouns.some((n) => LAW.test(n))),
+    comes: /^(?:찾아|쫓아|따라)(?:가|오|다니)$/.test(form.stem),
+    tells: will && others && TELLS.test(form.stem),
+    spoils: !gives && /[아어여해워와려겨켜춰] ?버(?:리겠|릴)/.test(quoted),
+    // 안 주면 찾아가겠다고. Not 월급 들어오면 부치겠다고.
+    if: !gives && !(sort === "payment" && !not) && tokens.slice(frame.from, first).some((t) => /[가-힣]면$/.test(t.text) && !!formOf(t.text)),
+    voice: facts.includes("ys:threat"),
+  };
+  const cues = (Object.keys(has) as Cue[]).filter((cue) => has[cue]);
+  facts.push(`q:${how}`, ...[...whom].map((someone) => `qt:${how}/${someone}`), ...(gives ? ["qg", `qg:${how}`] : []), ...(belittles(form.stem, nouns) ? ["q!", `q!${how}`] : []));
+  if (/^(?:will|coming|does)$/.test(how)) facts.push(...cues.flatMap((cue) => [`qm:${cue}`, `qm:${cue}/${how}`]), cues.length ? `qm+:${how}` : `qm-:${how}`, ...(cues.length ? [] : [`qm-:${how}/${gives ? "gives" : harm}`]));
+  else {
+    const sign = not ? "-" : "+", mine = frame.people.some((p) => p.speaker && /^(?:object|dative|genitive)$/.test(p.part)) ? "me" : "";
+    facts.push(`q:${how}${sign}`, `qd:${how}${harm}`, `qd:${how}${sign}${harm}`, `qd:${how}${sign}${harm}${mine}`, `qs:${how}/${sort}`, `qs:${how}${sign}/${sort}`);
+  }
+  return { how, not, harm, sort, gives, to: whom, cues, facts };
+}
+
+/** Whether what was said is a threat (true), is none (false), or is for the model to tell: 때린대요 may as well be what goes on. */
+export function threatens(said: Said, byWriter: boolean): boolean | null {
+  const { how, cues } = said, will = how === "will" || how === "coming";
+  // 제가 신고하겠다고 했어요, 제가 엄마한테 말하겠다고 했어요: whoever tells it says what they will do, and frightens no one by it. 제가 먼저
+  // 죽이겠다고 했어요 is told as what it was.
+  if (will && byWriter && !cues.some((cue) => !/^(?:law|if|comes|tells)$/.test(cue))) return false;
+  if (cues.includes("dares")) return true;
+  if (how === "will") return cues.some((cue) => cue !== "if") ? true : cues.length ? null : false;
+  return null;
+}

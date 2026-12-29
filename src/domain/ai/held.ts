@@ -6,7 +6,7 @@
 import { finalOf } from "./hangul";
 import { actsOn, BIDS, tellsBy, WILL } from "./telling";
 import type { Participant, Predicate } from "./acts";
-import type { Eojeol } from "./text";
+import { afterName, type Eojeol } from "./text";
 
 export type Held = {
   /** Known from others, or only supposed. */
@@ -55,15 +55,14 @@ export function heldAs(tokens: Eojeol[], first: number, around: Predicate): Held
   if (by === "asks" || (around.link !== "so" && asks(text))) return null;
   if (/(?:may|seems|fears|will)/.test(by) || UNSURE.test(text) || THINKS.test(text) || /것으로 ?(?:보|추|생각|의심)/.test(text)) return { held: "maybe", ...not };
   // 김민수였는지 기억이 안 나요, 김민수인지 모르겠어요.
-  if (/[가-힣]지(?:는|도|를|가)? [가-힣]/.test(text) && /(?:[았었였]는|[인맞는은을일닌])지(?:는|도|를|가)? /.test(text)) return { held: "maybe", ...not };
+  if (/[가-힣]지(?:는|도|를|가)? [가-힣]/.test(text) && /[인맞는은을일닌]지(?:는|도|를|가)? /.test(text)) return { held: "maybe", ...not };
   if (by === "said" || by === "speaks" || /(?:라며|라면서)$/.test(text) || /라는 (?:소문|말|얘기|이야기|소리|주장|제보)/.test(text)) return { held: "heard", ...not };
   if (/^(?:meant|must|bids|promised|agreed|feels)$/.test(by)) return null;
   return not;
 }
 /** The same of whoever the copula at `at` names, the name ending at `end`: 김민수고 ends there, 김민수인 것 같아요 goes on. */
 export function heldOfName(tokens: Eojeol[], at: number, end: number, around: Predicate): Held | null {
-  const rest = tokens[at].text.slice(end - tokens[at].start);
-  return ENDS_THERE.test(plain(rest)) && !tokens[at].asks ? {} : heldAs(tokens, at, around);
+  return ENDS_THERE.test(plain(afterName(tokens[at], end))) && !tokens[at].asks ? {} : heldAs(tokens, at, around);
 }
 
 /** 한 명도, 아무도, 전혀, 아직까지: what may stand between those there are none of and 없다. */
@@ -99,17 +98,20 @@ export function deniedAsTold(tokens: Eojeol[], clause: Predicate, around: Predic
 /** 보다, 목격하다, 듣다: how one knows of an act that was going on. */
 const SEES = /^(?:보|목격하|지켜보|구경하|발견하|듣|들|전해듣|경험하|겪)$/;
 const WISHES = /^(?:상상하|원하|바라|기대하|꿈꾸|기다리|예상하|우려하|염려하)$/;
-/** 때리는 걸 본 적이 없어요, 때리는 걸 보면, 때렸다는 얘기를 못 들었어요: no one saw or heard of it, or may yet. Not 때린 걸 못 봤어요. */
-export function neverKnown(tokens: Eojeol[], clause: Predicate, around: Predicate): boolean {
+/**
+ * 때리는 걸 본 적이 없어요, 때리는 걸 보면, 때렸다는 얘기를 못 들었어요: no one saw or heard of it, or may yet. Not 때린 걸 못 봤어요, nor 저를 때리는 걸 아무도
+ * 못 봤어요, of what the one who writes went through (`mine`).
+ */
+export function neverKnown(tokens: Eojeol[], clause: Predicate, around: Predicate, mine = false): boolean {
   const { stem, noun } = around.form, word = tokens[clause.last].text, text = wordsOf(tokens, around.first, around.last);
   if (/는$/.test(word) && (WISHES.test(stem) || (noun && WISHES.test(noun + "하")))) return true;
   if (!SEES.test(stem)) return false;
-  if (/(?:적|일)(?:이|은|도)? (?:[가-힣]+ ){0,2}없/.test(text)) return true;
+  if (/(?:적|일)(?:이|은|도)? (?:[가-힣]+ ){0,2}없/.test(text)) return !mine;
   // 이사 간다는 것을 못 들었어요: so it is, and no one told of it.
   if (/[다라]는$/.test(word) && /^(?:것|거|걸|사실|점)/.test(tokens[clause.last + 1]?.text ?? "")) return false;
   if (!/는$/.test(word)) return false;
   const held = heldAs(tokens, around.first, around);
-  return !held || held.held === "maybe" || /^(?:안|못) |지(?:는|도|를)? ?(?:않|못)/.test(text);
+  return !held || held.held === "maybe" || (!mine && /^(?:안|못) |지(?:는|도|를)? ?(?:않|못)/.test(text));
 }
 
 /** 나갔다고, 돌려줬다고: of what was done; not 나가겠다고. */

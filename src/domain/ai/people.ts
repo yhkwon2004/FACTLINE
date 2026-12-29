@@ -51,8 +51,11 @@ export function firmAt(tokens: ReadonlyArray<{ text: string; stem: string; josa:
   if (FORM_OF_FIRM.test(before.text)) return FORM_OF_FIRM.test(token.stem) || personKind(token.stem) ? -1 : at - 1;
   return FORM_OF_FIRM.test(token.stem) && /^[가-힣A-Za-z0-9○◯〇●△▲□■◇◆*]{2,}$/.test(before.text) && !personKind(before.text) && !/^(?:어떤|어느|우리|무슨|모든|다른|같은|또|그|이|저|해당)$/.test(before.text) ? at - 1 : -1;
 }
+/** 육아기 단축근무 신청, 무선충전기, 월급 대부분을, 붙박이장: words that only end as one for someone or a firm does (아기, 전기, 대부, 이장). */
+const ENDS_ALIKE = /^(?:[육유영]아기|[가-힣]*충전기|대부분|붙박이장|취사장|엠알아이|티엠아이|인스턴트식품|기부서)$/;
 /** Whether a word, 들, 님 or 분 after it left aside, means someone or an office. */
 export function personKind(word: string): PersonKind | null {
+  if (ENDS_ALIKE.test(word)) return null;
   const kind = plainKind(word);
   if (kind) return kind;
   // 딸들, 형들, 분들: one syllable that is counted as people.

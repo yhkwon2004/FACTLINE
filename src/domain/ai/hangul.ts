@@ -142,3 +142,5 @@ const NO_STEMS: readonly string[] = [];
 export function hasTenseFinal(char: string) {
   return decompose(char)?.final === "ㅆ";
 }
+/** 았, 했, 셨, 렀: the syllables that put a verb in the past, for the class of a pattern. Not 있 or 겠. */
+export const PAST = Array.from({ length: 399 }, (_, k) => String.fromCharCode(0xac00 + k * 28 + 20)).filter((syllable) => syllable !== "있" && syllable !== "겠").join("");

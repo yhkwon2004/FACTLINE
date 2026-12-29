@@ -28,6 +28,8 @@ describe("names that hide whose they are", () => {
   it("reads a surname with 모, and leaves aunts and parents alone", () => {
     for (const [sentence, name] of [
       ["서 모 씨가 저를 때렸어요.", "서 모 씨"], ["서모 씨가 저를 때렸어요.", "서모 씨"], ["서모씨가 저를 때렸어요.", "서모씨"], ["이 모 씨는 돈을 갚지 않았다.", "이 모 씨"],
+      // 나 is a surname too.
+      ["나 모 씨가 저를 불렀어요.", "나 모 씨"], ["나모 씨는 연락을 끊었어요.", "나모 씨"], ["저를 밀친 사람이 나 모 씨예요.", "나 모 씨"],
     ]) assert.deepEqual(read(sentence), [name], sentence);
     assert.deepEqual(read("이모가 저를 불렀어요."), ["이모"]);
     assert.ok(people("이모가 저를 불렀어요.").every((m) => m.ambiguous));

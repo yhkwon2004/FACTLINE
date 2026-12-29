@@ -1708,6 +1708,8 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
     tokens.slice(at + 1, at + 4).some((after) => (!after.josa && /^(?:안|못)$/.test(after.text)) || /^(?:모르|몰라|몰랐|없|않|아니|아냐)/.test(after.text))
   )
     return null;
+  // 남편이 소리를 질러 이웃이 신고했어요: what is shouted, before the only thing done to it, whatever is told next.
+  if (token.role === "object" && !!next && idiomApart(name, next.text)) return null;
   const related =
     (!!previous && !previous.josa.replace(/^나$/, "") /* 누나 splits as 누 + 나 */ && RELATION_BEFORE.has(previous.text) &&
       // 셋째, 정부는: a comma between parts the points of what is said, not a child and their name.
@@ -2714,7 +2716,7 @@ const AFTER_OPEN = /^(?:는|가|를|야|랑|나|요|와)$/;
 const AFTER_CLOSED = /^(?:은|이|을|아|이랑|이나|이요|과)$/;
 const AFTER_EITHER = /^(?:도|만|한테|한텐|한테서|에게|에게서|의|께|께서|까지|부터|보다|처럼|도요|만요)$/;
 /** The surnames most people have: only with one of these is @이서은 a full name rather than 이서 and a particle. */
-const FREQUENT_SURNAMES = new Set(Array.from("김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노"));
+export const FREQUENT_SURNAMES = new Set(Array.from("김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노"));
 
 /**
  * The name in a word tagged with @ in a group chat: @로하, @로하님, @김로하, and with what follows it in the same word,

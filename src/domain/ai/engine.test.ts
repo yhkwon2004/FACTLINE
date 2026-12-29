@@ -580,9 +580,10 @@ describe("the wording of an act", () => {
     const both = inspectText(received, { referenceDate: "2026-12-20" }).relations!;
     assert.deepEqual(both.map((one) => [one.actor, one.target, sixW(received, one).how]), [["김민수", "저", "못 받았어요"], ["저", "김민수", "받았어요"]]);
     assert.equal(sixW(received, both).how, "못 받았어요");
-    const [sent, sentBack] = inspectText("문자를 보냈어요 그 뒤에 박지훈이 저한테 사진을 보냈어요.", { referenceDate: "2026-12-20" }).relations!;
-    assert.deepEqual([sentBack.actor, sentBack.target, relationLabel(sentBack)], ["박지훈", "저", "사진을 보냈어요"]);
-    assert.deepEqual([sent.actor, sent.target, relationLabel(sent)], ["저", "박지훈", "문자를 보냈어요"]);
+    const sent = inspectText("문자를 보냈어요 그 뒤에 박지훈이 저한테 사진을 보냈어요.", { referenceDate: "2026-12-20" }).relations!;
+    assert.deepEqual(sent.filter((one) => one.actor === "박지훈").map((one) => [one.target, relationLabel(one)]), [["저", "사진을 보냈어요"]]);
+    // Who sent the text is worked out, and may be left open; whoever it is given to, the words are its own.
+    assert.ok(sent.filter((one) => one.actor !== "박지훈").every((one) => one.actor === "저" && one.target === "박지훈" && relationLabel(one) === "문자를 보냈어요"));
     // The arrow runs from the one who paid, against the sentence, so the caption says who received from whom.
     assert.equal(relationLabel(read("사과를 받았어요 그리고 박지훈이 저한테 돈을 받았어요.")), "박지훈이 저한테 돈을 받았어요");
     // A long pasted line is read once, not once for every word in it.

@@ -26,6 +26,27 @@ export const WILL = /(?:겠다|[을를ㄹ] ?거라|거라)고(?:는|도|만|까�
 /** 죽인다고, 자른다고, 온다고: of what someone does or will do, not 바쁘다고 or 없다고, of how things are. */
 export const actsOn = (quoted: string) => { const at = quoted.lastIndexOf("다고"); return at > 0 && (quoted[at - 1] === "는" || finalOf(quoted[at - 1]) === "ㄴ"); };
 
+const NOT_TO = /^(?:안|못)$|^[안못](?:하|했|해|한|할|함|합|되|돼|된|될)|않|없|말(?:게|도록)/;
+/** 말을 못 하게 했어요, 못 나가게 막아요: that someone is kept from it is done, and nothing denied. Not 못 하게 안 했어요. */
+export function keepsFrom(words: string[]) {
+  const at = words.findIndex((word) => /(?:게|게끔|도록)(?:는|도|만|까지)?$/.test(word));
+  return at >= 0 && at < words.length - 1 && words.slice(0, at + 1).some((word) => NOT_TO.test(word)) && !words.slice(at + 1).some((word) => NOT_TO.test(word));
+}
+/** 퍼뜨리겠다고, 자른다고, 나가라고, 왜 왔냐고, 바보라고: what is said, by how it ends: meant, done, bidden, asked, or how someone is. */
+export function saidAs(quoted: string, copula: boolean): string {
+  const said = quoted.replace(/고?(?:는|도|만|까지)?(?:요)?$/, "");
+  if (/겠(?:다|단|대|답니다)$/.test(said)) return "will";
+  // 죽일 거라고, 올 거래요: what is to come. 넘어진 거라고, 장난친 거래요: what someone claims.
+  if (/(?:[거것]이?라|[거것]이?래|[거것]이?다|겁니다)$/.test(said)) return finalOf(said.replace(/ ?(?:[거것]이?[라래다]|겁니다)$/, "").at(-1) ?? "") === "ㄹ" ? "coming" : "is";
+  if (/달[라래]$/.test(said)) return "wants";
+  if (copula) return "is";
+  if (/(?:라|래)(?:며|면서)?$/.test(said)) return "bids";
+  if (/(?:자|재)$/.test(said)) return "lets";
+  if (/냐(?:며|면서)?$/.test(said)) return "asks";
+  // 때렸다고, 불렀다고, 하셨대요. Not 있다고.
+  if (/[가-힣](?:다(?:며|면서)?|대)$/.test(said) && !/있(?:다(?:며|면서)?|대)$/.test(said) && finalOf(said.replace(/(?:다(?:며|면서)?|대)$/, "").at(-1) ?? "") === "ㅆ") return "did";
+  return actsOn(said.replace(/대$/, "다") + "고") ? "does" : "so";
+}
 export function tellsBy(tokens: Eojeol[], { first, last, link, quote, form }: Predicate): TellsBy {
   const words = (from: number, to: number) => plain(tokens.slice(from, to + 1).map((t) => t.text).join(" "));
   // What is said in a quotation is not how the saying is told.
@@ -64,7 +85,8 @@ export function tellsBy(tokens: Eojeol[], { first, last, link, quote, form }: Pr
   if (/[것거] ?같|같[아은음습네애]|듯|나 ?(?:봐|봅|보다)|[은는]가 ?(?:봐|봅|보다)|모양/.test(said)) return "seems";
   if (/까요?$/.test(said) && !/니까요?$/.test(said)) return "asks";
   if (tokens[last].asks) return "asks";
-  if (said.length > 1 && SAID.test(bare)) return /(?:재|달래)$/.test(bare) || (BIDDING.test(bare) && !form.copula && !/(?:이|아니)$/.test(form.stem)) ? "speaks" : "said";
+  // Not 놀리길래, 뭐라길래: why, told by the one who writes.
+  if (said.length > 1 && SAID.test(bare) && !/길래$/.test(bare)) return /(?:재|달래)$/.test(bare) || (BIDDING.test(bare) && !form.copula && !/(?:이|아니)$/.test(form.stem)) ? "speaks" : "said";
   if (/세요$|십시오$|바랍니다$|주시기|(?:^|[^가-힣])자$|[아어여해줘]라$/.test(said)) return "bids";
   if (/[가-힣]던/.test(said) || Array.from(said).some((c) => finalOf(c) === "ㅆ")) return "past";
   return "none";

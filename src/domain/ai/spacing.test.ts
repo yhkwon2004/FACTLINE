@@ -181,6 +181,11 @@ describe("spacing", () => {
     for (const text of ["막내가 울었어요", "좋아하진 않아요", "누구한테도 말 안 했어요", "막대한 피해예요"]) assert.deepEqual(words(text), text.split(" "), text);
   });
 
+  it("never starts a word at 더라 or 던데, which only end one", () => {
+    for (const text of ["사진을 유포했다더라고요", "저를 신고했다더라고요", "소리를 질렀다더라고요", "내일 이사한다던데요"]) assert.deepEqual(words(text), text.split(" "), text);
+    assert.deepEqual(words("저를때렸다더군다나욕도했어요"), ["저를", "때렸다", "더군다나", "욕도", "했어요"]);
+  });
+
   it("reads names in a sentence typed without spaces", () => {
     assert.deepEqual(people("어제민수가저를밀쳤어요."), ["민수/subject"]);
     assert.deepEqual(people("채율이가저를밀쳤어요.", unlisted), ["채율/subject"]);

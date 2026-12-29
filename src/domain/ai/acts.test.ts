@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { framesOf, participantsOf } from "./acts";
+import { formOf, framesOf, participantsOf } from "./acts";
 import { inspectText } from "./inspect";
 import { isDenial, relationLabel, relationPeople } from "./labels";
 import { findMentions } from "./mentions";
@@ -519,6 +519,27 @@ describe("육하원칙 of a sentence whose acts were told apart", () => {
     assert.deepEqual(acts("팀장이 보고 누락을 문제 삼았어요."), ["삼았어요"]);
     assert.deepEqual(acts("이자만 냈을 뿐 원금은 안 갚았어요."), ["냈을 뿐", "안 갚았어요"]);
     assert.deepEqual(acts("끝내 답을 못 들었어요."), ["못 들었어요"]);
+  });
+
+  it("finds the stem of a verb behind the ending it is written with", () => {
+    const stems: Record<string, string> = {
+      쳤어요: "치", 졌어요: "지", 접었어요: "접", 먹였어요: "먹이", 지었어요: "짓", 부었어요: "붓", 깨달았어요: "깨닫", 굴렀어요: "구르", 달랐어요: "다르",
+      끊길래: "끊", 던지네요: "던지", 만드니까: "만들", 빼든지: "빼", 알리라고: "알리", 숨기는: "숨기",
+      떠밀었어요: "떠밀", 둘러싸였어요: "둘러싸이", 걷어차였어요: "걷어차이", 내몰렸어요: "내몰리", 미워했어요: "미워하",
+    };
+    for (const [written, stem] of Object.entries(stems)) assert.equal(formOf(written)?.stem, stem, written);
+  });
+
+  it("keeps what is written after a verb with it, and a noun for an act with its verb", () => {
+    assert.deepEqual(acts("고모가 물건을 던지는 거예요."), ["던지는 거예요"]);
+    assert.deepEqual(acts("고모가 제 몸을 만지는 것 같아요."), ["만지는 것 같아요"]);
+    assert.deepEqual(acts("저는 돈을 내야 했어요."), ["내야 했어요"]);
+    assert.deepEqual(acts("돈을 갚기로 했어요."), ["갚기로 했어요"]);
+    assert.deepEqual(acts("반성문까지 쓰게 했대요."), ["쓰게 했대요"]);
+    assert.deepEqual(acts("택시를 불러 줬어요."), ["불러 줬어요"]);
+    // What befell someone is one act by its name, whatever verb the noun holds.
+    assert.deepEqual(acts("저는 중고사기 당했어요."), ["당했어요"]);
+    assert.deepEqual(acts("김민수가 부당해고 신고를 했어요."), ["했어요"]);
   });
 
   it("reads what someone or something is, however the copula is written", () => {
