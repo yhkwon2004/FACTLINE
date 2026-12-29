@@ -67,6 +67,9 @@ describe("names that hide whose they are", () => {
     for (const [sentence, name] of [
       ["ㄱ이 저를 밀쳤어요.", "ㄱ"], ["저는 ㄴ한테 돈을 줬어요.", "ㄴ"], ["친구1이 제 옷을 숨겼어요.", "친구1"], ["가해학생2는 제 가방을 던졌어요.", "가해학생2"], ["주식회사 ○○푸드가 저를 해고했어요.", "주식회사 ○○푸드"],
     ]) assert.deepEqual(read(sentence), [name], sentence);
+    // The number written apart, and not how many of them, how much or how old.
+    for (const [sentence, name] of [["친구 1이 제 옷을 숨겼어요.", "친구 1"], ["저는 직원 2한테 돈을 줬어요.", "직원 2"], ["가해학생 3은 제 가방을 던졌어요.", "가해학생 3"]]) assert.deepEqual(read(sentence), [name], sentence);
+    for (const [sentence, name] of [["친구 2명이 제 옷을 숨겼어요.", "친구"], ["동생 3살 때 다쳤어요.", "동생"], ["경비 30만 원을 냈어요.", ""]]) assert.deepEqual(read(sentence).filter(Boolean), name ? [name] : [], sentence);
     assert.deepEqual(pairs("갑은 을에게 물건을 보냈다. 을은 갑에게 돈을 주지 않았다."), ["갑>을", "을>갑"]);
     // Where a text has no such parties they are the words they are elsewhere.
     for (const sentence of ["담배 두 갑을 샀어요.", "화를 내다가 병이 깨졌어요.", "이제 정이 떨어졌어요.", "ㅋㅋ이 달렸어요."]) assert.deepEqual(read(sentence), [], sentence);

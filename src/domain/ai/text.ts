@@ -30,6 +30,8 @@ export type Eojeol = Span & {
    * word alone. '사랑해서 남주나'는: it ends a quotation of more words, or one whose opening mark is not in the text.
    */
   quoted?: "alone" | "end";
+  /** 오빠예요?: a question mark comes after the word. */
+  asks?: true;
 };
 
 const CLOSERS = new Set(Array.from("\"'”’)]}>」』"));
@@ -517,6 +519,7 @@ export function tokenize(sentence: string, offset = 0): Eojeol[] {
         if (opens && k === 0) token.opensQuote = true;
         if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text) || quoted) token.closesQuote = true;
         if (quoted) token.quoted = opens && k === 0 ? "alone" : "end";
+        if (/[?？]/.test(after)) token.asks = true;
         out.push(token);
       }
     }

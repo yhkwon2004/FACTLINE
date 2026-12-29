@@ -48,6 +48,8 @@ test("whoever drives or delivers may be another one the next time", () => {
 
 test("only words that mean one person every time tie the records of a writer together", () => {
   for (const word of ["남편", "제 딸", "집주인", "팀장님", "최 과장", "C씨", "가해자", "경찰", "아랫집 아주머니", "학원 원장님", "경비아저씨", "우리 애"]) assert.ok(oneThroughout(word), word);
+  // How someone was the once tells no one apart, but where the word itself does.
+  assert.ok(!oneThroughout("술 취한 손님"));
   for (const word of ["친구", "애", "그 사람", "다른 직원", "어떤 아저씨", "모르는 남자", "한 손님", "처음 보는 분", "모 씨", "○○"]) assert.ok(!oneThroughout(word), word);
 });
 
@@ -68,6 +70,13 @@ test("a post is told apart from whoever holds it", () => {
   assert.deepEqual(postOf("우리 부장님"), { post: "부장", surname: "", name: "" });
   assert.equal(postOf("그 부장")?.name ?? "", "");
   assert.equal(postOf("남편"), null);
+  // 인사 팀장님 and 영업부 부장님 hold theirs in one part of the place, so neither is just 팀장님 or 부장님.
+  assert.deepEqual(postOf("인사 팀장님"), { post: "팀장", surname: "", name: "", place: "인사" });
+  assert.deepEqual(postOf("행정실장님"), { post: "실장", surname: "", name: "", place: "행정" });
+  assert.equal(one("총무 과장님", "총무과장님", "총무과장"), "총무과장");
+  for (const word of ["총무 과장님", "총무과장님", "영업팀장", "현 팀장"]) assert.ok(oneThroughout(word), word);
+  // 전 팀장 was one before, 구 팀장 is one called 구, and 현 팀장 is 팀장.
+  assert.deepEqual(["전 팀장", "구 팀장", "현 팀장"].map(spelled), ["전팀장", "구팀장", "팀장"]);
   assert.deepEqual(["남편", "제 큰언니", "집주인", "전 남친"].map(oneOfTheirs), [true, true, true, true]);
   // One may have several brothers or children, and an office more than one 팀장.
   assert.deepEqual(["형", "제 동생", "딸", "팀장님", "친구"].map(oneOfTheirs), [false, false, false, false, false]);

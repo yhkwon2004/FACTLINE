@@ -1238,6 +1238,11 @@ describe("names a report or a chat sets out: called, introduced by the copula, w
     assert.deepEqual(given("로하 님이 오셨어요"), ["로하"]);
     assert.deepEqual(given("로하 외 2명"), ["로하?"]);
     assert.deepEqual(given("로하 등 3명이 가담했습니다"), ["로하?"]);
+    // A surname and a given name take the case of the count as well.
+    for (const some of ["정하윤 외 2명이", "정하윤 등 3명이", "정하윤 등 총 세 명이", "정하윤 포함 3명이", "정하윤 외 2인은"]) assert.deepEqual(given(`${some} 저를 밀쳤어요`), ["정하윤"], some);
+    assert.deepEqual(given("오세준 & 정하윤이 저를 밀쳤어요"), ["오세준", "정하윤"]);
+    assert.deepEqual(given("오세준 그리고 정하윤이 저를 밀쳤어요"), ["오세준", "정하윤"]);
+    for (const none of ["사과 외 3개를 샀어요", "가방 등 3점이 없어졌어요", "가방 그리고 지갑이 없어졌어요"]) assert.deepEqual(given(none), [], none);
     assert.deepEqual(given("로하 아니면 누가 그랬겠어요"), ["로하?"]);
     assert.deepEqual(given("로하 빼고는 다 착해요"), ["로하?"]);
     assert.deepEqual(given("로하는 3학년 2반이에요"), ["로하?"]);
@@ -2194,6 +2199,12 @@ describe("words for people as a statement speaks of them", () => {
     assert.deepEqual(people("언니가요 저한테 소리쳤어요."), ["언니/subject", "저/dative"]);
     assert.deepEqual(people("어 부장님이 서류를 던졌어요."), ["부장님/subject"]);
     assert.deepEqual(people("김 부장님이 서류를 던졌어요."), ["김 부장님/subject"]);
+  });
+  it("reads a name that ends in 란 before a title, and 란 as said of a name before any other word for them", () => {
+    assert.deepEqual(people("오미란 점장이 저를 불렀어요."), ["오미란 점장/subject", "저/object"]);
+    assert.deepEqual(people("홍영란 이모가 저를 데리러 왔어요."), ["홍영란 이모/subject", "저/object"]);
+    assert.deepEqual(people("오세준이란 사람이 저를 불렀어요.").slice(0, 1), ["오세준/subject"]);
+    assert.deepEqual(people("박지수란 애가 저를 밀쳤어요.").slice(0, 1), ["박지수/subject"]);
   });
   it("reads a full name that is given aside before the words that say who it is", () => {
     assert.ok(people("오지훈이라고 회사 동료가 있는데요 그 사람이 욕했어요.").includes("오지훈/subject"));

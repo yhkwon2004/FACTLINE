@@ -68,6 +68,33 @@ test("a person keeps card, role and hand-drawn lines when a record gives the ful
   assert.equal(adoptDiagram(late, { ...hidden, nodes: { ...hidden.nodes, [now]: { x: 5, y: 6 } } }).nodes[now].hidden, undefined);
 });
 
+test("what one card was given goes back to it when a later record tells the two apart", () => {
+  const first = read("a", "부장님이 저를 밀었어요.", true), named = read("b", "한지훈 부장이 저한테 욕했어요.", true), other = read("c", "오 부장이 저를 불렀어요.", true);
+  const [early, taken, apart] = [[first], [first, named], [first, named, other]].map((records) => relationshipGraph(records, []));
+  const document = arrangeDiagram(early, emptyDiagram()), post = cardOf(early, "부장님").id, person = cardOf(taken, "한지훈").id;
+  const portrait = "data:image/png;base64," + "A".repeat(40);
+  Object.assign(document.nodes[post], { label: "영업부 상사", role: "perpetrator", subtitle: "3층", portrait });
+  document.manualNodes.push({ id: "manual:room", label: "회의실", kind: "note" });
+  document.nodes["manual:room"] = { x: 900, y: 900 };
+  document.manualEdges.push({ id: "manual:seat", source: post, target: "manual:room", label: "자리", directed: false });
+  // Only one 부장 is told of: the card with the name takes what 부장님 had.
+  const joined = adoptDiagram(taken, document);
+  assert.deepEqual([joined.nodes[person].label, joined.nodes[person].role, joined.nodes[person].portrait], ["영업부 상사", "perpetrator", portrait]);
+  assert.equal(joined.manualEdges[0].source, person);
+  assert.ok(!(post in joined.nodes));
+  // Meanwhile the user gives the card another role: that is his, and the rest was 부장님's.
+  const used = structuredClone(joined);
+  used.nodes[person].role = "witness";
+  // Another 부장 is told of, so that 부장님 may be either.
+  assert.ok(cardOf(apart, "부장님") && cardOf(apart, "한지훈"));
+  const back = adoptDiagram(apart, diagramSchema.parse(used));
+  assert.deepEqual([back.nodes[post].label, back.nodes[post].role, back.nodes[post].subtitle, back.nodes[post].portrait], ["영업부 상사", "perpetrator", "3층", portrait]);
+  assert.deepEqual([back.nodes[person].label, back.nodes[person].role, back.nodes[person].portrait], [undefined, "witness", undefined]);
+  assert.equal(back.manualEdges[0].source, post);
+  assert.ok(diagramSchema.safeParse(back).success && !back.taken?.some(({ from }) => from === post));
+  assert.deepEqual(adoptDiagram(apart, back), back);
+});
+
 test("what was set on 제 남편 or 우리 stays when the records are told of one 남편 and one ‘나’", () => {
   const graph = relationshipGraph([read("a", "제 남편이 저를 밀었어요.", true), read("b", "우리가 신고했어요. 남편이 저를 때렸어요.", true)], []);
   // The ids maps went by before: 제 남편 of all of the user's records, and 우리 of one.

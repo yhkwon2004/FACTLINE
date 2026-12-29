@@ -70,10 +70,12 @@ function align(read: Read) {
   read.sentences.forEach((sentence, s) => sentence.frames.forEach((frame, f) => {
     // Where a text is marked without the acts inside other clauses, nothing is known of them.
     if (frame.aside && !read.asides) return;
+    // 때렸다고 (엄마가 알려 줬어요): the mark on it all is of the telling.
+    const ofTelling = !!frame.teller;
     const span = spanOf(sentence.tokens, frame, sentence.start);
     read.marks.forEach((mark, m) => {
       const shared = Math.min(span.end, mark.end) - Math.max(span.start, mark.start);
-      if (mark.start >= 0 && shared > 0) pairs.push({ s, f, m, shared: shared + (mark.aside === !!frame.aside ? 0.5 : 0) });
+      if (mark.start >= 0 && shared > 0 && !(ofTelling && !mark.aside)) pairs.push({ s, f, m, shared: shared + (mark.aside === !!frame.aside ? 0.5 : 0) });
     });
   }));
   // The verb of the act stands at its end: a frame that ends with the mark is preferred to one that only touches it.

@@ -41,9 +41,12 @@ const WHOSE = /^(?:제|내|저희|우리|네|니)$|의$/;
 /** More of a clause than this is no caption. */
 const MOST = 36;
 
+/** 취한, 있던, 사려는: a verb that belongs to the noun after it. */
+const modifies = ({ text, josa }: { text: string; josa: string }) => !josa && isVerbalWord(text) && (/(?:던|는)$/.test(text) || /[ㄴㄹ]/.test(finalOf(text)));
+/** 모자를 쓴, 검은 옷을 입은, 노트북을 사려는: after an object, what a dictionary may take for a noun and its particle. */
+const HAS_ON = /^(?:쓴|든|낀|맨|멘|찬|탄|한|본|산|판|준|입은|신은|받은|찾은|먹은|잡은|맡은|읽은)$|려(?:는|던)$/;
 /** 취한, 있던, 다른, 같은 반의: a word that belongs to the noun after it. */
-const describes = ({ text, josa }: { text: string; josa: string }) =>
-  /^(?:다른|같은|그|이|저|새|전|옛|모든|어떤|웬)$/.test(text) || (!josa && isVerbalWord(text) && (/(?:던|는)$/.test(text) || /[ㄴㄹ]/.test(finalOf(text))));
+const describes = (word: { text: string; josa: string }) => /^(?:다른|같은|그|이|저|새|전|옛|모든|어떤|웬)$/.test(word.text) || modifies(word);
 
 /** 이사하겠다고, 그만두라고, 갚아 달라고: what was said is told by the clause as much as its object is. */
 const SAID = /(?:[다라냐자]|달라|대|래|재|냬)(?:고|구)(?:들)?(?:는|도|만|까지)?$/;
@@ -60,13 +63,20 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, b
     return out;
   };
   const within = (word: { start: number; end: number }, list: Array<{ start: number; end: number }>) => list.some((span) => span.start < word.end && word.start < span.end);
-  const did = [...spans(actor), ...others.flatMap(spans)], had = spans(target), paid = spans(amount), when = timesIn(quote);
+  // 다른 사람의 물건을, 우리 반 친구 돈을: whose it is, every word of it.
+  const marked = (list: Array<{ start: number; end: number }>, bare: boolean) => list.filter((span) => {
+    const last = words.find((word) => word.start < span.end && span.end <= word.end);
+    return !last || !(WHOSE.test(last.text) || (bare && !last.josa));
+  });
+  const did = marked([...spans(actor), ...others.flatMap(spans)], false), had = marked(spans(target), true), paid = spans(amount), when = timesIn(quote);
+  const notOnly = /(?:^|[^다라자냐는] )(?:게|것이|건|것은|거) ?아[니닌닙님녔닐]/.test(action);
   // A person marked as the one who did it or had it done; 엄마 지갑을 and 제 휴대폰을 keep whose it is.
   const isPerson = (word: (typeof words)[number]): boolean => {
     // 구하린 씨랑, 김 부장 님이.
     const before = words[words.indexOf(word) - 1];
     if (/^(?:씨|님|양|군)(?:은|는|이|가|을|를|도|만|한테|에게|께|께서|랑|이랑|하고|과|와)?$/.test(word.text) && before && !before.josa) return isPerson(before);
-    return !WHOSE.test(word.text) && (within(word, did) || (within(word, had) && (!!word.josa || word.end < (had.find((span) => span.start < word.end && word.start < span.end)?.end ?? 0))));
+    // 저만 때린 게 아니에요: without 저만 it would say that no one was hit.
+    return !WHOSE.test(word.text) && !(notOnly && /만$/.test(word.text)) && (within(word, did) || within(word, had));
   };
   // 남편한테 맞았어요: beside an arrow from 남편, 맞았어요 alone would say that 남편 was hit.
   const said = (word: (typeof words)[number]) => (!turned && isPerson(word)) || within(word, paid) || within(word, when) || JOINS.test(word.text);
@@ -76,7 +86,9 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, b
   // names, but with what comes before them when it is what was done or said (이사하겠다고 집주인에게 알렸어요).
   const past = turned ? words.findIndex(isPerson) : words.reduce((found, word, k) => (isPerson(word) ? k + 1 : found), 0);
   if (past > first) {
-    let told = words.findIndex((word, k) => k >= first && k < past && !isPerson(word) && !within(word, paid) && (/^[을를]$/.test(word.josa) || SAID.test(word.text)));
+    // Not 노트북을 사려는 저에게 or 모자를 쓴 남자가, where it is of the clause that says who they are.
+    const ofThem = (k: number) => !turned && !!words[k + 2] && (modifies(words[k + 1]) || HAS_ON.test(words[k + 1].text)) && isPerson(words[k + 2]);
+    let told = words.findIndex((word, k) => k >= first && k < past && !isPerson(word) && !within(word, paid) && ((/^[을를]$/.test(word.josa) && !ofThem(k)) || SAID.test(word.text)));
     // 3학년 선배한테, 옆집 아저씨한테: with the words that say which one.
     if (told < 0 && turned) for (told = past; told > first && !words[told - 1].josa && !isVerbalWord(words[told - 1].text) && !said(words[told - 1]); ) told--;
     first = told < 0 ? past : told;
