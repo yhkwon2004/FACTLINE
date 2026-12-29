@@ -41,7 +41,8 @@ type Analysed = AnswerDocument & { analysis?: Pick<Inspection, "candidates" | "r
 
 const POLARITY_NOTE = { reported: "", denied: "하지 않았다는 진술", uncertain: "전언·미확인", planned: "예정·요청" } as const;
 
-export function caseBrief(input: { title: string; events: BriefEvent[]; documents: Analysed[] }): CaseBrief {
+/** `people` are those the case tells of, one entry for one person; without them they are counted by the words the relations have. */
+export function caseBrief(input: { title: string; events: BriefEvent[]; documents: Analysed[]; people?: CaseBrief["people"] }): CaseBrief {
   const { events, documents } = input;
   const relations = documents.flatMap((d) => d.analysis?.relations ?? []);
   const byQuote = new Map([...relations].reverse().map((r) => [r.quote, r]));
@@ -77,7 +78,7 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
         if (name && !ambiguous) told.add(relation.candidateId + "\u0000" + name);
     for (const one of told) counts.set(one.split("\u0000")[1], (counts.get(one.split("\u0000")[1]) ?? 0) + 1);
   }
-  const people = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, mentions]) => ({ name, mentions }));
+  const people = input.people ?? [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, mentions]) => ({ name, mentions }));
 
   const rows = documents.flatMap((document) =>
     (document.analysis?.candidates ?? []).map((candidate) => ({

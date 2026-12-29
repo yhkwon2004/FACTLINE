@@ -96,6 +96,161 @@ describe("who did what to whom", () => {
   });
 });
 
+describe("acts that only tell which one is meant", () => {
+  /** What a clause before a noun tells: its verb, and everyone who stands in it with their part. */
+  const inner = (sentence: string) => {
+    const tokens = tokenize(sentence);
+    return framesOf(tokens, participantsOf(tokens, findMentions(sentence, tokens))).filter((frame) => frame.aside === "whose").map((frame) => [frame.words.join(" "), frame.people.map((p) => p.text + ":" + p.part).join(" ")]);
+  };
+  it("takes whoever the act tells of into it, in the part the clause leaves open", () => {
+    assert.deepEqual(inner("저를 밀친 사람이 오늘 사과했어요."), [["밀친", "저:object 사람:subject"]]);
+    assert.deepEqual(inner("제가 돈을 빌려준 친구가 연락을 끊었어요."), [["빌려준", "제:subject 친구:dative"]]);
+    assert.deepEqual(inner("이서연이 던진 컵에 맞았어요."), [["던진", "이서연:subject"]]);
+    // Whom the sentence then names is the one: 사람 alone is no one yet.
+    assert.deepEqual(inner("제 가방을 뒤진 사람은 최유나예요.").map(([verb, people]) => [verb, people.includes("최유나")]), [["뒤진", true]]);
+  });
+
+  it("does not take a noun with a word that only describes it for an act", () => {
+    for (const text of ["같은 반 친구가 저를 도와줬어요.", "키가 큰 남자가 서 있었어요.", "지난 금요일에 만났어요.", "비싼 가방을 던졌어요.", "다른 사람이 봤어요."]) assert.deepEqual(inner(text), [], text);
+  });
+
+  it("puts such an act on the map with the sentence's own words", () => {
+    assert.deepEqual(told("저를 때린 사람은 김민수예요."), [["김민수 → 저", "때린 사람은 김민수예요", "reported"]]);
+    assert.deepEqual(told("제 지갑을 훔쳐 간 건 이서연이에요.").map(([who]) => who), ["이서연 → 저"]);
+    // 뱉은, 받은: 은 of a verb, which is written like the particle.
+    assert.deepEqual(told("언니한테 돈을 받은 사람은 김민수예요.").map(([who]) => who), ["언니 → 김민수"]);
+    // What the sentence is about goes before what only tells which money.
+    assert.deepEqual(told("이서연이 저한테 빌려간 돈을 안 갚았어요.").map(([who, , polarity]) => [who, polarity]), [["이서연 → 저", "denied"], ["저 → 이서연", "reported"]]);
+  });
+
+  it("goes on from the sentence and not from the clause inside it", () => {
+    const last = relations("저를 때린 선배를 친구가 신고했어요. 그래서 고마웠어요.").filter((r) => r.candidateId === "1");
+    assert.ok(last.every((r) => r.target !== "선배"));
+  });
+});
+
+describe("two or more people named side by side", () => {
+  const between = (text: string) => told(text).map(([who]) => who).sort();
+  it("tells the act of each of them", () => {
+    assert.deepEqual(between("박지훈이랑 최유나가 제 가방을 뒤졌어요."), ["박지훈 → 저", "최유나 → 저"]);
+    assert.deepEqual(between("이서연, 최유나가 저를 밀쳤어요."), ["이서연 → 저", "최유나 → 저"]);
+    assert.deepEqual(between("박지훈이랑 최유나 둘이서 저를 밀쳤어요."), ["박지훈 → 저", "최유나 → 저"]);
+    assert.deepEqual(between("팀장님이 저랑 최유나를 욕했어요."), ["팀장님 → 저", "팀장님 → 최유나"]);
+  });
+
+  it("leaves the other one out of the caption of each arrow", () => {
+    assert.deepEqual(told("팀장님이 저랑 최유나를 밀쳤어요.").map(([, caption]) => caption), ["밀쳤어요", "밀쳤어요"]);
+  });
+
+  it("does not make two of what they did to each other, nor of someone who only came along", () => {
+    assert.deepEqual(between("박지훈이랑 최유나가 싸웠어요."), ["박지훈 ↔ 최유나"]);
+    assert.deepEqual(between("저랑 친한 최유나가 이서연을 밀쳤어요."), ["최유나 → 이서연"]);
+  });
+});
+
+describe("what one used to do, fears or cannot explain", () => {
+  it("keeps -곤 하다 with its verb", () => {
+    assert.deepEqual(acts("민수는 가끔 저를 꼬집곤 했어요."), ["꼬집곤 했어요"]);
+    assert.deepEqual(told("민수는 가끔 저를 꼬집곤 했어요."), [["민수 → 저", "꼬집곤 했어요", "reported"]]);
+  });
+
+  it("does not tell what one is afraid of as done", () => {
+    assert.ok(relations("민수가 또 저를 밀칠까 봐 겁나요.").every((r) => r.polarity !== "reported"));
+  });
+
+  it("tells what was done where only the reason is asked", () => {
+    assert.deepEqual(told("민수가 왜 저를 밀쳤는지 모르겠어요.").map(([who, , polarity]) => [who, polarity]), [["민수 → 저", "reported"]]);
+    assert.deepEqual(relations("민수가 저를 밀쳤는지 모르겠어요.").filter((r) => r.actor === "민수"), []);
+    assert.deepEqual(relations("민수가 왜 떠나야 하는지 모르겠어요.").filter((r) => r.actor === "민수"), []);
+  });
+
+  it("keeps whom an act one heard of was done to", () => {
+    assert.deepEqual(told("민수가 엄마를 속였다고 들었어요.").map(([who, , polarity]) => [who, polarity]), [["민수 → 엄마", "uncertain"]]);
+  });
+});
+
+describe("acts that only tell when or why", () => {
+  it("puts them on the map, with the words that tell the time or the cause", () => {
+    assert.deepEqual(told("남편이 저를 밀친 뒤로 잠을 못 자요."), [["남편 → 저", "밀친 뒤로", "reported"]]);
+    assert.deepEqual(told("사장님이 소리를 지를 때마다 저는 손이 떨려요.").map(([who, , polarity]) => [who, polarity]), [["사장님 → 저", "reported"]]);
+    assert.deepEqual(told("이서연이 저를 꼬집는 바람에 팔에 멍이 들었어요.").map(([who, words]) => [who, words]), [["이서연 → 저", "꼬집는 바람에"]]);
+    assert.deepEqual(told("민수한테 돈을 빌려준 지 석 달이 지났어요.").map(([who]) => who), ["나 (추정) → 민수"]);
+  });
+
+  it("tells what was not done, and what was only promised, as such", () => {
+    assert.deepEqual(told("집주인이 저한테 보증금을 안 돌려준 뒤로 빚이 늘었어요.").map(([who, , polarity]) => [who, polarity]), [["집주인 → 저", "denied"]]);
+    assert.deepEqual(relations("이서연이 저한테 돈을 갚기로 한 날 연락이 끊겼어요.").filter((r) => r.polarity === "reported" && r.kind === "payment"), []);
+  });
+
+  it("does not show whoever only came or was there at the time", () => {
+    assert.deepEqual(relations("경찰이 왔을 때는 이미 아무도 없었어요.").filter((r) => r.actor === "경찰"), []);
+  });
+
+  it("does not go on from them to the next sentence", () => {
+    const last = relations("언니가 저를 때린 뒤로 엄마가 저를 데려다줘요. 어제도 전화했어요.").filter((r) => r.candidateId === "1");
+    assert.ok(last.every((r) => r.actor !== "언니"));
+  });
+});
+
+describe("whom a title means", () => {
+  const people = (sentence: string) => { const tokens = tokenize(sentence); return participantsOf(tokens, findMentions(sentence, tokens)).map((p) => p.text); };
+
+  it("is told by what they teach, drive or see to", () => {
+    for (const title of ["과학 선생님", "검도 관장님", "바이올린 학원 원장님", "버스 기사님", "퀵 아저씨", "현장 소장님", "재무 설계사", "언어 치료사", "인턴 동기", "먼 친척"])
+      assert.equal(people(`${title}${/[님사]$/.test(title) && title.endsWith("사") ? "가" : title.endsWith("님") || title.endsWith("척") ? "이" : "가"} 저를 밀쳤어요.`)[0], title);
+  });
+
+  it("tells an uncle written in two words from one's father", () => {
+    assert.deepEqual(people("작은 아버지가 저를 밀쳤어요."), ["작은 아버지", "저"]);
+    assert.deepEqual(people("큰 어머니께서 저한테 화를 내셨어요."), ["큰 어머니", "저"]);
+  });
+
+  it("leaves a noun alone that only stands before one", () => {
+    assert.deepEqual(people("선생님이 체육 시간에 저를 밀쳤어요."), ["선생님", "저"]);
+    assert.deepEqual(people("상담을 선생님한테 받았어요."), ["선생님"]);
+  });
+});
+
+describe("owning up to an act", () => {
+  const frames = (sentence: string) => { const tokens = tokenize(sentence); return framesOf(tokens, participantsOf(tokens, findMentions(sentence, tokens))); };
+
+  it("tells the act itself of whoever owns up to it", () => {
+    for (const sentence of ["형은 저를 밀친 일을 사과했어요.", "형은 저를 밀친 일을 부인했어요.", "형은 저를 밀친 잘못을 인정했어요."])
+      assert.deepEqual(frames(sentence).map((f) => [f.words.join(" "), f.aside, f.people.map((p) => p.text)])[0], ["밀친", "seen", ["형", "저"]], sentence);
+  });
+
+  it("knows by what a clause tells the time or the reason", () => {
+    const [scene, main] = frames("형이 저를 밀친 뒤로 허리를 못 펴요.");
+    assert.deepEqual([scene.aside, main.since?.head, main.since?.words], ["when", "뒤로", ["밀친"]]);
+    assert.equal(frames("형이 저를 밀쳤어요.")[0].since, undefined);
+  });
+});
+
+describe("notes written without particles", () => {
+  it("ends an act in ㅁ where the note goes on to something else", () => {
+    assert.deepEqual(acts("민수 가방 던짐 진짜 어이없음"), ["던짐", "어이없음"]);
+    assert.deepEqual(acts("팀장 소리 지름 그래서 나옴"), ["지름", "나옴"]);
+    // A noun written alike goes with the noun after it.
+    for (const text of ["졸음 운전으로 사고가 났어요.", "떨림 증상이 있어요.", "울림 현상이 심해요."]) assert.equal(acts(text).length, 1, text);
+  });
+
+  it("is the act of whoever stands bare before a verb that takes no one else", () => {
+    for (const [text, who] of [["언니 옴", "언니"], ["김민수 또 나감", "김민수"], ["큰아버지 쓰러지심", "큰아버지"]]) assert.deepEqual(relations(text).map((r) => [r.actor, r.target]), [[who, null]], text);
+    assert.deepEqual(relations("팀장 폭언함").map((r) => [r.actor, r.target]), [["팀장", "나"]]);
+  });
+
+  it("reads 적이 … 없다 across 아직은 and 지금까지는", () => {
+    for (const text of ["이서연이 저를 때린 적이 아직은 없어요.", "김민수가 저한테 사과한 적이 지금까지는 없어요."]) assert.equal(relations(text)[0]?.polarity, "denied", text);
+  });
+});
+
+describe("someone told of alone", () => {
+  it("is whoever the particles of the act's own clause name, and no one of another clause", () => {
+    assert.deepEqual(told("작은오빠는 하루 종일 게임만 해요.").map(([who]) => who), ["작은오빠"]);
+    assert.deepEqual(relations("김민수가 저를 때렸는지 아무도 몰라요.").filter((r) => r.actor === "김민수"), []);
+  });
+});
+
 describe("how an act is told", () => {
   it("does not call a threat or a refusal a denial", () => {
     const polarity = (text: string) => relations(text)[0]?.polarity;
@@ -150,6 +305,12 @@ describe("육하원칙 of a sentence whose acts were told apart", () => {
     for (const [text, last] of [["그 사람을 믿은 제가 바보지.", "바보지"], ["상대는 같은 동호회 여자고요.", "여자고요"], ["벌써 석 달째라니까요.", "달째라니까요"], ["그 번호는 결번이래요.", "결번이래요"], ["그건 친한 친구 얘긴데요.", "얘긴데요"]]) assert.equal(acts(text).at(-1), last, text);
     // Every time it comes, not what it is.
     assert.deepEqual(acts("주말이면 집 앞에 찾아와요."), ["찾아와요"]);
+  });
+
+  it("joins what one must do, and not what came only then", () => {
+    assert.deepEqual(acts("점장님이 새벽에도 나서야 한다고 했어요."), ["나서야 한다고 했어요"]);
+    assert.deepEqual(acts("제가 친구 보증을 서야 했어요."), ["서야 했어요"]);
+    assert.deepEqual(acts("저는 통장을 보고서야 알았어요."), ["보고서야", "알았어요"]);
   });
 
   it("tells a noun with 하고 from the verb by what comes after it", () => {

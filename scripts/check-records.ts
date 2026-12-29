@@ -5,18 +5,25 @@
  *   npm run ai:check-records              the statements of three writers, with a reader taught by the others only
  *   … -- --hold=W2,W4,W5                  other writers
  *   … -- --test                           ai/data/statement-eval.json with the reader the app ships: once, totals only
- *   … -- --show=20 [--only=who|kind|told|words|when|date|where|event]   what was read wrong (never of the test)
+ *   … -- --show=20 [--only=who|alone|kind|told|words|when|date|where|event]   what was read wrong (never of the test)
  *
  * A relation is right when both of its people are, in the right direction, whether the clause writes them or not.
- * What only a condition tells (때리면) counts neither way.
+ * What only a condition tells (때리면) counts neither way. One of a single person (남편이 술을 마셨어요) is scored apart:
+ * by whom it is told of. So is one read of an act inside another clause (저를 때린 사람은) in a text whose marks leave
+ * those out, for which nothing says whether it is right, and one read of an act that only tells when or why (때린 뒤로,
+ * 욕할 때마다), which the marks leave out everywhere. An act of two people named side by side counts once.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { framesOf, participantsOf } from "../src/domain/ai/acts";
 import { inspectText } from "../src/domain/ai/inspect";
+import { findMentions, namesInText } from "../src/domain/ai/mentions";
 import { useWeights } from "../src/domain/ai/parties";
 import { sixW } from "../src/domain/ai/sixw";
+import { splitSentences, tokenize } from "../src/domain/ai/text";
+import type { SourceRelation } from "../src/domain/services/RelationshipGraph";
 import { readStatements, WRITTEN_ON, type MarkedAct, type MarkedText } from "./statements";
 
 const args = process.argv.slice(2);
@@ -51,23 +58,47 @@ function pairOf(act: MarkedAct) {
   return act.dir === "<" ? { from: act.other, to: act.subj, both: false } : { from: act.subj, to: act.other, both: act.dir === "=" };
 }
 
+/** 때린 뒤로, 욕할 때마다: whether a relation is told by an act that only tells when or why. */
+function tellsWhen(relation: SourceRelation, knownNames: Set<string>) {
+  const tokens = tokenize(relation.quote), start = relation.actionAt ?? 0, end = start + relation.action.length;
+  const told = framesOf(tokens, participantsOf(tokens, findMentions(relation.quote, tokens, { knownNames }))).filter(({ predicate }) => tokens[predicate.verb].start >= start && tokens[predicate.verb].start < end);
+  return told[0]?.aside === "when";
+}
+
 const count: Record<string, number> = {};
 const add = (key: string) => { count[key] = (count[key] ?? 0) + 1; };
 const shown: string[] = [];
 const note = (about: string, line: string) => { if (only === about) shown.push(line); };
-for (const { text, event, acts, times, places } of texts) {
+for (const { text, event, acts, asides, times, places } of texts) {
   const { relations = [], candidates, classification } = inspectText(text, { referenceDate: WRITTEN_ON });
-  let from = 0;
-  const marks = acts.map((act) => { const start = text.indexOf(act.say, from), end = start + act.say.length; from = end; return { act, start, end, pair: pairOf(act) }; });
-  const found = new Set<number>(), wrong: string[] = [];
+  const placed = (list: MarkedAct[], aside: boolean) => {
+    let from = 0;
+    return list.map((act) => { const start = text.indexOf(act.say, from), end = start + act.say.length; from = end; return { act, start, end, pair: pairOf(act), aside }; });
+  };
+  const marks = [...placed(acts, false), ...placed(asides ?? [], true)].sort((a, b) => a.start - b.start || a.end - b.end);
+  const found = new Set<number>(), wrong: string[] = [], names = namesInText(splitSentences(text).map((s) => s.text));
+  const between = (relation: SourceRelation, pair: ReturnType<typeof pairOf>) =>
+    !!pair && ((same(relation.actor, pair.from) && same(relation.target, pair.to)) || (pair.both && same(relation.actor, pair.to) && same(relation.target, pair.from)));
   for (const relation of relations) {
-    if (!relation.target) { add("alone"); continue; }
+    const start = relation.sourceSpan.start + (relation.actionAt ?? relation.quote.lastIndexOf(relation.action)), end = start + relation.action.length;
+    // 김민수랑 박지훈이 저를 때렸어요: the one of the two the mark gives, or the first where it gives neither.
+    if (relation.beside) {
+      const each = relations.filter((r) => r.beside && r.candidateId === relation.candidateId && r.actionAt === relation.actionAt);
+      if (relation !== (each.find((r) => marks.some((mark) => mark.start < end && mark.end > start && between(r, mark.pair))) ?? each[0])) continue;
+    }
+    const near = marks.filter((mark) => mark.start < end && mark.end > start);
+    if (tellsWhen(relation, names) && !near.some((mark) => between(relation, mark.pair))) { add("when.told"); continue; }
+    if (!relation.target) {
+      if (!near.length && !asides) { add("unmarked"); continue; }
+      if (near.length && near.every(({ act }) => act.as === "if")) continue;
+      add("alone");
+      const mine = near.find(({ act }) => act.as !== "if" && same(relation.actor, act.subj));
+      if (mine) add("alone.right"); else note("alone", `${text}\n  ${relation.actor} — · ${relation.action}`);
+      continue;
+    }
+    if (!near.length && !asides) { add("unmarked"); continue; }
     add("read");
-    const start = relation.sourceSpan.start + (relation.actionAt ?? 0), end = start + relation.action.length;
-    const agrees = (k: number) => {
-      const { pair } = marks[k];
-      return !!pair && ((same(relation.actor, pair.from) && same(relation.target, pair.to)) || (pair.both && same(relation.actor, pair.to) && same(relation.target, pair.from)));
-    };
+    const agrees = (k: number) => between(relation, marks[k].pair);
     const touching = marks.flatMap((mark, k) => (!found.has(k) && mark.start < end && mark.end > start ? [k] : []));
     const k = touching.find(agrees) ?? touching[0];
     if (k !== undefined && marks[k].act.as === "if") { count.read--; continue; }
@@ -84,8 +115,9 @@ for (const { text, event, acts, times, places } of texts) {
     const others = marks.filter((mark, i) => i !== k && mark.start >= start && mark.end <= end && !same(mark.act.subj, act.subj));
     if (!others.length) add("words"); else note("words", `${relation.action}: goes on to ${others.map((mark) => mark.act.say).join(", ")}`);
   }
-  marks.forEach(({ act, pair }, k) => {
+  marks.forEach(({ act, pair, aside }, k) => {
     if (!pair) return;
+    if (aside) { add("inner"); if (found.has(k)) add("inner.right"); }
     const both = act.subjHere && act.otherHere ? "written" : "left";
     add("marked"); add(both);
     if (found.has(k)) add(`${both}.right`); else wrong.push(`  – ${pair.from} ${pair.both ? "—" : "→"} ${pair.to} · ${act.say}`);
@@ -125,7 +157,8 @@ const share = (right: string, all: string) => `${count[right] ?? 0}/${count[all]
 if (show) console.log(shown.slice(0, show).join("\n") + "\n");
 count.texts = texts.length;
 console.log(`${test ? "test" : `writers ${held.join(", ")}`} · ${texts.length} statements`);
-console.log(`누가→누구  정밀도 ${share("right", "read")} · 재현율 ${share("right", "marked")} · 둘 다 쓰인 것 ${share("written.right", "written")} · 생략된 것 ${share("left.right", "left")} · 상대 없는 관계 ${count.alone ?? 0}`);
+console.log(`누가→누구  정밀도 ${share("right", "read")} · 재현율 ${share("right", "marked")} · 둘 다 쓰인 것 ${share("written.right", "written")} · 생략된 것 ${share("left.right", "left")}${count.inner ? ` · 다른 절 안의 것 ${share("inner.right", "inner")}` : ""}`);
+console.log(`상대 없는 관계  누가 ${share("alone.right", "alone")} · 표시하지 않은 행위에서 읽은 관계 ${count.unmarked ?? 0} · 때·까닭만 알리는 절에서 읽은 관계 ${count["when.told"] ?? 0}`);
 console.log(`맞은 관계  종류 ${share("kind", "right")} · 말한 방식 ${share("told", "right")} · 문구 ${share("words", "right")}`);
 console.log(`언제 ${share("when", "when.all")} · 날짜 ${share("date", "date.all")} · 시각 ${share("clock", "clock.all")} · 기한·시작이 사건 날짜가 된 것 ${count.misdated ?? 0}`);
 console.log(`어디서 ${share("where", "where.all")} · 사건 분류 ${share("event", "texts")}`);

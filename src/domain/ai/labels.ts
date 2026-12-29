@@ -30,6 +30,8 @@ type Worded = {
   clause?: { start: number; end: number };
   /** Told of whom it was done to, 남편한테 맞았어요, 민수가 저한테 빌려 갔어요: the arrow runs against the sentence. */
   turned?: boolean;
+  /** 저랑 최유나를 때렸어요: who else did it or had it done, to whom another arrow runs. */
+  beside?: string[];
 };
 
 /** 그래서, 근데: how the sentence goes on from the one before, not what was done. */
@@ -49,7 +51,7 @@ const SAID = /(?:[다라냐자]|달라|대|래|재|냬)(?:고|구)(?:들)?(?:는
 const CLOSES = /(?:고|고는|고서|며|면서|서|는데|은데|ㄴ데|지만|더니|다가)$/;
 
 /** The clause of an act from the first word that tells more than who, when and how much. */
-function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned }: Worded, action: string): string | null {
+function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, beside: others = [] }: Worded, action: string): string | null {
   const at = actionAt!, end = at + action.length;
   const words = tokenize(quote).filter((word) => word.start >= clause!.start && word.end <= at);
   const spans = (piece: string | null | undefined) => {
@@ -58,7 +60,7 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned }:
     return out;
   };
   const within = (word: { start: number; end: number }, list: Array<{ start: number; end: number }>) => list.some((span) => span.start < word.end && word.start < span.end);
-  const did = spans(actor), had = spans(target), paid = spans(amount), when = timesIn(quote);
+  const did = [...spans(actor), ...others.flatMap(spans)], had = spans(target), paid = spans(amount), when = timesIn(quote);
   // A person marked as the one who did it or had it done; 엄마 지갑을 and 제 휴대폰을 keep whose it is.
   const isPerson = (word: (typeof words)[number]): boolean => {
     // 구하린 씨랑, 김 부장 님이.

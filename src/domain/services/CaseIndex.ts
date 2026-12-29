@@ -10,6 +10,7 @@ import {
   namesIn,
   relationshipGraph,
   repairRelation,
+  SELF_ID,
   type SourceRelation,
 } from "./RelationshipGraph";
 import { confirmedSentences, sentenceOf } from "./Sentences";
@@ -101,17 +102,16 @@ export function indexCase(item: {
   }
   const projected = new Set<string>();
   const filesById = new Map(item.evidence.map((f) => [f.id, f]));
-  // What the whole case says of its people: 김하루 vouches for 하루, and 김도하 대리, 도하 are one 김도하.
-  const known = casePeople(
-    item.evidence.flatMap((f) => [
-      ...(f.analysis?.relations ?? []),
-      ...(f.versions ?? []).flatMap((v) => v.analysis?.relations ?? []),
-    ]),
-    (item.conversation ?? []).flatMap((turn) => turn.hiddenTerms ?? []),
-    item.evidence.flatMap((f) => (f.writer && !f.writer.me && f.writer.name) || []),
-  );
   // A text record from the conversation is the user's own account: its first person is the user.
   const turns = new Set((item.conversation ?? []).map((turn) => turn.id));
+  // What the whole case says of its people: 김하루 vouches for 하루, and 김도하 대리, 도하 are one 김도하.
+  const toldIn = (f: File) => [...(f.analysis?.relations ?? []), ...(f.versions ?? []).flatMap((v) => v.analysis?.relations ?? [])];
+  const known = casePeople(
+    item.evidence.flatMap(toldIn),
+    (item.conversation ?? []).flatMap((turn) => turn.hiddenTerms ?? []),
+    item.evidence.flatMap((f) => (f.writer && !f.writer.me && f.writer.name) || []),
+    item.evidence.filter((f) => f.origin === "chat" || turns.has(f.id) || f.writer?.me).flatMap(toldIn),
+  );
   /** Whose words a record is, which says who its "저" is. */
   const sourceOf = (file: File) => ({
     id: file.id, name: file.name, own: file.origin === "chat" || turns.has(file.id),
@@ -184,10 +184,14 @@ export function indexCase(item: {
       stands(relation.actor, relation.actorKind, relation.actorAmbiguous, relation.actorIs);
       if (relation.target) stands(relation.target, relation.targetKind ?? "person", relation.targetAmbiguous, relation.targetIs);
       const pointing = new Set([relation.actorIs && relation.actor, relation.targetIs && relation.target]);
+      // 집주인 남편이: neither 집주인 nor the writer's own 남편, but the one that both words tell of.
+      const parties = [relation.actor, relation.target].filter((label): label is string => !!label);
+      const within = (word: string) => !parties.includes(word) && parties.some((label) => label.length > word.length && ` ${label} `.includes(` ${word} `));
       for (const m of relation.mentions ?? []) {
         if (
           matches(m.text) &&
           !pointing.has(m.text) &&
+          !within(m.text) &&
           (m.kind === "person" || m.kind === "organization")
         )
           participant(m.text, m.kind as "person" | "organization", m.ambiguous, !!m.tentative);
@@ -382,6 +386,17 @@ export function indexCase(item: {
   };
 }
 export type CaseIndex = ReturnType<typeof indexCase>;
+
+/** Those the records tell of besides the user, the ones told of most first, each as often as there are sentences of theirs. */
+export function whoAppears(index: CaseIndex, most = 8): Array<{ name: string; mentions: number }> {
+  const told = new Map<number, Set<string>>();
+  for (const [person, , row] of index.cells) {
+    const { id } = index.people[person];
+    if (id === unknown || id === SELF_ID || index.rows[row].previousVersion) continue;
+    told.set(person, (told.get(person) ?? new Set()).add(index.rows[row].evidenceId + "\n" + index.rows[row].quote));
+  }
+  return [...told].map(([person, quotes]) => ({ name: index.people[person].name, mentions: quotes.size })).sort((a, b) => b.mentions - a.mentions).slice(0, most);
+}
 
 /**
  * Maps that know their statements by number get them under their names before any record is read anew: from then on the

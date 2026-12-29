@@ -11,9 +11,9 @@
  * without some writers, whose statements scripts/check-records.ts then scores.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { framesOf, NO_ONE_IN_PARTICULAR, participantsOf, type Frame } from "../src/domain/ai/acts";
+import { framesOf, NO_ONE_IN_PARTICULAR, participantsOf, standsApart, type Frame } from "../src/domain/ai/acts";
 import {
-  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights,
+  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights,
 } from "../src/domain/ai/parties";
 import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
@@ -97,11 +97,13 @@ function goldChoice(choices: Choice[], name: string | null) {
 
 // ---- learning ------------------------------------------------------------------------------------------------------
 
-type Instance = { choices: number[][]; gold: number };
-type Lessons = { subject: Instance[]; other: Instance[]; direction: Instance[]; kind: Instance[]; telling: Instance[]; denied: Instance[]; nets: Record<NetPart, NetLesson[]>; lost: string[] };
+/** `before`: what each choice is worth already, on top of which the weights are learned. */
+type Instance = { choices: number[][]; gold: number; before?: number[] };
+type Within = { choices: Choice[]; facts: string[]; gold: number };
+type Lessons = { whose: Record<NetPart, Within[]>; subject: Instance[]; other: Instance[]; direction: Instance[]; kind: Instance[]; telling: Instance[]; denied: Instance[]; nets: Record<NetPart, NetLesson[]>; lost: string[] };
 const labelled = (labels: readonly string[], features: number[], gold: string): Instance => ({ choices: labels.map((l) => forLabel(l, features)), gold: labels.indexOf(gold) });
 function lessonsOf(reads: Read[]): Lessons {
-  const lessons: Lessons = { subject: [], other: [], direction: [], kind: [], telling: [], denied: [], nets: { subject: [], other: [] }, lost: [] };
+  const lessons: Lessons = { whose: { subject: [], other: [] }, subject: [], other: [], direction: [], kind: [], telling: [], denied: [], nets: { subject: [], other: [] }, lost: [] };
   for (const read of reads) {
     const { frames } = align(read);
     const discourse = freshDiscourse(read.sentences);
@@ -111,10 +113,10 @@ function lessonsOf(reads: Read[]): Lessons {
         const m = frames.get(`${s}.${f}`);
         discourse.ahead = aheadOf(read.sentences, s, f);
         const facts = factsOf(frame, sentence.tokens, discourse, before), among = around(read.sentences, s, f, discourse);
-        before = frame;
-        if (m === undefined) return void advance(discourse, frame, facts, ...(frame.aside ? asideParties(frame, discourse) : [discourse.subject, discourse.other] as const));
+        if (!standsApart(frame)) before = frame;
+        if (m === undefined) return void (standsApart(frame) || advance(discourse, frame, facts, ...(frame.aside ? asideParties(frame, discourse) : [discourse.subject, discourse.other] as const)));
         const { act } = read.marks[m];
-        const about = tellingFeatures(frame, facts, sentence.tokens);
+        const about = tellingFeatures(frame, facts, sentence.tokens, sentence.frames.filter((other) => !other.aside).at(-1) ?? null);
         lessons.kind.push(labelled(ACT_KINDS, about, act.kind));
         lessons.telling.push(labelled(TELLINGS, about, act.as));
         lessons.denied.push({ choices: [about, []], gold: act.neg ? 0 : 1 });
@@ -122,21 +124,25 @@ function lessonsOf(reads: Read[]): Lessons {
         const subject = goldChoice(subjects, act.subj);
         if (subject < 0) {
           lessons.lost.push(`${act.subj} ← ${read.text}`);
-          return void advance(discourse, frame, facts, null, null);
+          return void (standsApart(frame) || advance(discourse, frame, facts, null, null));
         }
-        lessons.subject.push({ choices: subjects.map((c) => c.features), gold: subject });
-        lessons.nets.subject.push({ facts: [...facts, ...among].map(hashOf), choices: subjects.map((c) => c.states), gold: subject });
+        const learnFrom = (part: NetPart, choices: Choice[], facts: string[], gold: number) => {
+          if (frame.aside === "whose") return void lessons.whose[part].push({ choices, facts, gold });
+          if (frame.aside === "when") return;
+          lessons[part].push({ choices: choices.map((c) => c.features), gold });
+          lessons.nets[part].push({ facts: facts.map(hashOf), choices: choices.map((c) => c.states), gold });
+        };
+        learnFrom("subject", subjects, [...facts, ...among], subject);
         const others = otherChoices(frame, facts, discourse, subjects[subject]);
         const other = goldChoice(others, act.other);
         if (other >= 0) {
-          lessons.other.push({ choices: others.map((c) => c.features), gold: other });
-          lessons.nets.other.push({ facts: [...factsWith(facts, subjects[subject], frame), ...among].map(hashOf), choices: others.map((c) => c.states), gold: other });
+          learnFrom("other", others, [...factsWith(facts, subjects[subject], frame), ...among], other);
           if (act.dir && others[other].kind !== "none") {
             const features = directionFeatures(frame, facts, subjects[subject], others[other]);
             lessons.direction.push(labelled(DIRECTIONS, features, act.dir));
           }
         } else lessons.lost.push(`${act.other} (상대) ← ${read.text}`);
-        advance(discourse, frame, facts, subjects[subject].person ? subjects[subject].key : null, other >= 0 && others[other].person ? others[other].key : null);
+        if (!standsApart(frame)) advance(discourse, frame, facts, subjects[subject].person ? subjects[subject].key : null, other >= 0 && others[other].person ? others[other].key : null);
       });
     });
   }
@@ -147,12 +153,13 @@ function fit(instances: Instance[], l2: number): Map<number, number> {
   let count = 0, rows = 0;
   for (const { choices } of instances) for (const features of choices) { rows++; count += features.length; }
   // Every feature of every choice in one run of numbers: choice c holds data[starts[c]] … data[starts[c + 1]].
-  const index = new Map<number, number>(), data = new Int32Array(count), starts = new Int32Array(rows + 1), firsts = new Int32Array(instances.length + 1), golds = new Int32Array(instances.length);
+  const index = new Map<number, number>(), data = new Int32Array(count), starts = new Int32Array(rows + 1), firsts = new Int32Array(instances.length + 1), golds = new Int32Array(instances.length), known = new Float64Array(rows);
   let at = 0, row = 0;
-  instances.forEach(({ choices, gold }, k) => {
+  instances.forEach(({ choices, gold, before }, k) => {
     firsts[k] = row;
     golds[k] = row + gold;
-    for (const features of choices) {
+    for (const [c, features] of choices.entries()) {
+      known[row] = before?.[c] ?? 0;
       starts[row++] = at;
       for (const f of features) { let i = index.get(f >>> 8); if (i === undefined) index.set(f >>> 8, (i = index.size)); data[at++] = i; }
     }
@@ -163,7 +170,7 @@ function fit(instances: Instance[], l2: number): Map<number, number> {
     for (let k = 0; k < size; k++) g[k] = l2 * w[k];
     for (let k = 0; k < golds.length; k++) {
       let top = -Infinity, total = 0;
-      for (let c = firsts[k]; c < firsts[k + 1]; c++) { let sum = 0; for (let i = starts[c]; i < starts[c + 1]; i++) sum += w[data[i]]; z[c] = sum; if (sum > top) top = sum; }
+      for (let c = firsts[k]; c < firsts[k + 1]; c++) { let sum = known[c]; for (let i = starts[c]; i < starts[c + 1]; i++) sum += w[data[i]]; z[c] = sum; if (sum > top) top = sum; }
       for (let c = firsts[k]; c < firsts[k + 1]; c++) total += z[c] = Math.exp(z[c] - top);
       for (let c = firsts[k]; c < firsts[k + 1]; c++) { const d = z[c] / total - (c === golds[k] ? 1 : 0); if (d > 1e-6 || d < -1e-6) for (let i = starts[c]; i < starts[c + 1]; i++) g[data[i]] += d; }
     }
@@ -198,10 +205,14 @@ function learn(reads: Read[], l2 = L2): { model: StoredWeights; lessons: Lessons
   const lessons = lessonsOf(reads);
   const plain = Number(option("l2k", "0.5"));
   const part = (name: "subject" | "other" | "direction" | "kind" | "telling" | "denied", held: number) => stored(fit(lessons[name], held), held === plain ? KEEP_LABELS : KEEP);
-  return {
-    model: { subject: part("subject", l2), other: part("other", l2), direction: part("direction", l2), kind: part("kind", plain), telling: part("telling", plain), denied: part("denied", plain), ...(NETS.members ? { nets: { subject: trainNets(lessons.nets.subject, NETS), other: trainNets(lessons.nets.other, NETS) } } : {}) },
-    lessons,
+  const model: StoredWeights = {
+    subject: part("subject", l2), other: part("other", l2), direction: part("direction", l2), kind: part("kind", plain), telling: part("telling", plain), denied: part("denied", plain), ...(NETS.members ? { nets: { subject: trainNets(lessons.nets.subject, NETS), other: trainNets(lessons.nets.other, NETS) } } : {}),
   };
+  // 저를 때린 사람: what those teach is learned on top of what the clauses of their own say, and changes the reading of none of these.
+  const base = unpack(model), more = Number(option("l2w", "4"));
+  const apart = (name: NetPart) => stored(fit(lessons.whose[name].map(({ choices, facts, gold }) => ({ choices: choices.map((c) => c.features), gold, before: scoresOf(base, name, choices, facts) })), more), KEEP);
+  if (lessons.whose.subject.length) model.whose = { subject: apart("subject"), other: apart("other") };
+  return { model, lessons };
 }
 
 // ---- scoring -------------------------------------------------------------------------------------------------------
@@ -363,7 +374,7 @@ if (on) {
   const { model, lessons } = learn(reads);
   writeFileSync(option("out", "src/domain/ai/models/acts.json"), JSON.stringify(model) + "\n");
   console.log(`글 ${texts.length} · 주어 ${lessons.subject.length} · 상대 ${lessons.other.length} · 방향 ${lessons.direction.length} · 후보에 없던 사람 ${lessons.lost.length}`);
-  const { nets, ...tables } = model;
-  console.log(`가중치 ${Object.entries(tables).map(([name, part]) => `${name} ${Math.floor((part.weights.length * 3) / 4)}`).join(" · ")}${nets ? ` | 신경망 ${Object.entries(nets).map(([name, net]) => `${name} ${net.members.length}×${Math.floor(((net.members[0].facts.length + net.members[0].weights.length) * 3) / 4)}`).join(" · ")}` : ""}`);
+  const { nets, whose, ...tables } = model, sizes = { ...tables, ...(whose ? { "안의 주어": whose.subject, "안의 상대": whose.other } : {}) };
+  console.log(`가중치 ${Object.entries(sizes).map(([name, part]) => `${name} ${Math.floor((part.weights.length * 3) / 4)}`).join(" · ")}${nets ? ` | 신경망 ${Object.entries(nets).map(([name, net]) => `${name} ${net.members.length}×${Math.floor(((net.members[0].facts.length + net.members[0].weights.length) * 3) / 4)}`).join(" · ")}` : ""}`);
   if (SHOW) console.log(lessons.lost.slice(0, SHOW).join("\n"));
 }

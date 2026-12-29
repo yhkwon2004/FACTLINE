@@ -12,7 +12,7 @@ import type { SentenceVectors } from "./understanding";
 import { decompose, finalOf } from "./hangul";
 import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
-import { COUNTLESS, namesDoing } from "./acts";
+import { areTogether, CONJUNCTION, COUNTLESS, kindOfPredicate, namesDoing, standsApart, type Participant } from "./acts";
 import { readActs, toldOf, type Act, type Party } from "./parties";
 import { tellsTime } from "./sixw";
 import { looksVerbal, quotedVerb, tokenize, type Eojeol, type Sentence } from "./text";
@@ -612,6 +612,8 @@ const ASKS_IF_NOT = /아니(?:었|였)?(?:느냐|냐|니)\S*/g;
  */
 const saysOfNow = (said: string) =>
   /[겠는][다대]|수(?:가|는|도)? ?없[다대]/.test(said) || [...said.matchAll(/([가-힣])[다대]/g)].some(([, before]) => finalOf(before) === "ㄴ");
+/** 협박하지 않았다고, 안 때렸대요: what one said is of what was done, so that a denial in it denies that. */
+const saysOfThen = (said: string) => { const at = said.search(/[다대](?:고|며|면서|요)?[^가-힣]*$/); return at > 0 && finalOf(said[at - 1]) === "ㅆ" && said[at - 1] !== "겠"; };
 /**
  * Whether a clause denies the act it tells: 갚지 않았어요, 때린 적이 없어요, 연락을 한 번도 못했어요, 못 봤다고 했어요. The
  * words of its predicate are asked first, so that what else the clause holds denies nothing (안 쓰는 유모차를 팔았어요,
@@ -625,7 +627,9 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
   if (frame.predicate.form.stem === "없" && tellsHowOneIs(act)) return neverDid(words, people);
   // 가만두지 않겠다고 협박했어요, 못 준다고 했어요: what is threatened or refused is no denial, only the saying itself may be denied.
   const quote = frame.predicate.quote ?? (/대(?:요|서|)$/.test(tokens[last].text) ? last : undefined);
-  const upheld = quote !== undefined && (kindOf([act]).kind === "threat" || saysOfNow(sentence.slice(tokens[first].start, tokens[quote].end)));
+  const quoted = quote === undefined ? "" : sentence.slice(tokens[first].start, tokens[quote].end);
+  // 협박한 적이 없다고 했어요, 협박하지 않았다고 했어요 deny it.
+  const upheld = quote !== undefined && !saysOfThen(quoted) && !neverDid(tokens.slice(frame.from, quote + 1), people) && (kindOf([act]).kind === "threat" || saysOfNow(quoted));
   if (upheld && quote === last) return false;
   const said = sentence.slice(tokens[upheld ? quote + 1 : first].start, tokens[last].end).replace(ASKS_IF_NOT, "").replace(COUNTLESS, "");
   if (upheld) return DENIED.test(said);
@@ -640,9 +644,17 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
 const PAIR_SURE = 0.65, AGREED_SURE = 0.3;
 /** Less will do too right before or after an act that is sure between the same two: 민수 전화 와서 받았어. */
 const BESIDE_SURE = 0.5;
-/** Where neither is the one who writes and the clause leaves one of them out, half are right at that share: this many it takes. */
+/**
+ * Where neither is the one who writes and the clause leaves out whom it was done to, two in three are right at that share: this many
+ * it takes, for the act can be told of who did it alone. So it does of an act that only tells which one is meant (빌려간 돈).
+ */
 const OTHERS_SURE = 0.8;
-const enough = ({ from, to }: NonNullable<Act["edge"]>) => (from.speaker || to.speaker || (from.here && to.here) ? PAIR_SURE : OTHERS_SURE);
+const enough = ({ edge, frame, subject }: Act) => {
+  const { from, to } = edge!;
+  if (from.here && to.here) return PAIR_SURE;
+  // 제 동생까지 때렸어요: it writes only whom it was done to, who alone would be shown as the one who did it.
+  return frame.aside !== "whose" && (from.speaker || to.speaker || (to.here && subject?.key !== to.key)) ? PAIR_SURE : OTHERS_SURE;
+};
 /** Whether both can be shown: not someone read only from the look of a word (채율이가 …) in another sentence. */
 const canStand = (party: Party) => party.here || !!party.near || !party.mention?.tentative;
 /** One thing told of two people: the acts that follow one another between them, told in one way. */
@@ -673,16 +685,51 @@ const onlyPassedOn = (acts: Act[], act: Act) => !!act.frame.aside && /[다라]�
 /** 민수 엄마 옴: of someone written right before the verb with no particle, where the model is not sure who it is told of. */
 const besideVerb = ({ edge, frame }: Act): Party | undefined =>
   edge?.from.here && frame.people.some((p) => p.at === frame.predicate.first - 1 && p.part === "loose" && p.start === edge.from.span?.start) ? edge.from : undefined;
-/** Who an act that tells of no two people is shown to be of: one the sentence names. */
+/** Someone the clause writes, as the one an act is told of. */
+const standing = (p: Participant): Party => ({
+  text: p.text, name: p.text, speaker: p.speaker, office: p.office, here: true, key: "beside:" + p.text, span: { start: p.start, end: p.end }, particle: p.particle, ...(p.mention ? { mention: p.mention } : {}),
+});
+/**
+ * 큰오빠는 종일 누워만 있어요, 민수 숙제 안 함: where the model is sure of no one, whom the particles make the subject, if no
+ * other verb stands between them and the act. Not 로하가 올 줄은 몰랐어요 or 형이 깬 유리창은 그대로예요, which tell of others, nor
+ * 제 동생까지 때렸어요 or 제가 훔쳤다고 신고했어요, where it was done to them or is only said of them.
+ */
+function namedAlone(tokens: Eojeol[], acts: Act[], actor: Mention | undefined): { act: Act; doer: Party } | undefined {
+  if (!actor) return undefined;
+  for (const act of acts) {
+    const { frame, predicate, subject, sure } = act, p = frame.people.find((one) => one.start <= actor.start && actor.end <= one.end && one.at < predicate.last);
+    if (!p || act.telling.label === "if" || onlyTheTime(act) || tellsThereIs(act) || (sure.subject >= NOT_THEM && !(subject && subject.span?.start === p.start))) continue;
+    if (frame.nested.has(p) || (act.other?.span?.start === p.start && sure.other >= DOER_SURE)) continue;
+    if (tokens.slice(p.at + 1, predicate.first).some((token) => isPredicate(token))) continue;
+    return { act, doer: standing(p) };
+  }
+  return undefined;
+}
+/** So sure of someone else, the model is right against the particles. */
+const NOT_THEM = 0.8;
+/** 경찰이 왔을 때는, 제가 나갔을 때는: with no one across from them, only the time of what the sentence tells. Not 남편이 때릴 때마다. */
+const onlyTheTime = ({ frame, predicate }: Act) => frame.aside === "when" && !kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h");
+/** Who an act that tells of no two people is shown to be of: one the sentence names, more likely than not. */
+const DOER_SURE = 0.5;
+/** 저만 때렸어요, 저까지 욕했어요: as likely whom it was done to as who did it. */
+const THEM_ALONE = /^(?:만|까지|마저|조차)$/;
 function doerOf(act: Act): Party | undefined {
-  const { subject } = act;
-  return subject && (subject.here || subject.near) && act.sure.subject >= (subject.here ? 0.4 : SAME_SUBJECT) ? subject : act.sure.subject < 0.4 ? besideVerb(act) : undefined;
+  if (act.sure.subject < DOER_SURE) return besideVerb(act);
+  const { subject, frame, predicate } = act;
+  if (!subject || !(subject.here || subject.near)) return undefined;
+  const does = kindOfPredicate(predicate.form.stem, frame.noun);
+  if (!subject.speaker || !does?.includes("h")) return subject;
+  // 제가 협박했다고 고소했어요: only said, by whoever sued, to have done it.
+  const said = !subject.here && frame.people.some((p) => p.speaker && frame.nested.has(p));
+  return said || (does.includes("onlyA") && !frame.objects.length && THEM_ALONE.test(subject.particle ?? "")) ? undefined : subject;
 }
 /** The act to show of a sentence that tells of no two people: the gravest whose doer the sentence names, or the first of them. */
 function aloneOf(acts: Act[]): { act: Act; doer: Party } | undefined {
-  const rank = (act: Act) => (tellsHowOneIs(act) ? 9 : act.kind.sure >= 0.5 ? GRAVITY.indexOf(act.kind.label) : 6);
+  const rank = (act: Act) => (tellsHowOneIs(act) ? 9 : act.kind.sure >= 0.5 ? GRAVITY.indexOf(act.kind.label) : 6) + (standsApart(act.frame) ? 0.5 : 0);
   return acts.reduce<{ act: Act; doer: Party } | undefined>((first, act) => {
-    const doer = act.telling.label !== "if" && !tellsThereIs(act) && !onlyPassedOn(acts, act) ? doerOf(act) : undefined;
+    const doer = act.telling.label !== "if" && !onlyTheTime(act) && !tellsThereIs(act) && !onlyPassedOn(acts, act) ? doerOf(act) : undefined;
+    // 때렸는지 모르겠어요: what the writer does not know is no act of theirs.
+    if (doer?.speaker && act.predicate.form.stem === "모르") return first;
     return doer && !(first && rank(first.act) <= rank(act)) ? { act, doer } : first;
   }, undefined);
 }
@@ -693,9 +740,9 @@ function aloneOf(acts: Act[]): { act: Act; doer: Party } | undefined {
 function markedBeside(act: Act): Party | undefined {
   const { people, predicate, nested } = act.frame, own = act.subject?.span;
   const other = people.find((p) => p.at < predicate.last && !(own && p.start < own.end && own.start < p.end) && (p.speaker || !!p.mention) &&
-    (/^(?:한테|에게|께)/.test(p.particle) ? !nested.has(p) : predicate.quote !== undefined && !!p.mention && !p.mention.ambiguous && /^[을를]$/.test(p.particle)));
+    (/^(?:한테|에게|께)/.test(p.particle) ? !nested.has(p) : predicate.quote !== undefined && !!p.mention && (!p.mention.ambiguous || isHeard(act)) && /^[을를]$/.test(p.particle)));
   if (!other) return undefined;
-  return { text: other.text, name: other.text, speaker: other.speaker, office: other.office, here: true, key: "beside:" + other.text, span: { start: other.start, end: other.end }, particle: other.particle, ...(other.mention ? { mention: other.mention } : {}) };
+  return standing(other);
 }
 /** The same act told twice, 위협 in 위협한 게 아니라고 하는데 분명히 위협했어요. */
 const actName = (act: Act) => act.frame.noun ?? act.predicate.form.stem;
@@ -706,7 +753,7 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
   const between = (a: Act["edge"], b: Act["edge"]) => !!a && !!b && a.both === b.both && same(a.from, b.from) && same(a.to, b.to);
   // 한수빈은 이서연이 돈을 돌려줬다는 말을 들었다: whoever heard of it is not whom it was done to; both have to stand in what was heard.
   const told = acts.filter((act) => act.edge && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && act.edge.to.here)));
-  const known = told.filter((act) => act.edge!.sure >= enough(act.edge!));
+  const known = told.filter((act) => act.edge!.sure >= enough(act));
   const beside = (act: Act) => act.edge!.sure >= BESIDE_SURE && [-1, 1].some((step) => known.some((other) => other === acts[acts.indexOf(act) + step] && between(other.edge, act.edge)));
   const sure = told.filter((act) => known.includes(act) || beside(act));
   const shown = new Set(told.filter((act) => sure.includes(act) || (act.edge!.sure >= AGREED_SURE && agreed(act.edge!) && !sure.some((other) => between(other.edge, act.edge)))));
@@ -744,6 +791,7 @@ function wordingStart(tokens: Eojeol[], { predicate, from, people, nounAt }: Act
   const { first, verb, last, form } = predicate;
   let own = from;
   for (const p of people) if (p.at < first) own = Math.max(own, p.at + 1);
+  while (own < first && CONJUNCTION.test(tokens[own].text)) own++;
   // 빌려준 돈을 안 갚았어요: from after a verb that only tells of a noun of the clause.
   for (let k = first - 1; k >= own; k--) if (isPredicate(tokens[k])) own = k + 1;
   // 사과 한마디 없어요, 연락이 없습니다, 연락 한 통 안 했어요: what there is none of tells the act.
@@ -753,7 +801,9 @@ function wordingStart(tokens: Eojeol[], { predicate, from, people, nounAt }: Act
   let begins = first;
   while (begins < verb && /^(?:잘|더|다|막|또)$/.test(tokens[begins].text)) begins++;
   const words = tokens.slice(Math.min(own, begins), last + 1);
-  return Math.min(actionStart(words, words[0].start), tokens[begins].start);
+  const start = Math.min(actionStart(words, words[0].start), tokens[begins].start), at = tokens.findIndex((t) => t.start === start);
+  // 그만 나오라고 했어요, 그만 소리 지르라고 했어요: without it the act would be the other way round.
+  return at > own && tokens[at - 1].text === "그만" ? tokens[at - 1].start : start;
 }
 /**
  * The words that tell the acts of a pair, and what the one who acts goes on to do in the clauses after them (때리고 문을
@@ -778,6 +828,18 @@ function wordingOf(sentence: string, tokens: Eojeol[], acts: Act[], rest: Act[],
   const closed = actionEnd(sentence, tokens, start);
   if (closed && closed >= endOf(acts[0])) end = Math.min(end, closed);
   return { start, end: start + sentence.slice(start, end).replace(/[\s.!?…"'”’」』]+$/, "").length };
+}
+/** 저를 괴롭히던 팀장이, 어제 보낸 문자를: up to the noun an act tells of, where that is not named after it (때린 건 김민수예요). */
+function wordingToHead(tokens: Eojeol[], acts: Act[]): { start: number; end: number } {
+  const { predicate: { last }, people } = acts.at(-1)!.frame, start = wordingStart(tokens, acts[0].frame), next = tokens[last + 1];
+  const someone = people.find((p) => p.head)?.end;
+  return { start, end: someone ?? (next && !/^(?:거|것|건|게|걸|일)$/.test(next.stem) ? next.start + next.stem.length : tokens[last].end) };
+}
+/** 저를 때린 뒤로, 욕할 때마다, 해고한 다음 날, 돈을 빌려준 지 1년이 넘었어요: up to what it sets the time or the cause by. */
+function wordingToScene(tokens: Eojeol[], acts: Act[], around?: Act): { start: number; end: number } {
+  const { last } = acts.at(-1)!.frame.predicate, start = wordingStart(tokens, acts[0].frame), head = tokens[last + 1], then = tokens[last + 2];
+  const long = around && /^지/.test(head.text) ? tokens[around.predicate.last].end : head.text === "다음" && then && /^(?:날|달|주|해|번|학기|월요|화요|수요|목요|금요|토요|일요)/.test(then.text) ? then.end : head.end;
+  return { start, end: long - (/[.,!?…~]+$/.exec(tokens.find((t) => t.end === long)!.text)?.[0].length ?? 0) };
 }
 /** How sure it must be that the clause after an act is about the same one for the wording to go on over it. */
 const SAME_SUBJECT = 0.45;
@@ -830,10 +892,10 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       polarity: whole!.polarity, directed: whole!.kind !== "family" && !whole!.mutual && !!target,
       amount: amountOf(0, sentence.length), mentions,
     });
-    const { act: alone, doer } = (!pairs.length && aloneOf(acts[index])) || {};
-    if (!pairs.length && !alone) {
+    const { act: alone, doer } = (!pairs.length && (aloneOf(acts[index]) ?? namedAlone(tokens, acts[index], whole?.actor))) || {};
+    if (!pairs.length && !alone && !acts[index].length) {
       // A line of a conversation, or a sentence no clause of which could be read: by the particles of the whole of it.
-      if (whole) results.push(byWhole(acts[index].length ? undefined : whole.target));
+      if (whole) results.push(byWhole(whole.target));
       return;
     }
     const kindOfParty = (party: Party): "person" | "organization" => party.mention?.kind ?? (party.office ? "organization" : "person");
@@ -843,25 +905,26 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const told = alone
       ? [{ from: hearer?.here && !hearer.speaker ? hearer : back ? beside! : doer!, to: back ? doer! : beside ?? null, both: !!beside && alone.dir === "=", polarity: polarityOf(alone, denied(alone)), acts: [alone] }]
       : pairs;
+    // Written in the clause, or elsewhere in the sentence; otherwise by the name the text gives them.
+    // 걔가 날 때렸어요, 전 신고했어요: 나 and 저 with a particle run into them.
+    const written = (party: Party) => {
+      const word = [party.here ? party.text : undefined, party.near?.text].find((word) => word && sentence.includes(word));
+      return word && party.speaker && !names.some((m) => m.firstPerson && m.text === word) ? ({ 날: "나", 난: "나", 내: "나", 절: "저", 전: "저", 제: "저" } as Record<string, string>)[word] ?? word : word;
+    };
+    const named = (party: Party) => {
+      const word = written(party);
+      return {
+        name: word ?? (party.speaker ? "나" : party.name), implied: !word, kind: kindOfParty(party), ambiguous: party.speaker || (party.mention?.ambiguous ?? !(party.office && tellsWhichPlace(word ?? party.name))),
+        // 걔가, 오빠한테: the word of the sentence is kept, and beside it whom the text told of before.
+        is: word && !party.speaker && party.name !== word ? party.name : undefined,
+      };
+    };
     const found = told.map((pair, k): SourceRelation => {
       const after = acts[index].indexOf(pair.acts.at(-1)!) + 1, next = told[k + 1] ? acts[index].indexOf(told[k + 1].acts[0]) : acts[index].length;
-      const { start, end } = wordingOf(sentence, tokens, pair.acts, acts[index].slice(after, next), pair.acts.at(-1)!.frame.aside ? acts[index][after] : undefined);
+      const { aside, people: inside } = pair.acts.at(-1)!.frame;
+      const { start, end } = aside === "when" ? wordingToScene(tokens, pair.acts, acts[index][after]) : aside === "whose" && !inside.some((p) => p.named) ? wordingToHead(tokens, pair.acts) : wordingOf(sentence, tokens, pair.acts, acts[index].slice(after, next), aside ? acts[index][after] : undefined);
       const clause = { start: tokens[pair.acts[0].frame.from].start, end: Math.max(end, tokens[pair.acts.at(-1)!.frame.to].end) };
       const { kind, score } = kindOf(pair.acts);
-      // Written in the clause, or elsewhere in the sentence; otherwise by the name the text gives them.
-      // 걔가 날 때렸어요, 전 신고했어요: 나 and 저 with a particle run into them.
-      const written = (party: Party) => {
-        const word = [party.here ? party.text : undefined, party.near?.text].find((word) => word && sentence.includes(word));
-        return word && party.speaker && !names.some((m) => m.firstPerson && m.text === word) ? ({ 날: "나", 난: "나", 내: "나", 절: "저", 전: "저", 제: "저" } as Record<string, string>)[word] ?? word : word;
-      };
-      const named = (party: Party) => {
-        const word = written(party);
-        return {
-          name: word ?? (party.speaker ? "나" : party.name), implied: !word, kind: kindOfParty(party), ambiguous: party.speaker || (party.mention?.ambiguous ?? !(party.office && tellsWhichPlace(word ?? party.name))),
-          // 걔가, 오빠한테: the word of the sentence is kept, and beside it whom the text told of before.
-          is: word && !party.speaker && party.name !== word ? party.name : undefined,
-        };
-      };
       const from = named(pair.from), to = pair.to && named(pair.to);
       const people = [...mentions];
       for (const party of [from, to]) if (party && !party.implied && !people.some((m) => m.text === party.name)) people.push({ text: party.name, kind: party.kind, ambiguous: party.ambiguous });
@@ -875,9 +938,34 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
         amount: amountOf(clause.start, clause.end) ?? (kind === "payment" ? amountOf(0, clause.end) ?? amountOf(0, sentence.length) : null), mentions: people,
       };
     });
+    const which = new Set(found.filter((_, k) => told[k].acts.every((act) => standsApart(act.frame))));
+    // 저와 누나에게 욕을 했어요: done to both. 김민수랑 박지훈이 저를 때렸어요: by both.
+    told.forEach((pair, k) => {
+      if (pair.both) return;
+      const people = [...new Set(pair.acts.flatMap((act) => act.frame.people))];
+      const written = (party: Party | null) => party?.span && people.find((p) => p.start === party.span!.start);
+      const beside = (party: Party | null) => { const one = written(party); return people.filter((p) => p !== one && areTogether(p, one)).map((p) => named(standing(p))); };
+      if (areTogether(written(pair.from), written(pair.to))) return;
+      const [doers, others] = [beside(pair.from), beside(pair.to)], all = [found[k].actor, found[k].target, ...doers.map((p) => p.name), ...others.map((p) => p.name)];
+      const besides = ({ actor, target }: SourceRelation) => all.filter((name): name is string => !!name && name !== actor && name !== target);
+      if (doers.length || others.length) found[k].beside = besides(found[k]);
+      for (const actor of [null, ...doers]) for (const target of [null, ...others]) {
+        if (!actor && !target) continue;
+        const { actorImplied, actorIs, targetImplied, targetIs, ...relation } = found[k];
+        const both: SourceRelation = {
+          ...relation, ...(actor ? { actor: actor.name, actorKind: actor.kind, actorAmbiguous: actor.ambiguous } : { ...(actorImplied ? { actorImplied } : {}), ...(actorIs ? { actorIs } : {}) }),
+          ...(target ? { target: target.name, targetKind: target.kind, targetAmbiguous: target.ambiguous } : { ...(targetImplied ? { targetImplied } : {}), ...(targetIs ? { targetIs } : {}) }),
+        };
+        if (both.actor === both.target || found.some((r) => r.actor === both.actor && r.target === both.target)) continue;
+        both.beside = besides(both);
+        for (const one of [actor, target]) if (one && !both.mentions?.some((m) => m.text === one.name)) both.mentions = [...(both.mentions ?? []), { text: one.name, kind: one.kind, ambiguous: one.ambiguous }];
+        found.push(both);
+        if (which.has(found[k])) which.add(both);
+      }
+    });
     // The one that matters most stands first, and of two alike the one that names its people: what every view that shows
-    // a single act of the sentence shows.
-    found.sort((a, b) => grave(a) - grave(b) || unwritten(a) - unwritten(b) || a.actionAt! - b.actionAt!);
+    // a single act of the sentence shows. 이서연이 빌려간 돈을 안 갚았어요: what only tells which one is meant goes after the act itself.
+    found.sort((a, b) => grave(a) - grave(b) || Number(which.has(a)) - Number(which.has(b)) || unwritten(a) - unwritten(b) || a.actionAt! - b.actionAt!);
     found.forEach((relation, k) => results.push({ ...relation, id: "r" + index + (k ? "." + k : "") }));
   });
   // `text` anchors the spans; a relation whose quote drifted from it is dropped.

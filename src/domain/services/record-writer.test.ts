@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { caseKnownNames, eventBacking, sourceTitle, writerLabel } from "../../presentation/components/case-ai";
 import { inspectText } from "../ai/inspect";
-import { indexCase } from "./CaseIndex";
+import { indexCase, whoAppears } from "./CaseIndex";
 import { isOwnWords, newCase, validateState, type DeviceEvidence } from "./DeviceWorkspaceState";
 import { adoptDiagram } from "./DiagramAdopt";
 import { emptyDiagram } from "./DiagramDocument";
@@ -30,6 +30,33 @@ test("notes the user wrote are told by the one ‘나’ of the conversation", (
   // What a sentence leaves out is told of the user only where the words are the user's.
   const left = "남편이 술을 마시고 들어왔어요. 욕을 했어요.";
   assert.ok(indexCase(caseOf(by("a", left, { me: true }))).graph.nodes.every((node) => node.writes === undefined));
+});
+
+test("whatever word the user has for one of theirs, the records tell of one person", () => {
+  const mine = (...texts: string[]) => caseOf(...texts.map((text, k) => told("t" + k, text)));
+  assert.deepEqual(names(mine("제 남편이 저를 밀쳤어요.", "신랑이 저한테 욕을 했어요.", "우리 남편이 제 휴대폰을 던졌어요.")), ["나", "남편"]);
+  assert.deepEqual(names(mine("저희가 신고했어요. 윗집 할머니가 저를 밀쳤어요.", "윗집할머니가 저한테 욕을 했어요.")), ["나", "윗집 할머니"]);
+  assert.deepEqual(names(mine("김OO 부장이 저한테 서류를 던졌어요.", "김○○이 저를 해고했어요.")), ["김OO 부장", "나"]);
+  // Whoever was one before, or is somebody else's, is another person.
+  assert.deepEqual(names(mine("전남편이 저를 찾아왔어요.", "남편이 저를 도와줬어요.")), ["나", "남편", "전남편"]);
+  assert.deepEqual(names(mine("건물주 남편이 저를 밀쳤어요.", "남편이 저를 병원에 데려갔어요.")), ["건물주 남편", "나", "남편"]);
+  assert.equal(cards(mine("친구가 저를 때렸어요.", "친구가 저를 도와줬어요.")).filter((node) => node.label === "친구").length, 2);
+});
+
+test("whom a record introduces by name is meant where the others use the word", () => {
+  const mine = (...texts: string[]) => caseOf(...texts.map((text, k) => told("t" + k, text)));
+  assert.deepEqual(names(mine("남편 최도윤이 저를 때렸어요.", "남편이 저한테 욕을 했어요.", "도윤이가 제 가방을 던졌어요.")), ["나", "최도윤"]);
+  assert.deepEqual(names(mine("오세준 과장이 저한테 욕을 했어요.", "오 과장이 저를 밀쳤어요.", "과장님이 저를 불렀어요.")), ["나", "오세준"]);
+  // With two of them, 과장님 may be either.
+  assert.deepEqual(names(mine("오세준 과장이 저한테 욕을 했어요.", "정 과장이 저를 말렸어요.", "과장님이 저를 불렀어요.")).length, 4);
+  assert.deepEqual(names(mine("이서연이 저를 때렸어요.", "서연이 엄마가 저한테 욕을 했어요.", "이서연의 엄마가 저한테 전화했어요.")), ["나", "서연이 엄마", "이서연"]);
+});
+
+test("the timeline and the summary know the people the cards stand for", () => {
+  const item = caseOf(told("a", "제 남편이 저를 밀쳤어요. 신랑이 욕도 했어요."), told("b", "남편이 저를 때렸어요."), told("c", "건물주 남편이 저를 밀쳤어요. 건물주가 저한테 욕을 했어요.")), index = indexCase(item);
+  assert.deepEqual(index.people.map((person) => person.name).filter((name) => name !== "미확인").sort(), ["건물주", "건물주 남편", "나", "남편"]);
+  assert.deepEqual(whoAppears(index), [{ name: "남편", mentions: 3 }, { name: "건물주 남편", mentions: 1 }, { name: "건물주", mentions: 1 }]);
+  assert.deepEqual(whoAppears(index, 1).map((person) => person.name), ["남편"]);
 });
 
 test("whom the user names as the writer of a record is that person of the case", () => {

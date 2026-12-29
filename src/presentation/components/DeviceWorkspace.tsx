@@ -56,7 +56,7 @@ import {
 import { confirmedSentences } from "../../domain/services/Sentences";
 import { anonymize } from "../../domain/services/PrivateData";
 import { LegalReferenceCard } from "./LegalReferenceCard";
-import { caseTimeLabel, caseTimeText, consultationRecord, dayOnlyEvent, indexCase, settleDiagrams, type CaseIndex } from "../../domain/services/CaseIndex";
+import { caseTimeLabel, caseTimeText, consultationRecord, dayOnlyEvent, indexCase, whoAppears, settleDiagrams, type CaseIndex } from "../../domain/services/CaseIndex";
 import { CaseIndexInspector } from "./CaseIndexInspector";
 import {
   nextDiagram,
@@ -861,6 +861,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
         setBrief(
           engine.caseBrief({
             title: item.title,
+            people: whoAppears(index),
             events: index.timeline.map((v) => ({
               quote: v.quote,
               datetime: v.datetime,

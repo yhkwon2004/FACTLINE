@@ -68,6 +68,20 @@ test("a person keeps card, role and hand-drawn lines when a record gives the ful
   assert.equal(adoptDiagram(late, { ...hidden, nodes: { ...hidden.nodes, [now]: { x: 5, y: 6 } } }).nodes[now].hidden, undefined);
 });
 
+test("what was set on 제 남편 or 우리 stays when the records are told of one 남편 and one ‘나’", () => {
+  const graph = relationshipGraph([read("a", "제 남편이 저를 밀었어요.", true), read("b", "우리가 신고했어요. 남편이 저를 때렸어요.", true)], []);
+  // The ids maps went by before: 제 남편 of all of the user's records, and 우리 of one.
+  const husband = cardOf(graph, "남편"), old = husband.aliases!.find((id) => id.includes("제 남편"))!, we = graph.nodes.find((node) => node.id === SELF_ID)!.aliases!.find((id) => id.includes("우리"))!;
+  assert.ok(old && we);
+  const document = emptyDiagram();
+  document.nodes = { [old]: { x: 40, y: 60, label: "가해자(남편)", role: "perpetrator" }, [we]: { x: 400, y: 60, label: "나와 언니" } };
+  document.manualEdges.push({ id: "manual:tie", source: old, target: we, label: "부부", directed: false });
+  const adopted = adoptDiagram(graph, document), board = composeBoard(graph, placeNewCards(graph, adopted)), card = (id: string) => board.nodes.find((node) => node.id === id)!;
+  assert.deepEqual([card(husband.id).label, card(husband.id).role, card(husband.id).x], ["가해자(남편)", "perpetrator", 40]);
+  assert.equal(card(SELF_ID).label, "나와 언니");
+  assert.ok(board.edges.some((edge) => edge.id === "manual:tie" && edge.source === husband.id && edge.target === SELF_ID));
+});
+
 test("the ‘나’ drawn by hand becomes the one of the user's records", () => {
   const document = emptyDiagram();
   document.manualNodes.push({ id: "manual:me", label: "나", kind: "person" }, { id: "manual:friend", label: "수아", kind: "person" });

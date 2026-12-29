@@ -132,6 +132,8 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("민수 얘가 그랬어요."), ["민수/subject"]);
     for (const text of ["어제 걔가 그랬어요.", "근데 걔가 그랬어요.", "진짜 걔가 그랬어요."]) assert.deepEqual(named(text), [], text);
     for (const text of ["범인은 채율이예요.", "범인은 채율이였어요.", "때린 건 채율이에요."]) assert.deepEqual(named(text), ["채율"], text);
+    // 도리 with 라고 on it, not 도리라 with 고: a word of the dictionary is not cut into a surname and a name.
+    for (const text of ["돈을 갚는 것이 도리라고 말했어요.", "남긴 것이 유서라고 했어요.", "그날 본 것은 고기라고 했어요.", "따라온 사람은 조연보다 못했어요."]) assert.deepEqual(named(text), [], text);
     for (const text of ["그런 건 사과예요.", "중요한 건 진심이에요."]) assert.deepEqual(named(text), [], text);
   });
   it("reads whose doing, word, place or thing it is apart from who acts", () => {

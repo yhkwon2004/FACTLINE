@@ -134,6 +134,7 @@ export function restoreInspection(
         actor,
         target,
         action,
+        ...(r.beside ? { beside: r.beside.map(restore) } : {}),
         ...(act && told
           ? {
               actionAt: act.start - range.start,

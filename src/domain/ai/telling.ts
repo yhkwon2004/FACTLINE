@@ -1,0 +1,64 @@
+/**
+ * What the ending of a clause alone tells its act to be: done, meant, promised, supposed, feared or said by others.
+ * 신청하겠습니다, 갚을 생각이에요, 하기로 했어요, 때리면, 들킬까 봐, 돌려준대요. How an act is told is settled by the model of
+ * parties.ts, for which this is one of the facts, except for 때리면, which is never told as done.
+ */
+import { finalOf } from "./hangul";
+import type { Predicate } from "./acts";
+import type { Eojeol } from "./text";
+
+export type TellsBy =
+  | "if" | "then" | "promised" | "agreed" | "meant" | "will" | "must" | "may" | "seems" | "fears" | "feels"
+  | "asks" | "bids" | "said" | "speaks" | "past" | "none";
+
+/** 갚을 생각이에요, 소송을 낼 계획입니다: after a verb in ㄹ. */
+const PLANNED = /^(?:생각|계획|예정|작정|참|셈|각오|마음)(?:이|입|임|인|$)/;
+/** 갈 거예요, 나갈 거임, 보낼 건데. */
+const TO_COME = /^(?:거|것|꺼)(?:예|에|야|다|임|이|라|입|요|고|$)|^건(?:데|가|지)/;
+/** 반려했어요, 데려다줬어요, 내려다봤어요: 려 of a noun or of another verb. */
+const NOT_MEANT = /(?:반|독|격|배|염|고|우|장)려(?:하|했|합|함)|데려다|려다(?:보|봤|봐|주|줬|준|줘|달|놓|놨|본|볼)/;
+/** 때렸대요, 맞고 산다더라고요, 군인이라던데: what others say; 고치래요, 돌려 달래요: what someone bids, 하재요 with 자. */
+const SAID = /(?:대|래|재|답니다|랍니다|답디다|단다|란다|다네|라네|다더라|라더라|다더군|다던데|라던데|다는데|라는데|다면서|라면서|대서|래서|댄다|답니까)(?:고)?$/;
+const BIDDING = /(?:래|랍니다|라네|라더라|라던데|라는데|라면서|래서)(?:고)?$/;
+const plain = (text: string) => text.replace(/[^가-힣a-zA-Z0-9 ]+$/, "").replace(/[ㅋㅎㅠㅜ]+/g, "");
+
+export function tellsBy(tokens: Eojeol[], { first, last, link, quote, form }: Predicate): TellsBy {
+  const words = (from: number, to: number) => plain(tokens.slice(from, to + 1).map((t) => t.text).join(" "));
+  // What is said in a quotation is not how the saying is told.
+  const said = words(quote === undefined ? first : quote + 1, last);
+  if (link === "if") return /(?:고 나|다 보)면$/.test(said) ? "then" : "if";
+  if (quote !== undefined) {
+    // 일한다고 합니다, 치웠다고 하더라고요: what others say. 보내겠다고 합니다, 나가라고 해요: what someone will do, or bids.
+    if (!/^(?:해|합|하|함|한|들|전해)/.test(said) || /^(?:하였|하셨|하시고|하고|하면|하니)/.test(said)) return "none";
+    const quoted = words(first, quote);
+    return /(?:겠다|[라자냐]|달라)고(?:는|도|만|까지)?$/.test(quoted) && !/(?:이|아니)라고(?:는|도|만|까지)?$/.test(quoted) ? "speaks" : "said";
+  }
+  // 오기로 했어요, 낼 계획입니다, 쫓겨날지도 몰라요: with the word before.
+  const all = first > 0 ? `${plain(tokens[first - 1].text)} ${said}` : said, parts = all.split(" ");
+  if (/기로 ?(?:했|하|한|함|해|돼|되|됐)/.test(all)) return "promised";
+  if (/기로 ?(?:정하|정했|합의|약속|약정)/.test(all)) return "agreed";
+  if (/고 ?싶|고자 ?(?:하|합|함|해)|려[고구] ?(?:하|해|했|합|함|들|드|그)|려[고구]요?$/.test(all) || (/려(?:하|했|합|함|다|니|던)/.test(all) && !NOT_MEANT.test(all))) return "meant";
+  for (let k = 0; k + 1 < parts.length; k++) {
+    const [word, next] = [parts[k], parts[k + 1]], rieul = finalOf(word) === "ㄹ", wonders = /까$/.test(word) && !/니까$/.test(word);
+    if (rieul && PLANNED.test(next)) return "meant";
+    if (rieul && TO_COME.test(next)) return "will";
+    if (wonders && /^(?:하|해|합|함|했|싶|생각|고민|망설)/.test(next)) return "meant";
+    if (wonders && /^(?:봐|봤|보)/.test(next)) return "fears";
+    if (/지도?$/.test(word) && /^(?:모르|모릅|몰라|몰랐)/.test(next)) return "may";
+  }
+  if (/[가-힣]까봐/.test(said)) return "fears";
+  const bare = said.replace(/요$/, "");
+  if (/.게$/.test(bare) && finalOf(bare.slice(0, -1)) === "ㄹ") return "will";
+  if (/겠(?:대|단|답|다네|다더|다던|다는|다며|다면서|다니|다 )/.test(said)) return "speaks";
+  if (/(?:모르|힘들|죽|미치|알|좋|살|되|돌아버리|환장하|감사하)겠|(?:^| )못 ?[가-힣 ]*겠/.test(said)) return "feels";
+  if (/겠/.test(said)) return /겠지/.test(said) ? "seems" : "will";
+  if (/[가-힣]야 ?(?:하|해|했|할|함|합|되|돼|될|됨|됐|된|만|지)/.test(all)) return "must";
+  if (/ 수도? 있/.test(all)) return "may";
+  if (/[것거] ?같|같[아은음습네애]|듯|나 ?(?:봐|봅|보다)|[은는]가 ?(?:봐|봅|보다)|모양/.test(said)) return "seems";
+  if (/까요?$/.test(said) && !/니까요?$/.test(said)) return "asks";
+  if (/\?/.test(tokens[last].text)) return "asks";
+  if (said.length > 1 && SAID.test(bare)) return /(?:재|달래)$/.test(bare) || (BIDDING.test(bare) && !form.copula && !/(?:이|아니)$/.test(form.stem)) ? "speaks" : "said";
+  if (/세요$|십시오$|바랍니다$|주시기|(?:^|[^가-힣])자$|[아어여해줘]라$/.test(said)) return "bids";
+  if (/[가-힣]던/.test(said) || Array.from(said).some((c) => finalOf(c) === "ㅆ")) return "past";
+  return "none";
+}

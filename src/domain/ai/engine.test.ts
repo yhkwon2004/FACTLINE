@@ -642,11 +642,11 @@ describe("the wording of an act", () => {
     assert.deepEqual([unsaid.polarity, unsaid.action], ["denied", "안알려줬어요"]);
     // That 정하윤 is moving is what no one told: the wording keeps both.
     assert.equal(read("정하윤이 이사 간다는 것을 못들었어요.").action, "간다는 것을 못들었어요");
-    assert.equal(read("한서준이 빌린 돈을 갚는다는 걸 안지켰어요.").polarity, "denied");
+    assert.equal(read("한서준이 빌린 돈을 갚는다는 약속을 안지켰어요.").polarity, "denied");
     // 온다는 문자 옴: the message that came is the act, and the feeling after it is not.
     assert.equal(read("서준이가 돈 준다는 말 함 어이없음").action, "말 함");
     // 같이 산다는 계약을 맺었어요: a contract two people made is theirs both, whatever it holds.
-    const contract = read("최도윤이 한서준과 같이 산다는 계약을 맺었어요.");
+    const contract = read("최도윤은 한서준과 같이 산다는 계약을 맺었어요.");
     assert.equal(contract.action, "계약을 맺었어요");
     assert.equal(contract.directed, false);
     // The reason it was done for holds a quoted verb too: the act keeps its object.
@@ -718,11 +718,14 @@ describe("the wording of an act", () => {
     for (const text of [
       "박지훈이 저를 때린 적이 있는데도 사과 한마디 없어요.", "최유나가 저를 밀친 적이 있는데도 사과 한마디 없어요.",
       "김민수가 저한테 욕한 적이 있지만 반성은 없어요.", "박지훈이 저한테 연락한 적이 있어서 이번엔 문자가 없어요.",
-      "이서연이 저를 꼬집은 적이 있는지 아는 사람이 없어요.", "김민수가 저한테 빌려준 적은 돈이 없어졌어요.",
+      "김민수가 저한테 빌려준 적은 돈이 없어졌다고 화를 냈어요.",
       "김민수가 저를 때린 적이 있어요 사과는 없어요.", "이서연이 저한테 적은 돈을 보냈어요 답장은 없어요.",
       // A person named before 적 is a topic: she has no enemies.
       "이서연은 적이 한 명도 없어요.",
     ]) assert.equal(read(text).polarity, "reported", text);
+    // Whether she ever did is asked, and told neither way.
+    for (const text of ["이서연이 저를 꼬집은 적이 있는지 아는 사람이 없어요.", "김민수가 저를 때렸는지 아무도 몰라요."])
+      assert.ok(!inspectText(text, { referenceDate: "2026-12-07" }).relations.some((r) => r.actor !== "나" && !r.actorImplied && r.target), text);
   });
   it("reads 못하다 written as one word as a denial only when it closes the act's own clause", () => {
     for (const text of [
