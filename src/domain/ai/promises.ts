@@ -44,6 +44,8 @@ export type Said = {
 
 /** 이년아, 병신 같은 놈, 꺼져: said to someone's face, between quotation marks. */
 const INSULT = /(?:^| |[이저그])(?:년|놈|새끼)(?:아|들아|이|야|들)?(?= |$)|개새끼|씨발|시발|병신|등신|멍청|찌질|꺼져|닥쳐|미친|쓰레기|거지 ?같|바보|모자란|무능|쓸모없|너 같은/;
+/** 밤길 조심해라, 야 이 병신아, 죽을 줄 알아: what frightens or insults whoever hears it, by its words alone. */
+export const isThreatening = (said: string) => DARES.test(said) || INSULT.test(said) || /(?:죽|패|때려|때리|부수|부숴|뿌리|퍼뜨리|엎어|묻어)[가-힣 ]*(?:겠|버린|줄 알|테니|ㄹ게|을 거)/.test(said);
 /** The words of the tokens without the marks around them. */
 const bare = (tokens: Eojeol[]) => tokens.map((token) => token.text.replace(/["'“”‘’「」『』]/g, ""));
 /** Where the words end that close at `to` began, by their marks. */
@@ -65,7 +67,7 @@ export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?
   const does = kindOfPredicate(form.stem, frame.noun ?? nounWith(form.stem, frame.objects)), harm = (kept ? "h" : does?.find((k) => /^[hgn]$/.test(k)) ?? "?") as Said["harm"], sort = sortOf(form.stem, nouns) ?? "?";
   // Not 일 못 하게 해 주겠다, which is no favour.
   const gives = !kept && /(?:^| |[가-힣])(?:주|드리)겠|(?:^| |[가-힣])(?:줄|드릴) ?[거것]|(?:^| |[가-힣])(?:준|드린)(?:다|대)/.test(quoted);
-  const whom = new Set<string>(frame.people.filter((p) => /^(?:dative|place)$/.test(p.part) && !frame.nested.has(p)).map((p) => (p.speaker ? "me" : p.office ? "office" : "person")));
+  const whom = new Set<string>(frame.people.filter((p) => /^(?:dative|place)$/.test(p.part) && (!frame.nested.has(p) || (start < first && p.from >= start && p.at <= to))).map((p) => (p.speaker ? "me" : p.office ? "office" : "person")));
   if (tokens.slice(frame.from, first).some((t) => /^에(?:다|다가)?$/.test(t.josa ?? "") && SEEN_BY_ALL.test(t.stem))) whom.add("all");
   const others = whom.has("office") || whom.has("person") || whom.has("all"), will = !gives && !not, clause = bare(tokens.slice(Math.max(0, Math.min(frame.from, first - 2, start)), to + 1)).join(" ");
   const has: Record<Cue, boolean> = {
@@ -76,7 +78,7 @@ export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?
     law: will && (BY_LAW.test(form.stem) || nouns.some((n) => LAW.test(n))),
     comes: /^(?:찾아|쫓아|따라)(?:가|오|다니)$/.test(form.stem),
     tells: will && others && TELLS.test(form.stem),
-    spoils: !gives && /[아어여해워와려겨켜춰] ?버(?:리겠|릴)/.test(quoted),
+    spoils: !gives && /[아어여해워와려겨켜춰애내매래대개배새깨빼] ?버(?:리겠|릴)/.test(quoted),
     // 안 주면 찾아가겠다고. Not 월급 들어오면 부치겠다고.
     if: !gives && !(sort === "payment" && !not) && tokens.slice(frame.from, first).some((t) => /[가-힣]면$/.test(t.text) && !!formOf(t.text)),
     voice: facts.includes("ys:threat"),

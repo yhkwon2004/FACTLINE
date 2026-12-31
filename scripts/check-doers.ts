@@ -20,7 +20,7 @@ const option = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.s
 const only = option("only").split(",").filter(Boolean), show = Number(option("show") || "0");
 
 /** One sentence, who does harm in it and to whom; `by` is null where it does not say. */
-type Made = { text: string; by: string | null; to: string | null; pattern?: string };
+type Made = { text: string; by: string | null; to: string | null; pattern?: string; or?: string };
 /** 이/가, 은/는, 을/를, 이랑/랑 written after a word as its last syllable asks. */
 const josa = (word: string, pair: string) => { const [closed, open] = pair.split("/"); return word + (finalOf(word) ? closed : open); };
 /** {A이/가}: someone with a particle; {A}: alone; {V었어요}: a verb in one of its forms. */
@@ -35,8 +35,8 @@ const HARMS = [
   { did: "욕했어요", does: "욕해요", tried: "욕하려고 했어요", past: "욕했", now: "욕한", go: "욕하", kind: "threat" },
   { did: "협박했어요", does: "협박해요", tried: "협박하려고 했어요", past: "협박했", now: "협박한", go: "협박하", kind: "threat" },
 ];
-/** `by`: {B} did it; `none`: no one says who did; `A>B` and the like: who to whom, where it was not done to 저. */
-type Pattern = [text: string, found: "by" | "none" | "A>저" | "A>B" | "B>A"];
+/** `by`: {B} did it; `none`: no one says who did; `A>B` and the like: who to whom, where it was not done to 저; `B>?`: to {A}, or it does not say. */
+type Pattern = [text: string, found: "by" | "none" | "A>저" | "A>B" | "B>A" | "B>?"];
 const cross = (patterns: Pattern[], extra: Record<string, string>[] = [{}], bystanders: string[] = BYSTANDERS): Made[] => {
   const out: Made[] = [];
   for (const [pattern, found] of patterns)
@@ -44,7 +44,7 @@ const cross = (patterns: Pattern[], extra: Record<string, string>[] = [{}], byst
       if (a === b) continue;
       const words = { A: a, B: b, DID: h.did, DOES: h.does, TRIED: h.tried, PAST: h.past, NOW: h.now, GO: h.go, ...more };
       const [by, to] = found === "by" ? ["B", "저"] : found === "none" ? ["", "저"] : found.split(">"), who = (role: string) => (role === "A" ? a : role === "B" ? b : role || null);
-      out.push({ text: fill(pattern, words), by: who(by), to: who(to), pattern });
+      out.push({ text: fill(pattern, words), by: who(by), to: to === "?" ? null : who(to), ...(to === "?" ? { or: a } : {}), pattern });
     }
   return out;
 };
@@ -184,6 +184,15 @@ Object.assign(GROUPS, {
       ["{B이/가} 밀어서 {A이/가} 넘어졌어요", "B>A"], ["{B이/가} 던진 컵에 {A이/가} 맞았어요", "B>A"], ["{A이/가} 만든 의자를 {B이/가} 발로 찼어요", "B>A"], ["{B이/가} 의자를 던져서 {A} 휴대폰이 깨졌어요", "B>A"],
     ]),
   },
+  states: {
+    about: "여러 일을 한 문장에 옮긴 진술의 말한 사람",
+    made: cross([
+      ["{A은/는} {B이/가} 자신을 {GO}고 욕했다고 말했다", "B>A"], ["{A은/는} {B이/가} 자신을 따라오면서 {PAST}다고 진술함", "B>A"], ["{A은/는} {B이/가} 소리를 지르며 자신을 {PAST}다고 진술했다", "B>A"],
+      ["{A은/는} {B이/가} 술을 마시고 자기를 {PAST}다고 말했어요", "B>A"], ["{A은/는} {B이/가} 화가 나서 자신을 {PAST}다고 진술하였다", "B>A"], ["{A은/는} {B이/가} 자신의 가방을 빼앗아 던졌다고 말했어요", "B>A"],
+      ["{A은/는} {B이/가} 화를 내며 물건을 던졌다고 말했어요", "B>?"], ["{A은/는} {B이/가} 문을 발로 차고 욕을 했다고 했어요", "B>?"], ["{A은/는} {B이/가} 자신을 {GO}고 나갔다고 말했다", "B>A"],
+      ["{A은/는} {B이/가} 저를 {GO}고 욕했다고 진술했다", "by"], ["저는 {B이/가} 화를 내며 저를 {PAST}다고 {A}한테 말했어요", "by"], ["저는 {B이/가} 문을 부수고 저를 {PAST}다고 경찰에 신고했어요", "by"],
+    ]),
+  },
   hearsay: {
     about: "들은 대로 적은 말에 나온 사람",
     made: cross([
@@ -204,11 +213,13 @@ for (const [name, { about, made }] of Object.entries(GROUPS)) {
   if (only.length && !only.includes(name)) continue;
   let wrong = 0, found = 0, wanted = 0;
   const lines: string[] = [], byPattern = new Map<string, { of: number; wrong: number; missed: number }>();
-  for (const { text, by, to, pattern } of made) {
+  for (const { text, by, to, or, pattern } of made) {
     const sentences = splitSentences(text), relations = extractRelations(text, sentences, { knownNames: namesInText(sentences.map((s) => s.text)) });
     // Whoever is shown to have done harm must be the one who did it, and whoever it was done to the one it was done to.
-    const blamed = relations.filter((r) => harms(r) && !(by !== null && same(r.actor, by) && (!r.target || same(r.target, to))));
-    const right = by !== null && relations.some((r) => harms(r) && same(r.actor, by) && same(r.target, to));
+    // 자신을, 자기를: by whom the word stands for.
+    const isOne = (word: string | null | undefined, is: string | null | undefined, who: string | null | undefined) => same(word, who) || same(is, who);
+    const blamed = relations.filter((r) => harms(r) && !(by !== null && isOne(r.actor, r.actorIs, by) && (!r.target || isOne(r.target, r.targetIs, to) || isOne(r.target, r.targetIs, or))));
+    const right = by !== null && relations.some((r) => harms(r) && isOne(r.actor, r.actorIs, by) && (or !== undefined || isOne(r.target, r.targetIs, to)));
     if (blamed.length) wrong++;
     const count = byPattern.get(pattern ?? "") ?? { of: 0, wrong: 0, missed: 0 };
     byPattern.set(pattern ?? "", { of: count.of + 1, wrong: count.wrong + (blamed.length ? 1 : 0), missed: count.missed + (by !== null && !right ? 1 : 0) });

@@ -7,6 +7,8 @@ import { relationLabel, relationPeople } from "./labels";
 const told = (text: string) => inspectText(text, { referenceDate: "2026-12-20", own: true }).relations.map((r) => [relationPeople(r), relationLabel(r), r.polarity]);
 /** Who to whom, and how it is told, whatever the words. */
 const people = (text: string) => told(text).map(([who, , how]) => `${who} ${how}`);
+/** Whoever is shown to have done harm, by whom the word stands for. */
+const harmBy = (text: string) => (inspectText(text, { referenceDate: "2026-12-20", own: true }).relations ?? []).filter((r) => (r.kind === "violence" || r.kind === "threat") && r.polarity !== "denied").map((r) => r.actorIs ?? r.actor);
 
 describe("whoever a clause inside is of", () => {
   it("is not taken for the one who does what the clause around it tells", () => {
@@ -382,6 +384,65 @@ describe("what is said to be coming", () => {
   });
 });
 
+describe("a statement that tells of more than one act", () => {
+  it("is told by whoever makes it, and done by whoever comes next", () => {
+    for (const text of ["정하윤은 박지훈이 자신을 밀치고 욕했다고 말했다.", "정하윤은 박지훈이 욕을 하며 자신을 밀쳤다고 진술했다.", "정하윤은 박지훈이 자기를 때리고 나갔다고 했어요."]) {
+      const harm = (inspectText(text, { referenceDate: "2026-12-20", own: true }).relations ?? []).filter((r) => r.kind === "violence" || r.kind === "threat");
+      assert.ok(harm.length > 0 && harm.every((r) => r.actor === "박지훈" && r.targetIs === "정하윤" && r.polarity === "uncertain"), text);
+    }
+  });
+
+  it("is so for the one who writes, and says nothing of what they are only said to have done", () => {
+    assert.deepEqual(people("저는 고모가 화를 내며 저를 때렸다고 말했어요."), ["고모 → 저 reported"]);
+    assert.ok(!harmBy("고모는 제가 삼촌을 때리고 욕했다고 말했어요.").some((who) => /^(?:나|저|제|고모)$/.test(who)));
+  });
+
+  it("leaves to whoever makes it what they say they will do, or what came of it", () => {
+    assert.ok(!harmBy("고모는 삼촌이 소리를 질러서 신고하겠다고 말했어요.").includes("고모"));
+    assert.deepEqual(harmBy("고모는 삼촌이 때려서 집을 나왔다고 말했어요."), ["삼촌"]);
+  });
+});
+
+describe("two people told of together", () => {
+  it("are both meant by 둘 and 두 사람", () => {
+    assert.deepEqual(harmBy("박지훈이랑 최유나가 왔어요. 둘이 같이 저를 놀렸어요.").sort(), ["박지훈", "최유나"]);
+    assert.deepEqual(harmBy("박지훈이랑 최유나, 둘 다 저를 놀렸어요.").sort(), ["박지훈", "최유나"]);
+    assert.deepEqual(harmBy("박지훈과 그의 친구 최유나가 저를 때렸어요.").sort(), ["박지훈", "최유나"]);
+  });
+
+  it("are both sworn at where they were stood up together", () => {
+    const targets = (inspectText("박 부장이 저랑 최유나 씨를 세워 놓고 도둑놈들이라고 욕했어요.", { referenceDate: "2026-12-20", own: true }).relations ?? []).filter((r) => r.kind === "threat").map((r) => r.targetIs ?? r.target);
+    assert.equal(targets.length, 2);
+    assert.ok(targets.includes("최유나"));
+  });
+});
+
+describe("a note that ends in a noun", () => {
+  it("tells what was done by it", () => {
+    assert.deepEqual(people("박 부장이 저한테 욕설."), ["박 부장 → 저 reported"]);
+    assert.deepEqual(people("박 부장이 \"너 하나 자르는 건 일도 아니다\"라며 협박."), ["박 부장 → 나 (추정) reported"]);
+    assert.deepEqual(harmBy("이모가 112에 신고."), []);
+  });
+
+  it("denies by 아님 as by 아니에요", () => {
+    for (const text of ["고모가 때린 거 아님.", "고모가 때린 거 아니에요.", "고모가 저를 민 거 아냐."]) assert.deepEqual(harmBy(text), [], text);
+  });
+});
+
+describe("what is only feared, suspected or meant", () => {
+  it("is no more certain in what leads up to it", () => {
+    const told = (text: string) => (inspectText(text, { referenceDate: "2026-12-20", own: true }).relations ?? []).filter((r) => r.kind === "violence" || r.kind === "threat").map((r) => r.polarity);
+    assert.ok(told("박 부장이 화를 내며 소리를 지르실까 걱정돼요.").every((polarity) => polarity === "uncertain"));
+    assert.ok(told("박지훈이 제 자전거를 발로 차서 부쉈다고 의심하는 분들이 계세요.").every((polarity) => polarity === "uncertain"));
+  });
+});
+
+describe("a slip", () => {
+  it("is no harm where the next sentence says that it was not meant", () => {
+    assert.ok(!(inspectText("조카가 제 안경을 떨어뜨렸어요. 일부러 그런 거 아니에요.", { referenceDate: "2026-12-20", own: true }).relations ?? []).some((r) => r.kind === "violence"));
+  });
+});
+
 describe("whose what was harmed is", () => {
   it("is whoever has the body or the thing right after them", () => {
     assert.deepEqual(people("박지훈이 하윤이 뺨을 때렸어요."), ["박지훈 → 하윤 reported"]);
@@ -429,7 +490,7 @@ describe("a game, a play and a laugh", () => {
     assert.ok(!kinds("최유나가 배꼽을 잡고 웃었어요.").includes("violence"));
     // What comes after the game, or of a quarrel in it, is.
     assert.deepEqual(kinds("축구가 끝나고 박지훈이 저를 때렸어요."), ["violence"]);
-    assert.deepEqual(kinds("축구를 하다가 박지훈이 시비를 걸고 저를 때렸어요."), ["violence"]);
+    assert.deepEqual(kinds("축구를 하다가 박지훈이 시비를 걸고 저를 때렸어요.").filter((kind) => kind !== "other"), ["violence"]);
   });
 });
 

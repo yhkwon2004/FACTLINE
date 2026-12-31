@@ -52,7 +52,7 @@ const AMOUNT = new RegExp(AMOUNT_SOURCE);
  * words between (neverDid).
  */
 const DENIED =
-  /지\s*(?:않|못)|(?<!까)(?:지[는도]|진)\s*않|아니|(?:^|\s)안\s|없었다|부인(?:했|하였|한다|하는|한\s)|하지\s*않|적(?:이|은|도)?\s*없|(?:^|\s)못\s/;
+  /지\s*(?:않|못)|(?<!까)(?:지[는도]|진)\s*않|아(?:니|닌|님|닙|닐|냐|녜|녔)|(?:^|\s)안\s|없었다|부인(?:했|하였|한다|하는|한\s)|하지\s*않|적(?:이|은|도)?\s*없|(?:^|\s)못\s/;
 /**
  * The denial of a threat itself: 협박을 안 했다, 협박하지는 않았다, 협박한 적 없다, 협박한 건 아니다, 협박했다고는 안
  * 했다. A denial written before the threat word is part of what was threatened.
@@ -62,7 +62,7 @@ const THREAT_DENIED = new RegExp(
     "(?:협박|위협)(?:[을를은는도만]|조차|마저)?\\s*(?:안|못)\\s",
     "(?:협박|위협)(?:하|(?:[을를은는도만]|조차|마저)\\s*하)?(?:지(?:는|도)?|진)\\s*(?:않|못)",
     "(?:협박|위협)한\\s*적.*없",
-    "(?:협박|위협)\\S*(?:\\s+\\S+)?\\s+(?:건|게|것은|것이|거는)\\s*아니",
+    "(?:협박|위협)\\S*(?:\\s+\\S+)?\\s+(?:건|게|것은|것이|거는|거)\\s*아(?:니|닌|님|닙|닐|냐|녜|녔)",
     "(?:협박|위협)\\S*(?:\\s+\\S+)?[다라]고(?:는|도)?\\s+(?:안|못)\\s",
   ].join("|"),
 );
@@ -638,6 +638,10 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
   // 언니한테 안 때렸다고 말했어요: what is told denies nothing of the telling.
   const from = frame.tells ? first : frame.from, words = tokens.slice(from, last + 1);
   if (saysNotOnly(words, first - from) || keepsFrom(frame.words)) return false;
+  // 목소리 높이는 일 없이, 다투는 일도 없이: it never came to that.
+  if (/(?:는|[가-힣]) (?:일|적)(?:이|도)? 없이/.test(frame.words.join(" ")) && words.some((t, k) => /^(?:일|적)(?:이|도)?$/.test(t.text) && words[k + 1]?.text.startsWith("없이"))) return true;
+  // "너 하나 자르는 건 일도 아니다"라며 협박: 아니다 is of what was said, between marks.
+  if ((frame.predicate.quote === undefined || frame.predicate.quote === last) && tokens[last].closesQuote && /["'”’」』](?:이?라며|이?라면서|이?라고|며|면서|고)$/.test(tokens[last].text)) return false;
   // 적이 한 명도 없어요, 증거가 없어요: what there is none of, where nothing anyone would have done is told. Not 때린 적이 없어요.
   if (frame.predicate.form.stem === "없" && tellsHowOneIs(act)) return neverDid(words, people);
   // 가만두지 않겠다고 협박했어요, 못 준다고 했어요: what is threatened or refused is no denial, only the saying itself may be denied.
@@ -705,7 +709,7 @@ const besideVerb = ({ edge, frame }: Act): Party | undefined =>
   edge?.from.here && frame.people.some((p) => p.at === frame.predicate.first - 1 && p.part === "loose" && p.start === edge.from.span?.start) ? edge.from : undefined;
 /** Someone the clause writes, as the one an act is told of. */
 const standing = (p: Participant): Party => ({
-  text: p.text, name: p.text, speaker: p.speaker, office: p.office, here: true, key: "beside:" + p.text, span: { start: p.start, end: p.end }, particle: p.particle, ...(p.mention ? { mention: p.mention } : {}),
+  text: p.text, name: (p.same ?? p).text, speaker: p.speaker, office: p.office, here: true, key: "beside:" + (p.same ?? p).text, span: { start: p.start, end: p.end }, particle: p.particle, ...(p.mention ? { mention: p.mention } : {}),
 });
 /**
  * 큰오빠는 종일 누워만 있어요, 민수 숙제 안 함: where the model is sure of no one, whom the particles make the subject, if no
@@ -789,14 +793,14 @@ const inTurnWith = (acts: Act[], act: Act) => acts.filter((other, k) => {
 /** `agreed` tells whether the particles of the whole sentence give the same two. */
 /** 제가 때렸어요, 제가 화가 나서 컵을 던졌어요: that the one who writes did harm is shown only where the sentence says that it was them. Not 접시를 깨뜨렸어요, of no one it names. */
 const blamesWriter = ({ edge, kind, frame, predicate }: Act) =>
-  !!edge?.from.speaker && !edge.both && /^(?:violence|threat)$/.test(kind.label) && !frame.roused && !predicate.form.undergone && !edge.from.here && !/^(?:subject|topic|loose|front)$/.test(edge.from.near?.part ?? "");
+  !!edge?.from.speaker && !edge.both && /^(?:violence|threat)$/.test(kind.label) && !frame.roused && !predicate.form.undergone && (!edge.from.here || /^(?:와|과|랑|이랑|하고)$/.test(edge.from.particle ?? "")) && !/^(?:subject|topic|loose|front)$/.test(edge.from.near?.part ?? "");
 function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolean, denies: (act: Act) => boolean): Pair[] {
   const pairs: Pair[] = [];
   let open = false;
   const between = (a: Act["edge"], b: Act["edge"]) => !!a && !!b && a.both === b.both && same(a.from, b.from) && same(a.to, b.to);
   acts.forEach((act, k) => { if (acts[k - 1]?.edge && toldAgain(acts[k - 1], act, denies)) act.edge = { ...acts[k - 1].edge! }; });
   // 한수빈은 이서연이 돈을 돌려줬다는 말을 들었다: whoever heard of it is not whom it was done to; both have to stand in what was heard.
-  const told = acts.filter((act) => act.edge && !act.frame.empty && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && act.edge.to.here)));
+  const told = acts.filter((act) => act.edge && !act.frame.empty && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && (act.edge.to.here || (!!act.frame.teller && !!act.frame.again)))));
   const known = told.filter((act) => act.edge!.sure >= enough(act) && !blamesWriter(act));
   const beside = (act: Act) => act.edge!.sure >= BESIDE_SURE && [-1, 1].some((step) => known.some((other) => other === acts[acts.indexOf(act) + step] && between(other.edge, act.edge)));
   // 김민수도 욕하고 박지훈도 욕했어요: said of each alike, so what is sure of the one holds for the other.
@@ -1043,11 +1047,12 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     // 저와 누나에게 욕을 했어요: done to both. 김민수랑 박지훈이 저를 때렸어요: by both. 고모랑 삼촌이 저랑 다퉜어요: with both.
     told.forEach((pair, k) => {
       const people = [...new Set(pair.acts.flatMap((act) => act.frame.people))], everyone = [...new Set(acts[index].flatMap((act) => act.frame.people))];
-      const written = (party: Party | null) => party?.span && people.find((p) => p.start === party.span!.start);
+      // 둘 is written once and stands for two: the one of them that is meant.
+      const written = (party: Party | null) => party?.span && (people.find((p) => p.start === party.span!.start && p.same?.text === party.name) ?? people.find((p) => p.start === party.span!.start));
       // 언니랑 오빠가 술을 마시고 저를 때렸어요, 언니랑 오빠가 찾아왔어요. 저를 때렸어요: both, though the clause names neither. Not 둘이 싸우다가 저를 때렸어요.
       const before = (party: Party | null) => {
         // 점장님이 저와 유빛나 씨를 창고로 부르더니 협박했어요: both who were called. Not 저랑 언니가 갔는데 때렸어요.
-        if (!party || party.here || (party.speaker && !(party === pair.to && pair.acts.some((act) => act.frame.again?.speaker))) || pair.both) return [];
+        if (!party || party.here || (party.speaker && !(party === pair.to && pair.acts.some(({ frame: { again } }) => again?.speaker || (!!again && everyone.some((p) => p.speaker && areTogether(p, again)))))) || pair.both) return [];
         const near = party.near && everyone.find((p) => p.start === party.near!.start), last = near ? undefined : acts[index - 1]?.filter((act) => !act.frame.aside).at(-1);
         if (near) return acts[index].some((act) => act.dir === "=" && act.frame.people.includes(near)) ? [] : everyone.filter((p) => p !== near && areTogether(p, near));
         const one = last && last.dir !== "=" && last.subject?.key === party.key ? last.frame.people.find((p) => p.start === last.subject!.span?.start) : undefined;
@@ -1058,17 +1063,19 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       if (among && !pair.both) return;
       // 저랑 김민수랑 박지훈이 싸웠어요: each with each of the others.
       const left = (list: ReturnType<typeof beside>) => (among ? list.filter((p) => p.name !== found[k].actor && p.name !== found[k].target) : list);
-      const [doers, others] = [left(beside(pair.from)), left(beside(pair.to))], all = [...new Set([found[k].actor, found[k].target, ...doers.map((p) => p.name), ...others.map((p) => p.name)])];
-      const besides = ({ actor, target }: SourceRelation) => all.filter((name): name is string => !!name && name !== actor && name !== target);
+      const [doers, others] = [left(beside(pair.from)), left(beside(pair.to))], all = [...new Set([found[k].actorIs ?? found[k].actor, found[k].targetIs ?? found[k].target, ...doers.map((p) => p.is ?? p.name), ...others.map((p) => p.is ?? p.name)])];
+      const besides = ({ actor, target, actorIs, targetIs }: SourceRelation) => all.filter((name): name is string => !!name && name !== (actorIs ?? actor) && name !== (targetIs ?? target));
+      // 둘이 같이 저를 놀렸어요: both are written 둘, and each is someone else.
+      const isOne = (r: SourceRelation, one: SourceRelation, turned = false) => (r.actorIs ?? r.actor) === (turned ? one.targetIs ?? one.target : one.actorIs ?? one.actor) && (r.targetIs ?? r.target) === (turned ? one.actorIs ?? one.actor : one.targetIs ?? one.target);
       if (doers.length || others.length) found[k].beside = besides(found[k]);
       for (const actor of [null, ...doers]) for (const target of [null, ...others]) {
         if (!actor && !target) continue;
         const { actorImplied, actorIs, targetImplied, targetIs, ...relation } = found[k];
         const both: SourceRelation = {
-          ...relation, ...(actor ? { actor: actor.name, actorKind: actor.kind, actorAmbiguous: actor.ambiguous, ...(actor.implied ? { actorImplied: true } : {}) } : { ...(actorImplied ? { actorImplied } : {}), ...(actorIs ? { actorIs } : {}) }),
-          ...(target ? { target: target.name, targetKind: target.kind, targetAmbiguous: target.ambiguous, ...(target.implied ? { targetImplied: true } : {}) } : { ...(targetImplied ? { targetImplied } : {}), ...(targetIs ? { targetIs } : {}) }),
+          ...relation, ...(actor ? { actor: actor.name, actorKind: actor.kind, actorAmbiguous: actor.ambiguous, ...(actor.implied ? { actorImplied: true } : {}), ...(actor.is ? { actorIs: actor.is } : {}) } : { ...(actorImplied ? { actorImplied } : {}), ...(actorIs ? { actorIs } : {}) }),
+          ...(target ? { target: target.name, targetKind: target.kind, targetAmbiguous: target.ambiguous, ...(target.implied ? { targetImplied: true } : {}), ...(target.is ? { targetIs: target.is } : {}) } : { ...(targetImplied ? { targetImplied } : {}), ...(targetIs ? { targetIs } : {}) }),
         };
-        if (both.actor === both.target || found.some((r) => (r.actor === both.actor && r.target === both.target) || (pair.both && r.actor === both.target && r.target === both.actor))) continue;
+        if ((both.actorIs ?? both.actor) === (both.targetIs ?? both.target) || found.some((r) => (isOne(r, both) && grave(r) <= grave(both)) || (pair.both && isOne(r, both, true)))) continue;
         both.beside = besides(both);
         for (const one of [actor, target]) if (one && !both.mentions?.some((m) => m.text === one.name)) both.mentions = [...(both.mentions ?? []), { text: one.name, kind: one.kind, ambiguous: one.ambiguous }];
         found.push(both);
