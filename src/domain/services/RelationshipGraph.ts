@@ -30,7 +30,7 @@ export type RelationshipEdge={/** The record and the words of its sentence, so t
 /** A sentence of a record that the map has no line for. */
 export type OffMap={evidenceId:string;candidateId:string;quote:string};
 export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number;/** What the records tell besides. */offMap?:OffMap[]};
-type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;audioRange?:{start:number;end:number}};
+type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;leftOpen?:true;audioRange?:{start:number;end:number}};
 type Input=Source&{name:string;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
 /** Where a word for a person stands: whose words the record is says who its "저" and "나" are. */
 type Source={id:string;name?:string;/** The user's own account, such as a text record from the conversation. */own?:boolean;writer?:Writer;/** A recording: its words were said, not written. */spoken?:boolean};
@@ -311,6 +311,7 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
  for(const edge of edges)read.add(keyOf(edge.evidenceId??"",edge.quote));
  for(const fact of loose.slice(room))for(const id of fact.evidenceIds)read.add(keyOf(id,fact.rawStatement));
  const offMap:OffMap[]=[];
- for(const file of files)for(const {id,quote} of file.analysis?.candidates??[])if(!read.has(keyOf(file.id,quote))&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote});
+ // A sentence with harm in it that no one is named for stays listed, whatever else of it is drawn.
+ for(const file of files)for(const {id,quote,leftOpen} of file.analysis?.candidates??[])if((leftOpen||!read.has(keyOf(file.id,quote)))&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote});
  return {nodes:[...nodes.values()],edges,totalRelations:edges.length+cut+Math.max(0,loose.length-room),shownRelations:edges.length,...(offMap.length?{offMap}:{})};
 }

@@ -105,7 +105,8 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const analysed = sentences.slice(0, MAX_SENTENCES);
   // A name the text gives once with good reason (김도하가, 도하 씨가) is read wherever else it stands (도하는).
   const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set(options.knownNames ?? []) }) };
-  const relations = extractRelations(text, analysed, context, options.vectors, options.own);
+  // Harm told in a sentence that does not make clear whose it was: no one is named for it, and the sentence is listed as such.
+  const open = new Set<string>(), relations = extractRelations(text, analysed, context, options.vectors, options.own, open);
   const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
@@ -132,6 +133,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
       actor,
       action: relation?.action ?? sentence.text,
       damage: null,
+      ...(open.has(String(index)) ? { leftOpen: true as const } : {}),
       audioRange: options.segments?.length
         ? audioRange(text, sentence.start, sentence.text.length, options.segments)
         : undefined,

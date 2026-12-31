@@ -78,6 +78,16 @@ test("a sentence that the map cannot draw is listed; questions, wishes and bare 
   assert.deepEqual(map.offMap?.map((one) => one.quote), ["현관문이 부서졌어요."]);
 });
 
+test("a sentence with harm that no one is named for stays listed, whatever else of it is drawn", () => {
+  const text = "저는 고3 조카를 키우는 삼촌입니다. 조카는 편의점에서 일합니다. 점장이 월급을 안 줬답니다. 같이 일하는 누나는 그만뒀대요. 조카가 따지자 까분다며 욕을 했답니다.";
+  const analysis = inspectText(text, { referenceDate: "2026-12-20", own: true }), map = relationshipGraph([{ id: "f", own: true, analysis } as never], []);
+  assert.ok(map.offMap?.some((one) => one.quote.includes("욕을 했답니다")));
+  assert.ok(!map.offMap?.some((one) => one.quote.includes("월급을")));
+  // Where it is clear who did it, nothing is left out.
+  const clear = inspectText("박지훈이 저를 밀쳤어요. 최유나가 말렸어요.", { referenceDate: "2026-12-20", own: true });
+  assert.ok(clear.candidates.every((one) => !one.leftOpen));
+});
+
 test("cards with several lines between them stand tall enough for the captions, where there is room", () => {
   const edges = [said("1", "b", "a", "사람들 앞에서 밀쳤어요", { when: "3월 2일" }), said("2", "b", "a", "욕했어요"), said("5", "b", "a", "휴대폰을 가져갔어요", { when: "3월 2일" }), said("3", "a", "b", "그만하라고 했어요"), said("4", "a", "b", "사진을 돌려 달라고 했어요")];
   const map = graph(edges), near = { ...emptyDiagram(), nodes: { a: { x: 0, y: 0 }, b: { x: 560, y: 0 }, c: { x: 0, y: 500 } } };

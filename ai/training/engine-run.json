@@ -447,7 +447,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 14.22
+      "seconds": 13.87
     },
     {
       "name": "relation",
@@ -683,7 +683,7 @@
             "augment": false,
             "accuracy": 0.9048,
             "deviation": 0.0393,
-            "loss": 0.2696
+            "loss": 0.2697
           },
           {
             "epochs": 60,
@@ -782,7 +782,7 @@
             "augment": true,
             "accuracy": 0.8998,
             "deviation": 0.042,
-            "loss": 0.3175
+            "loss": 0.3174
           }
         ],
         "selection": {
@@ -821,9 +821,9 @@
         "errorAfter": 0.0137,
         "measuredOn": "out-of-fold predictions"
       },
-      "activeFeatures": 10047,
-      "bytes": 147576,
-      "sha256": "785e22f18d8a1f83d0e387b0590f1c195830e71515224a4885ed5a2caabaa20c",
+      "activeFeatures": 10050,
+      "bytes": 147621,
+      "sha256": "2d0008420741119c030bf4b1ba5154f15aef31f233e3fa0d44d2ba0731a7186c",
       "optimizer": {
         "algorithm": "per-example AdaGrad, softmax cross-entropy, L2, mean of the second half of training",
         "epochs": 30,
@@ -855,7 +855,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 21.32
+      "seconds": 24.02
     },
     {
       "name": "intent",
@@ -1104,7 +1104,7 @@
           "trainAccuracy": 1
         }
       ],
-      "seconds": 2.01
+      "seconds": 1.96
     },
     {
       "name": "reply",
@@ -1463,7 +1463,7 @@
           "trainAccuracy": 0.9946
         }
       ],
-      "seconds": 2.35,
+      "seconds": 2.54,
       "decision": {
         "threshold": 0.95,
         "rule": "lowest confidence from 0.50 to 0.95 at which out-of-fold answers other than ‘other’ were right at least 97% of the time; 0.95 when none reaches that",

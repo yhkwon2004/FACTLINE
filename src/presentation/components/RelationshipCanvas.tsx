@@ -1200,7 +1200,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
         <DiagramLegend legend={legend} />
         {(hiddenCards > 0 || hiddenTold > 0) && <p className="diagram-hidden"><span>숨긴 {[hiddenCards ? "카드 " + hiddenCards + "장" : "", hiddenTold ? "진술 " + hiddenTold + "개" : ""].filter(Boolean).join(" · ")}</span>{editable && <button type="button" onClick={showHidden}>다시 표시</button>}</p>}
         {offMap.length > 0 && <details className="diagram-offmap"><summary>관계도에 없는 문장 {offMap.length}개</summary>
-          <p>누가 누구에게 한 일인지 문장만으로 알 수 없어 선으로 그리지 않은 문장이에요. 누르면 원문이 열려요.</p>
+          <p>누가 누구에게 한 일인지 분명하지 않아 선으로 그리지 않은 일이 있는 문장이에요. 누르면 원문이 열려요.</p>
           <ul>{offMap.map((one) => <li key={one.evidenceId + one.candidateId}><button type="button" onClick={() => openSource(one.evidenceId)}>{one.quote}</button></li>)}</ul></details>}
         <footer className="diagram-stage-footer"><span>{toolHint}</span><span>{shownText}</span></footer>
       </div>

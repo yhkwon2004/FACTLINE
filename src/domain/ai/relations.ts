@@ -950,6 +950,8 @@ function kindOf(acts: Act[]): { kind: string; score: number } {
  * Below it the sentence is kept as it is written, and no one is named for it. Less will do where the clause itself writes both.
  */
 const HARM_SURE = 0.75, WRITTEN_SURE = 0.6;
+/** How likely it must be harm for a sentence to be listed as one that does not say clearly whose it was. */
+const HARM_TOLD = 0.6;
 /** How likely it is that harm of either sort is told of. */
 const sureOfHarm = (acts: Act[]) => Math.max(kindOf(acts).score, ...acts.filter((act) => /^(?:violence|threat)$/.test(act.kind.label)).map((act) => act.kind.harm ?? act.kind.sure));
 const isHarm = (acts: Act[]) => /^(?:violence|threat)$/.test(kindOf(acts).kind);
@@ -976,8 +978,11 @@ function leftOpen({ acts, from, to, related, sure, polarity }: Omit<Pair, "sure"
 const unwritten = (relation: SourceRelation) => Number(!!relation.actorImplied) + Number(!!relation.targetImplied);
 const grave = (relation: SourceRelation) => (/^(?:violence|threat|payment)$/.test(relation.kind) ? 0 : relation.kind === "other" ? 2 : 1);
 
-/** The relations of a text. `own` is whether the one who writes tells of themselves (parties.ts, readActs). */
-export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, vectors?: SentenceVectors | null, own = true): SourceRelation[] {
+/**
+ * The relations of a text. `own` is whether the one who writes tells of themselves (parties.ts, readActs). `open` gathers the sentences,
+ * by their number, that tell of harm no one is named for.
+ */
+export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, vectors?: SentenceVectors | null, own = true, open?: Set<string>): SourceRelation[] {
   const read = sentences.slice(0, 90).map((source) => {
     const tokens = tokenize(source.text);
     return { source, tokens, names: findMentions(source.text, tokens, context) };
@@ -1049,6 +1054,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       ? [{ from: hearer?.here && !hearer.speaker ? hearer : back ? beside! : doer!, to: back ? doer! : beside ?? null, both: !!beside && alone.dir === "=", polarity: polarityOf(alone, denied(alone)), acts: [alone] }, ...asWell]
       : pairs;
     const told = crowded ? all.map(onlyWhoDidIt).filter((pair) => !leftOpen(pair)) : all;
+    // 조카가 따지자 까분다며 욕을 했답니다: harm that no one is named for, though something else of the sentence is told.
+    if (told.length < all.length || acts[index].some((act) => /^(?:violence|threat)$/.test(act.kind.label) && (act.kind.harm ?? act.kind.sure) >= HARM_TOLD && /^(?:fact|heard|maybe)$/.test(act.telling.label) && !act.frame.passesOn && !act.frame.ofYou && !denied(act) && !told.some((pair) => pair.acts.includes(act)))) open?.add(String(index));
     // 김민수나 박지훈이 훔쳤어요: one of the two, and it does not say which.
     const oneOfThem = (party: Party | null) => !!party?.span && acts[index].some((act) => act.frame.people.some((p) => p.either && p.start === party.span!.start));
     for (const pair of told) if (pair.polarity === "reported" && (oneOfThem(pair.from) || oneOfThem(pair.to))) pair.polarity = "uncertain";

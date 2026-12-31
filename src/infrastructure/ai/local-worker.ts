@@ -132,6 +132,8 @@ export interface Candidate {
   actor: string | null;
   action: string;
   damage: string | null;
+  /** 해를 입혔다는 말이 있지만 누가 누구에게 한 일인지 분명하지 않아, 관계로 적지 않은 일이 있는 문장. */
+  leftOpen?: true;
 }
 export interface LocalReference {
   id: string;
