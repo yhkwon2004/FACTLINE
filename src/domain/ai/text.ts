@@ -32,6 +32,8 @@ export type Eojeol = Span & {
   quoted?: "alone" | "end";
   /** 오빠예요?: a question mark comes after the word. */
   asks?: true;
+  /** "나가"라고, read as 나가라고: the last of the words someone said, with the ending it is told with (quoted-words.ts). */
+  told?: true;
 };
 
 const CLOSERS = new Set(Array.from("\"'”’)]}>」』"));

@@ -33,7 +33,7 @@ const test = args.includes("--test"), held = option("hold", "W2,W4,W5").split(",
 
 const count: Record<string, number> = {};
 /** W46 to W56 were written to teach one pattern each, so that they say little of what people write. */
-const TAUGHT = /^W(?:4[6-9]|5[0-6])$/, folds = Number(option("folds", "0")), models = option("models");
+const TAUGHT = /^W(?:4[6-9]|5[0-6]|77)$/, folds = Number(option("folds", "0")), models = option("models");
 let texts: MarkedText[] = [];
 if (folds) {
   const everyone = [...new Set(readStatements("ai/data/statement-supervision.json").map((t) => t.by))];

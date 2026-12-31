@@ -20,7 +20,7 @@ const SHOWS = /^(?:올리|보내|알리|말하|이르|일러바치|공개하|넘
 const SPREADS = /^(?:퍼뜨리|퍼트리|유포하|폭로하|까발리|소문내|소문나게하|매장하|매장시키|신상털)$/;
 const TELLS = /^(?:알리|말하|이르|전화하|연락하|일러바치|불|얘기하|이야기하|떠벌리)$/;
 /** 가만 안 두겠다고, 두고 보자고, 망하게 해 주겠다고: what only a threat says. */
-const DARES = /밤길 ?조심|가만(?:히)? ?(?:안 ?|못 ?)?(?:놔 ?)?(?:두|둔|둘|안 ?있|있지 ?(?:않|못))|두고 ?보(?:자|라|겠|시|래)|각오(?:하|해|를 ?하)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심|재미없을|뼈도 못/;
+const DARES = /밤길 ?조심|가만(?:히)? ?(?:안|못) ?(?:놔 ?)?(?:두|둔|둘|둬|둡|있|놔|놓)|가만(?:히)? ?(?:놔 ?)?(?:두|있)지(?:는|도)? ?(?:않|못|만은)|가만(?:히)? ?(?:놔 ?)?두나 ?(?:봐|보)|두고 ?보(?:자|라|겠|시|래)|각오(?:를 ?)?(?:해(?!서|도|야 ?했)|하라|하세|하십|하시|하고 ?있|하는 ?게)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심|재미없을|뼈도 못/;
 /** 신고하, 고소하: what one says one will do by law. */
 const BY_LAW = /^(?:신고|고소|고발|소송|기소|제소|압류|청구|항소|공증|법적)(?:하|걸|조치하|대응하|당하게하)?$/, LAW = /^(?:소송|민원|고소장|압류|손해배상|법적|경찰|신고)$/;
 /** 월세를 올리겠다고, 시급을 깎겠다고: a loss, told as terms and not as harm. */
@@ -43,7 +43,7 @@ export type Said = {
 };
 
 /** 이년아, 병신 같은 놈, 꺼져: said to someone's face, between quotation marks. */
-export const INSULT = /(?:^| |[이저그])(?:년|놈|새끼)(?:아|들아|이|야|들)?(?= |$)|개새끼|씨발|시발|병신|등신|멍청|찌질|꺼져|닥쳐|미친|쓰레기|거지 ?같|바보|모자란|무능|쓸모없|너 같은|돼지|뚱땡|뚱보|못생긴|못생겼|찐따|호구|한심|머저리|얼간이|꼴값|못 ?배[웠운]|못 ?배워 ?먹|근본(?:도|이)? ?없|가정 ?교육|배운 ?게 ?없|재수 ?없|텅 ?빈/;
+export const INSULT = /(?:^| |[이저그])(?:년|놈|새끼)(?:아|들아|이|야|들)?(?= |$)|개새끼|씨발|시발|병신|등신|멍청|찌질|꺼져|닥쳐|미친(?! ?듯)|(?<!재활용 |음식물 |생활 |일반 )쓰레기(?! ?(?:봉투|통|장|수거|분리|버리|차|는|를|좀|도|더미|냄새))|거지 ?같|바보(?!처럼 (?:살|지냈|있|굴었))|모자란|무능|쓸모없|너 같은|돼지(?! ?(?:고기|갈비|저금통|국밥|껍데기))|뚱땡|뚱보|못생긴|못생겼|찐따|호구(?! ?조사)|한심|머저리|얼간이|꼴값|못 ?배[웠운]|못 ?배워 ?먹|근본(?:도|이)? ?없|가정 ?교육|배운 ?게 ?없|재수 ?없|텅 ?빈/;
 /** 밤길 조심해라, 야 이 병신아, 죽을 줄 알아: what frightens or insults whoever hears it, by its words alone. */
 export const isThreatening = (said: string) => DARES.test(said) || INSULT.test(said) || /(?:죽|패|때려|때리|부수|부숴|뿌리|퍼뜨리|엎어|묻어)[가-힣 ]*(?:겠|버린|줄 알|테니|ㄹ게|을 거)/.test(said);
 /** The words of the tokens without the marks around them. */
@@ -84,10 +84,11 @@ export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?
     voice: facts.includes("ys:threat"),
   };
   const cues = (Object.keys(has) as Cue[]).filter((cue) => has[cue]);
-  facts.push(`q:${how}`, ...[...whom].map((someone) => `qt:${how}/${someone}`), ...(gives ? ["qg", `qg:${how}`] : []), ...(belittles(form.stem, nouns) ? ["q!", `q!${how}`] : []));
+  // Not that it was said to me, which is so of nearly all one writes of, and tells nothing of what it was: 회의는 세 시라고 저한테 말했어요.
+  facts.push(`q:${how}`, ...[...whom].filter((someone) => someone !== "me").map((someone) => `qt:${how}/${someone}`), ...(gives ? ["qg", `qg:${how}`] : []), ...(belittles(form.stem, nouns) ? ["q!", `q!${how}`] : []));
   if (/^(?:will|coming|does)$/.test(how)) facts.push(...cues.flatMap((cue) => [`qm:${cue}`, `qm:${cue}/${how}`]), cues.length ? `qm+:${how}` : `qm-:${how}`, ...(cues.length ? [] : [`qm-:${how}/${gives ? "gives" : harm}`]));
   else {
-    const sign = not ? "-" : "+", mine = frame.people.some((p) => p.speaker && /^(?:object|dative|genitive)$/.test(p.part)) ? "me" : "";
+    const sign = not ? "-" : "+", mine = harm === "h" && frame.people.some((p) => p.speaker && /^(?:object|dative|genitive)$/.test(p.part)) ? "me" : "";
     facts.push(`q:${how}${sign}`, `qd:${how}${harm}`, `qd:${how}${sign}${harm}`, `qd:${how}${sign}${harm}${mine}`, `qs:${how}/${sort}`, `qs:${how}${sign}/${sort}`);
   }
   return { how, not, harm, sort, gives, to: whom, cues, facts };

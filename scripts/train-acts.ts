@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { NO_ONE_IN_PARTICULAR, standsApart, type Frame } from "../src/domain/ai/acts";
 import { harmTold,
-  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf,
+  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf, type Told,
 } from "../src/domain/ai/parties";
 import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
@@ -39,7 +39,7 @@ export function sameOne(a: string, b: string) {
   const [short, long] = x.length < y.length ? [x, y] : [y, x];
   return short.length >= 2 ? long.includes(short) : long.endsWith(short) || long.startsWith(short);
 }
-type Read = { by: string; text: string; sentences: Array<{ start: number; text: string; tokens: ReturnType<typeof tokenize>; frames: Frame[] }>; marks: Array<{ act: MarkedAct; start: number; end: number; aside: boolean }>; asides: boolean };
+type Read = { by: string; text: string; sentences: Array<{ start: number; text: string } & Told>; marks: Array<{ act: MarkedAct; start: number; end: number; aside: boolean }>; asides: boolean };
 function readText(t: MarkedText): Read {
   const sentences = splitSentences(t.text);
   const context = { knownNames: namesInText(sentences.map((s) => s.text)) };
@@ -56,7 +56,8 @@ function readText(t: MarkedText): Read {
     by: t.by, text: t.text, marks, asides: !!t.asides,
     sentences: sentences.map((s) => {
       const tokens = tokenize(s.text);
-      return { start: s.start, text: s.text, tokens, frames: toldOf(tokens, findMentions(s.text, tokens, context)).frames };
+      // As the app reads it: with whoever stands in a sentence of no act, and quoted words told (quoted-words.ts).
+      return { start: s.start, text: s.text, ...toldOf(tokens, findMentions(s.text, tokens, context)) };
     }),
   };
 }

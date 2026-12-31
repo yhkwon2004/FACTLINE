@@ -448,7 +448,7 @@ const holdsClause = (word: string) => /(?:서|니까|길래|[다라자냐]고|�
  * 강예린이 친구를, 박도현이 팀장님께: after a full name 이 says who acts. Whose friend someone is, is told with the bare full
  * name (강예린 친구를) or with a given name and 이 (예린이 친구를). So these are two people. Only where the second one is all
  * there is to act they stay one (강예린이 친구가 저를 때렸어요), not where the second acts within what the first does
- * (강예린이 남편이 때려서 집을 나왔어요).
+ * (강예린이 남편이 때려서 집을 나왔어요) or tells of (강예린이 남편이 저를 밀었다고 했어요).
  */
 function actsHerself(tokens: Eojeol[], at: number, context: MentionContext): boolean {
   const name = tokens[at - 1], second = tokens[at];
@@ -456,6 +456,7 @@ function actsHerself(tokens: Eojeol[], at: number, context: MentionContext): boo
   if (!surnamed(name.stem) || !(looksLikeName(name.stem) || isKnownName(name.stem, context))) return name.stem.length === 2 && NOBODYS.has(second.stem);
   if (!/^(?:이|가|께서)$/.test(second.josa)) return true;
   const verbs = tokens.map((_, k) => k).filter((k) => k > at && isVerbalWord(tokens[k].text));
+  if (verbs.length > 1 && verbs.some((k) => k !== verbs.at(-1) && /[다라자냐]고$/.test(tokens[k].text))) return true;
   return verbs.length > 1 && holdsClause(tokens[verbs[0]].text) && !tokens.slice(at + 1, verbs[0]).some((word) => FIRST_PERSON.has(word.stem));
 }
 
@@ -1081,7 +1082,7 @@ const IS_OR_IS_NOT = /^(?:맞(?:아|는|나|았|습|죠|지|음|을)|아(?:니(?
 /** 건, 게, 쪽은: ends the clause that tells the act, before whoever is named. */
 const TELLS_WHOSE = /^(?:건|게|것은|것이|거는|거가|쪽은|쪽이)$/;
 /** 사람은, 놈이, 애가: so does a word for whoever it was. */
-const WHOEVER = /^(?:사람|놈|새끼|애|아이|분|자|이|년|인간|녀석|학생|범인|장본인|당사자|남자|여자)들?$/;
+const WHOEVER = /^(?:사람|놈|새끼|애|아이|분|자|이|년|인간|녀석|학생|범인|진범|가해자|가해 ?학생|장본인|당사자|남자|여자)들?$/;
 /**
  * 저를 때린 건 김민수예요, 돈을 빌려간 놈은 바로 옆집 아저씨입니다: where the clause ends whose act the word at `at` names
  * someone for, or -1. The word is one the copula is on; whether it names anyone is for whoever asks to tell.
@@ -1089,7 +1090,8 @@ const WHOEVER = /^(?:사람|놈|새끼|애|아이|분|자|이|년|인간|녀석|
 export function namesWhoseAct(tokens: Eojeol[], at: number, spoken = false): number {
   // 때린 사람은 언니 옆에 서 있던 문기범이에요: past what tells which one of them it is.
   let which = at;
-  if (/(?:던|는)$/.test(tokens[at - 1]?.text ?? "")) for (which = at - 1; which > at - 6 && which > 1 && !/^(?:은|는|이|가)$/.test(tokens[which - 1].josa); ) which--;
+  // Not 때린 애는 문기범이에요, whose 는 is of 애.
+  if (/(?:던|는)$/.test(tokens[at - 1]?.text ?? "") && !(tokens[at - 1].josa && (ROLE_NOUNS.has(tokens[at - 1].stem) || WHOEVER.test(tokens[at - 1].stem)))) for (which = at - 1; which > at - 6 && which > 1 && !/^(?:은|는|이|가)$/.test(tokens[which - 1].josa); ) which--;
   for (let head = which - 1; head >= 1 && head >= at - 8; head--) {
     const { text, stem, josa } = tokens[head], before = tokens[head - 1];
     // 나 때린 거 김민수임, 내 폰 던진 사람 이서연 맞아: with no particle, right before whoever is named. Not 신고한 사람 나라고 오해해요.
