@@ -703,7 +703,7 @@ const polarityOf = (act: Act, denied: boolean): SourceRelation["polarity"] =>
   act.frame.setRight || (denied && isHarm([act]) && act.predicate.quote !== undefined) ? "denied" : act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
 /** 아는 사람이 없어요, 아무도 없었어요, 돕는 분이 있어요: that there is someone or no one, which no one does. */
 const ANYONE = /(?:^|\s)(?:사람|사람들|분|분들|이|애|애들|놈|아무도|아무|누구|누가)$/;
-const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || (predicate.form.stem === "있" && !!frame.newcomer) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));
+const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || !!frame.ofYou || (predicate.form.stem === "있" && !!frame.newcomer) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));
 /** 최도윤이 온다는 걸 안 알려줬어요, 갚는다는 걸 안 지켰어요: the sentence tells of the telling or the keeping, not of what was to be told. */
 const PASSES_ON = /^(?:알려주|알리|말|얘기|이야기|전하|전달|밝히|털어놓|설명|숨기|속이|지키|어기|까먹|잊)/;
 const onlyPassedOn = (acts: Act[], act: Act) => !!act.frame.aside && /[다라]는$/.test(act.frame.words.at(-1)!) && PASSES_ON.test(acts.slice(acts.indexOf(act) + 1).find((next) => !next.frame.aside)?.predicate.form.stem ?? "");
@@ -807,7 +807,7 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
   const between = (a: Act["edge"], b: Act["edge"]) => !!a && !!b && a.both === b.both && same(a.from, b.from) && same(a.to, b.to);
   acts.forEach((act, k) => { if (acts[k - 1]?.edge && toldAgain(acts[k - 1], act, denies)) act.edge = { ...acts[k - 1].edge! }; });
   // 한수빈은 이서연이 돈을 돌려줬다는 말을 들었다: whoever heard of it is not whom it was done to; both have to stand in what was heard.
-  const told = acts.filter((act) => act.edge && !act.frame.empty && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && (act.edge.to.here || (!!act.frame.teller && (!!act.frame.again || act.edge.to.key === acts[acts.indexOf(act) + 1]?.subject?.key))))));
+  const told = acts.filter((act) => act.edge && !act.frame.empty && !act.frame.ofYou && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && (act.edge.to.here || (!!act.frame.teller && (!!act.frame.again || act.edge.to.key === acts[acts.indexOf(act) + 1]?.subject?.key))))));
   const known = told.filter((act) => act.edge!.sure >= enough(act) && !blamesWriter(act));
   // Not 산 of 어제 산 우산을 저한테 던졌어요, which only tells which one.
   const beside = (act: Act) => (act.frame.aside !== "whose" || act.frame.people.some((p) => p.named)) && act.edge!.sure >= BESIDE_SURE && [-1, 1].some((step) => known.some((other) => other === acts[acts.indexOf(act) + step] && between(other.edge, act.edge)));

@@ -2274,6 +2274,8 @@ export type Frame = {
   /** 이랑 씨 of 이랑 씨가 만든 접시를 던져 깨뜨렸습니다: whose the thing is, by a clause of its own. */
   madeBy?: Participant[];
   giftOf?: true;
+  /** 네가 조심하라고 했던 (박지훈): of whoever the words are written to. */
+  ofYou?: true;
   /** 회사로 찾아가겠다고 문자를 보냈습니다: whether what is said threatens (parties.ts sets that). */
   menaces?: true;
   /** 부엌으로 와서 (내 손목을 잡아끌었다): what someone did on the way to harm. */
@@ -3484,6 +3486,14 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     if (came(before, tokens) && (STOPS_IT.test(frame.predicate.form.stem) || (own.some((p) => !p.speaker && /^(?:object|dative)$/.test(p.part)) && does?.includes("hasA") && !does.includes("hasB")))) frame.comesTo = true;
   });
   for (const frame of frames) introduce(tokens, frame);
+  // 전에 네가 조심하라고 했던 박지훈 말이야: what whoever the letter goes to once said, which only tells whom it is about.
+  for (const frame of frames) if (frame.aside === "whose" && tokens.slice(frame.from, frame.predicate.first).some((t) => /^(?:네가|니가|너가|너도|네|당신이|당신도|너희가)$/.test(t.text))) frame.ofYou = true;
+  // 게시판에는 내가 거지라고 써 놓았다, 제가 도둑이라고 소문냈어요: called so, by someone else.
+  for (const frame of frames) {
+    const { form, first, quote, last } = frame.predicate, me = frame.people.find((p) => p.speaker && p.at === first - 1 && /^(?:subject|topic)$/.test(p.part));
+    if (!me || !form.copula || quote === undefined || quote >= last || !/^(?:도둑|도둑놈|거지|사기꾼|바보|멍청이|병신|등신|돼지|쓰레기|또라이|범인|거짓말쟁이|왕따|찐따|호구|꽃뱀|배신자|미친년|미친놈)$/.test(form.noun ?? "") || !/^(?:쓰|써|썼|적|올|소문|퍼|떠들|놀[리려렸]|욕|했|하고|불[러렀])/.test(tokens[quote + 1].text)) continue;
+    frame.notMe = true; me.part = "object"; me.doneTo = true;
+  }
   // 처음에는 돈을 안 줬어요 나중에 박지훈이 저한테 줬어요: the same one, who did it in the end.
   inTurn(frames).forEach((frame, k, all) => {
     const next = all[k + 1], of = next?.people.find((p) => !p.speaker && !next.nested.has(p) && !next.out.has(p) && p.part === "subject");

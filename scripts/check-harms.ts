@@ -42,7 +42,7 @@ const same = (one: string | null | undefined, other: string | null | undefined) 
 };
 const isOne = (word: string | null | undefined, is: string | undefined, who: string | null) => same(word, who) || same(is, who);
 /** 맞았어요, 욕을 먹었어요, 떠밀렸어요: told of the one it was done to, with no one shown to have done it. */
-const UNDERGONE = /(?:떠밀[려렸]|꼬집[혀혔]|차였|뜯겼|긁혔|놀림을? ?받|받았다|맞았|맞은|맞는|맞고|맞아서|먹었|먹은|들었|들은|당했|당한|당하|혼났|뺏겼|빼앗겼|물렸|잡혔|밀렸|깨졌|다쳤)/;
+const UNDERGONE = /(?:떠밀[려렸]|꼬집[혀혔]|차였|뜯겼|긁혔|놀림을? ?받|받았다|맞았|맞은|맞는|맞고|맞아서|먹었|먹은|먹고|먹는|들었|들은|당했|당한|당하|혼났|뺏겼|빼앗겼|물렸|잡혔|밀렸|깨졌|다쳤)/;
 
 type Count = { texts: number; wrong: number; shown: number; right: number; doer: number; victim: number; wanted: number; found: number };
 const none = (): Count => ({ texts: 0, wrong: 0, shown: 0, right: 0, doer: 0, victim: 0, wanted: 0, found: 0 });

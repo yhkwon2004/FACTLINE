@@ -1443,6 +1443,8 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
         });
       });
     }
+    // Whatever a text is like, a clause no one is left for is of someone unknown, and the reading goes on.
+    if (!ways.length) for (const from of readings) ways.push({ from, subject: { key: "?", kind: "unknown", features: [], states: [] } as Choice, other: { key: "", kind: "none", features: [], states: [] } as Choice, share: from.share, sure: { subject: 0, other: 0 }, facts });
     ways.sort((a, b) => b.share - a.share);
     const closing = inTurn(frames).filter((other) => !other.aside).at(-1) ?? null, ending = tellsBy(tokens, frame.predicate), about = tellingFeatures(frame, facts, tokens, closing);
     // 돈을 갚겠다고 한 뒤로: the saying is told, whatever was said of what; it may only threaten. 제가 훔쳤다고 의심해요: what one only thinks
@@ -1490,6 +1492,8 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     if (told_ && /(?:^| )(?:욕|쌍욕|욕설|고함|호통|막말|폭언|소리)(?:을|를|도)? ?(?:하|했|한|할|함|해|퍼|지르|질|질렀|치|쳤|침)|화(?:를|도)? ?(?:내|냈|낸|냄)|비웃|윽박/.test(told_) && !frame.not) kind = { index: THREAT, share: 0.95 };
     // 신고하면 잘린다고 저를 말렸습니다, 그만하라고 꾸짖었어요: to keep someone from it, or to set them right.
     if (/^(?:violence|threat)$/.test(ACT_KINDS[kind.index]) && (/(?:^| )말[리려렸린릴림]/.test(told_) || (!threat && /^(?:꾸짖|나무라|타이르|훈계하|야단치|혼내)$/.test(frame.predicate.form.stem) && (!/^(?:혼내|야단치)$/.test(frame.predicate.form.stem) || (!!readings[0].discourse.harmer && readings[0].discourse.harmer !== ME && ways[0].other.key === readings[0].discourse.harmer))))) kind = { index: ACT_KINDS.indexOf(/(?:^| )말[리려렸린릴림]/.test(told_) ? "other" : "communication"), share: 0.9 };
+    // 저는 박지훈이 도둑이라고 했어요: what the one who writes takes someone for, and no harm of theirs.
+    if (ACT_KINDS[kind.index] === "threat" && byWriter && !!frame.predicate.form.copula && told_ && !/욕|놀[리려렸]|부르|불[러렀]|소리|고함/.test(told_)) kind = { index: ACT_KINDS.indexOf("communication"), share: 0.9 };
     // 적이 한 명도 없다고 했어요: that there is none, which threatens no one.
     if (ACT_KINDS[kind.index] === "threat" && !threat && !told_.match(/욕|고함|소리|화를|협박|위협/) && frame.predicate.quote !== undefined && /^(?:없|있|많|적)$/.test(frame.predicate.form.stem)) kind = { index: ACT_KINDS.indexOf("communication"), share: 0.9 };
     // 동생이랑 또 싸웠다: with each other, and no harm of either.

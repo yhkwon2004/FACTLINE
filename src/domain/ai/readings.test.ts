@@ -795,3 +795,22 @@ describe("what is said or done with no harm in it", () => {
     assert.deepEqual(harmBy("박지훈이 학급비를 가져갔다는 소문이 돌았어요. 이서연은 박지훈이 봉투를 뒤졌다고 말했어요. 박지훈은 아무것도 가져가지 않았어요."), []);
   });
 });
+
+describe("who is called something, and by whom", () => {
+  it("is not the one who writes, who was called so", () => {
+    assert.ok(!harmBy("박지훈이 저를 친구 목록에서 지웠어요. 게시판에는 내가 거지라고 써 놓았어요.").some((who) => /^(?:나|내|저|제)$/.test(who)));
+    assert.deepEqual(harmBy("저는 박지훈이 도둑이라고 했어요."), []);
+    assert.deepEqual(people("제가 도둑이라고 박지훈이 소문냈어요."), ["박지훈 → 저 reported"]);
+  });
+
+  it("is not whoever the letter is written to", () => {
+    assert.deepEqual(people("서윤아, 전에 네가 조심하라고 했던 박지훈 말이야. 어제 나를 협박했어."), ["박지훈 (추정) → 나 reported"]);
+  });
+});
+
+describe("a text that leaves no one to have done it", () => {
+  it("is read to its end all the same", () => {
+    const odd = ["둘이 서로 그랬대요.", "두 사람 다 아니래요.", "누가 누구를 때렸는지 모르겠어요.", "저랑 저는 아니에요.", "그 사람이 그 사람을 불렀어요.", "언니가 말렸는데도 둘이 싸웠어요.", "제가 저를 때렸어요.", "셋이서 둘을 밀쳤대요.", "박지훈 말고 최유나 말고 고모요.", "그러자 그랬더니 그랬어요."];
+    for (const first of odd) for (const then of odd) assert.doesNotThrow(() => inspectText(`${first} ${then} 제 가방을 던졌어요.`, { referenceDate: "2026-12-20", own: true }), `${first} ${then}`);
+  });
+});

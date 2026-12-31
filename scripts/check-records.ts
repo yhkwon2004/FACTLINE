@@ -32,8 +32,8 @@ const option = (name: string, otherwise = "") => (args.find((a) => a.startsWith(
 const test = args.includes("--test"), held = option("hold", "W2,W4,W5").split(","), show = test ? 0 : Number(option("show", "0")), only = option("only", "who");
 
 const count: Record<string, number> = {};
-/** Written to teach one pattern each, so that they say little of what people write. */
-const TAUGHT = /^W(?:4[6-9]|[5-9]\d)$/, folds = Number(option("folds", "0")), models = option("models");
+/** W46 to W56 were written to teach one pattern each, so that they say little of what people write. */
+const TAUGHT = /^W(?:4[6-9]|5[0-6])$/, folds = Number(option("folds", "0")), models = option("models");
 let texts: MarkedText[] = [];
 if (folds) {
   const everyone = [...new Set(readStatements("ai/data/statement-supervision.json").map((t) => t.by))];
