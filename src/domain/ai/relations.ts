@@ -13,7 +13,7 @@ import type { SentenceVectors } from "./understanding";
 import { decompose, finalOf } from "./hangul";
 import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
-import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, standsApart, type Participant } from "./acts";
+import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, sortOf, standsApart, type Participant } from "./acts";
 import { aboutAtLast, feltAbout, readActs, toldOf, type Act, type Party } from "./parties";
 import { didTogether, relatedIn, type Related } from "./related";
 import { keepsFrom, tellsBy } from "./telling";
@@ -660,7 +660,7 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
   if (says && frame.passesOn) return DENIED.test(says);
   const why = !!says && (!ONLY_SAYS.test(says) || DOES_BY_IT.test(says));
   // 못 배웠다고 하셨어요: what someone is run down for, and no denial.
-  const upheld = quote !== undefined && (why || INSULT.test(quoted) || (!saysOfThen(quoted) && !neverDid(tokens.slice(frame.from, quote + 1), people) && (kindOf([act]).kind === "threat" || saysOfNow(quoted))));
+  const upheld = quote !== undefined && (why || INSULT.test(quoted) || (!saysOfThen(quoted) && !neverDid(tokens.slice(frame.from, quote + 1), people) && ((kindOf([act]).kind === "threat" && sortOf(frame.predicate.form.stem, [...(frame.noun ? [frame.noun] : []), ...frame.objects]) !== "threat") || saysOfNow(quoted))));
   if (upheld && quote === last) return false;
   const said = sentence.slice(tokens[upheld ? quote + 1 : first].start, tokens[last].end).replace(ASKS_IF_NOT, "").replace(COUNTLESS, "");
   if (upheld) return DENIED.test(said);
@@ -680,8 +680,12 @@ const BESIDE_SURE = 0.5;
  * it takes, for the act can be told of who did it alone. So it does of an act that only tells which one is meant (빌려간 돈).
  */
 const OTHERS_SURE = 0.8;
+/** The same of two who are only listed. */
+const LISTED_SURE = 0.95;
 const enough = ({ edge, frame, subject }: Act) => {
   const { from, to } = edge!;
+  // 김민수, 박지훈 때림: a list, with a comma and no particle on either, tells of no one doing it to the other.
+  if (from.here && to.here && !from.particle && !to.particle && from.span && to.span && to.span.start - from.span.end === 2) return LISTED_SURE;
   if (from.here && to.here) return PAIR_SURE;
   // 제 동생까지 때렸어요: it writes only whom it was done to, who alone would be shown as the one who did it.
   return frame.aside !== "whose" && (from.speaker || to.speaker || (to.here && subject?.key !== to.key)) ? PAIR_SURE : OTHERS_SURE;
@@ -946,7 +950,8 @@ function kindOf(acts: Act[]): { kind: string; score: number } {
   // 담임은 김민수가 저를 협박했대요: 담임 only says so.
   const sure = acts.filter((a) => a.kind.sure >= 0.5), done = acts.filter((a) => !a.frame.passesOn);
   // 협박했어요, 위협을 했어요: names its kind itself.
-  const named = done.find((a) => /협박|위협/.test(a.frame.words.join(" ") + " " + (a.frame.noun ?? "")));
+  // Not 협박하지 말라고 했어요, 협박하지 않겠다고 했어요.
+  const named = done.find((a) => /협박|위협/.test(a.frame.words.join(" ") + " " + (a.frame.noun ?? "")) && !/(?:협박|위협)(?:은|을|를|도)? ?(?:하)?지(?:는|도|를)? ?(?:말|마[라고]|않)/.test(a.frame.words.join(" ")));
   if (named) return { kind: "threat", score: Math.max(0.5, named.kind.label === "threat" ? named.kind.sure : 0) };
   // 폭행을 당했어요, 추행했어요: so does this.
   const struck = done.find((a) => /폭행|폭력|추행|구타|강간|강제추행|몸싸움/.test(a.frame.noun ?? "") || /^(?:성?폭행|성?추행|구타|강간)/.test(a.predicate.form.stem));

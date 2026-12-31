@@ -894,6 +894,11 @@ function ownerToldOf({ objects, noun }: Frame, text: Told[], at: number): Partic
     const own = people.filter((p) => (kept || !nested.has(p)) && !out.has(p) && (!kept || p.part === "subject"));
     if (own.length === 1) return own[0];
   }
+  // 이서연 우산이 부러져 있었어요. 박지훈이 우산을 던졌대요, 내 노트북 박살남. 오빠가 던졌어: whose it was told to be before.
+  for (let back = at; back >= Math.max(0, at - 3); back--) for (const { people } of (text[back]?.frames ?? []).slice().reverse()) for (const p of people) {
+    const next = text[back].tokens[p.at + 1];
+    if (next && things.includes(next.stem) && !p.office && /^의?$/.test(p.particle) && !/^(?:subject|topic|dative|object)$/.test(p.part) && next.start - text[back].tokens[p.at].end === 1) return p;
+  }
   return undefined;
 }
 /** 멍청이라고, 월급 도둑이라고, 거지 같다고: a name no one is called in kindness. */
@@ -1150,6 +1155,8 @@ function aboutWhom({ people, nested, out, noun, objects, nounAt, predicate: { fo
   return whose ?? (ACTS_ON.test(form.stem) ? own.find((p) => p.part === "object" && !p.office) : undefined);
 }
 /** Whom the act may be done to, by or with, the subject chosen. */
+/** 때릴 것 같아서, 밀칠 듯해서: as it seemed it would be. */
+const foreseen = (words: string[]) => words.some((word, k) => finalOf(word) === "ㄹ" && (/^(?:것|거|듯)(?:만|은|도|이)?$/.test(words[k + 1] ?? "") ? /^(?:같|하|해|했|싶)/.test(words[k + 2] ?? "") : /^(?:것|거|듯)(?:같|하|해|했|싶)/.test(words[k + 1] ?? "")));
 /** 욕을 먹다, 협박을 당하다; 폭행을 당하다; 얻어맞다, 걷어차이다: harm that is named by the word for what one went through. */
 const WORDS_TAKEN = /^(?:쌍?욕|욕설|폭언|막말|협박|위협|공갈|놀림|조롱|비웃음|모욕|망신|면박|핀잔|구박|악담|성희롱|인격모독|인신공격|호통)$/, BLOWS_TAKEN = /^(?:폭행|구타|폭력|손찌검|매질|발길질|주먹질|린치|집단폭행|집단구타|추행|성추행|강제추행|성폭행|몰매|뭇매)$/;
 const TAKES_IT = /^(?:당하|받|듣|먹|얻어먹|맞)$/, HIT = /^(?:얻어맞|두들겨맞|두드려맞|처맞|걷어차이|꼬집히|할퀴이|밀쳐지|쥐어박히|떠밀리)$/;
@@ -1613,7 +1620,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     let telling = best(TELLINGS.map((k) => sumFor(model.telling, k, about))), denial = sum(model.denied, about);
     const said = wordsSaid(frame, tokens, ending), byWriter = !!ways[0].subject.person?.speaker, threat = said && !thinks && !frame.hears && !frame.passesOn && (frame.hearsay ? null : (frame.inAnswer || calmly(readings[0].discourse, ways[0].subject)) && said.cues.every((cue) => /^(?:law|if|tells|comes)$/.test(cue)) ? false : threatens(said, byWriter)), THREAT = ACT_KINDS.indexOf("threat");
     if (threat && kind.index !== THREAT) kind = { index: THREAT, share: 0.9 };
-    else if (threat === false && kind.index === THREAT && (byWriter || frame.inAnswer || kind.share < SURE_THREAT)) kind = best(ACT_KINDS.map((k) => (k === "threat" || (says && k !== "communication") ? -Infinity : sumFor(model.kind, k, about))));
+    else if (threat === false && kind.index === THREAT && (byWriter || frame.inAnswer || kind.share < SURE_THREAT || (!!said?.not && said.harm === "h"))) kind = best(ACT_KINDS.map((k) => (k === "threat" || (says && k !== "communication") ? -Infinity : sumFor(model.kind, k, about))));
     // 회의는 세 시라고 했어요, 점심 먹었냐고 했어요: with not a word in it that frightens or insults, only where the model is surer than that.
     else if (threat === null && said && !said.cues.length && said.harm !== "h" && kind.index === THREAT && (kind.share < SURE_INSULT || SAID_KINDLY.test(frame.predicate.form.stem) || /^이[러럼랬럽]/.test(tokens[frame.predicate.last].text))) kind = best(kindScores.map((score, k) => (isHarm_(k) ? -Infinity : score)));
     // 저를 때렸다고 했어요, 욕을 했다고 합니다: by what is said to have been done.
@@ -1717,6 +1724,9 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     if (undergone) kind = { index: ACT_KINDS.indexOf(undergone), share: Math.max(kind.index === ACT_KINDS.indexOf(undergone) ? kind.share : 0, 0.9) };
     // 휠체어를 밀던 실습생이, 카트를 밀고 가다가: what is pushed along. Not 제 휠체어를 발로 밀었어요.
     if (isHarm_(kind.index) && /^(?:밀던|미는|밀고|밀며|밀면서|밀다가)$/.test(tokens[frame.predicate.first].text) && /^(?:휠체어|유모차|카트|쇼핑카트|수레|손수레|리어카|대차|핸드카|킥보드|자전거|오토바이|이동침대|침대|문|출입문|유리문)$/.test(tokens[frame.predicate.first - 1]?.stem ?? "") && !frame.people.some((p) => !frame.nested.has(p) && /^(?:object|dative|genitive)$/.test(p.part))) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
+    // 제 말을 못 하게 막았어요, 경찰에 잡혔어요: kept from it, and arrested.
+    if (isHarm_(kind.index) && ((frame.predicate.form.stem === "막" && /(?:지 못하게|못 ?하게|않게|못 [가-힣]+게)(?: |$)/.test(tokens.slice(Math.max(0, frame.predicate.first - 3), frame.predicate.first).map((t) => t.text).join(" "))) ||
+      (/^(?:잡히|붙잡히|잡혀가|검거되|체포되|연행되|끌려가|불려가)$/.test(frame.predicate.form.stem) && frame.people.some((p) => !frame.nested.has(p) && /^(?:경찰|형사|검찰|파출소|지구대|보안|경비)/.test(p.text))))) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
     // 저한테 주먹질을 했어요: blows, and no words.
     if (kind.index === THREAT && frame.predicate.quote === undefined && /^(?:주먹질|발길질|손찌검|몽둥이질|매질|폭행|구타)$/.test(frame.noun ?? "") && /^(?:하|당하|해대|일삼|휘두르)$|(?:질|검|행|타)하$/.test(frame.predicate.form.stem)) kind = { index: ACT_KINDS.indexOf("violence"), share: 0.9 };
     // 색연필만 만짐: a thing.
@@ -1744,7 +1754,10 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
         // 류단비는 천 차장에게 머리를 맞았다고 진술함: as someone else tells it.
         // 박지훈이 저한테 맞았다고 주장해요: and as they say of me.
         : undergoes && !byWriter && !frame.people.some((p) => p.speaker && !frame.nested.has(p) && !/^(?:source|dative)$/.test(p.part)) ? { label: "heard", sure: 1 }
-        : ending === "if" ? { label: "if", sure: 1 }
+        // 때리면 어떡하죠, 욕하면 어쩌죠: what might come.
+        : ending === "if" || /[가-힣]면 ?(?:요 )?(?:어떡|어쩌|어떻게|어째|큰일)/.test(frame.words.join(" ")) ? { label: "if", sure: 1 }
+        // 밀칠 것 같아서 도망쳤어요: what one took to be coming.
+        : foreseen(frame.words) ? { label: "maybe", sure: 1 }
         // 김도현이 저를 밀었다고 생각했는데, 삼촌이 훔쳤다고 생각해요: what one took, or takes, to be so.
         : thinks && !byWriter && /(?:생각|오해|착각|여[기겼긴]|의심|짐작|추측)/.test(frame.words.slice(frame.predicate.quote! - frame.predicate.first + 1).join(" ")) ? { label: "maybe", sure: 1 }
         : frame.hearsay ? { label: "heard", sure: 1 }
@@ -1832,6 +1845,9 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
         else if (!act.denied.is && of.subject?.key !== by && tokens.slice(act.frame.from, act.frame.predicate.first).some((t) => IN_TRUTH.test(t.text))) setRight(of);
       }
       const harm = /^(?:violence|threat)$/.test(act.kind.label);
+      // 고모가 어제 또 맞았다고 해요, 이모가 욕을 먹었다고 했어요: at the hands of someone it does not name, and no harm to whoever it is told to.
+      if (harm && act.dir === ">" && act.predicate.quote !== undefined && act.predicate.quote < act.predicate.last && !act.frame.carries && !act.frame.passesOn && act.subject && !act.subject.speaker && !act.other?.here && saysOfPast(tokens[act.predicate.quote].text) && (!!act.predicate.form.undergone || !!harmerOf(act.frame, null, "B")))
+        Object.assign(act, { other: null, dir: null, edge: null });
       // 상자를 발로 찼어요. 상자는 사장님 거였어요: whose what was harmed is, as the text goes on to say.
       const owner = act.kind.label === "violence" && act.subject && !act.other?.here && act.dir !== "<" ? ownerToldOf(act.frame, text, at) : undefined;
       if (owner) {

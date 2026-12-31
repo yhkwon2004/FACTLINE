@@ -1272,9 +1272,11 @@ function ownsByFullName(tokens: Eojeol[], at: number, context: MentionContext): 
   // 이서연 정강이도 걷어찼어요, 이서연 목덜미만 잡았어요: whose it was, before what is done to a part of someone.
   if (!josa && next && /^(?:을|를|도|만|까지)$/.test(next.josa) && PART_OF_BODY.test(next.stem) && tokens.slice(at + 2, at + 5).some((t) => DONE_TO_BODY.test(t.text)) && ownerInFull(tokens, at, context)) return true;
   if (josa || !next || !/^(?:을|를|이|가|도|만)$/.test(next.josa) || NOT_OWNED.test(next.stem)) return false;
+  // 이서연 컵을, 이서연 문도: a thing of one syllable.
+  const small = /^[컵문차옷책돈집방폰톡글창병상봉]$/.test(next.stem);
   // 비밀번호를, 초등학교를: a word, or two as one.
   // 케이크를, 텀블러를: a thing no list has, that is no one's name either.
-  if (!isWord(next.stem) && !(next.stem.length === 4 && isWord(next.stem.slice(0, 2)) && isWord(next.stem.slice(2))) && !(/^[가-힣]{3,5}$/.test(next.stem) && !looksLikeName(next.stem) && !looksVerbal(next.stem) && personKind(next.stem) === null)) return false;
+  if (!small && !isWord(next.stem) && !(next.stem.length === 4 && isWord(next.stem.slice(0, 2)) && isWord(next.stem.slice(2))) && !(/^[가-힣]{3,5}$/.test(next.stem) && !looksLikeName(next.stem) && !looksVerbal(next.stem) && personKind(next.stem) === null)) return false;
   if ((ROLE_NOUNS.has(next.stem) && !isManuscript(tokens, at + 1)) || GENERIC_PERSON.has(next.stem) || PRONOUNS.has(next.stem) || POINTING.has(next.stem)) return false;
   if (!ownerInFull(tokens, at, context)) return false;
   if (/^(?:이|가)$/.test(next.josa)) return true;
@@ -4108,6 +4110,14 @@ function unquotedNicknames(tokens: Eojeol[]): Array<{ from: number; at: number; 
     return (cased && !thing) || called ? [{ from: k + 1, at: k + 1, name: next.stem }] : [];
   });
 }
+/** 두고 보자는 말, 그만하자고: what one says to do together, and no one called so. */
+const LET_US = /^(?:보자|가자|하자|먹자|놀자|살자|주자|두자|죽자|만나자|나가자|그만하자)$/;
+/** 제 동생 의자를 던졌어요, 이모 시계를 밟았어요: a thing broken or thrown, though a few people are named so. */
+const isThingBroken = (mention: Mention, tokens: Eojeol[]) => {
+  if (mention.kind !== "person" || mention.firstPerson || !/^[을를]$/.test(mention.particle) || !/^(?:의자|시계|모자|사과|보석|구슬|기타|상자|양말|단추)$/.test(mention.text)) return false;
+  const next = tokens.find((t) => t.start >= mention.end + mention.particle.length)?.text ?? "";
+  return BREAKS_OR_TAKES.test(next) || /^(?:발로|바닥에|벽에|창밖|망가|엎|태[우웠워])/.test(next);
+};
 export function findMentions(
   sentence: string,
   tokens: Eojeol[] = tokenize(sentence),
@@ -4126,7 +4136,7 @@ export function findMentions(
   const line = chatLine(sentence);
   const speaker = line && speakerOf(line, context);
   // 창문 너머로 내 멱살을 잡음, 복도 안쪽에서: where, and no one guessed at.
-  if (!line || !speaker) return mentionsIn(sentence, tokens, context).filter((m) => !(m.tentative && !m.particle && /^(?:너머|틈|틈새|안쪽|바깥|바깥쪽|위쪽|아래쪽)/.test(tokens.find((t) => t.start >= m.end)?.text ?? "")));
+  if (!line || !speaker) return mentionsIn(sentence, tokens, context).filter((m) => !(m.kind === "person" && LET_US.test(m.text)) && !isThingBroken(m, tokens) && !(m.tentative && !m.particle && /^(?:너머|틈|틈새|안쪽|바깥|바깥쪽|위쪽|아래쪽)/.test(tokens.find((t) => t.start >= m.end)?.text ?? "")));
   // [채율] [오후 3:15] 내가 너 죽일 거야: what is said is read on its own, and its I is the one who wrote it.
   const said = mentionsIn(sentence, tokens.filter((token) => token.start >= line.message.start), context);
   const others = said.filter((mention) => !mention.firstPerson);

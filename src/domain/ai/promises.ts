@@ -131,6 +131,8 @@ export function threatens(said: Said, byWriter: boolean): boolean | null {
   // 죽이겠다고 했어요 is told as what it was.
   if (will && byWriter && !cues.some((cue) => !/^(?:law|if|comes|tells)$/.test(cue))) return false;
   if (cues.includes("dares") || cues.includes("insults")) return true;
+  // 비웃지 않는다고, 때리지 않겠다고 했어요: that they do no harm, or will do none.
+  if (said.not && said.harm === "h" && !cues.includes("keeps") && /^(?:does|will|coming|did)$/.test(how)) return false;
   // 일 못 하게 만들겠다고: to keep someone from what they live on.
   if (will && cues.includes("keeps") && !byWriter) return true;
   if (how === "will") return cues.some((cue) => cue !== "if") ? true : cues.length ? null : false;

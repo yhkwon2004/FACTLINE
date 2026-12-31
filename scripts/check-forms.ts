@@ -7,9 +7,11 @@
  *   … -- --only=undergone --part=0/4              a quarter of each, to run four at a time
  *
  * `잘못`: someone else is shown as having done harm or as having suffered it, or the two are turned round. `놓침`: nothing is shown of what was done.
- * `종류`: it is shown as another kind of act. The tables: particles (is whoever is named found at all), endings (18 verbs × 55 endings × 4 shapes), undergone
- * (what someone went through: 32 × 12 × 14 × 4), pairs (46 ways of calling whoever did it × 17 of whoever it was done to × 5 shapes), words (every word for a
- * person that person-words.json has, on both sides) and inflected (every verb of harm that act-frames.json has, in 120 forms: is the verb found again).
+ * `종류`: it is shown as another kind of act. The tables: particles (is whoever is named found at all), endings (18 verbs × 57 endings × 4 shapes), undergone
+ * (what someone went through: 31 × 12 × 14 × 4), pairs (46 ways of calling whoever did it × 17 of whoever it was done to × 5 shapes), words (every word for a
+ * person that person-words.json has, on both sides), undone (what was not done after all must not be shown as done), joined, beside, bore, things, threats,
+ * chat, notes and child (plain sentences with one right answer each) and inflected (every verb of harm that act-frames.json has, in about 150 forms:
+ * is the verb found again).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -167,6 +169,63 @@ function words(): Tally {
   return out;
 }
 
+// ---- plain sentences with one right answer --------------------------------------------------------------------------
+
+/** What a sentence tells: `done` by one to another; `not` done after all; `none`, no harm; `bore`, harm by someone it does not name; `only`, by that one and no other. */
+type Row = { text: string; by: string; to: string; how: "done" | "not" | "none" | "bore" | "only" };
+const DOERS = ["고모부", "박지훈", "팀장님", "옆집 아저씨"], subject = (word: string) => josa(word, "이", "가");
+/** 때리, 때렸, 때린, 때릴: a verb for what was not done, or was. */
+const PARTS = ["때리 때렸 때린 때릴", "밀치 밀쳤 밀친 밀칠", "꼬집 꼬집었 꼬집은 꼬집을", "협박하 협박했 협박한 협박할", "비웃 비웃었 비웃은 비웃을", "걷어차 걷어찼 걷어찬 걷어찰"].map((forms) => forms.split(" "));
+const fill = (pattern: string, [stem, past, was, will]: string[]) => pattern.replace("{V}", stem).replace("{P}", past).replace("{N}", was).replace("{L}", will);
+const NOT_DONE = "안 {P}어요.|{V}지 않았어요.|{V}지는 않았어요.|{V}진 않았어요.|{V}지 못했어요.|{N} 적은 없어요.|{N} 적이 없습니다.|{N} 게 아니에요.|{N} 건 아니에요.|{L} 뻔했어요.|{V}려다 말았어요.|{V}려다가 참았어요.|{V}려고 한 건 아니에요.|{V}려고 한 적은 없어요.|{L}까 봐 무서워요.|{L} 것 같아서 도망쳤어요.|{L}지도 몰라요.|{V}면 신고할 거예요.|{V}면 어떡하죠?|{P}으면 신고했을 거예요.|{V}는 꿈을 꿨어요.|{P}다는 건 사실이 아니에요.|{P}다는 말은 거짓말이에요.|{V}거나 욕한 적 없어요.|절대 {V}지 않는다고 했어요.|{V}지 말라고 했어요.|{V}지 못하게 막았어요.".split("|");
+const BEFORE_IT = "화를 내고|화가 나서|술을 마시고|문을 열고 들어와서|저한테 다가와서|소리를 지르면서|커피를 마시다가|집에 찾아와서|저를 보더니|제 옆에 앉더니|전화를 끊고는|자리에서 일어나더니|아무 말 없이 걸어와|운전을 하다가|밥을 먹다 말고|뒤에서 따라오다가|저랑 얘기하다가|친구랑 통화하다가|제가 거절하자|제가 말대꾸했다고|제가 늦게 왔다며|월급 얘기를 꺼내자|비가 온다고".split("|");
+const WHEN_THEN = "제가 항의하자|제가 사과했는데|제가 문을 닫으려고 하니까|제가 쳐다봤더니|제가 자고 있을 때|저는 가만히 있었는데|제가 그만하라고 했더니|내가 웃으니까|제가 일을 마치고 나오는데|저랑 동생이 놀고 있는데|엄마가 말리는데도|이모가 옆에 있는데|경찰이 오기 전에|친구가 화장실에 간 사이에|퇴근하려는데|문을 열자마자|길을 비켜 달라고 했더니".split("|");
+const HOW = "갑자기|이유 없이|술에 취해|사람들 앞에서|친구들이 보는 앞에서|뒤에서|주먹으로|막대기로|두 번이나|맨날|또|세게|장난처럼|엘리베이터 안에서|밤 열한 시쯤|전화로|단톡방에서|길 한복판에서|말다툼 끝에|웃으면서|욕을 하면서".split("|");
+const BY_THE_WAY = "최유나 말고 {}|최유나가 아니라 {}|최유나 대신 {}|최유나 때문에 {}|최유나랑 싸운 {}|최유나를 좋아하는 {}|최유나한테 화난 {}|최유나 앞에서 {}|최유나가 부른 {}|최유나를 기다리던 {}|최유나 옆에 있던 {}|최유나 다음으로 {}|최유나 편을 들었다고 {}|최유나 얘기를 하다가 {}|최유나 생일에 {}|최유나 집에서 {}|최유나가 온다고 하니까 {}|최유나를 만나러 갔는데 {}|최유나와 같이 있는데 {}".split("|");
+const THEN = "최유나가 말렸어요.|최유나가 경찰을 불렀어요.|최유나가 저를 데려다줬어요.|최유나가 약을 발라 줬어요.|최유나가 다 봤어요.|최유나는 울었어요.|최유나가 찾아왔어요.|최유나한테 말했어요.|최유나가 저를 안아 줬어요.|최유나가 신고했어요.|최유나도 봤대요.|최유나가 문을 닫았어요.|최유나가 저를 일으켜 줬어요.".split("|");
+const WORDS_OF_THREAT = "죽여 버리겠다|가만두지 않겠다|회사에 알리겠다|사진을 퍼뜨리겠다|때리겠다|집에 찾아가겠다|두고 보자|후회하게 해 주겠다|일을 못 하게 만들겠다|다리를 부러뜨리겠다|불을 지르겠다|너 죽는다|밤길 조심해라|인생을 망쳐 놓겠다".split("|");
+const THINGS = "휴대폰 노트북 안경 우산 가방 공책 화분 접시 자전거 컵 책상 옷 신발 지갑 모자 이어폰 시계 교복 필통 의자 사진 일기장 차 문 창문 서류".split(" ");
+const ROWS: Record<string, () => Row[]> = {
+  undone: () => DOERS.flatMap((x) => PARTS.flatMap((v) => NOT_DONE.map((end): Row => ({ text: `${subject(x)} 저를 ${fill(end, v)}`, by: x, to: "저", how: /말라고|못하게/.test(end) ? "none" : "not" })))),
+  joined: () => DOERS.flatMap((x) => [
+    ...BEFORE_IT.flatMap((c) => ["저를 때렸어요.", "제 팔을 꼬집었어요.", "저한테 욕을 했어요."].map((v): Row => ({ text: `${subject(x)} ${c} ${v}`, by: x, to: "저", how: "done" }))),
+    ...WHEN_THEN.flatMap((c) => ["저를 밀쳤어요.", "제 우산을 부러뜨렸어요.", "저한테 소리를 질렀어요."].map((v): Row => ({ text: `${c} ${subject(x)} ${v}`, by: x, to: "저", how: "done" }))),
+    ...HOW.flatMap((c) => [`${subject(x)} ${c} 저를 때렸어요.`, `${c} ${subject(x)} 저를 때렸어요.`, `${subject(x)} 저를 ${c} 때렸어요.`].map((text): Row => ({ text, by: x, to: "저", how: "done" }))),
+  ]),
+  beside: () => DOERS.flatMap((x) => [
+    ...BY_THE_WAY.map((c): Row => ({ text: `${c.replace("{}", subject(x))} 저를 때렸어요.`, by: x, to: "저", how: "only" })), ...["때렸어요.", "밀쳤어요.", "욕했어요."].flatMap((v) => THEN.map((c): Row => ({ text: `${subject(x)} 저를 ${v} ${c}`, by: x, to: "저", how: "only" }))),
+    ...PARTS.flatMap(([, , was]) => ["사과했어요.", "도망갔어요.", "모른 척해요.", "이사를 갔어요.", "경찰에 잡혔어요.", "무서워요."].map((c): Row => ({ text: `저를 ${was} ${subject(x)} ${c}`, by: x, to: "저", how: "only" }))),
+  ]),
+  bore: () => ["고모", "이서연", "이서연 씨", "제 동생", "우리 아이", "최 과장"].flatMap((x) => "맞았어요.|뺨을 맞았어요.|욕을 먹었어요.|폭행을 당했어요.|협박 전화를 받았어요.|놀림을 받았어요.|걷어차였어요.|떠밀려서 넘어졌어요.|두들겨 맞았대요.|욕을 듣고 울었어요.|어제 또 맞았다고 해요.".split("|").map((v): Row => ({ text: `${subject(x)} ${v}`, by: x, to: x, how: "bore" }))),
+  things: () => ["고모부", "박지훈"].flatMap((x) => [["제", "저"], ["내", "나"], ["제 동생", "제 동생"], ["이서연", "이서연"], ["이서연 씨", "이서연"], ["할머니", "할머니"]].flatMap(([whose, owner]) => THINGS.flatMap((thing) => ["부쉈어요.", "던졌어요.", "발로 찼어요."].map((v): Row => ({ text: `${subject(x)} ${whose} ${josa(thing, "을", "를")} ${v}`, by: x, to: owner, how: "done" }))))),
+  threats: () => DOERS.flatMap((x) => WORDS_OF_THREAT.flatMap((w) => [`${subject(x)} 저한테 ${w}고 했어요.`, `${subject(x)} ${w}고 협박했어요.`, `${subject(x)} 저한테 "${w}"${w.endsWith("자") || w.endsWith("다") ? "고" : "라고"} 했어요.`, `${x}한테 ${w}는 말을 들었어요.`, `${subject(x)} 신고하면 ${w}고 했어요.`, `${x}한테서 ${w}는 문자가 왔어요.`, `저는 ${x}에게 ${w}는 협박을 받았어요.`].map((text): Row => ({ text, by: x, to: "저", how: "done" })))),
+  chat: () => ["고모부", "박지훈", "지훈이", "울 팀장", "우리 사장", "걔", "옆반 박지훈", "그 언니", "동생", "엄마"].flatMap((x) =>
+    "{} 나 때림|{} 나 때렸어|{} 나 밀쳤어 ㅠㅠ|{} 또 나 때렸음|{} 나한테 욕함|어제 {} 나한테 소리지름|{} 내 폰 던짐|{} 내폰 던졌어|내 폰 {} 던짐|{} 내 공책 찢음 ㅡㅡ|아 진짜 {} 나 밀침|야 {} 나 때렸다니까|헐 {} 나한테 꺼지라고 함|{} 갑자기 내 머리 때림|{} 내 팔 꼬집음|근데 {} 나보고 병신이래|{} 나 죽인대|ㅋㅋ {} 나 때리고 튐|방금 {} 나 밀치고 감".split("|").map((t) => t.replace("{}", subject(x)))
+      .concat("나 {}한테 맞음|나 {}한테 맞았어|나 어제 {}한테 욕먹음|{}한테 맞음 ㅠ|{} 나 때림|{} 또 나한테 욕함|{} 내 폰 던짐".split("|").map((t) => t.replace("{}", x))).map((text): Row => ({ text, by: x, to: "나", how: "done" }))),
+  notes: () => ["3번 테이블 손님", "301호 보호자", "보호자", "술 취한 손님", "201호 어르신", "단골 손님", "배달 기사님"].flatMap((x) => ["이서연 직원", "간호사", "야간조 선생님", "아르바이트생", "최유나 간호사", "점장님"].flatMap((y) => {
+    const [X, Y] = [subject(x), subject(y)];
+    return [`${X} ${y}에게 욕설함.`, `${X} ${josa(y, "을", "를")} 밀침.`, `오후 3시경 ${X} ${y}에게 고함침.`, `${X} ${y}에게 물병을 던짐.`, ...(/기사/.test(x) ? [] : [`${x} ${y}에게 욕설함.`, `14:20 ${x} ${y}에게 고성.`]), `${Y} ${x}에게 욕설을 들음.`, `${Y} ${x}한테 맞음.`, `${X} ${y} 멱살을 잡음.`, `${X} ${y}의 팔을 꼬집음.`, `${X} ${y}에게 삿대질하며 소리 지름.`].map((text): Row => ({ text, by: x, to: y, how: "done" }));
+  })),
+  child: () => ["하윤이", "같은 반 남자애", "짝꿍", "박지훈", "학원 선생님", "옆집 애", "6학년 형"].flatMap((x) => ["우리 애", "아들", "딸", "첫째", "막내", "손자", "저희 아이"].flatMap((y) => {
+    const [X, Y, whom] = [subject(x), subject(y), josa(y, "을", "를")];
+    return [`${y} 말로는 ${X} 밀었대요.`, `${y} 말로는 ${X} 자기를 때렸대요.`, `${Y} 그러는데 ${X} 때렸대요.`, `${Y} ${x}한테 맞고 왔어요.`, `${X} ${whom} 때렸다고 하더라고요.`, `${X} ${whom} 밀어서 넘어졌어요.`, `선생님 말씀이 ${X} ${whom} 때렸대요.`, `${y}한테 물어보니 ${X} 때렸대요.`, `${Y} 울면서 ${X} 때렸다고 했어요.`, `${X} ${y} 가방을 던졌대요.`, `${X} ${y}한테 욕을 했대요.`, `${Y} ${x}한테 욕을 들었대요.`].map((text): Row => ({ text, by: x, to: y, how: "done" }));
+  })),
+};
+function plainly(rows: () => Row[]): Tally {
+  const out = tally();
+  for (const { text, by, to, how } of rows()) {
+    if (!mine()) continue;
+    const all = read(text), harms = all.filter((r) => /^(?:violence|threat)$/.test(r.kind)), told_ = harms.filter((r) => r.polarity === "reported" || r.polarity === "uncertain");
+    const did = (r: SourceRelation) => isOne(r.actor, by) || isOne(r.actorIs, by), bore = (r: SourceRelation) => isOne(r.target, to) || isOne(r.targetIs, to), line = told(text, all);
+    out.of++;
+    if (how === "not" || how === "none") { if (told_.some((r) => r.polarity === "reported" || !did(r))) out.wrong.push(line); }
+    else if (how === "bore") { if (told_.some((r) => r.target && !bore(r))) out.wrong.push(line); else if (!all.length) out.missed.push(line); }
+    else if (told_.some((r) => !did(r) || (r.target && !bore(r)))) out.wrong.push(line);
+    else if (!harms.some((r) => did(r) && bore(r))) out.missed.push(line);
+  }
+  return out;
+}
+
 // ---- inflected ----------------------------------------------------------------------------------------------------
 
 const BRIGHT = "ㅏㅗㅑ", LOSES_B = /(?:눕|돕|줍|굽|[^집뽑씹입잡꼽접업]럽|겁|맵|춥|덥|쉽|어렵|무섭|[가-힣]롭|[가-힣]답|[가-힣]럽)$/, LOSES_D = /(?:걷|듣|[^파]묻|싣|깨닫)$/, LOSES_S = /(?:짓|붓|긋|잇|낫|젓)$/, KEEPS_REU = /(?:들르|치르|따르)$/;
@@ -216,7 +275,10 @@ function inflected(): Tally {
 
 const TABLES: Record<string, { about: string; run: () => Tally; /** How many of a hundred may go wrong. */ allows: number }> = {
   particles: { about: "부르는 말 × 조사: 사람을 찾는지", run: particles, allows: 1 }, endings: { about: "해치는 동사 × 어미 × 문장 꼴", run: endings, allows: 0 }, undergone: { about: "당한 말 × 어미 × 누구에게", run: undergone, allows: 0 },
-  pairs: { about: "때린 사람 × 맞은 사람 × 문장 꼴", run: pairs, allows: 0.1 }, words: { about: "사람을 뜻하는 낱말 전체", run: words, allows: 0.5 }, inflected: { about: "해치는 동사 전체의 활용형", run: inflected, allows: 2 },
+  pairs: { about: "때린 사람 × 맞은 사람 × 문장 꼴", run: pairs, allows: 0.1 }, undone: { about: "하지 않은 일: 부인·시도·가정·걱정", run: () => plainly(ROWS.undone), allows: 0 }, joined: { about: "앞 절·때·방법이 붙은 문장", run: () => plainly(ROWS.joined), allows: 0 }, beside: { about: "곁에 나온 다른 사람", run: () => plainly(ROWS.beside), allows: 0 },
+  bore: { about: "누가 했는지 안 적힌 당한 일", run: () => plainly(ROWS.bore), allows: 0 }, things: { about: "누구의 물건인지", run: () => plainly(ROWS.things), allows: 0 }, threats: { about: "협박하는 말 × 옮기는 말", run: () => plainly(ROWS.threats), allows: 0 },
+chat: { about: "메신저 말씨", run: () => plainly(ROWS.chat), allows: 0 }, notes: { about: "근무 기록 말씨", run: () => plainly(ROWS.notes), allows: 0 }, child: { about: "아이 일을 대신 적은 말씨", run: () => plainly(ROWS.child), allows: 0 },
+  words: { about: "사람을 뜻하는 낱말 전체", run: words, allows: 0.5 }, inflected: { about: "해치는 동사 전체의 활용형", run: inflected, allows: 2 },
 };
 let failed = false;
 for (const [name, { about, run, allows }] of Object.entries(TABLES)) {
