@@ -480,6 +480,32 @@ describe("what must not be done", () => {
   });
 });
 
+describe("whoever helps between two harms", () => {
+  it("is not the one who goes on with it", () => {
+    assert.deepEqual([...new Set(harmBy("박지훈이 저를 밀쳤어요. 최유나가 말려 줬어요. 그래도 제 가방을 던졌어요."))], ["박지훈"]);
+    assert.deepEqual([...new Set(harmBy("삼촌이 저한테 욕을 했어요. 고모가 그만하라고 하셨어요. 그런데도 계속 욕을 했어요."))], ["삼촌"]);
+    assert.deepEqual([...new Set(harmBy("박 부장이 화를 냈어요. 최유나 대리님은 자리에 계셨어요. 결국 서류를 바닥에 던졌어요."))], ["박 부장"]);
+  });
+
+  it("nor is whoever comes out to help the one who waits outside", () => {
+    assert.deepEqual(harmBy("전 남자 친구가 학교 앞에서 기다렸어요. 최유나가 같이 나와 줬어요. 그런데도 제 팔을 잡아당겼어요."), ["전 남자 친구"]);
+  });
+
+  it("is it where the text says so", () => {
+    assert.deepEqual(harmBy("최유나가 저를 도와줬어요. 그런데 어제는 최유나가 저를 때렸어요."), ["최유나"]);
+  });
+});
+
+describe("what turns out not to be so", () => {
+  it("is denied of whoever was thought to have done it", () => {
+    assert.deepEqual(harmBy("박지훈이 제 우산을 부쉈다고 생각했는데 알고 보니 바람에 망가진 거였어요."), []);
+  });
+
+  it("is of whoever 범인 is said to be", () => {
+    assert.deepEqual([...new Set(harmBy("범인은 박지훈이었어요. 제 우산을 발로 찼대요."))], ["박지훈"]);
+  });
+});
+
 describe("whose what was harmed is", () => {
   it("is whoever has the body or the thing right after them", () => {
     assert.deepEqual(people("박지훈이 하윤이 뺨을 때렸어요."), ["박지훈 → 하윤 reported"]);

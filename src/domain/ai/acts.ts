@@ -1493,7 +1493,9 @@ function isVerbAfterAll(tokens: Eojeol[], at: number) {
   if (before.role === "object" && ledByNext(tokens, at)) return true;
   // 말도 안 나와, 눈물이 나와, 집에서 나와: nothing after it that would be done with me.
   if (text === "나와" && WITH_EACH_OTHER.test(tokens[at + 1]?.text ?? "") && !pausesAfter(tokens, at)) return false;
-  if (/^나와(?:서|요|도)?$/.test(text)) return (before.role === "subject" && !/^나|^저|^내|^제/.test(before.text)) || /씩$|에$|에서$|^(?:안|못|계속|자꾸|또|막)$/.test(before.text) || (!tokens[at + 1] && (/^(?:도|만)$/.test(before.josa) || text !== "나와"));
+  if (/^나와(?:서|요|도)?$/.test(text)) return (before.role === "subject" && !/^나|^저|^내|^제/.test(before.text)) || /씩$|에$|에서$|^(?:안|못|계속|자꾸|또|막)$/.test(before.text) || (!tokens[at + 1] && (/^(?:도|만)$/.test(before.josa) || text !== "나와")) ||
+    // 동료가 같이 나와 줬어요, 밖에 나와 계셨어요: came out.
+    /^(?:줬|주셨|주었|주시|줘|계셨|계시|있었|있는|있어|봤|버렸|보니)/.test(tokens[at + 1]?.text ?? "");
   // 생색을 내요, 짜증을 내고, 화를 내는: 내 is no one's there.
   if (/^내(?:요|고|고는|면|네요?|는|던|서|도|지)$/.test(text) && before.role === "object") return true;
   if (/^나(?:는|던|서|도)$/.test(text) && before.role === "subject" && HAPPENS.test(before.stem)) return true;
@@ -2752,14 +2754,17 @@ const THE_ONE = /^(?:문제|상대|상대방|가해자|범인|장본인|당사�
 /** 문제는 박사과정 선배인데요, 류 선배라고. 새벽에 전화해서: whom a text begins to tell of, by the name it goes on to give. */
 function introduce(tokens: Eojeol[], frame: Frame) {
   const { predicate: { form, first }, topicThing } = frame, topic = tokens.slice(frame.from, first).findIndex((t) => THE_ONE.test(t.stem) && /^[은는]$/.test(t.josa));
-  if (frame.names && !frame.names.speaker && topic >= 0) { frame.introduces = true; return; }
-  if (frame.names || !form.copula || !form.noun || topic < 0 || (topicThing && !THE_ONE.test(topicThing)) || meansSomeone(form.noun, true) !== "person") return;
+  // 범인은 옆 반 임도윤이었어요: 범인 is whoever is named.
+  const alias = () => { for (const p of frame.people) if (THE_ONE.test(p.text) && !p.same && p !== frame.names) p.same = frame.names; };
+  if (frame.names && !frame.names.speaker && topic >= 0) { frame.introduces = true; alias(); return; }
+  if (frame.names || !form.copula || !form.noun || topic < 0 || (topicThing && !THE_ONE.test(topicThing)) || (meansSomeone(form.noun, true) !== "person" && !(/^[가-힣]{2,4}$/.test(form.noun) && !isListedNoun(form.noun) && !isDictionaryWord(form.noun) && !isVerbStem(form.noun)))) return;
   const said = tokens.slice(first + 1).findIndex((t) => t.text.startsWith(form.noun!) && /^(?:이?라고|이?라는|예요|이에요|입니다|인데)/.test(t.text.slice(form.noun!.length))), at = said >= 0 && !tokens[first + said].josa && /^[가-힣]{1,3}$/.test(tokens[first + said].text) ? first + 1 + said : first;
   let from = at;
   while (from - 1 > (at === first ? frame.from + topic : first) && !tokens[from - 1].josa && /^[가-힣]{1,5}$/.test(tokens[from - 1].text) && !formOf(tokens[from - 1].text)) from--;
   const text = tokens.slice(from, at).map((t) => t.text).concat(form.noun).join(" ");
   frame.names = { text, start: tokens[from].start, end: tokens[at].start + form.noun.length, from, at, particle: "", part: "subject", speaker: false, office: false };
   frame.introduces = true;
+  alias();
 }
 /** 했대요, 했답니다: what someone says, by the ending alone. */
 const SAID_BY_ENDING = /(?:[가-힣]대|대요|답니다|댑니다|다더라|다더라고요|다던데|다던데요)[^가-힣]*$/;
@@ -2775,7 +2780,9 @@ function reportedIn(tokens: Eojeol[], outer: Predicate[], people: Participant[])
     if (!quoted && !(said.quote === undefined && SAID_BY_ENDING.test(tokens[said.last].text))) return;
     // The clauses that lead up to it, none of which is quoted itself or tells of something past on its own.
     let start = q;
-    while (start > 0 && outer[start - 1].quote === undefined && !outer[start - 1].form.copula && (/^(?:and|so|while|then)$/.test(outer[start - 1].link) || (outer[start - 1].link === "final" && endsOpenA(tokens[outer[start - 1].last].text))) && !/[다요]$/.test(tokens[outer[start - 1].last].text)) start--;
+    // 신고 학생은 서다은이 자신을 '거북이'라고 부르며 놀렸다고 함: what they are called is no statement of its own.
+    const calls = (p: Predicate) => p.quote !== undefined && /라고$/.test(tokens[p.quote].text) && /^(?:부르|불러|놀리|놀려|몰아)/.test(tokens[p.last].text);
+    while (start > 0 && (outer[start - 1].quote === undefined || calls(outer[start - 1])) && !outer[start - 1].form.copula && (/^(?:and|so|while|then)$/.test(outer[start - 1].link) || (outer[start - 1].link === "final" && endsOpenA(tokens[outer[start - 1].last].text))) && !/[다요]$/.test(tokens[outer[start - 1].last].text)) start--;
     for (let c = start; c < q; c++) {
       const from = c ? outer[c - 1].last + 1 : 0, own = people.filter((p) => p.at >= from && p.at < outer[c].first && !p.office && /^(?:subject|topic)$/.test(p.part) && p.particle && !p.head && !p.counted);
       const doer = own.at(-1), teller = own.filter((p) => p !== doer && doer && !areTogether(p, doer)).at(-1);
