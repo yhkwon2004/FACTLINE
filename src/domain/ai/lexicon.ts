@@ -301,6 +301,9 @@ export const SURNAMES = new Set(
  */
 export const RARE_SURNAMES = new Set(Array.from("계간갈견단당대동범빈빙상섭순승시온옹음종좌창초탄탕판팽평포피필형호화담묵영운라림나"));
 
+/** Every other syllable that is anyone's surname. By itself it says nothing; before a given name the sentence tells of as someone it does. */
+export const ANY_SURNAME = new Set([...SURNAMES, ...RARE_SURNAMES, ...Array.from("궁궉난낭뇌누독돈두려뢰매묘애염엽완요점즙증춘풍후흥")]);
+
 /** Two-syllable surnames. Only with one of these is a four-syllable word read as a full name. */
 export const COMPOUND_SURNAMES = new Set("남궁 황보 제갈 선우 독고 사공 서문 동방 어금 망절 소봉 장곡".split(" "));
 

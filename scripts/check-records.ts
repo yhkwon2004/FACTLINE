@@ -19,10 +19,9 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { framesOf, participantsOf } from "../src/domain/ai/acts";
 import { inspectText } from "../src/domain/ai/inspect";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
-import { useWeights } from "../src/domain/ai/parties";
+import { toldOf, useWeights } from "../src/domain/ai/parties";
 import { sixW } from "../src/domain/ai/sixw";
 import { splitSentences, tokenize } from "../src/domain/ai/text";
 import type { SourceRelation } from "../src/domain/services/RelationshipGraph";
@@ -73,7 +72,7 @@ function pairOf(act: MarkedAct) {
 /** 때린 뒤로, 욕할 때마다: whether a relation is told by an act that only tells when or why. */
 function tellsWhen(relation: SourceRelation, knownNames: Set<string>) {
   const tokens = tokenize(relation.quote), start = relation.actionAt ?? 0, end = start + relation.action.length;
-  const told = framesOf(tokens, participantsOf(tokens, findMentions(relation.quote, tokens, { knownNames }))).filter(({ predicate }) => tokens[predicate.verb].start >= start && tokens[predicate.verb].start < end);
+  const told = toldOf(tokens, findMentions(relation.quote, tokens, { knownNames })).frames.filter(({ predicate }) => tokens[predicate.verb].start >= start && tokens[predicate.verb].start < end);
   return told[0]?.aside === "when";
 }
 

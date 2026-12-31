@@ -11,9 +11,9 @@
  * without some writers, whose statements scripts/check-records.ts then scores.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { framesOf, NO_ONE_IN_PARTICULAR, participantsOf, standsApart, type Frame } from "../src/domain/ai/acts";
+import { NO_ONE_IN_PARTICULAR, standsApart, type Frame } from "../src/domain/ai/acts";
 import {
-  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights,
+  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf,
 } from "../src/domain/ai/parties";
 import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
@@ -56,7 +56,7 @@ function readText(t: MarkedText): Read {
     by: t.by, text: t.text, marks, asides: !!t.asides,
     sentences: sentences.map((s) => {
       const tokens = tokenize(s.text);
-      return { start: s.start, text: s.text, tokens, frames: framesOf(tokens, participantsOf(tokens, findMentions(s.text, tokens, context))) };
+      return { start: s.start, text: s.text, tokens, frames: toldOf(tokens, findMentions(s.text, tokens, context)).frames };
     }),
   };
 }

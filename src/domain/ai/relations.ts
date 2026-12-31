@@ -693,7 +693,7 @@ const isHeard = ({ predicate: { quote, last }, frame }: Act) => quote !== undefi
 const onlyHears = (act: Act, { speaker }: Party) =>
   speaker && isHeard(act) && !act.frame.people.some((p) => p.speaker && !/^(?:topic|subject)$/.test(p.part)) && !act.subject?.speaker;
 const polarityOf = (act: Act, denied: boolean): SourceRelation["polarity"] =>
-  act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
+  act.frame.setRight ? "denied" : act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
 /** 아는 사람이 없어요, 아무도 없었어요, 돕는 분이 있어요: that there is someone or no one, which no one does. */
 const ANYONE = /(?:^|\s)(?:사람|사람들|분|분들|이|애|애들|놈|아무도|아무|누구|누가)$/;
 const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));

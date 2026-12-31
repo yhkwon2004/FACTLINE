@@ -26,6 +26,15 @@ describe("given names without a surname or a title", () => {
     // Who someone is, and a verb said of someone one looks up to.
     for (const text of ["상담원이 전화를 끊었어요.", "진정인은 회사에 있었습니다.", "선생님이 제 점수를 부르시는 바람에 울었어요."]) assert.ok(people(text).every((who) => !/^(?:상담원|진정인|부르시)/.test(who)), text);
   });
+  it("reads a whole name no list has where only a person could do that, and no noun, number or verb as one", () => {
+    assert.deepEqual(people("육도하가 저를 밀쳤어요."), ["육도하/subject"]);
+    assert.deepEqual(people("빙서윤이 저를 욕했어요."), ["빙서윤/subject"]);
+    assert.deepEqual(people("저를 때린 사람 정하윤 맞아요."), ["정하윤/subject"]);
+    assert.deepEqual(people("박지훈이 이서연 뒤통수를 쳤어요."), ["박지훈/subject", "이서연/genitive"]);
+    // 고모 alone is read by the relationship, and 보니 is no name of hers.
+    assert.deepEqual(people("가서 보니 고모가 울고 있었어요."), []);
+    for (const text of ["초인종을 계속 눌렀어요.", "유모차를 밀었어요.", "미수금 구백만 원을 물어내래요.", "모르지만 참았어요."]) assert.deepEqual(people(text), [], text);
+  });
   it("does not take a word for what someone is for their name, nor a verb for one", () => {
     for (const text of ["경관이 저를 밀쳤어요.", "그 부인이 저한테 화를 냈어요.", "보안 요원은 멀찍이 서 있었어요.", "사진 지우는 조건으로 만났어요.", "영상을 지우는 걸 봤어요.", "애 재우는 중에 전화가 왔어요."]) assert.deepEqual(people(text), [], text);
     assert.deepEqual(people("지우는 저를 밀쳤어요."), ["지우/subject"]);
