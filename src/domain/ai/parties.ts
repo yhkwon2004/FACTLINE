@@ -1150,6 +1150,19 @@ function aboutWhom({ people, nested, out, noun, objects, nounAt, predicate: { fo
   return whose ?? (ACTS_ON.test(form.stem) ? own.find((p) => p.part === "object" && !p.office) : undefined);
 }
 /** Whom the act may be done to, by or with, the subject chosen. */
+/** 욕을 먹다, 협박을 당하다; 폭행을 당하다; 얻어맞다, 걷어차이다: harm that is named by the word for what one went through. */
+const WORDS_TAKEN = /^(?:쌍?욕|욕설|폭언|막말|협박|위협|공갈|놀림|조롱|비웃음|모욕|망신|면박|핀잔|구박|악담|성희롱|인격모독|인신공격|호통)$/, BLOWS_TAKEN = /^(?:폭행|구타|폭력|손찌검|매질|발길질|주먹질|린치|집단폭행|집단구타|추행|성추행|강제추행|성폭행|몰매|뭇매)$/;
+const TAKES_IT = /^(?:당하|받|듣|먹|얻어먹|맞)$/, HIT = /^(?:얻어맞|두들겨맞|두드려맞|처맞|걷어차이|꼬집히|할퀴이|밀쳐지|쥐어박히|떠밀리)$/;
+function wentThrough({ noun, objects, aside, thing, predicate: { form, quote, first } }: Frame, tokens: Eojeol[]): "violence" | "threat" | null {
+  // 사물함이 발로 차여 찌그러졌어요: a thing, and no one.
+  if (quote !== undefined || form.copula || aside === "heard" || thing) return null;
+  const joined = /^(.+?)(당하|받|듣|먹|맞)$/.exec(form.stem), what = joined && TAKES_IT.test(joined[2]) ? joined[1] : TAKES_IT.test(form.stem) ? noun ?? nounWith(form.stem, objects) ?? tokens[first - 1]?.stem : undefined;
+  if (what && WORDS_TAKEN.test(what)) return "threat";
+  if ((what && BLOWS_TAKEN.test(what)) || HIT.test(form.stem)) return "violence";
+  return form.stem === "차이" && /^(?:발|발길|무릎|구둣발)(?:로|질로)$/.test(tokens[first - 1]?.text ?? "") ? "violence" : null;
+}
+/** 내담자, 피해 학생, 신고인: whom a record is kept of, by someone who has no part in it. */
+const OF_RECORD = /^(?:내담자|상담자|의뢰인|호소인|신고인|고소인|피해자|피해 ?(?:학생|아동|직원|근로자|노인)|신고 ?(?:학생|직원|근로자)|대상자|대상 ?학생|입소자|이용자|수급자|환자|아동)(?:\s?[가-힣A-Z]{1,4})?(?: ?(?:님|씨|군|양))?$/;
 export function otherChoices(frame: Frame, facts: string[], discourse: Discourse, subject: Choice): Choice[] {
   const about = hashed(factsWith(facts, subject, frame));
   const all = standings(frame, discourse), count = all.filter((s) => !s.person.speaker).length;
@@ -1174,6 +1187,8 @@ export function otherChoices(frame: Frame, facts: string[], discourse: Discourse
   const asWell = !!subject.here && (/^(?:도|까지|마저)$/.test(subject.here.particle) || frame.words.some((word) => /^(?:똑같이|마찬가지로)$/.test(word))) && discourse.harmer !== ME && discourse.harmer !== subject.key && !!harmerOf(frame, null, "?") && !all.some((s) => other(s) && !!own(s)) ? discourse.harmer : null;
   const returned = subject.key === ME && inReturn(frame, discourse) ? discourse.harmer : null, too = harmedToo(frame, discourse);
   const against = aboutWhom(frame);
+  const ofRecord = frame.predicate.quote !== undefined && discourse.victim && discourse.victim !== ME && discourse.victim !== subject.key && (frame.menaces || frame.toYou || !!frame.ofIf || !!harmerOf(frame, "A", null)) &&
+    all.some((s) => other(s) && s.person.key === discourse.victim && OF_RECORD.test(s.person.text)) && !all.some((s) => other(s) && s.person.key !== discourse.victim && takes(s)) ? discourse.victim : null;
   const whom = partners.length ? [] : against && all.some((s) => other(s) && s.here.includes(against)) ? all.filter((s) => other(s) && s.here.includes(against)) : returned && all.some((s) => s.person.key === returned) ? all.filter((s) => s.person.key === returned) : too && too !== subject.key && all.some((s) => s.person.key === too) ? all.filter((s) => s.person.key === too) : asWell && all.some((s) => s.person.key === asWell) ? all.filter((s) => s.person.key === asWell) : all.filter((s) => other(s) && (own(s)?.doneTo || (!!subject.person && !frame.giftOf && !!frame.madeBy?.some((p) => s.here.includes(p))) || (frame.never && own(s)?.part === "object" && !!harmerOf(frame, "A", null)) || (!!own(s)?.mayOwn && !!subject.person) || (!!own(s) && (!!frame.toldTo?.includes(own(s)!) || feltAbout(frame) === own(s) || (!!harmedHere(frame) && s.here.includes(harmedHere(frame)!) && !s.nested) || harmCameFrom(frame) === own(s) || hearerOf(frame) === own(s) || (frame.carries?.by === own(s) && frame.carries!.how.way !== "comes")))));
   const choices: Choice[] = (partners.length ? partners : whom.length ? whom : payee ? all.filter((s) => s.person.key === payee) : all)
     .filter((s) => !isTheOther(frame, s, discourse) && !(loan && s.person.key === loan.subject))
@@ -1200,11 +1215,14 @@ export function otherChoices(frame: Frame, facts: string[], discourse: Discourse
     .filter((s) => own(s) || s.person.speaker || s.person.key === discourse.victim || !discourse.writer || !(frame.aside === "whose" && frame.people.some((p) => p.named) && harmerOf(frame, "A", null)))
     // 새치기한 건 채아인데 욕먹은 건 나예요: from no one it names, unless someone was told to have done harm.
     .filter((s) => own(s) || s.person.key === discourse.harmer || !(frame.aside === "whose" && frame.people.some((p) => p.named) && harmerOf(frame, null, "?")))
+    .filter((s) => own(s) || !(frame.notFrom?.some((p) => (discourse.cast.who.get(p) ?? keyOf(p)) === s.person.key) && harmerOf(frame, null, "?")))
     // 부모님 집에 찾아가서 망신을 주겠다고 했어요: nor to those only in what is said.
     .filter((s) => !(frame.predicate.quote !== undefined && frame.predicate.quote < frame.predicate.last && !s.person.speaker && s.here.length > 0 && s.here.every((p) => /^(?:genitive|loose|place)$/.test(p.part) && p.at < frame.predicate.quote!) && !frame.hearsay && !frame.passesOn && /겠(?:다|단|대)|(?:줄|할|올|갈|[가-힣]) ?(?:거|게)/.test(frame.words.join(" "))))
     // “네 짐 다 내놓겠다”고 했습니다: to whoever it calls 너.
     // 손자가 공을 놓치자 코치가 너 같은 놈은 가라고 소리를 질렀어요: unless the clause before says whom it is about.
-    .filter((s) => !frame.toYou || !!frame.teller || !discourse.writer || subject.key === ME || s.person.speaker || s.person.key === payee)
+    .filter((s) => !frame.toYou || !!frame.teller || !discourse.writer || subject.key === ME || s.person.speaker || s.person.key === payee || s.person.key === ofRecord)
+    // 박지훈이 내담자의 안경을 부러뜨림. "말하면 죽는다"고 말함: and in a record of someone, to the one it is of, and not to whoever writes it.
+    .filter((s) => own(s) || !ofRecord || !s.person.speaker)
     // 회사에 알리겠다고 협박했어요, 제 남편한테 전화하겠다고 했어요: nor whom it would go to.
     .filter((s) => !(frame.wouldGoTo && s.here.length > 0 && s.here.every((p) => frame.wouldGoTo!.includes(p) || frame.nested.has(p)) && !s.person.speaker))
     // 언니가 말렸는데도 저를 때렸어요: and it was not me that she stopped.
@@ -1694,6 +1712,13 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     // 어떤 분이랑 세게 부딪쳤어요: into each other. 술만 먹으면 그래요: with nothing told before that it could be.
     if (/^부딪[치히]$/.test(frame.predicate.form.stem) && !frame.predicate.form.undergone && !frame.people.some((p) => !frame.nested.has(p) && /^(?:source|dative)$/.test(p.part)) && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index])) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
     if (/^(?:그러|이러)$/.test(frame.predicate.form.stem) && !frame.noun && frame.predicate.quote === undefined && !readings[0].discourse.harmer && !saysInsult(text, s, frame) && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index])) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
+    // 욕먹었어요, 놀림당했어요, 폭행을 당했어요, 발로 차였어요: what the words themselves say one went through.
+    const undergone = wentThrough(frame, tokens);
+    if (undergone) kind = { index: ACT_KINDS.indexOf(undergone), share: Math.max(kind.index === ACT_KINDS.indexOf(undergone) ? kind.share : 0, 0.9) };
+    // 휠체어를 밀던 실습생이, 카트를 밀고 가다가: what is pushed along. Not 제 휠체어를 발로 밀었어요.
+    if (isHarm_(kind.index) && /^(?:밀던|미는|밀고|밀며|밀면서|밀다가)$/.test(tokens[frame.predicate.first].text) && /^(?:휠체어|유모차|카트|쇼핑카트|수레|손수레|리어카|대차|핸드카|킥보드|자전거|오토바이|이동침대|침대|문|출입문|유리문)$/.test(tokens[frame.predicate.first - 1]?.stem ?? "") && !frame.people.some((p) => !frame.nested.has(p) && /^(?:object|dative|genitive)$/.test(p.part))) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
+    // 저한테 주먹질을 했어요: blows, and no words.
+    if (kind.index === THREAT && frame.predicate.quote === undefined && /^(?:주먹질|발길질|손찌검|몽둥이질|매질|폭행|구타)$/.test(frame.noun ?? "") && /^(?:하|당하|해대|일삼|휘두르)$|(?:질|검|행|타)하$/.test(frame.predicate.form.stem)) kind = { index: ACT_KINDS.indexOf("violence"), share: 0.9 };
     // 색연필만 만짐: a thing.
     const touched = /^(?:만지|만지작거리|만지작대|더듬)$/.test(frame.predicate.form.stem) ? tokens[frame.predicate.first - 1] : undefined;
     if (isHarm_(kind.index) && touched && /^(?:을|를|만|도)$/.test(touched.josa) && isListedNoun(touched.stem) && !isBodyPart(touched.stem) && !frame.people.some((p) => !frame.nested.has(p) && /^(?:object|dative|genitive)$/.test(p.part))) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };

@@ -72,7 +72,7 @@ export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?
   const nouns = [...(frame.noun ? [frame.noun] : []), ...frame.objects], how = held ?? saidAs(quoted, !!form.copula), not = SAID_NOT.test(quoted), kept = keepsFrom(start < first ? bare(tokens.slice(start, to + 1)) : quoted.split(" "));
   const does = kindOfPredicate(form.stem, frame.noun ?? nounWith(form.stem, frame.objects)), harm = (kept ? "h" : does?.find((k) => /^[hgn]$/.test(k)) ?? "?") as Said["harm"], sort = sortOf(form.stem, nouns) ?? "?";
   // Not 일 못 하게 해 주겠다, which is no favour.
-  const gives = !kept && /(?:^| |[가-힣])(?:주|드리)겠|(?:^| |[가-힣])(?:줄|드릴) ?[거것]|(?:^| |[가-힣])(?:준|드린)(?:다|대)/.test(quoted);
+  const gives = !kept && /(?:^| |[가-힣])(?:주|주시|드리)겠|(?:^| |[가-힣])(?:줄|주실|드릴) ?[거것]|(?:^| |[가-힣])(?:준|주신|드린)(?:다|대)/.test(quoted);
   const whom = new Set<string>(frame.people.filter((p) => /^(?:dative|place)$/.test(p.part) && (!frame.nested.has(p) || (start < first && p.from >= start && p.at <= to))).map((p) => (p.speaker ? "me" : p.office ? "office" : "person")));
   if (tokens.slice(frame.from, first).some((t) => /^에(?:다|다가)?$/.test(t.josa ?? "") && SEEN_BY_ALL.test(t.stem))) whom.add("all");
   const others = whom.has("office") || whom.has("person") || whom.has("all") || tokens.slice(start, first).some((t) => /^(?:한테|에게|께)$/.test(t.josa ?? "") && !t.said), will = !gives && !not, clause = tokens.slice(Math.max(0, Math.min(frame.from, first - 2, start)), to + 1);

@@ -113,7 +113,7 @@ export const RANKS = new Set("이병 일병 상병 병장 하사 중사 상사 �
 /** Particles that only a living being takes. */
 const ANIMATE = /^(?:한테|한텐|에게|에겐|께|께서|께선|더러|한테서|한테선|에게서|에게선)(?:는|도|만|까지|조차|마저|부터)?$/;
 /** Particles that stand where 이/가 or 을/를 would: 채율이도, 루아만. */
-export const AUXILIARY = /^(?:도|만|까지|조차|마저|부터|(?:까지|조차|마저|부터)(?:도|는)|까지만|밖에|이라도|라도|이나마|나마|이야말로|야말로|는커녕|은커녕)$/;
+export const AUXILIARY = /^(?:도|만|만은|까지|조차|마저|부터|(?:까지|조차|마저|부터)(?:도|는)|까지만|밖에|이라도|라도|이나마|나마|이야말로|야말로|는커녕|은커녕)$/;
 
 /** Words that say who someone is to the speaker, right before the name: 친구 루아가, 같은 반 태이가. */
 /** 걔, 얘, 쟤: one person pointed at, which may stand bare before the name it means (걔 로하가 진짜 이상해). */

@@ -2283,3 +2283,25 @@ describe("a whole name that no list has", () => {
     assert.deepEqual(all("이서연이 고모가 저를 밀었다고 했어요."), ["이서연/subject", "고모/subject"]);
   });
 });
+
+describe("whoever is named, whatever stands around them", () => {
+  const found = (text: string) => findMentions(text).filter((m) => m.kind === "person" && !m.firstPerson).map((m) => `${m.text}/${m.role}`);
+  it("is found by any particle after a title written apart, and after a surname with 씨", () => {
+    for (const particle of ["와는", "랑은", "와도", "랑도", "한테는", "하고는", "만은", "까지도"]) assert.match(found(`이서연 씨${particle} 사이가 좋아요.`)[0] ?? "", /^이서연\//, particle);
+    for (const particle of ["도", "만", "까지", "마저"]) assert.match(found(`어제 박씨${particle} 화냈어요.`)[0] ?? "", /^박씨\//, particle);
+    assert.deepEqual([found("형과는 연락 안 해요."), found("이서연보고 나가라고 했어요."), found("최씨보고 나가라고 했어요.")], [["형/comitative"], ["이서연/dative"], ["최씨/dative"]]);
+    for (const text of ["날씨도 추웠어요.", "솜씨만 좋아요.", "영화보고 왔어요."]) assert.deepEqual(found(text), [], text);
+  });
+  it("is not made of a verb that goes on to who comes next", () => {
+    for (const text of ["비가 오는데 매니저님이 나왔어요.", "일을 하는데 매니저님이 나왔어요.", "비가 오길래 매니저님이 나왔어요.", "전화를 하더니 매니저님이 나왔어요.", "밥을 먹었고 매니저님이 나왔어요.", "고맙다고 하니 매니저님이 나왔어요."])
+      assert.deepEqual(found(text), ["매니저님/subject"], text);
+  });
+  it("keeps the name before a part of the body, and a note in brackets apart from who it is of", () => {
+    assert.deepEqual([found("이서연 정강이도 걷어찼어요."), found("이서연 냉장고도 열었어요.")], [["이서연/genitive"], ["이서연/subject"]]);
+    assert.deepEqual([found("이모부(정육 담당)가 왔어요."), found("최 부장(인사팀)은 갔어요."), found("이서연 씨(윗집 사는 분)가 왔어요.")], [["이모부/subject"], ["최 부장/subject"], ["이서연/subject"]]);
+  });
+  it("is told from what they are likened to, and is the one brought up by 걔 있잖아", () => {
+    assert.deepEqual([found("이서연이 같은 회사 사람을 불렀어요."), found("이서연이 같은 애는 없어요.")], [["이서연/subject"], ["이서연/genitive"]]);
+    assert.deepEqual([found("걔 있잖아 하윤이."), found("걔 있잖아 진짜.")], [["하윤/subject"], []]);
+  });
+});

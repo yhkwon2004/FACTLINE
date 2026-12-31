@@ -963,3 +963,37 @@ describe("whoever a clause leaves out", () => {
     for (const text of ["실수로 이서연이 제 발을 밟았어요.", "연극에서 박지훈이 저를 밀치는 역할이에요.", "이모가 제 손을 잡았어요. 손이 따뜻했어요.", "이모가 넘어질 뻔한 저를 붙잡았어요."]) assert.ok(!kinds(text).includes("violence"), text);
   });
 });
+
+describe("harm in every way it is said", () => {
+  it("is of whoever did it, whatever the verb ends in", () => {
+    for (const said of ["찢기 시작했어요.", "찢기도 했어요.", "찢었단 말이에요.", "찢었어여", "찢었슴다", "찢었습니당", "찢곤 했어요.", "찢은 뒤에 나갔어요.", "찢어 버렸어요.", "찢었다니까요."])
+      assert.deepEqual([people(`고모부가 제 공책을 ${said}`)[0], kinds(`고모부가 제 공책을 ${said}`)[0]], ["고모부 → 저 reported", "violence"], said);
+    for (const said of ["저를 폭행했단 말이에요.", "제 휴대폰을 던지기까지 했어요.", "저를 발로 찬 뒤에 나갔어요.", "저한테 주먹질을 했어요."]) assert.deepEqual([people(`고모부가 ${said}`)[0], kinds(`고모부가 ${said}`)[0]], ["고모부 → 저 reported", "violence"], said);
+  });
+  it("is by whoever one went through it from", () => {
+    for (const said of ["두들겨 맞았어요.", "얻어맞았어요.", "걷어차였어요.", "발로 차였어요.", "폭행을 당했어요."])
+      for (const by of ["고모부한테", "고모부에게서", "고모부에 의해"]) assert.deepEqual([people(`저는 ${by} ${said}`), kinds(`저는 ${by} ${said}`)], [["고모부 → 저 reported"], ["violence"]], by + said);
+    for (const said of ["욕먹었어요.", "욕을 들었던 거예요.", "놀림당했어요.", "모욕을 당했어요.", "협박 문자를 받았어요."]) assert.deepEqual([people(`저는 고모부한테 ${said}`), kinds(`저는 고모부한테 ${said}`)], [["고모부 → 저 reported"], ["threat"]], said);
+  });
+  it("is of whoever the copula names, with what tells which one that is", () => {
+    for (const who of ["같은 반 박지훈", "모르는 아저씨", "하윤이 아빠"]) assert.match(people(`저를 꼬집은 건 ${who}예요.`.replace("훈예요", "훈이에요"))[0] ?? "", / → 저 reported$/, who);
+  });
+  it("is not of whoever only saw someone do it, or tells of it", () => {
+    assert.deepEqual(harmBy("고모가 누가 이모를 꼬집는 걸 봤다고 하셨어요."), []);
+    assert.deepEqual(harmBy("고모가 누군가 제 차를 긁는 걸 봤대요."), []);
+    assert.deepEqual(harmBy("이모가 삼촌이 맨날 욕을 한다고 했어요."), ["삼촌"]);
+    assert.equal(people("하윤이가 힘들어했어요. 물어봤더니 부장이 욕을 한다고 했어요.").find((line) => / uncertain$/.test(line)), "부장 → 하윤 (추정) uncertain");
+  });
+  it("is threatened on a condition of mine, and offered where it is a favour", () => {
+    assert.deepEqual([people("고모부가 제가 신고하면 죽이겠다고 했어요."), kinds("고모부가 제가 신고하면 죽이겠다고 했어요.")], [["고모부 → 저 reported"], ["threat"]]);
+    assert.deepEqual(kinds("이모가 필요하면 확인서도 써 주시겠다고 하셨어요."), ["communication"]);
+  });
+  it("is none where a thing is pushed along, and none of mine where the clause writes what was struck", () => {
+    assert.deepEqual(kinds("휠체어를 밀던 분이 인사했어요.").filter((kind) => kind === "violence"), []);
+    assert.ok(!people("고모부가 벽을 때렸어요.").some((line) => /→ 나/.test(line)));
+    assert.deepEqual(people("컵을 깬 건 최유나인데 욕은 제가 먹었어요.").filter((line) => /최유나 →/.test(line)), []);
+  });
+  it("is said to whom a record is of, and not to whoever keeps it", () => {
+    assert.equal(people("박지훈이 신고 학생의 가방을 던짐. 이어 \"선생님한테 말하면 죽는다\"고 말함.").at(-1), "박지훈 → 신고 학생 reported");
+  });
+});

@@ -35,6 +35,7 @@
     "ai:check-records": "node --import tsx scripts/check-records.ts",
     "ai:check-doers": "node --import tsx scripts/check-doers.ts",
     "ai:check-harms": "node --import tsx scripts/check-harms.ts",
+    "ai:check-forms": "node --import tsx scripts/check-forms.ts",
     "ai:llm-router": "node --import tsx scripts/llm/train-router.ts",
     "ai:llm-corpus": "node --import tsx scripts/llm/build.ts",
     "ai:llm-check": "node --import tsx scripts/llm/check.ts",

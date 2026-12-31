@@ -185,7 +185,7 @@ const BASE_RULES: JosaRule[] = [
   ...rule("에게서 한테서 으로부터 로부터 에게선 한테선 한태서", "source"),
   ...rule("에게 한테 께 더러 에겐 한텐 한태", "dative"),
   // 엄마한테다가, 친구한테다, 선생님께는, 엄마껜: with 다가 as people speak, and 는, 도 or 만 after the one-syllable 께.
-  ...rule("한테다가 한테다 에게다가 에게다 께는 께도 께만 껜", "dative"),
+  ...rule("한테다가 한테다 에게다가 에게다 께는 께도 께만 께까지 껜", "dative"),
   ...rule("께서 께선", "subject"),
   ...rule("은 이", "subject", "final"),
   ...rule("는 가", "subject", "open"),
@@ -202,7 +202,7 @@ const BASE_RULES: JosaRule[] = [
   // 회사에다가, 경찰에다, 인사팀엔: 에 as people say it with 다가, and 에는 drawn together.
   ...rule("에다가 에다 엔", "locative"),
   // 김민수까지도, 로하조차도, 해솔마저도: 도 or 는 after a particle that already stands in for the case.
-  ...rule("까지도 조차도 마저도 부터도 까지는 부터는 까지만", null),
+  ...rule("까지도 조차도 마저도 부터도 까지는 부터는 까지만 만은", null),
   // 약속대로, 예정대로는, 시킨대로만: see takesDaero for the words it is written on to.
   ...rule("대로 대로는 대로도 대로만", null),
   // 헤어진 뒤로는, 사람으로는, 김민수로도: 는, 도 or 만 after 로, not a word that ends in 로 (도로는, 과로도).
@@ -230,8 +230,8 @@ export function bareWord(raw: string): { text: string; lead: number } {
 /** Adverbs that end like a noun with 이 but are whole words: 같이 is "together", not 같 + 이. */
 const ADVERBS = new Set("같이 다같이 똑같이 많이 없이 굳이 깨끗이 가까이 일일이 틈틈이 곰곰이 번번이 낱낱이 버젓이 반듯이 지긋이 일찍이 새로이 고이 헛되이".split(" "));
 
-/** 애, 걔, 너: words of one syllable people put 랑 after (애랑은, 걔랑도). */
-const ONE_SYLLABLE_WITH = new Set(Array.from("애걔얘쟤너나저"));
+/** 애, 걔, 너, 형, 딸, and 씨 or 님 written apart: words of one syllable people put 랑, 와 or 과 after (애랑은, 딸과는, 박지훈 씨와는). */
+const ONE_SYLLABLE_WITH = new Set(Array.from("애걔얘쟤너나저형딸분놈씨님군양쌤샘"));
 
 /**
  * 친구랑은, 로하랑도, 애랑은, 엄마와는, 사장님과는: 랑, 와 or 과 and an auxiliary particle, which the rules take for a word
@@ -532,8 +532,11 @@ function quotedWord(text: string): { stem: string; josa: string; role: Role | nu
   return split.stem === word && split.josa === particle ? split : null;
 }
 
-/** B(여, 23세)를, 이현(남, 만 17세)이: the age and the sex a report puts in brackets right after someone are part of the word, spaces and all. */
-const CHUNK_WITH_NOTE = /[^\s()]+\((?:(?:가명|당시|만|남|여|남성|여성|남자|여자|남학생|여학생|\d{1,2}(?:세|살)?)(?:\s?[,·/]\s?|\s)?){1,4}\)\S*|\S+/;
+/**
+ * B(여, 23세)를, 이현(남, 만 17세)이: the age and the sex a report puts in brackets right after someone are part of the word, spaces and all; and so
+ * is any note of a few words before the particle, 이모부(정육 담당)가.
+ */
+const CHUNK_WITH_NOTE = /[가-힣]+\([^()\s]{1,12}(?: [^()\s]{1,12}){1,3}\)(?:이|가|은|는|을|를|께서|께서는|한테|에게|와|과|랑|이랑|하고|의|도)(?=[\s.,!?…]|$)|[^\s()]+\((?:(?:가명|당시|만|남|여|남성|여성|남자|여자|남학생|여학생|\d{1,2}(?:세|살)?)(?:\s?[,·/]\s?|\s)?){1,4}\)\S*|\S+/;
 
 /** 지우, 재우, 동하: names that are verbs too (지우다, 재우다, 동하다). */
 const NAMES_AND_VERBS = new Set(["지우", "재우", "동하"]);
@@ -579,7 +582,10 @@ function tokensOf(sentence: string, offset: number): Eojeol[] {
         const after = k + 2 === starts.length ? piece.text.slice(lead + bare.length) + match[0].slice(piece.at + piece.text.length) : "";
         const quoted = quotedWord(text);
         const { stem, josa, role } = quoted ?? beforePoliteYo(splitJosa(withoutLaughFinal(text, after)), after);
-        const token: Eojeol = { start, end: start + text.length, text, stem, josa, role };
+        // 이모부(정육 담당)가, 최 부장(인사팀)은: read as 이모부가 and 부장은; the note stays in what the word spans.
+        // Not 여자애(라온)가, whose name the note gives.
+        const [, noted, note = ""] = (josa && /^([가-힣]{1,8})\(([^()]*)\)$/.exec(stem)) || [], plain = noted && (ROLE_NOUNS.has(noted) || /^(?:씨|님)$/.test(noted)) && (/\s/.test(note) || (isOrdinaryWord(note) && !isGivenName(note)) || /(?:담당|소속|팀|반|부서|층|집|호|쪽|측|지점|본사)$/.test(note)) ? noted : undefined;
+        const token: Eojeol = { start, end: start + text.length, text: plain ? plain + josa : text, stem: plain ?? stem, josa, role };
         if (opens && k === 0) token.opensQuote = true;
         if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text) || quoted) token.closesQuote = true;
         if (quoted) token.quoted = opens && k === 0 ? "alone" : "end";
