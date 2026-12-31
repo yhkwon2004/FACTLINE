@@ -73,6 +73,8 @@ export class Accounts {
   private justSaid: Act[] = [];
   /** 제가 착각했어요: the harm told last, once the one who writes says that they were mistaken. */
   private mistaken?: Act;
+  /** 저를 때렸다고요?: what the sentence before asked back. */
+  private askedBack: Act[] = [];
   constructor(private readonly setRight: (act: Act) => void) {}
 
   /** What a sentence makes of the accounts before it. `keys` are those whom it names itself, and `done` the harm told of so far. */
@@ -97,11 +99,19 @@ export class Accounts {
     if (saysOfThat(said, NOTHING_SO)) for (const one of done.slice(-3)) if (/^(?:heard|maybe|if)$/.test(one.telling.label) && isAgainst(one)) setRight(one);
     // 박지훈이 저를 때렸어요. 아니, 김민수가 때렸어요; 제가 착각했어요. 김민수였어요: someone else, as the one who said so sets it right.
     // Not 아니 팀장이 아니라 과장이요, which names them both and is put right as it is read (settleCorrections in parties.ts).
-    const corrects = CORRECTS.test(said) && !/[이가] 아니(?:라|고)/.test(said), wrong = this.mistaken ?? (corrects ? done.at(-1) : undefined), who = wrong?.subject?.key;
+    // 박지훈이 저를 때렸어요. 아니 이서연도 저를 때렸어요, 아니 근데 다음 날엔, 아니 왜 다들 그러는지: more of it, and nothing taken back.
+    const more = /^(?:아 )?아니(?:요)? (?:근데|글쎄|진짜|왜|어떻게|무슨|뭐|정말|심지어|또|그리고|게다가)/.test(said) || (/^(?:아 )?아니/.test(said) && /(?:^| )(?:또|심지어|글쎄|그리고|이번에는?|이번엔|다음 ?날[가-힣]*|며칠|그날) /.test(said)) ||
+      acts.some((act) => act.subject?.here && /^(?:도|까지|까지도|마저|역시|조차)$/.test(act.subject.particle ?? ""));
+    const corrects = CORRECTS.test(said) && !more && !/[이가] 아니(?:라|고)/.test(said), wrong = this.mistaken ?? (corrects ? done.at(-1) : undefined), who = wrong?.subject?.key;
     const named = IT_WAS.test(said) && acts.some(({ predicate: { form } }) => form.copula && !!form.noun && form.noun.length > 1 && form.noun !== who && (!isListedNoun(form.noun) || personKind(form.noun) === "person"));
     const right = !!wrong && who !== undefined && !keys.has(who) && (named || acts.some((act) => act.subject?.here && !act.subject.speaker && !act.denied.is && act.predicate.form.stem === wrong.predicate.form.stem) || (keys.size === 1 && IT_WAS.test(said)));
     if (right) setRight(wrong);
     this.mistaken = corrects && !right ? done.at(-1) : undefined;
+    // 고모부가 저를 때렸어요. 꿈이었어요; 고모부가 저를 때렸다고요? 아니에요; 고모부가 저를 밀었어요. 아니, 제가 혼자 넘어졌어요: none of it was so.
+    if (/^(?:다 |그게 |전부 |그냥 |알고 보니 )?꿈이었/.test(said)) for (const one of done.slice(-2)) if (isAgainst(one)) setRight(one);
+    if (this.askedBack.length && /^(?:아니(?:에요|예요|요|야|오|거든요?|었어요)?(?:[^가-힣]|$)|아닙니다|아뇨|그런 (?:적|일)(?:은|이)? ?없|전혀|절대|결코|말도 안|사실(?:이|은)? ?아)/.test(said)) this.askedBack.forEach(setRight);
+    this.askedBack = [];
+    if (/^(?:아 )?아니/.test(said) && BY_ITSELF.test(said) && !/[가-힣](?:이|가) (?:저를|나를|제|내|날) /.test(said) && !acts.some((act) => isAgainst(act) && act.subject?.here && !act.subject.speaker)) { const one = done.at(-1); if (one && isAgainst(one)) setRight(one); }
     // 언니한테 고모가 때렸다고 했어요. 그런데 사실이 아니었어요: nor what was said right before. Not where it names whoever did it again.
     // 저는 처음에 민수가 때렸다고 했어요. 알고 보니 부딪친 거였어요: and it came about by itself after all.
     if (NOT_TRUE.test(said) || (CAME_ABOUT.test(said) && BY_ITSELF.test(said) && !CLAIMED.test(said))) for (const one of this.justSaid) if (!keys.has(one.subject!.key)) setRight(one);
@@ -113,7 +123,7 @@ export class Accounts {
       // 월급을 줬다고 하는데 안 줬어요, 때린 적이 없다고 하는데 분명히 때렸어요: as they would have it, against what the one who writes tells right after.
       const told = acts[k + 1];
       if (told && act.predicate.quote !== undefined && /^(?:하|했|말하|말했|우기|우겼|주장하|주장했)[가-힣]*(?:는데|지만|던데|는데요|면서도?)$/.test(act.frame.words.at(-1)!) && told.predicate.quote === undefined && told.predicate.form.stem === act.predicate.form.stem && told.denied.is !== act.denied.is) act.telling = { label: "heard", sure: 1 };
-      if (act.denied.is || !act.subject || act.predicate.quote === undefined && !/다는$/.test(tokens[act.predicate.last].text)) return;
+      if (act.denied.is || !act.subject || act.predicate.quote === undefined && !act.frame.teller && !/다는$/.test(tokens[act.predicate.last].text)) return;
       // 저를 밀었다고 오해했어요, 제가 착각했어요: so taken by mistake. Not 제가 훔쳤다고 오해했어요, which is of the one who writes.
       const thought = act.frame.words.slice(1).join(" ");
       if (!act.subject.speaker && MISTAKEN.test(thought) && !act.frame.people.some((p) => p.speaker && act.frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part))) return this.setRight(act);
@@ -121,7 +131,8 @@ export class Accounts {
       if (turns < 0 || (next && acts.indexOf(next) > k + 2)) return;
       const rest = tokens.slice(turns + 1).map((t) => t.text), named = next?.frame.people.filter((p) => !next.frame.nested.has(p) && !p.speaker && /^(?:subject|topic)$/.test(p.part)).map(keyOf) ?? [];
       const truth = rest.some((word) => IN_TRUTH.test(word)), after = rest.join(" ");
-      if (NOT_TRUE.test(after) || (TOOK_IT_SO.test(thought) && WAS_NOT.test(after)) || CAME_TO_NOTHING.test(after) && !CLAIMED.test(after) || (truth && !named.includes(act.subject.key) && (named.length > 0 || BY_ITSELF.test(after)))) this.setRight(act);
+      // 박지훈이 밀었다고 했는데 잘못 말했어요, 욕했다고 적었는데 정정합니다: and so taken back.
+      if (/^(?:제가 |내가 |그건 |그건 제가 )?(?:잘못 ?(?:말했|말씀드렸|적었|썼|봤|알았)|정정(?:합|할|하)|착각)/.test(after) || NOT_TRUE.test(after) || (TOOK_IT_SO.test(thought) && WAS_NOT.test(after)) || CAME_TO_NOTHING.test(after) && !CLAIMED.test(after) || (truth && !named.includes(act.subject.key) && (named.length > 0 || BY_ITSELF.test(after)))) this.setRight(act);
     });
   }
 
@@ -137,7 +148,10 @@ export class Accounts {
     if ((heard || frame.held === "heard") && kindOfPredicate(predicate.form.stem, nounOf(act))?.some((k) => k === "h" || k === "hasA")) this.accused.push(act);
   }
   /** Goes on to the next sentence, with the harm this one tells by what someone says. */
-  next(acts: Act[]): void {
+  next(acts: Act[], tokens: Eojeol[] = []): void {
+    // 고모부가 저를 때렸다고요?: asked back, and neither told nor denied yet.
+    this.askedBack = acts.filter((act) => isAgainst(act) && /다(?:고|구)요?[^가-힣]*$/.test(tokens[act.predicate.last]?.text ?? "") && !!tokens[act.predicate.last]?.asks && !/(?:^| )(?:안|못) |지 ?(?:않|못)|(?:적|일)(?:이|은|도)? ?없/.test(act.frame.words.join(" ")));
+    for (const act of this.askedBack) act.telling = { label: "heard", sure: 1 };
     this.justSaid = acts.filter((act) => !!act.subject && !act.subject.speaker && /^(?:violence|threat)$/.test(act.kind.label) && (act.predicate.quote !== undefined || !!act.frame.teller || act.frame.hearsay || /^(?:heard|maybe)$/.test(act.telling.label)));
   }
 }

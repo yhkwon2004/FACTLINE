@@ -9,7 +9,7 @@ import { compose, decompose, hasFinal, hasTenseFinal, isHangulSyllable } from ".
 import { hidesName, jamoInName, jamoLetter, NUMBERED, onlyMarks } from "./hidden-names";
 import { FIRST_PERSON, ROLE_NOUNS, SURNAMES, isKnownVerb } from "./lexicon";
 import { isGluedText, isOrdinaryWord, spacingContext, wordStarts, type SpacingContext } from "./spacing";
-import { headOf, isGivenName } from "./spacing-lattice";
+import { headOf, isGivenName, isListedNoun } from "./spacing-lattice";
 
 export type Span = { start: number; end: number };
 export type Sentence = Span & { text: string };
@@ -129,6 +129,19 @@ function endsWithinWords(text: string, start: number, at: number, end: number): 
   return SAID_ON.test(after) || AFTER_QUOTATION.test(after);
 }
 
+/** 때림, 던짐, 잡아당겨, 했어, 한대: what a message may end in. */
+const MESSAGE_END = /[어아여해겨려져쳐워와돼래대네지다요]$/;
+/** 민지가, 은채는, 나 , 근데, 오늘: how the next one begins. Not 하면서, 이라고 함, 이럼, which go on with it. */
+const NEXT_MESSAGE = /^\s+(?!(?:이?라고|이?래|이럼|이러|하면서|하며|하고|함|그랬|그러|거리))(?:[가-힣]{1,8}(?:이|가|은|는|께서|도|랑|이랑|들이|들은)\s|(?:나|난|내가|내|저|제가|저는|우리|걔|걔가|쟤|근데|그래서|그런데|그리고|글구|결국|방금|아까|어제|오늘|지금|그러고|그랬더니|담임|쌤|엄마|아빠|언니|오빠|누나|형|동생|남편|팀장|사장)[\s가-힣])/;
+/** Whether the word before `at`, on which tears or laughter hang up to `end`, is the last of a message. */
+function endsAMessage(text: string, start: number, at: number, end: number): boolean {
+  if (!/\s/.test(text[end] ?? "") || (text.slice(start, at).match(/["“”‘’「」『』]/g) ?? []).length % 2 || !NEXT_MESSAGE.test(text.slice(end, end + 14))) return false;
+  const word = /[가-힣]+$/.exec(text.slice(start, at))?.[0] ?? "";
+  const tail = word.length > 1 ? decompose(word[word.length - 1]) : null;
+  // 때림, 던짐, 욕함: of a verb, though the lists have some of them as a noun.
+  if (tail?.final === "ㅁ" && (/(?:함|됨|했음|었음|았음|렸음|졌음)$/.test(word) || isKnownVerb(word.slice(0, -1) + compose(tail.initial, tail.vowel, "ㄴ")))) return true;
+  return !!tail && !isListedNoun(word) && !isGivenName(word) && (MESSAGE_END.test(word) || tail.final === "ㅁ");
+}
 /** The sentences of a text. `whole` keeps a quotation of several sentences in the one that says who said it. */
 export function splitSentences(text: string, limit = Infinity, whole = true): Sentence[] {
   const out: Sentence[] = [];
@@ -146,6 +159,14 @@ export function splitSentences(text: string, limit = Infinity, whole = true): Se
       }
     }
     const char = text[i];
+    // 현우가 나 때림ㅠ 민지가 말려줌: tears or laughter on the last word of a message end it, where another begins.
+    if (whole && /[ㅋㅎㅠㅜ]/.test(char) && i > start) {
+      let end = i + 1;
+      while (end < text.length && /[ㅋㅎㅠㅜㄷ;~]/.test(text[end])) end++;
+      if (endsAMessage(text, start, i, end)) { pushTrimmed(out, text, start, end); start = end; i = end - 1; continue; }
+      i = end - 1;
+      continue;
+    }
     if (char === "\n" || char === "\r") {
       splitSpoken(out, text, start, i);
       start = i + 1;

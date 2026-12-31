@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspectText } from "./inspect";
+import { splitSentences } from "./text";
 import { relationLabel, relationPeople } from "./labels";
 
 /** Who to whom, in which words, and how it is told. */
@@ -1057,5 +1058,63 @@ describe("what was meant, feared or never done", () => {
     for (const text of ["고모부가 저를 꼬집으려고 한 건 아니에요.", "고모부가 저를 꼬집으면 어떡하죠?", "고모부가 저를 절대 비웃지 않는다고 했어요.", "고모부가 저를 걷어차지는 않았어요."]) assert.deepEqual(harmBy(text), [], text);
     assert.deepEqual(people("고모부가 저를 꼬집을 것 같아서 도망쳤어요.").filter((line) => / reported$/.test(line) && /고모부 →/.test(line)), []);
     assert.deepEqual(harmBy("고모부가 저를 보더니 꼬집었어요."), ["고모부"]);
+  });
+});
+
+describe("whoever only came into it", () => {
+  it("did no harm by stopping, holding or reporting the one who did", () => {
+    for (const did of ["말린", "신고한", "붙잡은", "나무란", "내보낸"]) for (const harm of ["저를 꼬집은", "저한테 욕을 한"]) assert.deepEqual(harmBy(`${harm} 고모부를 ${did} 건 이모였어요.`), ["고모부"], `${harm} ${did}`);
+    assert.deepEqual(people("고모부가 왔어요. 이모가 돌아가라고 했는데 제 화분을 깨뜨렸어요.").filter((line) => /이모 →/.test(line) && !/uncertain|denied/.test(line) && /깨/.test(line)), []);
+    assert.deepEqual(harmBy("고모부가 저를 꼬집었어요. 이모는 분명히 욕도 했다고 했어요.").filter((who) => who === "이모"), []);
+  });
+  it("is not the other one called by the same word", () => {
+    assert.equal(people("윗집 언니 최유나가 와서 언니를 밀쳤어요.")[0], "최유나 → 언니 reported");
+    assert.equal(people("집주인 동생 박지훈 씨가 술에 취해 동생을 밀쳤어요.").at(-1), "박지훈 → 동생 reported");
+  });
+  it("is told from who goes on after what was only seen", () => {
+    assert.deepEqual(harmBy("고모부가 이모를 꼬집는 걸 봤어요. 이모가 울었어요. 고모부가 저를 봤어요. 다가와서 제 안경을 부러뜨렸어요."), ["고모부", "고모부"]);
+    assert.equal(people("고모부가 이모를 꼬집었어요. 고모부가 저에게 전화해서 \"신고하면 가만두지 않겠다\"고 했어요.").at(-1), "고모부 → 저 reported");
+  });
+});
+
+describe("a message, a note and a quotation of several sentences", () => {
+  it("ends where the tears or the laughter do", () => {
+    assert.deepEqual(harmBy("고모부가 나 꼬집음ㅠㅠ 이모가 말려줌"), ["고모부"]);
+    assert.deepEqual(harmBy("팀장이 내 공책 찢음ㅋㅋ 언니가 신고함"), ["팀장"]);
+    assert.equal(splitSentences("팀장이 나 때렸다ㅋㅋ 하면서 웃었어").length, 1);
+  });
+  it("tells who came and who saw to them", () => {
+    assert.deepEqual(harmBy("고객 환불 요구. 직원 최유나 응대. 컵을 던짐. 팀장 박지훈 사과."), ["고객"]);
+    assert.deepEqual(people("직원 최유나 손님에게 폭행당함."), ["손님 → 최유나 reported"]);
+    assert.deepEqual(people("승객 이OO 기사 박지훈 폭행."), ["승객 → 박지훈 reported"]);
+  });
+  it("tells each of the sentences it quotes, as whoever says it has it", () => {
+    assert.equal(people("이모가 \"고모부가 저를 밀쳤어요. 너무 아파요\"라고 했어요.")[0], "고모부 → 이모 (추정) uncertain");
+    assert.equal(people("선생님은 \"하윤이가 유나한테 맞았다고 해요\"라고 하셨어요.")[0], "유나 → 하윤 uncertain");
+    assert.deepEqual(people("딸이 \"유나가 내 공책 찢었어. 그래서 나도 밀었어\"라고 했어요."), ["유나 → 딸 (추정) uncertain", "딸 → 유나 (추정) uncertain"]);
+    const [first] = inspectText("이모가 \"고모부가 저를 밀쳤어요. 너무 아파요\"라고 했어요.", { referenceDate: "2026-12-20", own: true }).relations;
+    assert.equal(first.quote.slice(first.actionAt, first.actionAt! + first.action.length), first.action);
+    assert.equal(kinds("고모부가 \"너 이름 뭐야? 밤길 조심해라\"라고 했어요.")[0], "threat");
+  });
+});
+
+describe("what is told and is no harm", () => {
+  it("is a denial asked back, care, praise, an errand or what comes easy", () => {
+    for (const said of ['"내가 언제 꼬집었어?"라고 했어요.', '"누가 때리면 말해"라고 했어요.', '"모기 잡아 줄까?"라고 했어요.', "야경이 죽인다고 했어요.", "밤길 조심해서 들어가라고 했어요.", "이사하는 건 일도 아니라고 했어요.", "이모를 꼬집으라고 시켰어요."])
+      assert.deepEqual(harmBy(`고모부가 저한테 ${said}`), [], said);
+    for (const said of ['"내가 왜 못 때려?"라고 했어요.', '"너 하나 자르는 건 일도 아니야"라고 했어요.', "밤길 조심하라고 했어요.", '"한 대 때려 줄까?"라고 했어요.']) assert.deepEqual(harmBy(`고모부가 저한테 ${said}`), ["고모부"], said);
+  });
+  it("is mending, cooking, care or a rescue", () => {
+    for (const text of ["고모부가 의자를 고쳤어요.", "이모가 이불을 털었어요.", "간호사가 제 팔을 잡고 주사를 놓았어요.", "고모가 축하한다며 제 등을 쳤어요.", "차에 치일 뻔한 저를 고모부가 잡아당겼어요.", "이모가 놀라서 소리를 질렀어요."]) assert.deepEqual(harmBy(text), [], text);
+    assert.deepEqual([harmBy("고모부가 제 이불을 찢었어요."), harmBy("고모부가 저한테 공을 던졌어요.")], [["고모부"], ["고모부"]]);
+  });
+  it("cannot have been, was dreamt, was taken back or is only asked", () => {
+    for (const text of ["고모부가 저를 꼬집었을 리가 없어요.", "고모부가 저를 꼬집기는커녕 안아 줬어요.", "꿈에서 고모부가 저를 꼬집었어요.", "고모부가 저를 꼬집었어요. 꿈이었어요.", "고모부가 저를 꼬집었다고요? 아니에요.", "고모부가 저를 밀었어요. 아니, 제가 혼자 넘어졌어요."]) assert.deepEqual(harmBy(text), [], text);
+    assert.equal(people("고모부가 저를 안 꼬집었을 리가 없어요.")[0], "고모부 → 저 reported");
+    assert.equal(people("고모부가 저를 꼬집었어요. 아니 이모도 저를 꼬집었어요.")[0], "고모부 → 저 reported");
+  });
+  it("may have been or may yet be", () => {
+    assert.deepEqual([people("고모부가 저를 꼬집었을 수도 있어요.")[0], people("고모부가 저를 꼬집겠죠.")[0], people("고모부가 저한테 꼬집혔다고 신고했어요.")[0]], ["고모부 → 저 uncertain", "고모부 → 저 planned", "저 → 고모부 uncertain"]);
+    assert.equal(people("근데 고모부가 나를 확 꼬집는 거야.")[0], "고모부 → 나 reported");
   });
 });

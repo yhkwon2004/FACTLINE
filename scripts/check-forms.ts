@@ -173,9 +173,9 @@ function words(): Tally {
 
 /**
  * What a text tells: `done` by one to another; `only`, by that one and no other; `not`, told of and not done after all; `none`, no harm at all; `bore`, harm by someone it
- * does not name; `by`, by that one, to whomever, only not to me. `as`: which harm it is. `named`: who has to be shown by all of that name.
+ * does not name; `by`, by that one, to whomever, only not to me; `still`, by that one, as told, though someone else did too. `as`: which harm it is. `named`: who has to be shown by all of that name.
  */
-type Row = { text: string; by: string; to: string; how: "done" | "only" | "not" | "none" | "bore" | "by"; as?: "violence" | "threat"; named?: string };
+type Row = { text: string; by: string; to: string; how: "done" | "only" | "not" | "none" | "bore" | "by" | "still"; as?: "violence" | "threat"; named?: string };
 const DOERS = ["고모부", "박지훈", "팀장님", "옆집 아저씨"], subject = (word: string) => josa(word, "이", "가");
 /** 때리, 때렸, 때린, 때릴: a verb for what was not done, or was. */
 const PARTS = ["때리 때렸 때린 때릴", "밀치 밀쳤 밀친 밀칠", "꼬집 꼬집었 꼬집은 꼬집을", "협박하 협박했 협박한 협박할", "비웃 비웃었 비웃은 비웃을", "걷어차 걷어찼 걷어찬 걷어찰"].map((forms) => forms.split(" "));
@@ -202,6 +202,27 @@ const ROWS: Record<string, () => Row[]> = {
   bore: () => ["고모", "이서연", "이서연 씨", "제 동생", "우리 아이", "최 과장"].flatMap((x) => "맞았어요.|뺨을 맞았어요.|욕을 먹었어요.|폭행을 당했어요.|협박 전화를 받았어요.|놀림을 받았어요.|걷어차였어요.|떠밀려서 넘어졌어요.|두들겨 맞았대요.|욕을 듣고 울었어요.|어제 또 맞았다고 해요.".split("|").map((v): Row => ({ text: `${subject(x)} ${v}`, by: x, to: x, how: "bore" }))),
   things: () => ["고모부", "박지훈"].flatMap((x) => [["제", "저"], ["내", "나"], ["제 동생", "제 동생"], ["이서연", "이서연"], ["이서연 씨", "이서연"], ["할머니", "할머니"]].flatMap(([whose, owner]) => THINGS.flatMap((thing) => ["부쉈어요.", "던졌어요.", "발로 찼어요."].map((v): Row => ({ text: `${subject(x)} ${whose} ${josa(thing, "을", "를")} ${v}`, by: x, to: owner, how: "done" }))))),
   threats: () => DOERS.flatMap((x) => WORDS_OF_THREAT.flatMap((w) => [`${subject(x)} 저한테 ${w}고 했어요.`, `${subject(x)} ${w}고 협박했어요.`, `${subject(x)} 저한테 "${w}"${w.endsWith("자") || w.endsWith("다") ? "고" : "라고"} 했어요.`, `${x}한테 ${w}는 말을 들었어요.`, `${subject(x)} 신고하면 ${w}고 했어요.`, `${x}한테서 ${w}는 문자가 왔어요.`, `저는 ${x}에게 ${w}는 협박을 받았어요.`].map((text): Row => ({ text, by: x, to: "저", how: "done" })))),
+  // Whoever stopped them, reported it or took someone away, named after what tells which one they were: 저를 때린 상사를 말린 건 김 대리.
+  stoppers: () => DOERS.flatMap((x) => ["말린", "신고한", "혼낸", "붙잡은", "내보낸", "나무란"].flatMap((did) => ["저를 때린", "저를 밀친", "저한테 욕을 한"].flatMap((harm) => ["건", "사람은"].map((it): Row => ({ text: `${harm} ${josa(x, "을", "를")} ${did} ${it} 최유나였어요.`, by: x, to: "저", how: "only" }))))),
+  // One man of two called by the same word: 시누이 남편 강석우 씨가 와서 남편을 때렸어요.
+  namesakes: () => [["시누이", "남편"], ["윗집", "언니"], ["집주인", "동생"], ["사장님", "친구"], ["고모", "딸"], ["이모", "아들"]].flatMap(([of, kin]) => ["강석우 씨", "정다혜 씨", "한기태"].flatMap((name) => ["와서", "술에 취해", "명절에 와서", "화가 나서"].flatMap((then) => ["때렸어요.", "밀쳤어요."].map((v): Row => ({ text: `${of} ${kin} ${subject(name)} ${then} ${josa(kin, "을", "를")} ${v}`, by: name.replace(" 씨", ""), to: kin, how: "done" }))))),
+  // A message that ends in tears or laughter, and the next one: 현우가 나 때림ㅠ 민지가 말려줌.
+  tears: () => ["현우", "팀장", "울오빠", "옆자리애", "박지훈"].flatMap((x) => ["때림", "밀침", "꼬집음", "때렸어", "밀쳤어"].flatMap((v) => ["ㅠ", "ㅠㅠ", "ㅋㅋ", "ㅜㅜ"].flatMap((end) => ["민지가 말려줌", "내가 신고함", "쌤이 데려감", "언니가 약 발라줌"].map((then): Row => ({ text: `${subject(x)} 나 ${v}${end} ${then}`, by: x, to: "나", how: "only" }))))),
+  // Seen from outside, and then done to me: 김동현이 최서윤을 때리는 걸 봤어요. … 다가와서 제 안경을 부러뜨렸어요.
+  witnesses: () => DOERS.flatMap((x) => ["최유나", "한기태", "직원"].flatMap((y) => ["때리는 걸 봤어요.", "밀치는 것을 봤습니다.", "때리는 모습을 봤어요."].flatMap((saw) => ["제 안경을 부러뜨렸어요.", "저를 밀쳤어요."].map((v): Row => ({ text: `${subject(x)} ${josa(y, "을", "를")} ${saw} ${subject(y)} 울었어요. ${subject(x)} 저를 봤어요. 다가와서 ${v}`, by: x, to: "저", how: "by" }))))),
+  // A threat at whoever was called or come to, though another was harmed before.
+  phoned: () => DOERS.flatMap((x) => ["저에게 전화해서", "저를 찾아와서", "저를 불러서", "저한테 와서"].flatMap((then) => ['"신고하면 가만두지 않겠다"고', '"말하면 가만 안 둔다"고', "떠들면 죽여 버리겠다고", '"후회하게 해 주겠다"고'].map((w): Row => ({ text: `${subject(x)} 최유나를 때렸어요. ${subject(x)} ${then} ${w} 했어요.`, by: x, to: "저", how: "by", as: "threat" })))),
+  // Several sentences between marks, with what was done in one of them.
+  told: () => DOERS.flatMap((x) => [["최유나가", "최유나"], ["이모가", "이모"], ["딸이", "딸"]].flatMap(([says, who]) => [
+    [`${says} "${subject(x)} 저를 밀쳤어요. 너무 아파요"라고 했어요.`, who], [`${says} "${x}한테 맞았어요. 무서워요"라고 말했어요.`, who], [`${says} "${subject(x)} 한기태를 때렸어요. 제가 봤어요"라고 했어요.`, "한기태"], [`${says} "어제였어요. ${subject(x)} 저를 때렸어요"라고 했어요.`, who], [`${says} "한기태가 ${x}한테 맞았다고 해요"라고 하셨어요.`, "한기태"],
+  ].map(([text, to]): Row => ({ text, by: x, to, how: "done" })))),
+  // A note of who came, who saw to them, and then what was done by no one it names.
+  desk: () => ["민원인 황OO 방문", "고객 환불 요구", "손님 주문 항의", "환자 보호자 대기", "승객 탑승"].flatMap((came) => ["직원 전소민 응대", "담당자 설명", "간호사 이정은 안내"].flatMap((saw) => ["의자를 걷어참", "컵을 던짐", "서류를 찢음", '"다 죽여버린다"고 함'].flatMap((did) => ["팀장 남기훈 면담", "매니저 이광수 사과", "보안팀 도착"].map((then): Row => ({ text: `${came}. ${saw}. ${did}. ${then}.`, by: came.replace(/ (?:황OO )?(?:방문|환불 요구|주문 항의|대기|탑승)$/, ""), to: "-", how: "by" }))))),
+  // More of it, and nothing taken back: 아니 이서연도 저를 때렸어요.
+  besides: () => DOERS.flatMap((x) => ["아니 최유나도 저를 때렸어요.", "아니 근데 최유나도 저를 때렸어요.", "아니 심지어 최유나까지 저를 때렸어요.", "아니 진짜 왜들 그러는지. 최유나도 저를 때렸어요.", "아니 글쎄 다음 날엔 최유나가 저를 때렸어요."].map((then): Row => ({ text: `${subject(x)} 저를 밀쳤어요. ${then}`, by: x, to: "저", how: "still" }))),
+  // What is said or done and is no harm at all.
+  harmless: () => [...["박지훈", "이모"].flatMap((x) => ['저한테 "누가 때리면 말해"라고 했어요.', '저한테 "누가 욕하면 신고해"라고 했어요.', '저한테 "모기 때려 줄까?"라고 했어요.', "경치가 죽인다고 했어요.", '"여기 진짜 죽인다"라고 했어요.', "밤길 조심해서 오라고 했어요.", "김장하는 건 일도 아니라고 했어요.", '저한테 "내가 언제 때렸어?"라고 했어요.', '"내가 왜 때려?"라고 했어요.', "의자를 고쳤어요.", "벽에 못을 박았어요.", "이불을 털었어요.", "달걀을 깨뜨려서 풀었어요.", "축하한다며 제 등을 쳤어요.", "넘어질 뻔한 저를 잡아당겼어요.", "차에 치일 뻔한 저를 끌어당겼어요."].map((v) => `${subject(x)} ${v}`)),
+    "간호사가 제 팔을 잡고 주사를 놓았어요.", "의사 선생님이 제 다리를 눌러서 소독했어요.", "꿈에서 박지훈이 저를 때렸어요.", "딸이 무서워서 소리를 질렀어요.", "이모가 놀라서 소리를 질렀어요.", "박지훈이 저를 때리기라도 하면 어떡하죠.", "박지훈이 저를 때렸을 리가 없어요.", "제가 박지훈을 때렸을 리가 없어요.", "박지훈이 저를 때리기는커녕 안아 줬어요.", "박지훈이 저를 때렸다고요? 아니에요.", "박지훈이 저를 때렸어요. 꿈이었어요.", "박지훈이 저를 밀었어요. 아니, 제가 혼자 넘어졌어요."].map((text): Row => ({ text, by: "-", to: "-", how: "none" })),
   // Someone no list of names has, who does harm while others only help, tell or stand by.
   strangers: () => ["마이클", "토마스", "브라이언", "다나카", "아흐메드", "링링", "벤", "케빈", "올리비아", "302호", "뚜안", "제니퍼"].flatMap((x) =>
     ["{} 저를 때렸고 박지훈이 말렸어요.", "{} 저를 폭행했고 선생님이 신고했어요.", "{} 저를 때려서 박지훈이 말렸어요.", "박지훈이랑 밥을 먹고 있었는데 {} 저를 때렸어요.", "박지훈이 저를 불렀어요. {} 저를 때렸어요.", "{} 저를 때리자 박지훈이 말렸어요.", "박지훈은 {} 저를 때리는 걸 봤어요.", "{} 저를 발로 찼는데 언니가 경찰을 불렀어요.", "{} 저를 밀쳤어요. 이모가 병원에 데려가 줬어요."].map((t): Row => ({ text: t.replace("{}", subject(x)), by: x, to: "저", how: "only" }))),
@@ -246,7 +267,8 @@ function plainly(rows: () => Row[]): Tally {
     else if (how === "not") { if (told_.some((r) => r.polarity === "reported" || !did(r))) out.wrong.push(line); }
     // Whoever did it is not in the text, and so no one may be shown as the one who did.
     else if (how === "bore") { if (told_.some((r) => r.target)) out.wrong.push(line); else if (!all.length) out.missed.push(line); }
-    else if (told_.some((r) => !did(r) || (r.target && (how === "by" ? ME.test(r.target) : true) && !bore(r)))) out.wrong.push(line);
+    else if (how === "still") { if (all.some((r) => did(r) && r.polarity === "denied")) out.wrong.push(line); else if (!told_.some((r) => did(r) && bore(r))) out.missed.push(line); }
+    else if (told_.some((r) => !did(r) || (r.target && (how === "by" ? ME.test(r.target) && to !== "-" : true) && !bore(r)))) out.wrong.push(line);
     else if (!told_.some((r) => did(r) && (how === "by" || bore(r)))) out.missed.push(line);
     else if (as && !told_.some((r) => did(r) && r.kind === as)) out.kind.push(line);
     if (named && all.length && !all.some((r) => [r.actor, r.target, r.actorIs, r.targetIs].some((shown) => shown?.replace(/\s/g, "").includes(named)))) out.missed.push(`${named}: ${line}`);
@@ -308,6 +330,7 @@ const TABLES: Record<string, { about: string; run: () => Tally; /** How many of 
 strangers: { about: "목록에 없는 사람이 한 해", run: () => plainly(ROWS.strangers), allows: 0 }, beasts: { about: "짐승·기계·날씨가 망가뜨린 일", run: () => plainly(ROWS.beasts), allows: 0 }, titled: { about: "직함 앞의 온 이름", run: () => plainly(ROWS.titled), allows: 0 },
   thingfirst: { about: "물건이 먼저 나온 문장", run: () => plainly(ROWS.thingfirst), allows: 0 }, unread: { about: "읽지 못한 사람에게 한 해", run: () => plainly(ROWS.unread), allows: 0 }, owners: { about: "낱말 같은 이름의 물건", run: () => plainly(ROWS.owners), allows: 0 },
   posts: { about: "두 낱말로 된 직함, 이름 뒤 괄호", run: () => plainly(ROWS.posts), allows: 0 }, broken: { about: "고장 난·금 난", run: () => plainly(ROWS.broken), allows: 0 },
+  stoppers: { about: "말리거나 신고한 사람의 강조", run: () => plainly(ROWS.stoppers), allows: 0 }, namesakes: { about: "같은 말로 부르는 두 사람", run: () => plainly(ROWS.namesakes), allows: 0 }, tears: { about: "ㅠ·ㅋ로 끝나는 말", run: () => plainly(ROWS.tears), allows: 0 }, witnesses: { about: "본 일 뒤에 내게 한 일", run: () => plainly(ROWS.witnesses), allows: 0 }, phoned: { about: "전화하거나 찾아와서 한 협박", run: () => plainly(ROWS.phoned), allows: 0 }, told: { about: "따옴표 안의 여러 문장", run: () => plainly(ROWS.told), allows: 0 }, desk: { about: "누가 왔는지 적은 근무 기록", run: () => plainly(ROWS.desk), allows: 0 }, besides: { about: "아니 …도", run: () => plainly(ROWS.besides), allows: 0 }, harmless: { about: "해가 아닌 말과 일", run: () => plainly(ROWS.harmless), allows: 0 }, 
   chat: { about: "메신저 말씨", run: () => plainly(ROWS.chat), allows: 0 }, notes: { about: "근무 기록 말씨", run: () => plainly(ROWS.notes), allows: 0 }, child: { about: "아이 일을 대신 적은 말씨", run: () => plainly(ROWS.child), allows: 0 },
   words: { about: "사람을 뜻하는 낱말 전체", run: words, allows: 0.5 }, inflected: { about: "해치는 동사 전체의 활용형", run: inflected, allows: 2 },
 };

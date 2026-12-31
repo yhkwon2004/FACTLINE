@@ -21,7 +21,7 @@ const SHOWS = /^(?:올리|보내|알리|말하|이르|일러바치|공개하|넘
 const SPREADS = /^(?:퍼뜨리|퍼트리|유포하|폭로하|까발리|소문내|소문나게하|매장하|매장시키|신상털)$/;
 const TELLS = /^(?:알리|말하|이르|전화하|연락하|일러바치|불|얘기하|이야기하|떠벌리)$/;
 /** 가만 안 두겠다고, 두고 보자고, 망하게 해 주겠다고: what only a threat says. */
-const DARES = /밤길 ?조심|가만(?:히)? ?(?:안|못) ?(?:놔 ?)?(?:두|둔|둘|둬|둡|있|놔|놓)|가만(?:히)? ?(?:놔 ?)?(?:두|있)지(?:는|도)? ?(?:않|못|만은)|가만(?:히)? ?(?:놔 ?)?두나 ?(?:봐|보)|두고 ?보(?:자|라|겠|시|래)|각오(?:를 ?)?(?:해(?!서|도|야 ?했)|하라|하세|하십|하시|하고 ?있|하는 ?게)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심|재미없을|뼈도 못|[가-힣]는 ?(?:건|거|것은|게) ?일도 아니|(?:내가|나) ?누군(?:지|줄) ?(?:알아|아냐|아니|알고|모르)/;
+const DARES = /밤길 ?조심(?!(?:해서|히) ?(?:오|가|들어|다녀|와|돌아))|가만(?:히)? ?(?:안|못) ?(?:놔 ?)?(?:두|둔|둘|둬|둡|있|놔|놓)|가만(?:히)? ?(?:놔 ?)?(?:두|있)지(?:는|도)? ?(?:않|못|만은)|가만(?:히)? ?(?:놔 ?)?두나 ?(?:봐|보)|두고 ?보(?:자|라|겠|시|래)|각오(?:를 ?)?(?:해(?!서|도|야 ?했)|하라|하세|하십|하시|하고 ?있|하는 ?게)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심(?!(?:해서|히) ?(?:오|가|들어|다녀|와|돌아))|재미없을|뼈도 못|[가-힣]는 ?(?:건|거|것은|게) ?일도 아니|(?:내가|나) ?누군(?:지|줄) ?(?:알아|아냐|아니|알고|모르)/;
 /** 신고하, 고소하: what one says one will do by law. */
 const BY_LAW = /^(?:신고|고소|고발|소송|기소|제소|압류|청구|항소|공증|법적)(?:하|걸|조치하|대응하|당하게하)?$/, LAW = /^(?:소송|민원|고소장|압류|손해배상|법적|경찰|신고)$/;
 /** 월세를 올리겠다고, 시급을 깎겠다고: a loss, told as terms and not as harm. */
@@ -42,6 +42,8 @@ export type Said = {
   cues: Cue[];
   /** 안 보내면, 돈 안 갚으면: whether it hangs on what whoever hears it does not do. */
   unless: boolean;
+  /** 전화한다고, 연락한다고: no more than a call. */
+  calls?: boolean;
   facts: string[];
 };
 
@@ -99,7 +101,7 @@ export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?
     facts.push(`q:${how}${sign}`, `qd:${how}${harm}`, `qd:${how}${sign}${harm}`, `qd:${how}${sign}${harm}${mine}`, `qs:${how}/${sort}`, `qs:${how}${sign}/${sort}`);
   }
   const unless = tokens.slice(Math.min(frame.from, start), first).some((t, k, all) => /[가-힣]면$/.test(t.text) && (/^(?:안|못)$/.test(all[k - 1]?.text ?? "") || /않으면$/.test(t.text)));
-  return { how, not, harm, sort, gives, to: whom, cues, unless, facts };
+  return { how, not, harm, sort, gives, to: whom, cues, unless, facts, calls: /^(?:전화하|연락하|문자하|연락드리|전화드리)$/.test(form.stem) };
 }
 
 /** 협박, 욕설, 폭언: words named for the harm in them. */
@@ -138,6 +140,8 @@ export function threatens(said: Said, byWriter: boolean): boolean | null {
   if (how === "will") return cues.some((cue) => cue !== "if") ? true : cues.length ? null : false;
   // 네 사진 다 뿌린다는 말을 들었어요.
   // 안 보내면 남편한테 다 말한다고: what they will do unless one gives in. Not 도착하면 전화한다고.
+  // Not 연락이 안 되면 전화한다고, which only the model tells from 안 갚으면 남편한테 전화한다고.
+  if (how === "does" && said.unless && said.calls && cues.every((cue) => cue === "tells" || cue === "if")) return null;
   if (how === "does" && said.unless && cues.some((cue) => /^(?:shows|harms|names|spoils|keeps|law|tells|comes)$/.test(cue))) return true;
   if (how === "coming" && cues.some((cue) => /^(?:shows|harms|names|spoils|keeps|law)$/.test(cue))) return true;
   return null;
