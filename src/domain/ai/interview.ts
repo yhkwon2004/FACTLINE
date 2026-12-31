@@ -17,6 +17,7 @@ import { answerQuestion, coreOf, timeLabel, type AnswerDocument, type EvidenceQu
 import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
+import type { WholeTexts } from "./whole-text";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate, tellsWhen } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
@@ -206,6 +207,8 @@ export type InterviewInput = {
    * their sentences), when that model is loaded. Without them the built-in engine reads the turn alone.
    */
   vectors?: SentenceVectors | null;
+  /** The same texts as the model that reads whole texts has read them, by the exact text; without it the built-in reader answers alone. */
+  whole?: WholeTexts | null;
   /** Stored material that may back up a statement (not the chat's own text records). */
   materials?: Material[];
   /** Timeline records and what backs each of them, for questions about evidence. */
@@ -1088,14 +1091,14 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const pending = guided ? (input.pending ?? null) : null;
   const flow = composer(message);
   const empty = (analysis: Inspection): Inspection => ({ ...analysis, candidates: [], relations: [] });
-  const inspect = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
-  const inspectMaterial = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, own: false });
+  const inspect = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, whole: input.whole });
+  const inspectMaterial = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, whole: input.whole, own: false });
   const finish = (reply: Omit<InterviewReply, "answer" | "classifier" | "model" | "wording"> & { model?: string }): InterviewReply => ({
     ...reply,
     answer: flow.text(),
     classifier: INTERVIEW_CLASSIFIER,
     // Say so when the turn was read with the precise understanding model as well.
-    model: (reply.model ?? INTERVIEW_MODEL) + (input.vectors?.size ? " + 정밀 이해 모델" : ""),
+    model: (reply.model ?? INTERVIEW_MODEL) + (input.whole?.size ? " + 이야기 읽기 모델" : "") + (input.vectors?.size ? " + 정밀 이해 모델" : ""),
     wording: flow.wording,
   });
   /** Hand the turn to a conversational reply. Nothing is filed; a question that was open stays open. */
@@ -1133,7 +1136,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   if (pending && message.length <= 120) {
     const short = message.length <= 40;
     const statement = { turnId: pending.turnId, text: pending.text };
-    const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
+    const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, whole: input.whole });
     const read = replyAct(message, input.vectors?.get(message.trim()));
     const said = inspect(message);
     // A sentence about what someone else did is not an answer; it starts its own record below.
@@ -1378,6 +1381,7 @@ export function attachmentTurn(input: {
   knownNames?: Iterable<string>;
   /** Vectors of the statement's sentences from the precise understanding model, when it is loaded. */
   vectors?: SentenceVectors | null;
+  whole?: WholeTexts | null;
 }): Pick<InterviewReply, "answer" | "suggestions" | "ask" | "topic" | "wording" | "model"> {
   const flow = composer(input.fileName + (input.statement?.turnId ?? ""));
   if (!input.statement) {
@@ -1387,7 +1391,7 @@ export function attachmentTurn(input: {
   const { outcome } = input;
   flow.say(input.unread ? "ATTACHED_UNREAD" : !outcome ? "ATTACHED_PLAIN" : outcome.status === "conflict" ? "ATTACHED_CONFLICT" : "ATTACHED_MATCH", { F: input.fileName });
   if (outcome && !input.unread) flow.add(`\n‘${coreOf(outcome.quote)}’${outcome.notes.length ? " · " + outcome.notes.join(" · ") : ""}\n`);
-  const about = inspectText(input.statement.text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors });
+  const about = inspectText(input.statement.text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, whole: input.whole });
   const next = continueWithDetail(flow, input.statement, about, input.covered ?? []);
   return { answer: flow.text(), ...next, wording: flow.wording, model: INTERVIEW_MODEL };
 }

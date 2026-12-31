@@ -1812,7 +1812,8 @@ function doneByNoOne(tokens: Eojeol[], frame: Frame): boolean {
   const at = tokens.findIndex((t, k) => k >= from && k < first && /^(?:이|가|이가)$/.test(t.josa) && t.role === "subject" && !COMES_OF_IT.test(t.stem) && (!HAPPENS.test(t.stem) || NO_ONES.test(t.stem)));
   if (at < 0 || people.some((p) => p.from <= at && at <= p.at) || /^(?:누|누군|아무|뭐|무엇|것|거|게|수|적|일|때|데|줄|리)$/.test(tokens[at].stem)) return false;
   // 손이 올라오더니 때렸어요, 화가 나게 때렸어요: of a clause of its own. Not 천둥이 욕을 퍼붓는 것처럼 쳤어요.
-  if (!/^(?:천둥|번개|벼락|바람|파도|비|눈)$/.test(tokens[at].stem) && tokens.slice(at + 1, first).some((t) => !!formOf(t.text) && !t.josa)) return false;
+  // Nor 날짜가 지난 반찬을 버리셨대요, 설거지가 이게 뭐냐며 제 팔을 때렸어요.
+  if (!/^(?:천둥|번개|벼락|바람|파도|비|눈)$/.test(tokens[at].stem) && tokens.slice(at + 1, first).some((t) => (!!formOf(t.text) && !t.josa) || /^(?:지난|없는|있는|않은|않는|못한)$|(?:냐|다|라|자)(?:며|면서|고)$/.test(t.text))) return false;
   return !people.some((p) => p.at < at && !p.office && (nested.has(p) || out.has(p) || /^(?:genitive|loose)$/.test(p.part)));
 }
 /** 밖에서 욕하는 소리가 들렸어요: heard, and of no one the clause names. */
@@ -2937,12 +2938,13 @@ function wouldGoTo(tokens: Eojeol[], frame: Frame): Participant[] {
 const harmfulTo = ({ predicate: { form }, noun, objects }: Frame) => { const kinds = kindOfPredicate(form.stem, noun ?? nounWith(form.stem, objects)); return !!kinds?.includes("h") && kinds.includes("hasB") && !kinds.includes("onlyA"); };
 const harmful = ({ predicate: { form }, noun, objects }: Frame) => { const kinds = kindOfPredicate(form.stem, noun ?? nounWith(form.stem, objects)); return !!kinds?.includes("h") && kinds.includes("onlyA"); };
 /** 시험 of 이번 시험 진짜 나를 두들겨 패네, 날씨 of 요즘 날씨 나를 괴롭혀요: a noun with no particle, only adverbs between it and 나를. */
-function bareThing(tokens: Eojeol[], { from, predicate: { first } }: Frame): boolean {
-  const me = tokens.findIndex((t, k) => k >= from && k < first && /^(?:나를|날|저를|절)$/.test(t.text));
+function bareThing(tokens: Eojeol[], { from, people, predicate: { first } }: Frame): boolean {
+  // Not 다음 날 화분을 깨뜨렸어요, which has a day in it and not 나를.
+  const me = tokens.findIndex((t, k) => k >= from && k < first && /^(?:나를|날|저를|절)$/.test(t.text) && people.some((p) => p.speaker && p.at === k));
   if (me <= from) return false;
   for (let k = me - 1; k >= from; k--) {
     const { text, josa } = tokens[k];
-    if (isAdverbWord(text) || /^(?:진짜|정말|완전|너무|아주|계속|맨날|또|막|오늘|어제|요즘)$/.test(text)) continue;
+    if (isAdverbWord(text) || /^(?:진짜|정말|완전|너무|아주|계속|맨날|또|막|오늘|어제|요즘|오히려|도리어|되레|괜히|일부러|결국|그대로)$/.test(text)) continue;
     return !josa && isListedNoun(text) && !meansSomeone(text, true) && !WHEN_OR_HOW_MANY.test(text) && !PLACE_OF.test(text);
   }
   return false;

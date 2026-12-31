@@ -13,12 +13,14 @@ import { mainRelations } from "./labels";
 import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import type { SentenceVectors } from "./understanding";
+import type { WholeTexts } from "./whole-text";
 import { isVerbalWord } from "./vocabulary";
 
 export const ENGINE_NAME = "이음 엔진 v2";
 export const ENGINE_MODEL = ENGINE_NAME + " · 자체 개발 한국어 분석기(기기 실행)";
-/** Shown when the classifications also used the precise understanding model. */
-export const ENGINE_MODEL_PRECISE = ENGINE_NAME + " + 정밀 이해 모델 · 오픈소스 문장 인코더와 자체 분류 헤드(기기 실행)";
+/** Shown when the classifications also used the precise understanding model, or the relations the model that reads whole texts. */
+export const engineModel = (precise: boolean, whole: boolean) =>
+  precise || whole ? `${ENGINE_NAME} + ${[whole && "이야기 읽기 모델", precise && "정밀 이해 모델"].filter(Boolean).join(" + ")} · 오픈소스 인코더와 자체 학습(기기 실행)` : ENGINE_MODEL;
 export const ENGINE_NOTICE =
   "분류 점수는 내부 상대 점수입니다. 사건의 진위·법적 책임을 판정하지 않습니다.";
 
@@ -34,6 +36,11 @@ export type InspectOptions = {
    * classifications combine that model with the built-in one; without them the built-in engine answers alone.
    */
   vectors?: SentenceVectors | null;
+  /**
+   * This text as an encoder has read the whole of it, by the exact text (whole-text.ts). With it, whoever a clause leaves out
+   * is worked out by what makes sense in the whole of it too; without it the built-in reader answers alone.
+   */
+  whole?: WholeTexts | null;
   /**
    * Whether the one who writes tells of themselves, as in a conversation (the default). A file added to a case may be
    * someone else's record: unless it says 저 or 나 somewhere, no one is read as "me" in it.
@@ -77,6 +84,13 @@ function keywordStems(sentence: string) {
   return out;
 }
 
+/** A text as it is inspected, by which what an encoder read of it is looked up in `whole`: anything beyond the most that is read is left out. */
+export const textToInspect = (source: string) => source.slice(0, MAX_TEXT);
+/** The part of it whose sentences are analysed, which is all of it an encoder has to read. */
+export function partToRead(text: string): string {
+  const last = splitSentences(text)[MAX_SENTENCES - 1];
+  return last ? text.slice(0, last.end) : text;
+}
 /** The sentences an inspection of `source` classifies, exactly as it will look them up in `vectors`. */
 export function sentencesToEncode(source: string): string[] {
   return splitSentences(source.slice(0, MAX_TEXT)).slice(0, MAX_SENTENCES).map((sentence) => sentence.text);
@@ -100,13 +114,13 @@ function sentAt(text: string, day: string | null, reference: string | null | und
 
 export function inspectText(source: string, options: InspectOptions = {}): Inspection {
   if (!source.trim()) throw new Error("분석할 본문이 없습니다.");
-  const text = source.slice(0, MAX_TEXT);
+  const text = textToInspect(source);
   const sentences = splitSentences(text);
   const analysed = sentences.slice(0, MAX_SENTENCES);
   // A name the text gives once with good reason (김도하가, 도하 씨가) is read wherever else it stands (도하는).
   const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set(options.knownNames ?? []) }) };
   // Harm told in a sentence that does not make clear whose it was: no one is named for it, and the sentence is listed as such.
-  const open = new Set<string>(), relations = extractRelations(text, analysed, context, options.vectors, options.own, open);
+  const open = new Set<string>(), relations = extractRelations(text, analysed, context, options.vectors, options.own, open, options.whole?.get(text));
   const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
@@ -186,7 +200,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     relations,
     associations,
     references: options.references ?? [],
-    model: analysed.some((s) => options.vectors?.has(s.text)) ? ENGINE_MODEL_PRECISE : ENGINE_MODEL,
+    model: engineModel(analysed.some((s) => options.vectors?.has(s.text)), !!options.whole?.has(text)),
     notice: ENGINE_NOTICE,
   };
 }

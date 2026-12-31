@@ -79,7 +79,7 @@ test("a sentence that the map cannot draw is listed; questions, wishes and bare 
 });
 
 test("a sentence with harm that no one is named for stays listed, whatever else of it is drawn", () => {
-  const text = "이모와 고모가 놀러 왔어요. 다음 날 제 화분을 깨뜨렸어요.";
+  const text = "이모가 놀러 왔어요. 고모도 왔어요. 이튿날 제 화분을 깨뜨렸어요.";
   const analysis = inspectText(text, { referenceDate: "2026-12-20", own: true }), map = relationshipGraph([{ id: "f", own: true, analysis } as never], []);
   assert.ok(map.offMap?.some((one) => one.quote.includes("화분을")));
   assert.ok(!map.offMap?.some((one) => one.quote.includes("놀러")));

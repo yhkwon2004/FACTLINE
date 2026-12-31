@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Cpu, Send } from "lucide-react";
 import { relationLabel, relationPeople, TOLD_AS } from "../../domain/ai/labels";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
-import { vectorsFor } from "../../infrastructure/ai/understanding-model";
+import { readingFor } from "../../infrastructure/ai/device-reading";
 import { UnderstandingSwitch } from "./UnderstandingSwitch";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { Button, Textarea } from "./UI";
@@ -34,7 +34,7 @@ export function LiveAnalysis() {
       const source = text.normalize("NFC");
       if (source !== text) setText(source);
       const started = performance.now();
-      const result = engine.inspectText(source, { referenceDate: today, vectors: await vectorsFor([source]) });
+      const result = engine.inspectText(source, { referenceDate: today, ...(await readingFor([source])) });
       setElapsed(Math.max(1, Math.round(performance.now() - started)));
       setAnalysis(result);
       const reply = engine.isLegalQuestion(question)

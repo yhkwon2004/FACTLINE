@@ -5,6 +5,7 @@
  *   npm run ai:check-harms                     dev split, round by round
  *   … -- --round=3 --show=20                   one round, and the texts that go wrong or miss something
  *   … -- --test                                the texts kept apart, totals only
+ *   … -- --whole                               with the encoder that reads the whole of each text (public/whole-text)
  *
  * `틀린 글`: a text in which someone is shown to have done harm who did not, or the wrong one is shown as harmed. `맞음`:
  * of the harms shown, those the marks agree with. `찾음`: of the harms the marks name someone for, those that are shown
@@ -18,6 +19,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectText } from "../src/domain/ai/inspect";
+import { wholeTextReader } from "./whole-text-node";
 
 type Harm = { by: string | null; to: string | null; kind: "violence" | "threat"; how: "fact" | "heard" | "denied"; words: string };
 type Row = { round: number; text: string; harms: Harm[] };
@@ -27,6 +29,8 @@ const option = (name: string) => Number(args.find((a) => a.startsWith(`--${name}
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const data = JSON.parse(readFileSync(path.join(root, "ai/data/harm-eval.json"), "utf8")) as { dev: Row[]; test: Row[] };
 const held = args.includes("--test"), rows = (held ? data.test : data.dev).filter((row) => !option("round") || row.round === option("round"));
+
+const whole = args.includes("--whole") ? await (await wholeTextReader(path.join(root, "public/whole-text")))(rows.map((row) => row.text)) : null;
 
 const FIRST = /^(?:나|저|제|내|내가|제가|우리|저희|본인|난|전|날|절)$/;
 /** 도훈이 and 도훈, 방 과장님 and 방 과장: the same one, however they are written. */
@@ -49,7 +53,7 @@ const none = (): Count => ({ texts: 0, wrong: 0, shown: 0, right: 0, doer: 0, vi
 const byRound = new Map<number, Count>(), all = none(), lines: string[] = [];
 for (const { round, text, harms } of rows) {
   const gold = harms.filter((h) => h.how !== "denied");
-  const shown = (inspectText(text, { referenceDate: "2026-12-20", own: true }).relations ?? []).filter((r) =>
+  const shown = (inspectText(text, { referenceDate: "2026-12-20", own: true, whole }).relations ?? []).filter((r) =>
     (r.kind === "violence" || r.kind === "threat") && r.polarity !== "denied" && r.polarity !== "planned" && !(!r.target && UNDERGONE.test(r.action)) &&
     !/^(?:사람|누군가|다들|애|놈)$/.test(r.actor) && !/려고|려다|뻔|까 봐/.test(r.action) && !(r.polarity === "uncertain" && /아니/.test(r.action)));
   const notes: string[] = [], count = byRound.get(round) ?? none();

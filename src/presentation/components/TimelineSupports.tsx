@@ -5,6 +5,7 @@ import { FileText, Link2, X } from "lucide-react";
 import { isChatRecord, isOwnWords, setEventSupport, type DeviceCase, type DeviceEvent, type DeviceState, type SupportLink } from "../../domain/services/DeviceWorkspaceState";
 import { sentenceOf } from "../../domain/services/Sentences";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { readingFor } from "../../infrastructure/ai/device-reading";
 import { caseKnownNames, caseMaterials, eventSupports, sourceTitle } from "./case-ai";
 import styles from "./TimelineSupports.module.css";
 
@@ -40,11 +41,11 @@ export function TimelineSupports({ item, event, commit }: {
       const candidate = sentenceOf(source?.analysis?.candidates, event);
       if (candidate && material.text.trim()) {
         const engine = await deviceEngine();
-        const knownNames = caseKnownNames(item);
+        const knownNames = caseKnownNames(item), reading = await readingFor([material.text]);
         const best = engine.corroborate(
           { candidate, relations: source?.analysis?.relations?.filter((r) => r.candidateId === candidate.id) },
           [material],
-          (text) => engine.inspectText(text, { referenceDate: source?.date ?? new Date().toLocaleDateString("sv-SE"), knownNames, own: false }),
+          (text) => engine.inspectText(text, { referenceDate: source?.date ?? new Date().toLocaleDateString("sv-SE"), knownNames, ...reading, own: false }),
         )[0];
         if (best) found = { evidenceId, quote: best.quote, status: best.status, notes: [...best.agrees, ...best.differs] };
       }

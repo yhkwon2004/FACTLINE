@@ -74,7 +74,7 @@ import { VoiceRecorder } from "./VoiceRecorder";
 import { Button, Card, Input, Textarea, Field } from "./UI";
 import { digest, engineStatus, privateStream, type EngineStatus, type Verification } from "../../infrastructure/ai/private-analysis";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
-import { vectorsFor } from "../../infrastructure/ai/understanding-model";
+import { readingFor } from "../../infrastructure/ai/device-reading";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { CaseConversation } from "./CaseConversation";
 import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis, sourceTitle, writerLabel } from "./case-ai";
@@ -806,7 +806,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   /** Reads a record on this device. Whose words it is says whether what it leaves out is told of the user. */
   const inspected = useCallback(async (file: DeviceEvidence) => {
     const engine = await deviceEngine();
-    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, vectors: await vectorsFor([file.text]), own: isOwnWords(current.current, file) });
+    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file) });
   }, [knownNames]);
   // Records are analysed on this device as soon as they have text. Each version is tried once.
   const attempted = useRef(new Set<string>());

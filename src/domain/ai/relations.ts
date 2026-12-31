@@ -9,6 +9,7 @@ import type { SourceRelation } from "../services/RelationshipGraph";
 import { INSULT } from "./promises";
 import { classifyRelation } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
+import type { WholeText } from "./whole-text";
 import { decompose, finalOf } from "./hangul";
 import { findMentions, isChatLine, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
@@ -1022,7 +1023,7 @@ const grave = (relation: SourceRelation) => (/^(?:violence|threat|payment)$/.tes
  */
 /** Whether someone is quoted for what was done to someone: "박지훈이 저를 밀쳤어요", "나도 밀었어". Not "너 이름 뭐야? 밤길 조심해라", which is told as one. */
 const tellsOfHarm = ({ frames }: Told) => frames.some((f) => (f.teller || (f.hearsay && f.people.some((p) => p.saysSo))) && !!kindOfPredicate(f.predicate.form.stem, f.noun ?? nounWith(f.predicate.form.stem, f.objects))?.includes("h"));
-export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, vectors?: SentenceVectors | null, own = true, open?: Set<string>): SourceRelation[] {
+export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, vectors?: SentenceVectors | null, own = true, open?: Set<string>, whole?: WholeText | null): SourceRelation[] {
   const read = sentences.slice(0, 90).flatMap((source, nth) => {
     // 이서연이 "박지훈이 저를 밀쳤어요. 너무 아파요"라고 했어요: each of the sentences it quotes by itself.
     const quoted = isChatLine(source.text, context) ? null : sayingsIn(source.text), sayings = quoted && (quoted.length === 1 || quoted.some(({ text: words }) => { const tokens = tokenize(words); return tellsOfHarm(toldOf(tokens, findMentions(words, tokens, context))); })) ? quoted : null;
@@ -1039,9 +1040,10 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     if (!one.form && isChatLine(source.text, context)) return { tokens, frames: [] };
     if (saying) putBack(one, tokens, names, saying.at);
     lately = aboutAtLast(one) ?? lately;
+    Object.assign(one, { start: source.start, names });
     return one;
   });
-  const acts = readActs(told, undefined, own), asToldIn = told.map(({ tokens }) => tokens), ofForm = told.map(({ form }) => !!form);
+  const acts = readActs(told, undefined, own, whole), asToldIn = told.map(({ tokens }) => tokens), ofForm = told.map(({ form }) => !!form);
   const results: SourceRelation[] = [];
   // Of a text with no one else in it but one, it can hardly be anyone else.
   const crowded = new Set(acts.flat().flatMap((act) => act.frame.people.filter((p) => !p.speaker && !p.office && p.points === undefined && !/^(?:(?:한|두|세|네|몇|몇몇|여러|\d+) ?)?(?:명|분|사람|사람들|아무|아무도|누구|누구도|누군가|다들|모두)$/.test(p.text)).map((p) => p.text.split(" ").at(-1)!.replace(/님$/, "")))).size > 1;
@@ -1156,7 +1158,9 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
         if (!party || party.here || (party.speaker && !(party === pair.to && pair.acts.some(({ frame: { again } }) => again?.speaker || (!!again && everyone.some((p) => p.speaker && areTogether(p, again)))))) || pair.both) return [];
         const near = party.near && everyone.find((p) => p.start === party.near!.start), last = near ? undefined : acts[index - 1]?.filter((act) => !act.frame.aside).at(-1);
         if (near) return acts[index].some((act) => act.dir === "=" && act.frame.people.includes(near)) ? [] : everyone.filter((p) => p !== near && areTogether(p, near));
-        const one = last && last.dir !== "=" && last.subject?.key === party.key ? last.frame.people.find((p) => p.start === last.subject!.span?.start) : undefined;
+        // 이모와 고모가 놀러 왔어요. 다음 날 제 컵을 깼어요: what the two came for with each other. Not 이모와 고모가 다퉜어요.
+        const along = last?.dir === "=" && last.kind.label === "other" && !/^(?:싸우|다투|말다툼하|언쟁하|맞서|대립하|겨루|경쟁하|부딪|헤어지|이혼하|갈라서|틀어지|사귀)/.test(last.predicate.form.stem);
+        const who = last && [last.dir !== "=" || along ? last.subject : null, along ? last.other : null].find((p) => p?.key === party.key), one = who ? last!.frame.people.find((p) => p.start === who.span?.start) : undefined;
         return one ? last!.frame.people.filter((p) => p !== one && areTogether(p, one)) : [];
       };
       const beside = (party: Party | null) => { const one = written(party); return (one ? people.filter((p) => p !== one && areTogether(p, one)) : before(party)).filter((p) => !p.speaker || party !== pair.from).map((p) => named(standing(p))); };

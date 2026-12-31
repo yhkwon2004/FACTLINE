@@ -1,6 +1,6 @@
 import run from "../../../ai/training/understanding-run.json";
 import { Card } from "./UI";
-import { UnderstandingSwitch } from "./UnderstandingSwitch";
+import { PreciseSwitch } from "./UnderstandingSwitch";
 
 type Tally = { examples: number; correct: number; accuracy: number };
 type Scores = { builtInBefore: Tally; builtIn: Tally; headOnly: Tally; combined: Tally };
@@ -24,7 +24,7 @@ export function UnderstandingReport() {
         그 벡터를 읽는 분류 헤드는 이 저장소에서 학습했습니다. 내장 엔진의 분류기와 점수를 합쳐서 판단합니다. 모델 파일은 처음 켤 때
         한 번 내려받고, 적은 문장은 기기 밖으로 나가지 않습니다. 켜지 않으면 내장 엔진만으로 동작합니다.
       </p>
-      <div className="mt-4"><UnderstandingSwitch /></div>
+      <div className="mt-4"><PreciseSwitch /></div>
       <div className="mt-6 grid gap-3 md:grid-cols-2">
         {Object.entries(run.tasks as unknown as Record<string, { labels: string[]; trainingSentences: number; mixing: { alpha: number }; dev: Scores; test?: Scores }>).map(([name, task]) => {
           const scored = task.test ?? task.dev;

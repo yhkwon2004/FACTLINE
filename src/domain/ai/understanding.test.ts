@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { classifyEvent, classifyIntent, classifyRelation, classifyReply, type Score } from "./classifiers";
-import { ENGINE_MODEL, ENGINE_MODEL_PRECISE, inspectText, sentencesToEncode } from "./inspect";
+import { ENGINE_MODEL, engineModel, inspectText, sentencesToEncode } from "./inspect";
 import { detectIntent, replyAct } from "./interview";
 import fixture from "./models/understanding-fixture.json";
 import weights from "./models/understanding.json";
@@ -76,7 +76,7 @@ describe("precise understanding", () => {
     const text = sentence + " 그날은 비가 왔어요.";
     assert.deepEqual(sentencesToEncode(text), [sentence, "그날은 비가 왔어요."]);
     const inspection = inspectText(text, { referenceDate: "2026-12-06", vectors: new Map([[sentence, vectorOf(sentence)]]) });
-    assert.equal(inspection.model, ENGINE_MODEL_PRECISE);
+    assert.equal(inspection.model, engineModel(true, false));
     assert.equal(inspection.relations?.[0].kind, "violence");
     // A vector for some other text is not used for these sentences.
     assert.equal(inspectText(text, { referenceDate: "2026-12-06", vectors: new Map([["다른 문장", vectorOf(sentence)]]) }).model, ENGINE_MODEL);

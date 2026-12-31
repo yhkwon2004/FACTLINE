@@ -1118,3 +1118,29 @@ describe("what is told and is no harm", () => {
     assert.equal(people("근데 고모부가 나를 확 꼬집는 거야.")[0], "고모부 → 나 reported");
   });
 });
+
+describe("who did it, by what the rest of the text says", () => {
+  it("is not left open by a day, by what happened to a thing or by a word of how", () => {
+    assert.equal(people("고모부가 화를 냈어요. 다음 날 제 화분을 깨뜨렸어요.")[1], "고모부 (추정) → 저 reported");
+    assert.equal(people("박지훈이 욕을 했어요. 다음 날 아침에는 제 우산을 걷어찼어요.")[1], "박지훈 (추정) → 저 reported");
+    assert.equal(people("고모부한테 하소연했는데 오히려 저를 나무랐어요.")[1], "고모부 → 저 reported");
+    // 이번 시험 진짜 나를 두들겨 패네: a noun with nothing on it right before 나를 is no one.
+    assert.deepEqual(harmBy("이번 시험 진짜 나를 두들겨 패네."), []);
+  });
+  it("is both who came together, though the clause names neither, and not two who fell out", () => {
+    assert.deepEqual(harmBy("이모와 고모가 놀러 왔어요. 다음 날 제 화분을 깨뜨렸어요.").sort(), ["고모", "이모"]);
+    assert.deepEqual(harmBy("이모와 고모가 다퉜어요. 그러다 제 화분을 깨뜨렸어요."), []);
+  });
+  it("is whom a form gives, to whom it gives, until someone else is told of", () => {
+    const text = "상담 사유: 폭행\n가해자: 반장 박지훈\n피해자: 저와 동생 정하윤\n내용: 작업이 늦다며 하윤이의 뺨을 때렸습니다. 제 가슴도 밀쳤습니다.";
+    assert.deepEqual(people(text).slice(-2), ["박지훈 (추정) → 하윤 (정하윤 추정) reported", "박지훈 (추정) → 저 reported"]);
+  });
+  it("is who did harm before, and not whoever was kind or stepped in", () => {
+    assert.equal(people("박지훈이 저를 밀쳤어요. 최유나가 물을 가져다줬어요. 그 뒤로도 제 가방을 던졌어요.")[2], "박지훈 (추정) → 저 reported");
+    assert.equal(people("7번 손님이 컵을 던졌어요. 9번 손님이 말렸어요.")[1], "9번 손님 → 7번 손님 (추정) reported");
+    assert.deepEqual(harmBy("박지훈 말고 이서연이 저를 때렸어요."), ["이서연"]);
+  });
+  it("was done to whoever tells of it, where others are said to have told", () => {
+    assert.equal(people("조카가 그러는데 반장이 머리를 때렸대요. 조카는 무서워서 학교를 못 가요.")[0], "반장 → 조카 uncertain");
+  });
+});

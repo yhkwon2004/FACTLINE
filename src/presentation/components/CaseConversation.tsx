@@ -12,14 +12,16 @@ import { pickedDateText } from "../../domain/ai/dates";
 import type { Pending } from "../../domain/ai/interview";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
+import { readingFor } from "../../infrastructure/ai/device-reading";
 import { vectorsFor } from "../../infrastructure/ai/understanding-model";
+import { wholeTextsFor } from "../../infrastructure/ai/whole-text-model";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
   caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, recordableCandidates, statementSummary, textRecordName,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
 import { SixWList } from "./SixWList";
-import { UnderstandingSwitch, useUnderstanding } from "./UnderstandingSwitch";
+import { UnderstandingSwitch, useDeviceModels } from "./UnderstandingSwitch";
 import { Button, Field, Input, Textarea } from "./UI";
 import styles from "./CaseConversation.module.css";
 
@@ -68,7 +70,7 @@ export function CaseConversation({ item, vault, commit }: {
   const [notice, setNotice] = useState("");
   const [nudge, setNudge] = useState(false);
   /** The calendar: open on request, and whenever the assistant has asked when something happened. */
-  const precise = useUnderstanding().status === "ready";
+  const models = useDeviceModels();
   const [whenOpen, setWhenOpen] = useState(false);
   const [whenDate, setWhenDate] = useState("");
   const [whenTime, setWhenTime] = useState("");
@@ -151,10 +153,10 @@ export function CaseConversation({ item, vault, commit }: {
       const sceneId = about ? (about.sceneId ?? about.id) : (scene || id);
       const preceding = turns.filter((t) => (t.sceneId ?? t.id) === sceneId).slice(-6);
       const engine = await deviceEngine();
-      // With the precise model on, the turn's sentences are read by it as well; otherwise this is null and nothing changes.
-      const vectors = await vectorsFor([value, pending?.text, about?.text]);
+      // With the models the user turned on, the turn is read by them as well; otherwise this is null and nothing changes.
+      const reading = await readingFor([value, pending?.text, about?.text]);
       const result = await engine.interviewTurn({
-        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames, vectors,
+        message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames, ...reading,
         covered: pending ? coveredTopics(item, pending.turnId) : [],
         history: preceding.map((t) => ({ text: t.text, reply: t.reply?.answer })),
         confirmed: item.events.filter((e) => (e.sceneId ?? e.id) === sceneId).slice(-5).map((e) => e.quote),
@@ -200,7 +202,8 @@ export function CaseConversation({ item, vault, commit }: {
     if (statement?.reply && recorded && material.text.trim()) {
       const about = statement.reply.inspection;
       const vectors = await vectorsFor([material.text.slice(0, 12000), statement.text]);
-      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames, vectors, own: false });
+      const whole = await wholeTextsFor([material.text]);
+      const analyse = (text: string) => engine.inspectText(text, { referenceDate: date, knownNames, vectors, whole, own: false });
       const best = recordableCandidates(about)
         .flatMap((candidate) => engine.corroborate({ candidate, relations: about.relations?.filter((r) => r.candidateId === candidate.id) }, [material], analyse))
         .sort((a, b) => Number(b.status === "supports") - Number(a.status === "supports") || b.score - a.score)[0];
@@ -210,7 +213,7 @@ export function CaseConversation({ item, vault, commit }: {
       fileName: shortName(material.name), referenceDate: statement?.date ?? date, knownNames,
       statement: statement && recorded ? { turnId: statement.id, text: statement.text } : null,
       outcome, unread: !material.text.trim(), covered: statement ? coveredTopics(item, statement.id) : [],
-      vectors: statement && recorded ? await vectorsFor([statement.text]) : null,
+      ...(statement && recorded ? await readingFor([statement.text]) : {}),
     });
     return { reply, outcome, recorded };
   }
@@ -248,7 +251,7 @@ export function CaseConversation({ item, vault, commit }: {
       } catch (e) { unread = "원본은 보관했어요. " + (e instanceof Error ? e.message : "글은 읽지 못했어요."); }
       setBusy("기록과 대조하고 있어요…");
       const engine = await deviceEngine();
-      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames, vectors: await vectorsFor([text]), own: false }) : undefined;
+      const analysis = text.trim() ? engine.inspectText(text, { referenceDate: date, knownNames, ...(await readingFor([text])), own: false }) : undefined;
       const entry: DeviceEvidence = {
         id, name: file.name.slice(0, 300), type: file.type, hash, size: file.size, text, date,
         createdAt: new Date().toISOString(), ...(analysis ? { analysis } : {}),
@@ -318,7 +321,7 @@ export function CaseConversation({ item, vault, commit }: {
   const textOnly = records.filter((r) => r.textOnly && !r.supports.length).length;
 
   return <section className={styles.chat} aria-label="대화로 기록">
-    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />{precise ? "자체 AI + 정밀 이해 모델 · 이 기기에서만 실행" : "자체 AI · 이 기기에서만 실행"}</small></header>
+    <header><MessageCircle size={21} aria-hidden /><h2>대화로 기록</h2><small><Cpu size={13} aria-hidden />{["자체 AI", ...models].join(" + ")} · 이 기기에서만 실행</small></header>
     {records.length > 0 && <Link className={styles.summary} href={`/vault/cases/${item.id}/timeline`}>
       <span>타임라인 기록 <b>{records.length}</b>개</span><span>근거 자료 연결 <b>{backed}</b>개</span>
       <span data-warn={textOnly > 0 || undefined}>글 기록만 <b>{textOnly}</b>개</span><em>타임라인 보기</em></Link>}

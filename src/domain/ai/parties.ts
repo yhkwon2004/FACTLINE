@@ -23,6 +23,7 @@ import { keepsFrom, saidAs, tellsBy, type TellsBy } from "./telling";
 import weights from "./models/acts.json";
 import { netScores, unpackNet, type Net, type StoredNet } from "./party-net";
 import type { Eojeol } from "./text";
+import { kindsWith, opinionsOf, weighedWith, type Asked, type WholeText } from "./whole-text";
 
 export type Party = {
   /** As the text writes them where they were last told of; 나 for a speaker no word stands for. */
@@ -1244,6 +1245,19 @@ export function subjectChoices(frame: Frame, said: string[], discourse: Discours
   choices.push({ key: "?", kind: "unknown", ...weighed(["unknown"], facts) });
   return choices;
 }
+/** Whoever the rules leave out for the subject or the other of a clause, and may be it all the same where an encoder that has read the whole text is sure of it. */
+function leftOut(frame: Frame, said: string[], discourse: Discourse, kept: Choice[], but?: string): Choice[] {
+  const facts = hashed(said), told = standings(frame, discourse).filter((s) => s.person.key !== but), count = told.filter((s) => !s.person.speaker).length, have = new Set(kept.map((choice) => choice.key));
+  return told.filter((s) => !have.has(s.person.key)).map((s) => ({
+    key: s.person.key, kind: s.person.speaker ? "me" as const : s.person.office ? "office" as const : "person" as const, person: s.person, here: s.nested ? undefined : s.here[0],
+    ...weighed(statesOf(s, discourse, frame, count), facts, stoodAs(s.person, discourse)),
+  }));
+}
+/** How likely all of those the rules leave out are together: of the marked harms, one in twenty is by someone they leave out. */
+const LEFT_OUT = 0.1;
+/** The scores of the choices the rules keep, and of those they leave out. */
+const withLeftOut = (kept: number[], out: number[]): number[] =>
+  out.length ? [...shares(kept).map((p) => Math.log((1 - LEFT_OUT) * Math.max(p, 1e-12))), ...shares(out).map((p) => Math.log(LEFT_OUT * Math.max(p, 1e-12)))] : kept;
 /** 넘어질 뻔한 저를 잡았어요, 휘청하자 팔을 잡았어요; 팔을 잡아 줘서 안 넘어졌어요; 제 팔을 잡았어요. 안 그랬으면 넘어질 뻔했어요: told before it, or by what would have been. */
 function keepsFromFalling(text: Told[], s: number, frame: Frame): boolean {
   const said = (told: Told | undefined, from = 0, to?: number) => told?.tokens.slice(from, to).map((t) => t.text).join(" ") ?? "";
@@ -1665,7 +1679,11 @@ const saysNoOne = (p: Participant) => !p.same && !p.speaker && p.points === unde
 const namedForElse = (p: Participant, frames: Frame[]) => frames.some((f) => f.aside === "whose" && f.people.some((q) => q.named && q.at === p.at && !q.speaker) && (harmerOf(f, "A", "B") === null || /^(?:싸우|다투|말다툼하|언쟁하|부딪치|부딪히)$/.test(f.predicate.form.stem)));
 
 /** `people`: whoever stands in a sentence that tells of nothing (저한테요, 우리 엄마한테). */
-export type Told = { tokens: Eojeol[]; frames: Frame[]; people?: Participant[]; form?: FormLine };
+/**
+ * A sentence with its clauses, and whoever it names besides them. For what was read of the whole of a text (whole-text.ts): where in
+ * the text it starts, and every name found in it, as one may stand where nothing is told to be done.
+ */
+export type Told = { tokens: Eojeol[]; frames: Frame[]; people?: Participant[]; form?: FormLine; start?: number; names?: ReadonlyArray<Pick<Mention, "text" | "start" | "end" | "firstPerson">> };
 /** What a line of a form says: 가해자: 현장 소장 박지훈, 피해자: 제 딸, 관련된 사람: … (form-lines.ts). */
 export type FormLine = { role: FormRole; label: string; people: Participant[] };
 /** Who the lines of a form say did the harm and whom it was done to, and everyone they name, by their keys. */
@@ -1845,17 +1863,38 @@ const thinksSo = ({ quote, last }: Predicate, tokens: Eojeol[]) => quote !== und
  * `own` tells that the one who writes tells what they went through (때렸어요 is mostly of them); a document of a case that
  * never says 저 or 나 is of the people it names alone.
  */
-export function readActs(text: Told[], model: ActWeights = trained(), own = true): Act[][] {
+/** What an encoder that has read the whole text is asked (whole-text.ts): each clause by the words of its act, and each person by every place the text names them. */
+export function askedOf(text: Told[], cast: Cast, source: string): Asked {
+  const people = new Map<string, Array<[number, number]>>();
+  const add = (key: string, from: number, to: number) => {
+    const places = people.get(key) ?? [];
+    if (!places.some(([start]) => start === from)) places.push([from, to]);
+    people.set(key, places);
+  };
+  const keyIn = (p: Participant) => (p.speaker ? ME : cast.who.get(p) ?? keyOf(p));
+  for (const { frames, people: others = [], form, names = [], start } of text) {
+    if (start === undefined) continue;
+    const told = form && form.role !== "matter" ? [] : [...frames.flatMap((f) => (f.names ? [...f.people, f.names] : f.people)), ...others];
+    for (const p of told) add(keyIn(p), start + p.start, start + p.end);
+    // 가해자: 현장 소장 박지훈: read apart from the line, and looked up in it.
+    for (const p of form?.people ?? []) { const at = source.indexOf(p.text, start); if (at >= 0) add(keyIn(p), at, at + p.text.length); }
+    for (const m of names) if (!told.some((p) => p.start < m.end && m.start < p.end)) add(m.firstPerson ? ME : keyOf({ text: m.text, speaker: false }), start + m.start, start + m.end);
+  }
+  return { people, clauses: text.flatMap(({ tokens, frames, start }, s) => (start === undefined ? [] : frames.map((f, k) => ({ id: `${s}.${k}`, start: start + tokens[f.nounAt ?? f.predicate.first].start, end: start + tokens[f.predicate.last].end })))) };
+}
+export function readActs(text: Told[], model: ActWeights = trained(), own = true, whole?: WholeText | null): Act[][] {
   text.forEach(({ tokens, frames }, s) => { const by = s > 0 && frames.length ? blamedRightBefore(text[s - 1], frames[0], tokens) : undefined; if (by) frames[0].notFrom = by; });
   // 이서연이 다쳤어요. 딸이 그러는데 박지훈이 때렸대요: done to whoever was told to be hurt, and not to the child who tells of it.
   text.forEach(({ frames }, s) => frames.forEach((frame) => { const hurt = frame.byChild && s > 0 ? hurtBefore(text, s, frame.again!) : undefined; if (hurt) frame.again = hurt; }));
   text.forEach(({ frames }, s) => frames.forEach((frame, at) => { const side = otherSideOf(text, s, at); if (side) frame.otherSide = side; }));
   let readings: Reading[] = [{ discourse: freshDiscourse(text, own), share: 1, last: null }];
+  const opinions = whole ? opinionsOf(whole, askedOf(text, readings[0].discourse.cast, whole.text)) : null;
   const told: Array<Omit<Act, "subject" | "thing" | "other" | "dir" | "sure"> & { facts: string[] }> = [];
   text.forEach((sentence, s) => { const { tokens, frames } = sentence; for (const { discourse } of readings) takeNote(sentence, discourse); frames.forEach((frame, at) => {
     const ahead = aheadOf(text, s, at), before = inTurn(frames.slice(0, at)).at(-1) ?? null, pairs: Pairs = new Map(), whose = frame.aside === "whose", apart = standsApart(frame);
     // 저를 때린 건 김민수예요, 제가 때린 건 동생이에요: who that was is told outright.
     const named = whose ? frame.people.find((p) => p.named) : undefined;
+    const opinion = opinions?.get(`${s}.${at}`);
     const whoNamed = (part: "subject" | "other", choices: Choice[]) => {
       const it = named && (named.part === "subject") === (part === "subject") ? choices.filter((c) => c.here === named) : [];
       return it.length ? it : choices;
@@ -1866,11 +1905,12 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
       const { discourse } = from;
       discourse.ahead = ahead;
       facts = factsOf(frame, tokens, discourse, before);
-      const among = around(text, s, at, discourse), subjects = whoNamed("subject", subjectChoices(frame, facts, discourse));
-      const likely = shares(scoresOf(model, "subject", subjects, [...facts, ...among], whose)), top = Math.max(...likely);
+      const among = around(text, s, at, discourse), kept = whoNamed("subject", subjectChoices(frame, facts, discourse)), out = opinion ? leftOut(frame, facts, discourse, kept) : [], subjects = [...kept, ...out];
+      const scored = (choices: Choice[]) => scoresOf(model, "subject", choices, [...facts, ...among], whose), likely = shares(weighedWith(withLeftOut(scored(kept), scored(out)), subjects, opinion?.subject)), top = Math.max(...likely);
       subjects.forEach((subject, k) => {
         if (likely[k] < 0.01 && likely[k] < top) return;
-        const others = heldTo(frame.otherSide, whoNamed("other", otherChoices(frame, facts, discourse, subject)), discourse), odds = shares(scoresOf(model, "other", others, [...factsWith(facts, subject, frame), ...among], whose)), most = Math.max(...odds);
+        const about = factsWith(facts, subject, frame), kept = heldTo(frame.otherSide, whoNamed("other", otherChoices(frame, facts, discourse, subject)), discourse), out = opinion ? leftOut(frame, about, discourse, kept, subject.key) : [], others = [...kept, ...out];
+        const scored = (choices: Choice[]) => scoresOf(model, "other", choices, [...about, ...among], whose), odds = shares(weighedWith(withLeftOut(scored(kept), scored(out)), others, opinion?.other)), most = Math.max(...odds);
         others.forEach((other, j) => {
           const share = from.share * likely[k] * odds[j];
           if (odds[j] === most || share > 0.01) ways.push({ from, subject, other, share, sure: { subject: likely[k], other: odds[j] }, facts });
@@ -1885,7 +1925,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     // 돈을 갚겠다고 한 뒤로: the saying is told, whatever was said of what; it may only threaten. 제가 훔쳤다고 의심해요: what one only thinks
     // is neither.
     const thinks = thinksSo(frame.predicate, tokens), says = frame.saying || saysWhile(frame);
-    const kindScores = ACT_KINDS.map((k) => ((thinks || frame.hears ? k !== "other" : frame.passesOn ? k !== "communication" : frame.hearsay ? k === "communication" || k === "other" : says && k !== "communication" && k !== "threat") ? -Infinity : sumFor(model.kind, k, about)));
+    const kindScores = kindsWith(ACT_KINDS.map((k) => ((thinks || frame.hears ? k !== "other" : frame.passesOn ? k !== "communication" : frame.hearsay ? k === "communication" || k === "other" : says && k !== "communication" && k !== "threat") ? -Infinity : sumFor(model.kind, k, about))), ACT_KINDS, opinion);
     // 돈을 훔쳤다고, 엄마를 속였다고: against someone, and yet more likely no blow or threat than either.
     const odds_ = shares(kindScores), isHarm_ = (k: number) => /^(?:violence|threat)$/.test(ACT_KINDS[k]), harm_ = odds_.reduce((all, o, k) => all + (isHarm_(k) ? o : 0), 0);
     let kind: { index: number; share: number; harm?: number } = best(kindScores);
