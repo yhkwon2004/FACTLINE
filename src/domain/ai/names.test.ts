@@ -21,6 +21,14 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("은결이한테 물어봤어요."), ["은결/dative"]);
     assert.deepEqual(people("하늘이가 먼저 때렸어요."), ["하늘/subject"]);
   });
+  it("does not take a word for what someone is for their name, nor a verb for one", () => {
+    for (const text of ["경관이 저를 밀쳤어요.", "그 부인이 저한테 화를 냈어요.", "보안 요원은 멀찍이 서 있었어요.", "사진 지우는 조건으로 만났어요.", "영상을 지우는 걸 봤어요.", "애 재우는 중에 전화가 왔어요."]) assert.deepEqual(people(text), [], text);
+    assert.deepEqual(people("지우는 저를 밀쳤어요."), ["지우/subject"]);
+    assert.deepEqual(people("지우는 사진을 보냈어요."), ["지우/subject"]);
+    assert.deepEqual(people("한종원 감독이 저를 불렀어요."), ["한종원 감독/subject"]);
+    // 태오 이 인간이: and the word that points back at a name is no one else.
+    assert.deepEqual(people("태오 이 인간이 번호를 바꿨어요."), ["태오/subject"]);
+  });
   it("reads a particle only a living being takes, and a relationship word before the name", () => {
     assert.deepEqual(people("루아한테 돈을 빌려줬어요."), ["루아/dative"]);
     assert.deepEqual(people("친구 루아가 다 봤어요."), ["루아/subject"]);

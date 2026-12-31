@@ -14,7 +14,8 @@ import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, standsApart, type Participant } from "./acts";
 import { readActs, toldOf, type Act, type Party } from "./parties";
-import { keepsFrom } from "./telling";
+import { didTogether, relatedIn, type Related } from "./related";
+import { keepsFrom, tellsBy } from "./telling";
 import { tellsTime } from "./sixw";
 import { looksVerbal, quotedVerb, tokenize, type Eojeol, type Sentence } from "./text";
 import { THINGS, countedSpan, idiomApart } from "./things";
@@ -675,15 +676,15 @@ const enough = ({ edge, frame, subject }: Act) => {
 /** Whether both can be shown: not someone read only from the look of a word (채율이가 …) in another sentence. */
 const canStand = (party: Party) => party.here || !!party.near || !party.mention?.tentative;
 /** One thing told of two people: the acts that follow one another between them, told in one way. */
-type Pair = { from: Party; to: Party; both: boolean; sure: number; polarity: SourceRelation["polarity"]; acts: Act[] };
+type Pair = { from: Party; to: Party | null; both: boolean; sure: number; polarity: SourceRelation["polarity"]; acts: Act[]; related?: Related };
 const same = (a: Party, b: Party) => a.key === b.key;
 /** 바빠서, 아파서, 힘들다; 짜증나다, 억울하다: how one is or feels, which is not done to anyone. */
 const HOW_ONE_IS = new Set(
   ("어리 바쁘 아프 힘들 급하 피곤하 심심하 배고프 졸리 늦 어렵 멀 비싸 춥 덥 무섭 두렵 겁나 부끄럽 창피하 민망하 쑥스럽 귀찮 당황하 놀라 " +
     "짜증나 화나 열받 빡치 답답하 억울하 속상하 서운하 섭섭하 황당하 어이없 기막히 슬프 서글프 우울하 불안하 괴롭 서럽 외롭 지치 지겹 싫 좋").split(" "),
 );
-/** 바빠서, 무서워요; 적이 한 명도 없어요, 아무도 없었어요: there is no act in it. 연락이 없어요 and 답이 없어요 say what one does not do. */
-const tellsHowOneIs = ({ predicate, frame }: Act) => HOW_ONE_IS.has(predicate.form.stem) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !(frame.noun && namesDoing(frame.noun)));
+/** 바빠서, 무서워요, but not 목이 졸렸어요; 적이 한 명도 없어요, 아무도 없었어요: there is no act in it. 연락이 없어요 and 답이 없어요 say what one does not do. */
+const tellsHowOneIs = ({ predicate, frame }: Act) => (HOW_ONE_IS.has(predicate.form.stem) && !(frame.noun && kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h"))) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !(frame.noun && namesDoing(frame.noun)));
 /** What one says one will do, or asks for (보내겠다고 말했다, 갚아 달라고 했어요), is told as what is still to come. */
 const isToCome = (act: Act) => act.predicate.quote !== undefined && act.kind.label !== "threat" && PLANNED.test(act.frame.words.join(" "));
 /** 돌려줬다고 들었어요: what others said, whoever the one who heard it is. Not 욕을 들었어요. */
@@ -833,6 +834,8 @@ function wordingStart(tokens: Eojeol[], frame: Act["frame"]): number {
   const { predicate, from, people, nested, nounAt, each, passesOn, tells } = frame, { first, verb, last, form } = predicate;
   // 경찰에 돈을 뺏겼다고 신고했어요, 언니한테 남편이 저를 때렸다고 말했어요: with what is told, and whoever it is of.
   if (tells) return Math.min(wordingStart(tokens, { ...frame, predicate: tells, tells: undefined, passesOn: undefined }), ...people.filter((p) => nested.has(p) && p.at < tells.first).map((p) => tokens[p.from].start));
+  // 죽이겠다는 말을 들었어요: with the words themselves.
+  if (frame.carries) return wordingStart(tokens, frame.carries.of);
   // 담임은 김민수가 저를 때렸대요: what 담임 says is of 김민수.
   const of = passesOn ? people.find((p) => nested.has(p) && /^(?:subject|topic)$/.test(p.part) && p.at < first && first - p.from <= 6) : undefined;
   if (of) return tokens[of.from].start;
@@ -934,6 +937,14 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       !!whole?.target && ((isMention(edge.from, whole.actor) && isMention(edge.to, whole.target)) || (edge.both && isMention(edge.to, whole.actor) && isMention(edge.from, whole.target)));
     const denied = (act: Act) => deniesAct(sentence, tokens, act, names);
     const pairs = pairsOf(acts[index], agrees, denied);
+    // 저와 김민수는 부부예요, 김민수는 제 전 남편이에요: who they are to each other. 박지훈이랑 저랑 같이 가게를 운영했어요: what the two did together.
+    acts[index].forEach((act, k) => {
+      const related = relatedIn(tokens, act.frame), two = related ? [related.from, related.to] : kindOf([act]).kind !== "violence" && kindOf([act]).kind !== "threat" && act.telling.label !== "if" ? didTogether(tokens, acts[index].map((a) => a.frame), act.frame) : null;
+      if (!two) return;
+      const [from, to] = two.map(standing), heard = related && /^(?:said|seems|may)$/.test(tellsBy(tokens, act.predicate)), pair: Pair = { from, to, both: true, sure: 1, polarity: heard ? "uncertain" : polarityOf(act, denied(act)), acts: [act], ...(related ? { related } : {}) };
+      const at = pairs.findIndex((p) => p.acts.includes(act)), next = pairs.findIndex((p) => acts[index].indexOf(p.acts[0]) > k);
+      if (at >= 0) pairs.splice(at, 1, pair); else pairs.splice(next < 0 ? pairs.length : next, 0, pair);
+    });
     const mentions = [...new Map(names.map((m) => [m.text, m])).values()].map((m) => ({ text: m.text, kind: m.kind as string, ambiguous: m.ambiguous, ...(m.tentative ? { tentative: true } : {}) }));
     const shared = { candidateId: String(index), quote: sentence, sourceSpan: { start: source.start, end: source.end }, model: RELATION_MODEL };
     const amountOf = (from: number, to: number) => AMOUNT.exec(sentence.slice(from, to))?.[0].trim() ?? null;
@@ -971,7 +982,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       pairs.push({ from: other.doer, to: null, both: false, sure: 0, polarity: polarityOf(other.act, denied(other.act)), acts: [other.act] });
     // 형도 울고 누나도 울었어요: each of them.
     const asWell = alone ? inTurnWith(acts[index], alone).flatMap((act) => { const one = doerOf(act); return one && !same(one, doer!) ? [{ from: one, to: null, both: false, polarity: polarityOf(act, denied(act)), acts: [act] }] : []; }) : [];
-    const told = alone
+    const told: Array<Omit<Pair, "sure">> = alone
       ? [{ from: hearer?.here && !hearer.speaker ? hearer : back ? beside! : doer!, to: back ? doer! : beside ?? null, both: !!beside && alone.dir === "=", polarity: polarityOf(alone, denied(alone)), acts: [alone] }, ...asWell]
       : pairs;
     // 김민수나 박지훈이 훔쳤어요: one of the two, and it does not say which.
@@ -994,9 +1005,9 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const found = told.map((pair, k): SourceRelation => {
       const after = acts[index].indexOf(pair.acts.at(-1)!) + 1, next = told[k + 1] ? acts[index].indexOf(told[k + 1].acts[0]) : acts[index].length;
       const { aside, not, people: inside } = pair.acts.at(-1)!.frame;
-      const { start, end } = aside === "when" ? wordingToScene(tokens, pair.acts, acts[index][after]) : aside === "whose" && !not && !inside.some((p) => p.named) ? wordingToHead(tokens, pair.acts) : wordingOf(sentence, tokens, pair.acts, acts[index].slice(after, next), aside ? acts[index][after] : undefined);
+      const { related } = pair, { kind, score } = related ? { kind: related.kind, score: 1 } : kindOf(pair.acts);
+      const { start, end } = related ? { start: tokens[related.at].start, end: wordingOf(sentence, tokens, pair.acts, []).end } : aside === "when" ? wordingToScene(tokens, pair.acts, acts[index][after]) : aside === "whose" && !not && !inside.some((p) => p.named) ? wordingToHead(tokens, pair.acts) : wordingOf(sentence, tokens, pair.acts, acts[index].slice(after, next), aside ? acts[index][after] : undefined);
       const clause = { start: tokens[pair.acts[0].frame.from].start, end: Math.max(end, tokens[pair.acts.at(-1)!.frame.to].end) };
-      const { kind, score } = kindOf(pair.acts);
       const from = named(pair.from), to = pair.to && named(pair.to);
       const people = [...mentions];
       for (const party of [from, to]) if (party && !party.implied && !people.some((m) => m.text === party.name)) people.push({ text: party.name, kind: party.kind, ambiguous: party.ambiguous });
@@ -1005,7 +1016,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
         actor: from.name, target: to?.name ?? null, actorKind: from.kind, targetKind: to?.kind ?? null, actorAmbiguous: from.ambiguous, targetAmbiguous: to?.ambiguous ?? false,
         ...(from.implied ? { actorImplied: true } : {}), ...(to?.implied ? { targetImplied: true } : {}), ...(from.is ? { actorIs: from.is } : {}), ...(to?.is ? { targetIs: to.is } : {}),
         action: sentence.slice(start, end), actionAt: start, clause,
-        ...(pair.to && !pair.both && pair.acts[0].subject && (back || same(pair.acts[0].subject, pair.to)) ? { turned: true } : {}),
+        ...(pair.to && !pair.both && pair.acts[0].subject && !pair.acts[0].frame.carries && (back || same(pair.acts[0].subject, pair.to)) ? { turned: true } : {}),
         kind, typeLabel: RELATION_LABELS[kind] ?? kind, score, polarity: pair.polarity, directed: !!to && kind !== "family" && !pair.both,
         amount: amountOf(clause.start, clause.end) ?? (kind === "payment" ? amountOf(0, clause.end) ?? amountOf(0, sentence.length) : null), mentions: people,
       };

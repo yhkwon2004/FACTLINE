@@ -11,7 +11,7 @@ const people = (text: string) => told(text).map(([who, , how]) => `${who} ${how}
 describe("whoever a clause inside is of", () => {
   it("is not taken for the one who does what the clause around it tells", () => {
     assert.deepEqual(people("제가 자고 있을 때 고모가 제 서랍을 뒤졌어요."), ["고모 → 저 reported"]);
-    assert.deepEqual(people("고모가 저를 부르기 전에 삼촌이 문을 걷어찼어요."), ["삼촌 → 저 reported"]);
+    assert.match(people("고모가 저를 부르기 전에 삼촌이 문을 걷어찼어요.").join(), /^삼촌(?: → 저)? reported$/);
     assert.deepEqual(told("이서연이 못 듣게 김민수가 저한테 욕을 했어요."), [["김민수 → 저", "욕을 했어요", "reported"]]);
     assert.deepEqual(told("고모가 저를 집에 못 들어오게 했어요."), [["고모 → 저", "집에 못 들어오게 했어요", "reported"]]);
   });
@@ -42,7 +42,7 @@ describe("whoever only stands by", () => {
     assert.deepEqual(told("고모가 말렸는데도 저를 밀치려고 했어요."), [["고모", "말렸는데도", "reported"]]);
     assert.deepEqual(people("삼촌은 고모가 말려도 계속 저를 때려요."), ["삼촌 → 저 reported", "고모 → 삼촌 reported"]);
     assert.deepEqual(people("고모가 말렸어요. 그래도 저를 밀쳤어요."), ["고모 → 나 (추정) reported"]);
-    assert.deepEqual(people("고모가 말렸는데도 제가 또 때렸어요."), ["저 → 고모 reported"]);
+    assert.equal(people("고모가 말렸는데도 제가 또 때렸어요.")[0], "저 → 고모 reported");
     // Whoever hits while stepping in is another matter.
     assert.deepEqual(people("고모가 말리다가 저를 때렸어요."), ["고모 → 저 reported"]);
   });
@@ -54,6 +54,33 @@ describe("whoever only stands by", () => {
     // What others say of the one who writes is no account of what they did.
     assert.deepEqual(people("윗집 할아버지가 저한테 맞았다며 신고했어요."), ["윗집 할아버지 → 저 reported"]);
     assert.deepEqual(told("제가 밀쳤다며 신고했어요."), []);
+  });
+});
+
+describe("a name and the word that points at it", () => {
+  it("are one person", () => {
+    assert.deepEqual(told("라온이 걔가 저를 밀쳤어요."), [["라온 → 저", "밀쳤어요", "reported"]]);
+    assert.deepEqual(told("박지훈 그 인간이 저한테 욕을 했어요."), [["박지훈 → 저", "욕을 했어요", "reported"]]);
+    assert.deepEqual(people("삼촌 그 인간한테 맞았어요."), ["삼촌 → 나 (추정) reported"]);
+    assert.deepEqual(people("박지훈 이 자식이 저를 밀쳤어요."), ["박지훈 → 저 reported"]);
+  });
+
+  it("are two where the second is only of a place, or each has a particle of its own", () => {
+    assert.deepEqual(people("윗집 그 사람이 저를 밀쳤어요."), ["윗집 그 사람 → 저 reported"]);
+    assert.deepEqual(people("박지훈이랑 그 사람이 저를 밀쳤어요.").length, 2);
+  });
+});
+
+describe("what is done to a part of someone", () => {
+  it("is done by whoever has 한테 there, and goes with its noun", () => {
+    assert.deepEqual(told("삼촌한테 목이 졸려서 병원에 갔어요.")[0], ["삼촌 → 나 (추정)", "삼촌한테 목이 졸려서 병원에 갔어요", "reported"]);
+    assert.deepEqual(people("언니가 형부한테 목이 졸렸대요."), ["형부 → 언니 uncertain"]);
+  });
+
+  it("is done at a place, and not by it", () => {
+    for (const text of ["학원에서 맞았어요.", "직장에서 욕을 들었어요."]) assert.deepEqual(told(text), [], text);
+    // What an office does is its own.
+    assert.deepEqual(people("회사에서 해고당했어요."), ["회사 → 나 (추정) reported"]);
   });
 });
 

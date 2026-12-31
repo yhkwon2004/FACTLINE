@@ -303,7 +303,7 @@ function classify(stem: string, context: MentionContext): Found | null {
     }
     // 배우님, 작가님: before 님 a word of the dictionary is as often what someone is as their name, and is the name
     // only when it looks much like one (은하님).
-    if (title === "님" && base.length === 2 && wordClass(base, context.unlistedNames) === "dictionary" && nameShape(base) < NAME_THRESHOLDS.dictionaryEvidence)
+    if (title === "님" && base.length === 2 && (personKind(base) === "person" || (wordClass(base, context.unlistedNames) === "dictionary" && nameShape(base) < NAME_THRESHOLDS.dictionaryEvidence)))
       return { surface: stem, kind: "person", ambiguous: true };
     // 단골손님이, 진상고객님, 지휘자님, 세무사님: 님 on a word for who someone is, after what kind of one they are, or on a
     // word for what someone does (a word and 자, 사, 원 …), not on a name.
@@ -2544,7 +2544,8 @@ const POINTED_PERSON = new Set([
  */
 function namedThenPointed(sentence: string, tokens: Eojeol[], at: number, context: MentionContext): { token: Eojeol; tentative: boolean } | null {
   const that = tokens[at - 1], named = tokens[at - 2];
-  if (!that || !named || that.josa || that.text !== "그" || !POINTED_PERSON.has(tokens[at].stem)) return null;
+  // 태오 이 인간이: and 이, as one says of someone one is angry with.
+  if (!that || !named || that.josa || !/^[그이]$/.test(that.text) || !POINTED_PERSON.has(tokens[at].stem)) return null;
   if (!/^\s+$/.test(sentence.slice(named.end, that.start)) || !/^\s+$/.test(sentence.slice(that.end, tokens[at].start))) return null;
   const text = pointedText(named);
   if (!text || ROLE_NOUNS.has(text) || GENERIC_PERSON.has(text) || PRONOUNS.has(text) || POINTING.has(text) || isPredicateStem(text) || looksVerbal(text)) return null;
@@ -3203,7 +3204,7 @@ function readMentions(
     // 때린 건 로하 일당이에요, 해솔 일행이었고: a gang after a name, with the copula and no role of its own.
     const groupIs = !token.role && !!tokens[i - 1] && !tokens[i - 1].josa && /^\s+$/.test(sentence.slice(tokens[i - 1].end, token.start)) && !!groupThenCopula(token.text);
     // 로하 그 애 알아요?, 해솔 그 인간 또 지각함: the name and 그 애 written bare after it, as 그 애가 would point back.
-    const thatOneBare = !token.josa && !token.role && tokens[i - 1]?.text === "그" && !!tokens[i + 1] && !!namedThenPointed(sentence, tokens, i, context);
+    const thatOneBare = !token.josa && !token.role && /^[그이]$/.test(tokens[i - 1]?.text ?? "") && !!tokens[i + 1] && !!namedThenPointed(sentence, tokens, i, context);
     if (
       !token.role && !auxiliary && !owner && !listed && !belongsTo && !opening && !personIs && !bareObject && !pointsBack && !kinOpening && !clauseOpening && !pairFirst &&
       !pairSecond && !relationBare && !pointedBare && !roleOpening && !rolePairFirst && !introducedBare && !namedAside && !groupIs && !deedOwner && !through && !thatOneBare && !postBare && !head && !facedBare &&

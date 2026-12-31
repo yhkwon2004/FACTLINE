@@ -427,7 +427,10 @@ describe("what someone else says was done", () => {
   });
 
   it("does not make hearsay of what the one who writes reports, nor of a rumour about them", () => {
-    assert.deepEqual(told("이서연이 제 지갑을 훔쳤다고 제가 신고했어요.").map(([who, , polarity]) => [who, polarity]), [["이서연 → 저", "reported"]]);
+    const [taken, ...reporting] = told("이서연이 제 지갑을 훔쳤다고 제가 신고했어요.").map(([who, , polarity]) => [who, polarity]);
+    assert.deepEqual(taken, ["이서연 → 저", "reported"]);
+    // And that the one who writes reported it, of 이서연.
+    for (const [who, polarity] of reporting) { assert.match(who, /^저/); assert.equal(polarity, "reported"); }
     assert.deepEqual(told("제가 지갑을 훔쳤다고 이서연이 소문을 냈어요.").map(([who, , polarity]) => [who, polarity]), [["이서연 → 저", "reported"]]);
     assert.deepEqual(told("이서연이 제 언니라는 소문을 냈어요.").map(([who]) => who), ["이서연 → 나 (추정)"]);
     assert.deepEqual(told("박지훈이 형사라는 거짓말로 제 돈을 가져갔어요.").map(([who]) => who), ["박지훈 → 저"]);

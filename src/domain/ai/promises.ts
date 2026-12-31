@@ -42,16 +42,16 @@ export type Said = {
   facts: string[];
 };
 
-/** What the words that a clause gives as someone's come to, or null where it gives none. */
-export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy): Said | null {
+/** What the words that a clause gives as someone's come to, or null where it gives none. `held` is how they are said where a noun holds them (죽이겠다는 말). */
+export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?: string): Said | null {
   const { quote, first, last, form } = frame.predicate;
-  if (quote === undefined && ending !== "speaks" && ending !== "said") return null;
+  if (quote === undefined && !held && ending !== "speaks" && ending !== "said") return null;
   const to = quote ?? last, quoted = tokens.slice(first, to + 1).map((token) => token.text).join(" ").replace(/[ㅋㅎㅠㅜ~.!?]+$/, ""), facts: string[] = [];
   for (let k = to + 1; k <= last; k++) {
     const says = formOf(tokens[k].text), noun = says?.noun ?? (k - 1 > to ? tokens[k - 1].stem : undefined);
     if (says) { facts.push(`y:${says.stem}`, ...(noun ? [`yn:${noun}+${says.stem}`] : []), `ys:${sortOf(says.stem, noun ? [noun] : []) ?? "?"}`); break; }
   }
-  const nouns = [...(frame.noun ? [frame.noun] : []), ...frame.objects], how = saidAs(quoted, !!form.copula), not = SAID_NOT.test(quoted), kept = keepsFrom(quoted.split(" "));
+  const nouns = [...(frame.noun ? [frame.noun] : []), ...frame.objects], how = held ?? saidAs(quoted, !!form.copula), not = SAID_NOT.test(quoted), kept = keepsFrom(quoted.split(" "));
   const does = kindOfPredicate(form.stem, frame.noun ?? nounWith(form.stem, frame.objects)), harm = (kept ? "h" : does?.find((k) => /^[hgn]$/.test(k)) ?? "?") as Said["harm"], sort = sortOf(form.stem, nouns) ?? "?";
   const gives = /(?:^| |[가-힣])(?:주|드리)겠|(?:^| |[가-힣])(?:줄|드릴) ?[거것]|(?:^| |[가-힣])(?:준|드린)(?:다|대)/.test(quoted);
   const whom = new Set<string>(frame.people.filter((p) => /^(?:dative|place)$/.test(p.part) && !frame.nested.has(p)).map((p) => (p.speaker ? "me" : p.office ? "office" : "person")));
@@ -79,6 +79,17 @@ export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy): Said
   return { how, not, harm, sort, gives, to: whom, cues, facts };
 }
 
+/** 협박, 욕설, 폭언: words named for the harm in them. */
+const NAMED_HARM = /^(?:협박|욕|욕설|폭언|막말|구박|조롱|비난|으름장|엄포|꾸중|핀잔)$/;
+/**
+ * What it is to say, or to hear, the words a clause hands on: 죽이겠다는 말을 들었어요 a threat, 무능하다는 소리를 들었어요 an insult, 만나자는 문자를
+ * 받았어요 and 이모가 돈을 훔쳤다는 얘기를 들었어요 only something told. Null where the model has to tell.
+ */
+export function kindOfWords({ noun, carries }: Frame, tokens: Eojeol[]): "threat" | "communication" | null {
+  const { of, how: { how } } = carries!, said = wordsSaid(of, tokens, "speaks", how);
+  if ((noun && NAMED_HARM.test(noun)) || (said && threatens(said, false)) || belittles(of.predicate.form.stem, [...(of.noun ? [of.noun] : []), ...(of.predicate.form.noun ? [of.predicate.form.noun] : []), ...of.objects])) return "threat";
+  return /^(?:is|so|asks)$/.test(how) ? null : "communication";
+}
 /** Whether what was said is a threat (true), is none (false), or is for the model to tell: 때린대요 may as well be what goes on. */
 export function threatens(said: Said, byWriter: boolean): boolean | null {
   const { how, cues } = said, will = how === "will" || how === "coming";

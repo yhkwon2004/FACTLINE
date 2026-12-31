@@ -500,7 +500,24 @@ function quotedWord(text: string): { stem: string; josa: string; role: Role | nu
 /** B(여, 23세)를, 이현(남, 만 17세)이: the age and the sex a report puts in brackets right after someone are part of the word, spaces and all. */
 const CHUNK_WITH_NOTE = /[^\s()]+\((?:(?:가명|당시|만|남|여|남성|여성|남자|여자|남학생|여학생|\d{1,2}(?:세|살)?)(?:\s?[,·/]\s?|\s)?){1,4}\)\S*|\S+/;
 
+/** 지우, 재우, 동하: names that are verbs too (지우다, 재우다, 동하다). */
+const NAMES_AND_VERBS = new Set(["지우", "재우", "동하"]);
+/** 걸, 것, 중, 동안, 척: what a verb in 는 stands before, and someone's name with 는 does not. */
+const AFTER_VERB = /^(?:걸|거|것|게|건|데|중|도중|동안|대로|척|체|줄|김|족족)(?:이|은|을|도|만|에|에서|으로|로|요|이에요|예요|이었어요|였어요|임|이라|이라서|이라고|같아요)?$/;
+const ERASED_OR_PUT_TO_BED = /^(?:사진|영상|동영상|기록|대화|글|댓글|메시지|메세지|문자|톡|카톡|파일|증거|흔적|번호|이름|계정|앱|내역|캡처|녹음|화장|문신|낙서|리뷰|후기|게시물|게시글|그림|애|애들|아기|아이|아이들|애기|손주)$/;
+/** 사진 지우는 조건으로, 애 재우는 중에: a verb before the noun it tells of, and no one called 지우. Not 지우는 사진을 보냈어요. */
+function verbsAfterAll(out: Eojeol[]) {
+  for (let k = 0; k + 1 < out.length; k++) {
+    const word = out[k], next = out[k + 1], before = out[k - 1];
+    if (word.josa !== "는" || !NAMES_AND_VERBS.has(word.stem) || next.start - word.end !== 1) continue;
+    if (AFTER_VERB.test(next.text) || (next.josa && before && (/^[을를]$/.test(before.josa) || (!before.josa && ERASED_OR_PUT_TO_BED.test(before.text))))) Object.assign(word, { stem: word.text, josa: "", role: null });
+  }
+  return out;
+}
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
+  return verbsAfterAll(tokensOf(sentence, offset));
+}
+function tokensOf(sentence: string, offset: number): Eojeol[] {
   const out: Eojeol[] = [];
   const word = sentence.includes("(") ? new RegExp(CHUNK_WITH_NOTE, "g") : /\S+/g;
   const context = spacingContext(sentence);

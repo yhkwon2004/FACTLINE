@@ -78,6 +78,40 @@ const GROUPS: Record<string, { about: string; made: Made[] }> = {
   },
 };
 
+Object.assign(GROUPS, {
+  with: {
+    about: "그때 함께 있거나 만난 사람",
+    made: cross([
+      ["제가 {A이랑/랑} 통화만 해도 저를 {DOES}", "none"], ["제가 {A을/를} 만나면 저를 {DOES}", "none"], ["제가 {A을/를} 만나고 오면 저를 {DOES}", "none"], ["제가 {A이랑/랑} 밥만 먹어도 {DOES}", "none"],
+      ["{B은/는} 제가 {A을/를} 만나면 저를 {DOES}", "by"], ["제가 {A이랑/랑} 통화만 해도 {B이/가} 저를 {DOES}", "by"],
+    ]),
+  },
+});
+/** What is said to the one who writes, each a threat or an insult, as it stands before a noun and as it is quoted. */
+const THREATS = [["죽여 버리겠다는", "죽여 버리겠다고"], ["가만두지 않겠다는", "가만두지 않겠다고"], ["사진을 퍼뜨리겠다는", "사진을 퍼뜨리겠다고"], ["불을 지르겠다는", "불을 지르겠다고"], ["찾아와서 때리겠다는", "찾아와서 때리겠다고"]];
+const said = (patterns: string[]): Made[] => patterns.flatMap((pattern) => DOERS.flatMap((b) => THREATS.map(([held, quoted]) => ({ text: fill(pattern, { B: b, HELD: held, QUOTED: quoted }), by: b, to: "저" }))));
+Object.assign(GROUPS, {
+  hears: {
+    about: "협박하는 말을 듣거나 받은 사람",
+    made: said([
+      "저는 {B}한테 {HELD} 말을 들었어요", "{B}한테 {HELD} 말을 들었어요", "{HELD} 말을 {B}한테 들었어요", "{B}한테서 {HELD} 문자를 받았어요", "저는 {B}한테 {HELD} 문자를 받았어요", "{B}한테 {HELD} 협박을 받았어요",
+      "{B}한테서 {HELD} 문자가 왔어요", "{B}한테 {HELD} 연락이 왔어요", "제가 {B}한테 {HELD} 소리까지 들었어요",
+    ]),
+  },
+  says: {
+    about: "협박하는 말을 한 사람",
+    made: said([
+      "{B이/가} 저한테 {HELD} 말을 했어요", "{B은/는} {HELD} 말도 했어요", "{B이/가} {HELD} 문자를 보냈어요", "{B이/가} 저한테 {HELD} 카톡을 보냈어요", "{B이/가} {QUOTED} 했어요", "{B이/가} 저한테 {QUOTED} 했어요", "{B은/는} {QUOTED} 문자를 보냈어요",
+    ]),
+  },
+  news: {
+    about: "그랬다는 소식을 전한 사람",
+    made: cross([
+      ["{A}한테 {B이/가} 저를 {PAST}다는 말을 들었어요", "by"], ["{B이/가} 저를 {PAST}다는 말을 {A}한테 들었어요", "by"], ["{A}한테서 {B이/가} 저를 {PAST}다는 전화를 받았어요", "by"], ["{A}한테서 {B이/가} 저를 {PAST}다는 연락이 왔어요", "by"],
+    ]),
+  },
+});
+
 const FIRST = /^(?:나|저|제|내|날|절)$/;
 const bare = (word: string | null | undefined) => (word ?? "").replace(/\s+/g, "").replace(/님$/, "");
 const same = (a: string | null | undefined, b: string | null | undefined) => (!!a && !!b && FIRST.test(a) && FIRST.test(b)) || (!!a && !!b && bare(a) === bare(b));

@@ -12,6 +12,7 @@ import { decompose, hasFinal, isHangul, stemSyllables } from "./hangul";
 import { FIRST_PERSON, PRONOUNS, ROLE_NOUNS, SURNAMES, conceptCounts, matchVerb, verbConcepts, type Concept } from "./lexicon";
 import { shapeFeatures } from "./name-shape";
 import { looksVerbal, type Eojeol } from "./text";
+import { personKind } from "./people";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord, isEverydayWord, isVerbalWord } from "./vocabulary";
 import shapeModel from "./models/name-shape.json";
 import givenNames from "./models/given-names.json";
@@ -85,11 +86,15 @@ const POINTED_THING = /^[이그저내제네니](?:돈|키|폰|칸|코|집|방|�
  * - everyday, dictionary: a word. unknown: in no list.
  */
 export type WordClass = "listed" | "known" | "widely" | "shared" | "wordlike" | "everyday" | "dictionary" | "unknown";
+/** 의원, 시모: what someone is called by, and as often what a surname goes with. */
+const CALLED_BY_POST = /^(?:의원|시모|양부|시터|종부)$/;
+/** 경관, 부인, 요원, 자식: a word for what someone is, and no one's name. */
+const isForSomeone = (word: string) => personKind(word) === "person" && !CALLED_BY_POST.test(word);
 export function wordClass(word: string, unlisted?: ReadonlySet<string>): WordClass {
   if (GIVEN_NAMES.has(word)) return "listed";
   if (WORD_LIKE_GIVEN_NAMES.has(word)) return "wordlike";
   if (isEverydayWord(word) || PRONOUNS.has(word) || ROLE_NOUNS.has(word)) return "everyday";
-  if (isCommonWord(word) || isDictionaryWord(word)) return paired(NAMES.wordlike, word) && !unlisted?.has(word) ? "wordlike" : "dictionary";
+  if (isCommonWord(word) || isDictionaryWord(word)) return paired(NAMES.wordlike, word) && !unlisted?.has(word) ? "wordlike" : isForSomeone(word) ? "everyday" : "dictionary";
   // The evaluation reads its names as if no list had them.
   if (unlisted?.has(word)) return "unknown";
   // 이돈을, 제키가, 내폰은: this or my and a thing one has, written as one word, though a few people bear 이돈 and 제돈.
@@ -98,7 +103,7 @@ export function wordClass(word: string, unlisted?: ReadonlySet<string>): WordCla
   if (paired(NAMES.known, word) || paired(NAMES.few, word)) return "known";
   if (paired(NAMES.widely, word)) return "widely";
   if (paired(NAMES.shared, word)) return "shared";
-  return "unknown";
+  return isForSomeone(word) ? "everyday" : "unknown";
 }
 
 /** After the linking 이 of a name. None of them can follow "noun + 이": 하늘이는 is a person, 하늘은 the sky. */

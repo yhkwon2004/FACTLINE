@@ -43,6 +43,8 @@ const MOST = 36;
 
 /** 취한, 있던, 사려는: a verb that belongs to the noun after it. */
 const modifies = ({ text, josa }: { text: string; josa: string }) => !josa && isVerbalWord(text) && (/(?:던|는)$/.test(text) || /[ㄴㄹ]/.test(finalOf(text)));
+/** 걔가, 그 인간이: points at the one whose name stands right before it (해솔이 걔가, 김민수 그 인간이). */
+const THAT_ONE = /^(?:걔|얘|쟤|갸|사람|인간|놈|새끼|자식|양반|작자|녀석|분|애|년)(?:이|가|은|는|을|를|도|한테|에게|랑|이랑|하고)?$/;
 /** 모자를 쓴, 검은 옷을 입은, 노트북을 사려는: after an object, what a dictionary may take for a noun and its particle. */
 const HAS_ON = /^(?:쓴|든|낀|맨|멘|찬|탄|한|본|산|판|준|입은|신은|받은|찾은|먹은|잡은|맡은|읽은)$|려(?:는|던)$/;
 /** 취한, 있던, 다른, 같은 반의: a word that belongs to the noun after it. */
@@ -77,6 +79,10 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, b
     // 구하린 씨랑, 김 부장 님이.
     const before = words[words.indexOf(word) - 1];
     if (/^(?:씨|님|양|군)(?:은|는|이|가|을|를|도|만|한테|에게|께|께서|랑|이랑|하고|과|와)?$/.test(word.text) && before && !before.josa) return isPerson(before);
+    // 해솔이 걔가, 김민수 그 인간이.
+    const that = /^[그이저]$/.test(before?.text ?? "") ? words[words.indexOf(before) - 1] : before;
+    if (THAT_ONE.test(word.text) && that && (that.text === that.stem || that.text === `${that.stem}이`) && (within(that, did) || within(that, had))) return true;
+    if (/^[그이저]$/.test(word.text) && before && THAT_ONE.test(words[words.indexOf(word) + 1]?.text ?? "") && (within(before, did) || within(before, had))) return true;
     // 저만 때린 게 아니에요: without 저만 it would say that no one was hit.
     return !WHOSE.test(word.text) && !(notOnly && /만$/.test(word.text)) && (within(word, did) || within(word, had));
   };

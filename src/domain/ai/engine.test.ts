@@ -645,7 +645,7 @@ describe("the wording of an act", () => {
     assert.equal(read("정하윤이 이사 간다는 것을 못들었어요.").action, "간다는 것을 못들었어요");
     assert.equal(read("한서준이 빌린 돈을 갚는다는 약속을 안지켰어요.").polarity, "denied");
     // 온다는 문자 옴: the message that came is the act, and the feeling after it is not.
-    assert.equal(read("서준이가 돈 준다는 말 함 어이없음").action, "말 함");
+    assert.equal(read("서준이가 돈 준다는 말 함 어이없음").action, "준다는 말 함");
     // 같이 산다는 계약을 맺었어요: a contract two people made is theirs both, whatever it holds.
     const contract = read("최도윤은 한서준과 같이 산다는 계약을 맺었어요.");
     assert.equal(contract.action, "계약을 맺었어요");
