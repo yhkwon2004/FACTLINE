@@ -7,13 +7,13 @@
  */
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { INSULT } from "./promises";
-import { chatLine } from "./chat";
 import { classifyRelation } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
 import { decompose, finalOf } from "./hangul";
-import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
+import { findMentions, isChatLine, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, nounWith, sortOf, standsApart, type Participant } from "./acts";
+import { toldWithForm } from "./form-lines";
 import { aboutAtLast, feltAbout, readActs, toldOf, type Act, type Party, type Told } from "./parties";
 import { didTogether, relatedIn, type Related } from "./related";
 import { putBack, sayingsIn } from "./sayings";
@@ -1025,7 +1025,7 @@ const tellsOfHarm = ({ frames }: Told) => frames.some((f) => (f.teller || (f.hea
 export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, vectors?: SentenceVectors | null, own = true, open?: Set<string>): SourceRelation[] {
   const read = sentences.slice(0, 90).flatMap((source, nth) => {
     // 이서연이 "박지훈이 저를 밀쳤어요. 너무 아파요"라고 했어요: each of the sentences it quotes by itself.
-    const quoted = chatLine(source.text) ? null : sayingsIn(source.text), sayings = quoted && (quoted.length === 1 || quoted.some(({ text: words }) => { const tokens = tokenize(words); return tellsOfHarm(toldOf(tokens, findMentions(words, tokens, context))); })) ? quoted : null;
+    const quoted = isChatLine(source.text, context) ? null : sayingsIn(source.text), sayings = quoted && (quoted.length === 1 || quoted.some(({ text: words }) => { const tokens = tokenize(words); return tellsOfHarm(toldOf(tokens, findMentions(words, tokens, context))); })) ? quoted : null;
     return (sayings ?? [undefined]).map((saying) => {
       const words = saying?.text ?? source.text, tokens = tokenize(words);
       return { source, nth, saying, tokens, names: findMentions(words, tokens, context) };
@@ -1035,19 +1035,19 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
   // each has its own 저, and what someone wrote to someone is no account of what was done.
   let lately: "me" | "other" | null = null;
   const told = read.map(({ source, saying, tokens, names }) => {
-    if (chatLine(source.text)) return { tokens, frames: [] };
-    const one = toldOf(tokens, names, lately);
+    const one = saying ? toldOf(tokens, names, lately) : toldWithForm(source.text, tokens, names, context, lately);
+    if (!one.form && isChatLine(source.text, context)) return { tokens, frames: [] };
     if (saying) putBack(one, tokens, names, saying.at);
     lately = aboutAtLast(one) ?? lately;
     return one;
   });
-  const acts = readActs(told, undefined, own), asToldIn = told.map(({ tokens }) => tokens);
+  const acts = readActs(told, undefined, own), asToldIn = told.map(({ tokens }) => tokens), ofForm = told.map(({ form }) => !!form);
   const results: SourceRelation[] = [];
   // Of a text with no one else in it but one, it can hardly be anyone else.
   const crowded = new Set(acts.flat().flatMap((act) => act.frame.people.filter((p) => !p.speaker && !p.office && p.points === undefined && !/^(?:(?:한|두|세|네|몇|몇몇|여러|\d+) ?)?(?:명|분|사람|사람들|아무|아무도|누구|누구도|누군가|다들|모두)$/.test(p.text)).map((p) => p.text.split(" ").at(-1)!.replace(/님$/, "")))).size > 1;
   read.forEach(({ source, nth, saying, tokens, names }, index) => {
     const sentence = source.text, only = !!saying && !saying.last;
-    const whole = names.length && !only ? readWhole(sentence, tokens, names, vectors?.get(sentence)) : null;
+    const whole = names.length && !only && !ofForm[index] ? readWhole(sentence, tokens, names, vectors?.get(sentence)) : null;
     const isMention = (party: Party, mention: Mention | undefined) => !!mention && (party.speaker ? mention.firstPerson : party.text === mention.text || party.name === mention.text);
     const agrees = (edge: { from: Party; to: Party; both: boolean }) =>
       !!whole?.target && ((isMention(edge.from, whole.actor) && isMention(edge.to, whole.target)) || (edge.both && isMention(edge.to, whole.actor) && isMention(edge.from, whole.target)));

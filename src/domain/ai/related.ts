@@ -47,7 +47,8 @@ export function relatedIn(tokens: Eojeol[], frame: Frame): Related | null {
   // 김민수는 제 직장 상사예요: mine, and 직장 only says which.
   const named = own.filter((p) => p !== one && p.at > one.at), whose = named.length > 1 && WHICH.test(named.at(-1)!.text) ? named.at(-2) : named.at(-1);
   if (!whose || !plainly(whose.at + 1)) return null;
-  const isWhose = whose.part === "genitive" || (whose.speaker && /^(?:제|내|우리|저희)$/.test(whose.text)) || (whose.part === "loose" && !whose.particle && !whose.speaker);
+  // Not 박지훈이 제가 도둑이라고 적어 놓았어요, whose 제 is not of 도둑.
+  const isWhose = whose.part === "genitive" || (whose.speaker && !whose.particle && /^(?:제|내|우리|저희)$/.test(whose.text)) || (whose.part === "loose" && !whose.particle && !whose.speaker);
   if (!isWhose || (whose.office ? !WORK.test(noun) : false)) return null;
   // 저는 한빛전자 직원이에요: from the noun itself, for the card says where. 김민수는 제 전 남편이에요 keeps whose he is.
   return { from: one, to: whose, kind: whose.office ? "work" : kind, at: whose.speaker ? whose.from : whose.at + 1 };

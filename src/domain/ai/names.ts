@@ -1685,6 +1685,8 @@ export type NameEvidence = {
   quotes: boolean;
   /** 반 애들이 다 나래를 무시해요: the object of a verb said only of what is done to a person, by people. */
   actedOnByPerson: boolean;
+  /** 을 or 를 after it. */
+  asObject: boolean;
   /** 도하가 학원 끝나고 놀이터로 나오라고 했어요: the subject of an order or a suggestion that is said, its sayer. */
   ordered: boolean;
 };
@@ -1816,6 +1818,7 @@ export function givenNameEvidence(tokens: Eojeol[], at: number, isPerson: (index
     // Not 러시아 무관도 함께 불러 … 대응하라고 지시했다, 어떤 지원이라도 제공하라고: with 도 or 이라도 the word may be what the
     // order is about.
     ordered: subject && told.ordered && !BODIES.has(token.stem),
+    asObject: role === "object",
     actedOnByPerson: role === "object" && personBefore(at, facts, others) && onPersonNext(tokens, at, facts),
   };
 }
@@ -2099,11 +2102,12 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   // 동료 은하가 회의록을 대신 썼어요, 같은 반 이나가 저를 놀렸어요: a word of the dictionary right after a word for who someone is
   // to another, that does what only a person does or has it done to them. Not 제 친구 부채를 대신 갚았어요, 후배 부채가 저를 힘들게
   // 했어요 or 동생 숙제가 많았어요: there the word is what the person has.
-  if (kind === "dictionary" && !e.verbal && e.apposed && (e.core || e.auxiliary) && (e.personActsDirectly || (!e.auxiliary && e.actedOn)) && shape >= T.evidence)
+  if (kind === "dictionary" && !e.verbal && e.apposed && (e.core || e.auxiliary) && (e.personActsDirectly || (!e.auxiliary && (e.asObject ? e.actedOnByPerson : e.actedOn))) && shape >= T.evidence)
     return strong("relation");
+  // Nor 동생 인형을 던졌어요, 언니 계정을 지웠어요: what is done to anything is no reason to take a thing for someone.
   // 동생 나리가 자꾸 내 옷 입고 나가: after such a word, a word of the dictionary that looks very much like a name and does
   // what a person does further on, as a guess.
-  if (kind === "dictionary" && !e.verbal && e.apposed && (e.core || e.auxiliary) && e.acts && shape >= T.dictionaryEvidence) return weak("relation");
+  if (kind === "dictionary" && !e.verbal && e.apposed && !e.asObject && (e.core || e.auxiliary) && e.acts && shape >= T.dictionaryEvidence) return weak("relation");
   // 도하가 제 뒷담을 하고 다녀요, 다래가 저를 밀쳤어요: a word of the dictionary that looks like a name, doing to the speaker or to
   // what is theirs what only a person does, stays a guess. Not 통지가 저한테 왔어요, 부채가 저를 괴롭혔어요 or 사태가 저를 힘들게 했어요.
   // Nor 계산은 다 저한테 떠넘겼어요: a topic with no object of its own is as often what is done.

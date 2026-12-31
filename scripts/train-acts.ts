@@ -13,8 +13,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { NO_ONE_IN_PARTICULAR, standsApart, type Frame } from "../src/domain/ai/acts";
 import { harmTold,
-  aboutAtLast, ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf, type Told,
+  aboutAtLast, ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, takeNote, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf, type Told,
 } from "../src/domain/ai/parties";
+import { toldWithForm } from "../src/domain/ai/form-lines";
 import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
 import { toBase64 } from "../src/domain/ai/softmax";
@@ -58,7 +59,7 @@ function readText(t: MarkedText): Read {
     sentences: sentences.map((s) => {
       const tokens = tokenize(s.text);
       // As the app reads it: with whoever stands in a sentence of no act, and quoted words told (quoted-words.ts).
-      const told = toldOf(tokens, findMentions(s.text, tokens, context), lately);
+      const told = toldWithForm(s.text, tokens, findMentions(s.text, tokens, context), context, lately);
       lately = aboutAtLast(told) ?? lately;
       return { start: s.start, text: s.text, ...told };
     }),
@@ -114,6 +115,7 @@ function lessonsOf(reads: Read[]): Lessons {
     const { frames } = align(read);
     const discourse = freshDiscourse(read.sentences);
     read.sentences.forEach((sentence, s) => {
+      takeNote(sentence, discourse);
       let before: Frame | null = null;
       sentence.frames.forEach((frame, f) => {
         const m = frames.get(`${s}.${f}`);

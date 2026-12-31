@@ -7,6 +7,7 @@
  * organisation. Common nouns are rejected with a stop list plus the frequent
  * vocabulary of the bundled legal corpus, where real names never occur.
  */
+import { namesGiven } from "./form-labels";
 import { KINDS, beforeItsNoun } from "./act-frames";
 import { chatLine, type ChatLine } from "./chat";
 import { compose, decompose, hasFinal, isHangul } from "./hangul";
@@ -4084,13 +4085,20 @@ function speakerOf(line: ChatLine, context: MentionContext): (Found & { start: n
     : (isHangul(label) && (looksLikeName(label) || (label.length === 2 && !!introducedGivenName(label, context)))) || /^[A-Z][a-z]/.test(label)
       ? { surface: label, kind: "person", ambiguous: false }
       : null;
-  if (line.typed && !(named && (label.length >= 2 || FIRST_PERSON.has(label)))) return null;
+  if (line.typed && (!(named && (label.length >= 2 || FIRST_PERSON.has(label))) || HEADS_A_LINE.test(label))) return null;
   // 경로: 서울 → 부산, 순서: 접수, 심사, 결과: typed by hand, a word of the dictionary before the colon heads what follows,
   // unless what follows is said to someone (이레: 너 어디야?, 바다: 밥 먹었어).
   if (line.typed && found?.kind !== "person" && wordClass(label, context.unlistedNames) === "dictionary" && !saidLine(line.message.text)) return null;
   const read: Found = named ?? (found?.kind === "organization" ? found : { surface: line.speaker.text, kind: "person", ambiguous: false });
   const at = line.speaker.text.indexOf(read.surface);
   return at < 0 ? null : { ...read, start: line.speaker.start + at, named: !!named };
+}
+/** 내용: 저를 때렸습니다, 증거: 사진 세 장: what heads a line of a form, and no one who says it. */
+const HEADS_A_LINE = /^(?:내용|사유|제목|언제|장소|어디|시간|일시|날짜|기간|시기|증거|자료|경위|경과|상황|상태|증상|피해|피해내용|요청|요구|바람|희망|유형|종류|구분|관계|성함|이름|성명|나이|연령|성별|직업|직책|소속|부서|회사|학교|연락처|전화|주소|횟수|빈도|진단|치료|목격|신고|조치|대응|결과|결론|비고|참고|메모|기타|특이사항|계기|원인|이유|목적|질문|문의|답변)$/;
+/** Whether a line is of a conversation: saved by a messenger, or typed out by hand after the name of whoever says it. */
+export function isChatLine(sentence: string, context: MentionContext = {}): boolean {
+  const line = chatLine(sentence);
+  return !!line && (!line.typed || !!speakerOf(line, context));
 }
 
 /** 닉네임, 길드장, 판매자: right before what someone goes by online, in quotation marks. */
@@ -4588,6 +4596,8 @@ export function namesInText(sentences: string[], context: MentionContext = {}): 
   const names = new Set<string>(context.knownNames ?? []);
   for (const sentence of sentences)
     for (const name of findNames(sentence, undefined, context)) if (!name.tentative) names.add(name.text);
+  // 피해자: 저와 동료 바트: and those a form gives outright.
+  for (const sentence of sentences) for (const name of namesGiven(sentence, context.unlistedNames)) names.add(name);
   for (const name of [...names]) {
     const given = givenPart(name);
     if (given) names.add(given);
