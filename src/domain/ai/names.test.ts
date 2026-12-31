@@ -493,10 +493,12 @@ describe("names carried through a text", () => {
   });
   it("reads a long text in time that grows with its length", () => {
     const text = Array.from({ length: 2000 }, (_, i) => (i % 2 ? "채율이가 저를 밀쳤어요." : "그날 민수도 지훈이도 웃기만 했어요.")).join(" ");
-    const started = performance.now();
+    // The processor time of this process alone, which the tests that run beside it do not add to.
+    const started = process.cpuUsage();
     assert.deepEqual(suggestNames(text), ["민수", "지훈", "채율"]);
-    // Linear reading takes well under a second here; a reading that went back over the text for each name took minutes.
-    assert.ok(performance.now() - started < 8000);
+    // Linear reading takes a few seconds at most; a reading that went back over the text for each name took minutes.
+    const { user, system } = process.cpuUsage(started);
+    assert.ok((user + system) / 1000 < 8000);
   });
   it("offers the given name for masking next to the full name", () => {
     assert.deepEqual(suggestNames("김도하가 저를 밀쳤어요.\n도하는 사과도 안 했어요."), ["김도하", "도하"]);

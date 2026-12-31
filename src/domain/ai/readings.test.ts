@@ -495,3 +495,66 @@ describe("what was not meant, or not done", () => {
     assert.equal(kinds("박지훈이 저를 밀쳤어요. 실수였다고 하네요.")[0], "violence");
   });
 });
+
+describe("who is named after what they did", () => {
+  it("is who did it, in every way it is written", () => {
+    for (const text of ["저한테 욕을 한 사람은 김민수예요.", "저한테 욕을 한 건 김민수예요.", "저한테 욕한 사람은 선도부 김민수."]) assert.deepEqual(people(text), ["김민수 → 저 reported"], text);
+    assert.deepEqual(people("저를 때린 사람은 옆집 아저씨."), ["옆집 아저씨 → 저 reported"]);
+    assert.deepEqual(people("저한테 막말을 한 사람은 고모 본인이에요."), ["고모 → 저 reported"]);
+    // One person, and no one who said anything.
+    assert.deepEqual(people("그중 한 사람이 저를 밀쳤어요."), ["한 사람 → 저 reported"]);
+  });
+
+  it("is no one where it is not known who did it, and not the writer for what goes round", () => {
+    for (const text of ["포스터를 찢은 학생은 특정되지 않았어요.", "제가 박지훈을 때렸다는 소문이 돌아요.", "윗집 공사 때문에 벽을 치는 소리가 들려요.", "수학이 나를 때렸다."]) assert.deepEqual(people(text), [], text);
+  });
+
+  it("may be known only by what they go by", () => {
+    assert.deepEqual(people("천둥이라는 사람이 저를 욕했어요."), ["천둥이라는 사람 → 저 reported"]);
+    assert.deepEqual(people("별명이 불도저인 애가 제 필통을 밟았어요."), ["불도저 → 저 reported"]);
+    assert.deepEqual(people("조장 '호랑이'가 최유나에게 욕을 했어요."), ["호랑이 → 최유나 reported"]);
+    assert.deepEqual(people("서이든이 저를 꼬집었어요."), ["서이든 → 저 reported"]);
+  });
+});
+
+describe("whom words and blows are for", () => {
+  it("is whoever has 한테, unless what is said takes it", () => {
+    assert.deepEqual(people("삼촌이 고모한테 가만 안 둔다고 협박했어요."), ["삼촌 → 고모 reported"]);
+    assert.deepEqual(people("삼촌이 고모한테 그만두라고 했어요."), ["삼촌 → 고모 reported"]);
+    assert.deepEqual(people("점장님이 알바한테 손님들 다 있는데 소리를 질렀어요."), ["점장님 → 알바 reported"]);
+    assert.deepEqual(people("옆집 아줌마가 고모한테 \"조용히 해라\" 하면서 소리를 질렀어요."), ["옆집 아줌마 → 고모 reported"]);
+    assert.deepEqual(people("박지훈은 이서연에게 팔을 꼬집혔어요."), ["이서연 → 박지훈 reported"]);
+  });
+
+  it("is both of those called or named together", () => {
+    assert.deepEqual(people("팀장님은 저와 유빛나 씨를 불러서 욕을 했어요.").sort(), ["팀장님 → 유빛나 reported", "팀장님 → 저 reported"]);
+    assert.deepEqual(people("삼촌이 저와 제 동생 하윤이의 귀를 잡아당겼어요.").sort(), ["삼촌 → 저 reported", "삼촌 → 하윤 reported"]);
+    assert.deepEqual(people("작업반장이 저와 티엔을 밀쳤어요.").sort(), ["작업반장 → 저 reported", "작업반장 → 티엔 reported"]);
+  });
+
+  it("is whoever is fond of the thing", () => {
+    assert.equal(people("삼촌이 컵을 던졌어요. 컵은 고모가 아끼던 거예요.")[0], "삼촌 → 고모 (추정) reported");
+  });
+});
+
+describe("whose word it is", () => {
+  it("is not taken for who did it", () => {
+    assert.deepEqual(told("고모가 전화로 알려 주기를, 삼촌이 이모에게 컵을 던졌다고 합니다."), [["삼촌 → 이모", "컵을 던졌다고 합니다", "uncertain"]]);
+    assert.ok(!people("애들이 제가 박지훈을 때렸다고 해요. 저는 안 때렸어요.").some((who) => who.startsWith("애들 → 박지훈")));
+    assert.deepEqual(people("저와 최유나가 자리를 바꿨다는 이유로 서류를 던졌어요."), []);
+  });
+
+  it("threatens or insults where it is given word for word", () => {
+    const kinds = (text: string) => (inspectText(text, { referenceDate: "2026-12-20", own: true }).relations ?? []).map((r) => r.kind);
+    assert.deepEqual(kinds("사장님이 저한테 \"야 이놈아\" 하셨어요."), ["threat"]);
+    assert.deepEqual(kinds("팀장님이 저한테 \"일 못 하게 만들겠다\"고 했어요."), ["threat"]);
+    // Nor is it harm to bump into someone, to act in a play, or to be told not to.
+    assert.ok(!kinds("어떤 분이랑 세게 부딪쳤어요.").includes("violence"));
+    assert.ok(!kinds("조카가 연극에서 악당 역을 맡았어요. 친구를 밀치는 장면을 연습해요.").includes("violence"));
+    assert.ok(!kinds("원장님이 절대 욕하지 말고 손대지 말라고 했어요.").some((kind) => /violence|threat/.test(kind)));
+  });
+
+  it("owns up to what is told next", () => {
+    assert.equal(people("제가 잘못했어요. 화가 나서 고모 등을 떠밀었어요.").at(-1), "나 (추정) → 고모 reported");
+  });
+});

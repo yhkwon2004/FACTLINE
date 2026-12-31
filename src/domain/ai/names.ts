@@ -2105,7 +2105,8 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   // 도하가 제 뒷담을 하고 다녀요, 다래가 저를 밀쳤어요: a word of the dictionary that looks like a name, doing to the speaker or to
   // what is theirs what only a person does, stays a guess. Not 통지가 저한테 왔어요, 부채가 저를 괴롭혔어요 or 사태가 저를 힘들게 했어요.
   // Nor 계산은 다 저한테 떠넘겼어요: a topic with no object of its own is as often what is done.
-  if (kind === "dictionary" && !e.verbal && e.toSpeakerDirectly && e.personActsDirectly && !e.topicObject && shape >= T.act) return weak("speaker");
+  // Nor 수학이 나를 때렸다, of a subject at school.
+  if (kind === "dictionary" && !e.verbal && e.toSpeakerDirectly && e.personActsDirectly && !e.topicObject && shape >= T.act && !CLASSES.has(name)) return weak("speaker");
   // 해온과 저는 친구예요, 해온이랑 제가: with the speaker, a word of the dictionary that looks like a name, as a guess. Not
   // 장관에게, 임원과 직원: a particle or another person alone is as often a word for a person (장관, 배우, 대중).
   if (kind === "dictionary" && !e.verbal && e.withSpeaker && shape >= T.act) return weak("joined");

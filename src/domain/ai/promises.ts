@@ -20,13 +20,13 @@ const SHOWS = /^(?:올리|보내|알리|말하|이르|일러바치|공개하|넘
 const SPREADS = /^(?:퍼뜨리|퍼트리|유포하|폭로하|까발리|소문내|소문나게하|매장하|매장시키|신상털)$/;
 const TELLS = /^(?:알리|말하|이르|전화하|연락하|일러바치|불|얘기하|이야기하|떠벌리)$/;
 /** 가만 안 두겠다고, 두고 보자고, 망하게 해 주겠다고: what only a threat says. */
-const DARES = /가만(?:히)? ?(?:안 ?|못 ?)?(?:놔 ?)?(?:두|둔|둘|안 ?있|있지 ?(?:않|못))|두고 ?보(?:자|라|겠|시|래)|각오(?:하|해|를 ?하)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심|재미없을|뼈도 못/;
+const DARES = /밤길 ?조심|가만(?:히)? ?(?:안 ?|못 ?)?(?:놔 ?)?(?:두|둔|둘|안 ?있|있지 ?(?:않|못))|두고 ?보(?:자|라|겠|시|래)|각오(?:하|해|를 ?하)|(?:망하|후회하|못 ?살|잘리|짤리|비참하|고생하|피눈물 ?(?:나|흘리))게 (?:해|만들|될|하)|죽는 꼴|무사하지 ?(?:못|않)|큰코|본때를|쓴맛을|손(?:을)? ?봐 ?주|밤길(?:을)? ?조심|재미없을|뼈도 못/;
 /** 신고하, 고소하: what one says one will do by law. */
 const BY_LAW = /^(?:신고|고소|고발|소송|기소|제소|압류|청구|항소|공증|법적)(?:하|걸|조치하|대응하|당하게하)?$/, LAW = /^(?:소송|민원|고소장|압류|손해배상|법적|경찰|신고)$/;
 /** 월세를 올리겠다고, 시급을 깎겠다고: a loss, told as terms and not as harm. */
 const TERMS = /^(?:올리|깎|줄이|떼|인상하)$/;
 
-export type Cue = "dares" | "shows" | "harms" | "names" | "keeps" | "law" | "comes" | "tells" | "spoils" | "if" | "voice";
+export type Cue = "insults" | "dares" | "shows" | "harms" | "names" | "keeps" | "law" | "comes" | "tells" | "spoils" | "if" | "voice";
 export type Said = {
   /** How it is said to be: will, coming, bids, lets, asks, wants, did, does, is or so (telling.ts). */
   how: string;
@@ -42,22 +42,34 @@ export type Said = {
   facts: string[];
 };
 
+/** 이년아, 병신 같은 놈, 꺼져: said to someone's face, between quotation marks. */
+const INSULT = /(?:^| |[이저그])(?:년|놈|새끼)(?:아|들아|이|야|들)?(?= |$)|개새끼|씨발|시발|병신|등신|멍청|찌질|꺼져|닥쳐|미친|쓰레기|거지 ?같|바보|모자란|무능|쓸모없|너 같은/;
+/** The words of the tokens without the marks around them. */
+const bare = (tokens: Eojeol[]) => tokens.map((token) => token.text.replace(/["'“”‘’「」『』]/g, ""));
+/** Where the words end that close at `to` began, by their marks. */
+function openedAt(tokens: Eojeol[], to: number, first: number): number {
+  if (!tokens[to]?.closesQuote) return first;
+  for (let k = to; k >= 0; k--) if (tokens[k].opensQuote) return Math.min(k, first);
+  return first;
+}
 /** What the words that a clause gives as someone's come to, or null where it gives none. `held` is how they are said where a noun holds them (죽이겠다는 말). */
 export function wordsSaid(frame: Frame, tokens: Eojeol[], ending: TellsBy, held?: string): Said | null {
   const { quote, first, last, form } = frame.predicate;
   if (quote === undefined && !held && ending !== "speaks" && ending !== "said") return null;
-  const to = quote ?? last, quoted = tokens.slice(first, to + 1).map((token) => token.text).join(" ").replace(/[ㅋㅎㅠㅜ~.!?]+$/, ""), facts: string[] = [];
+  const to = quote ?? last, start = openedAt(tokens, to, first), quoted = tokens.slice(first, to + 1).map((token) => token.text).join(" ").replace(/[ㅋㅎㅠㅜ~.!?]+$/, ""), facts: string[] = [];
   for (let k = to + 1; k <= last; k++) {
     const says = formOf(tokens[k].text), noun = says?.noun ?? (k - 1 > to ? tokens[k - 1].stem : undefined);
     if (says) { facts.push(`y:${says.stem}`, ...(noun ? [`yn:${noun}+${says.stem}`] : []), `ys:${sortOf(says.stem, noun ? [noun] : []) ?? "?"}`); break; }
   }
-  const nouns = [...(frame.noun ? [frame.noun] : []), ...frame.objects], how = held ?? saidAs(quoted, !!form.copula), not = SAID_NOT.test(quoted), kept = keepsFrom(quoted.split(" "));
+  const nouns = [...(frame.noun ? [frame.noun] : []), ...frame.objects], how = held ?? saidAs(quoted, !!form.copula), not = SAID_NOT.test(quoted), kept = keepsFrom(start < first ? bare(tokens.slice(start, to + 1)) : quoted.split(" "));
   const does = kindOfPredicate(form.stem, frame.noun ?? nounWith(form.stem, frame.objects)), harm = (kept ? "h" : does?.find((k) => /^[hgn]$/.test(k)) ?? "?") as Said["harm"], sort = sortOf(form.stem, nouns) ?? "?";
-  const gives = /(?:^| |[가-힣])(?:주|드리)겠|(?:^| |[가-힣])(?:줄|드릴) ?[거것]|(?:^| |[가-힣])(?:준|드린)(?:다|대)/.test(quoted);
+  // Not 일 못 하게 해 주겠다, which is no favour.
+  const gives = !kept && /(?:^| |[가-힣])(?:주|드리)겠|(?:^| |[가-힣])(?:줄|드릴) ?[거것]|(?:^| |[가-힣])(?:준|드린)(?:다|대)/.test(quoted);
   const whom = new Set<string>(frame.people.filter((p) => /^(?:dative|place)$/.test(p.part) && !frame.nested.has(p)).map((p) => (p.speaker ? "me" : p.office ? "office" : "person")));
   if (tokens.slice(frame.from, first).some((t) => /^에(?:다|다가)?$/.test(t.josa ?? "") && SEEN_BY_ALL.test(t.stem))) whom.add("all");
-  const others = whom.has("office") || whom.has("person") || whom.has("all"), will = !gives && !not, clause = tokens.slice(Math.max(0, Math.min(frame.from, first - 2)), to + 1).map((token) => token.text).join(" ");
+  const others = whom.has("office") || whom.has("person") || whom.has("all"), will = !gives && !not, clause = bare(tokens.slice(Math.max(0, Math.min(frame.from, first - 2, start)), to + 1)).join(" ");
   const has: Record<Cue, boolean> = {
+    insults: start < first || !!tokens[to]?.closesQuote ? INSULT.test(bare(tokens.slice(start, to + 1)).join(" ")) : false,
     shows: !gives && (others || !whom.has("me")) && (SPREADS.test(form.stem) || (/^(?:뿌리|터뜨리|터트리)$/.test(form.stem) ? !nouns.length || nouns.some((n) => KEPT_TO_ONESELF.test(n)) : SHOWS.test(form.stem) && nouns.some((n) => KEPT_TO_ONESELF.test(n)))),
     harms: harm === "h" && !not && !(sort === "payment" && TERMS.test(form.stem)),
     dares: DARES.test(clause), names: sort === "threat", keeps: kept,
@@ -103,7 +115,9 @@ export function threatens(said: Said, byWriter: boolean): boolean | null {
   // 제가 신고하겠다고 했어요, 제가 엄마한테 말하겠다고 했어요: whoever tells it says what they will do, and frightens no one by it. 제가 먼저
   // 죽이겠다고 했어요 is told as what it was.
   if (will && byWriter && !cues.some((cue) => !/^(?:law|if|comes|tells)$/.test(cue))) return false;
-  if (cues.includes("dares")) return true;
+  if (cues.includes("dares") || cues.includes("insults")) return true;
+  // 일 못 하게 만들겠다고: to keep someone from what they live on.
+  if (will && cues.includes("keeps") && !byWriter) return true;
   if (how === "will") return cues.some((cue) => cue !== "if") ? true : cues.length ? null : false;
   // 네 사진 다 뿌린다는 말을 들었어요.
   if (how === "coming" && cues.some((cue) => /^(?:shows|harms|names|spoils|keeps|law)$/.test(cue))) return true;

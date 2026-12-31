@@ -1046,7 +1046,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       const written = (party: Party | null) => party?.span && people.find((p) => p.start === party.span!.start);
       // 언니랑 오빠가 술을 마시고 저를 때렸어요, 언니랑 오빠가 찾아왔어요. 저를 때렸어요: both, though the clause names neither. Not 둘이 싸우다가 저를 때렸어요.
       const before = (party: Party | null) => {
-        if (!party || party.here || party.speaker || pair.both) return [];
+        // 점장님이 저와 유빛나 씨를 창고로 부르더니 협박했어요: both who were called. Not 저랑 언니가 갔는데 때렸어요.
+        if (!party || party.here || (party.speaker && !(party === pair.to && pair.acts.some((act) => act.frame.again?.speaker))) || pair.both) return [];
         const near = party.near && everyone.find((p) => p.start === party.near!.start), last = near ? undefined : acts[index - 1]?.filter((act) => !act.frame.aside).at(-1);
         if (near) return acts[index].some((act) => act.dir === "=" && act.frame.people.includes(near)) ? [] : everyone.filter((p) => p !== near && areTogether(p, near));
         const one = last && last.dir !== "=" && last.subject?.key === party.key ? last.frame.people.find((p) => p.start === last.subject!.span?.start) : undefined;

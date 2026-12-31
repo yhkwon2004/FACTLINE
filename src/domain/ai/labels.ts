@@ -78,7 +78,7 @@ function clauseLabel({ quote, actor, target, amount, actionAt, clause, turned, b
   const isPerson = (word: (typeof words)[number]): boolean => {
     // 구하린 씨랑, 김 부장 님이.
     const before = words[words.indexOf(word) - 1];
-    if (/^(?:씨|님|양|군)(?:은|는|이|가|을|를|도|만|한테|에게|께|께서|랑|이랑|하고|과|와)?$/.test(word.text) && before && !before.josa) return isPerson(before);
+    if (/^(?:씨|님|양|군)(?:은|는|이|가|을|를|도|만|한테|에게|께|께서|랑|이랑|하고|과|와)?$/.test(word.text) && before && (!before.josa || (before.josa.endsWith("나") && before.text.length === 3))) return isPerson(before);
     // 해솔이 걔가, 김민수 그 인간이.
     const that = /^[그이저]$/.test(before?.text ?? "") ? words[words.indexOf(before) - 1] : before;
     if (THAT_ONE.test(word.text) && that && (that.text === that.stem || that.text === `${that.stem}이`) && (within(that, did) || within(that, had))) return true;
