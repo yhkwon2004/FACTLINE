@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { NO_ONE_IN_PARTICULAR, standsApart, type Frame } from "../src/domain/ai/acts";
-import {
+import { harmTold,
   ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf,
 } from "../src/domain/ai/parties";
 import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
@@ -144,7 +144,7 @@ function lessonsOf(reads: Read[]): Lessons {
             lessons.direction.push(labelled(DIRECTIONS, features, act.dir));
           }
         } else lessons.lost.push(`${act.other} (상대) ← ${read.text}`);
-        if (!standsApart(frame)) advance(discourse, frame, facts, subjects[subject].person ? subjects[subject].key : null, other >= 0 && others[other].person ? others[other].key : null);
+        if (!standsApart(frame)) advance(discourse, frame, facts, subjects[subject].person ? subjects[subject].key : null, other >= 0 && others[other].person ? others[other].key : null, harmTold(frame, act.kind, act.as, act.neg));
       });
     });
   }

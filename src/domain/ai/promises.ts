@@ -43,7 +43,7 @@ export type Said = {
 };
 
 /** 이년아, 병신 같은 놈, 꺼져: said to someone's face, between quotation marks. */
-const INSULT = /(?:^| |[이저그])(?:년|놈|새끼)(?:아|들아|이|야|들)?(?= |$)|개새끼|씨발|시발|병신|등신|멍청|찌질|꺼져|닥쳐|미친|쓰레기|거지 ?같|바보|모자란|무능|쓸모없|너 같은|돼지|뚱땡|뚱보|못생긴|못생겼|찐따|호구|한심|머저리|얼간이|꼴값|재수 ?없|텅 ?빈/;
+export const INSULT = /(?:^| |[이저그])(?:년|놈|새끼)(?:아|들아|이|야|들)?(?= |$)|개새끼|씨발|시발|병신|등신|멍청|찌질|꺼져|닥쳐|미친|쓰레기|거지 ?같|바보|모자란|무능|쓸모없|너 같은|돼지|뚱땡|뚱보|못생긴|못생겼|찐따|호구|한심|머저리|얼간이|꼴값|재수 ?없|텅 ?빈/;
 /** 밤길 조심해라, 야 이 병신아, 죽을 줄 알아: what frightens or insults whoever hears it, by its words alone. */
 export const isThreatening = (said: string) => DARES.test(said) || INSULT.test(said) || /(?:죽|패|때려|때리|부수|부숴|뿌리|퍼뜨리|엎어|묻어)[가-힣 ]*(?:겠|버린|줄 알|테니|ㄹ게|을 거)/.test(said);
 /** The words of the tokens without the marks around them. */

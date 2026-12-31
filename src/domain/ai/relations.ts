@@ -939,6 +939,33 @@ function kindOf(acts: Act[]): { kind: string; score: number } {
   const act = [...(sure.length ? sure : acts)].sort((a, b) => GRAVITY.indexOf(a.kind.label) - GRAVITY.indexOf(b.kind.label) || b.kind.sure - a.kind.sure)[0];
   return { kind: act.kind.label, score: act.kind.sure };
 }
+/**
+ * How sure it must be who did it, to whom, and that it was harm, all together, for someone to be shown as having done harm. In
+ * texts of five kinds that the rules and the model had not been fitted to, eight in ten of the harms shown at any share were of the
+ * right people; at this share nine in ten are, with less than half of the wrong ones left and seven in eight of the right ones kept.
+ * Below it the sentence is kept as it is written, and no one is named for it. Less will do where the clause itself writes both.
+ */
+const HARM_SURE = 0.75, WRITTEN_SURE = 0.6;
+const isHarm = (acts: Act[]) => /^(?:violence|threat)$/.test(kindOf(acts).kind);
+/** 삼촌이 문을 걷어찼어요: whether the clause says of them with 이 or 가 what is harm by its verb alone. */
+const saysWho = ({ acts, from }: Pick<Pair, "acts" | "from">) =>
+  acts.some(({ frame, predicate: { form } }) => frame.people.some((p) => p.start === from.span?.start && p.part === "subject" && /^(?:이|가|께서)$/.test(p.particle) && !p.mayOwn && !frame.nested.has(p)) && ["h", "onlyA"].every((k) => kindOfPredicate(form.stem, frame.noun)?.includes(k)));
+/** 이모부가 소리를 질렀어요, 의자를 걷어찼어요: whoever the clause writes did it, though it is not sure whom it was at; told of them alone. */
+function onlyWhoDidIt<P extends Omit<Pair, "sure"> & { sure?: number }>(pair: P): P {
+  const { acts, from, to, both, related, sure } = pair, [act] = acts;
+  if (!to || related || both || !from.here || from.speaker || to.here || (to.near && !saysWho(pair)) || act.dir !== ">" || act.predicate.form.undergone || act.frame.again || act.predicate.quote !== undefined || !isHarm(acts) || (sure ?? 0) * kindOf(acts).score >= 0.88) return pair;
+  return Math.max(...acts.map((one) => one.sure.subject)) * kindOf(acts).score >= (saysWho(pair) ? HARM_SURE : 0.95) ? { ...pair, to: null, sure: 0 } : pair;
+}
+function leftOpen({ acts, from, to, related, sure }: Omit<Pair, "sure"> & { sure?: number }): boolean {
+  if (related) return false;
+  // 최유나, 정하윤, 오세준 셋이서; 최유나 아니면 정하윤이: what is sure of them all is not all sure of each.
+  if (acts.some(({ frame: { people } }) => people.some((p) => (p.start === from.span?.start || p.start === from.near?.start) && (!!p.either || !!p.beside || !!p.counted || people.some((o) => o.beside === p))))) return false;
+  const { kind, score } = kindOf(acts), [act] = acts;
+  if (kind !== "violence" && kind !== "threat") return false;
+  // 저 어제 맞았어요: told of whoever it was done to, and of no one who did it.
+  if (!to && (act.dir === "<" || act.predicate.form.undergone || !kindOfPredicate(act.predicate.form.stem, act.frame.noun)?.includes("hasA"))) return false;
+  return (sure || Math.max(...acts.map((one) => one.sure.subject))) * score < ((from.here && !to && saysWho({ acts, from })) || ((from.here || from.near) && to?.here) ? WRITTEN_SURE : HARM_SURE);
+}
 const unwritten = (relation: SourceRelation) => Number(!!relation.actorImplied) + Number(!!relation.targetImplied);
 const grave = (relation: SourceRelation) => (/^(?:violence|threat|payment)$/.test(relation.kind) ? 0 : relation.kind === "other" ? 2 : 1);
 
@@ -953,6 +980,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
   const told = read.map(({ source, tokens, names }) => (chatLine(source.text) ? { tokens, frames: [] } : toldOf(tokens, names)));
   const acts = readActs(told, undefined, own);
   const results: SourceRelation[] = [];
+  // Of a text with no one else in it but one, it can hardly be anyone else.
+  const crowded = new Set(acts.flat().flatMap((act) => act.frame.people.filter((p) => !p.speaker && !p.office && p.points === undefined).map((p) => p.text.split(" ").at(-1)!.replace(/님$/, "")))).size > 1;
   read.forEach(({ source, tokens, names }, index) => {
     const sentence = source.text;
     const whole = names.length ? readWhole(sentence, tokens, names, vectors?.get(sentence)) : null;
@@ -997,7 +1026,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const hearer = alone?.frame.aside === "heard" && !alone.frame.teller ? acts[index].slice(acts[index].indexOf(alone)).find((act) => !act.frame.aside)?.subject : undefined;
     const beside = alone && !hearer ? markedBeside(alone) : undefined, back = beside && alone!.dir === "<";
     // 형이 가방을 가져갔다고 엄마가 알려 줬어요: what was done to no one named is told all the same, before the telling of it.
-    const heard = pairs.length ? acts[index].find((act) => act.frame.teller && !tellsHowOneIs(act) && !pairs.some((pair) => pair.acts.includes(act))) : undefined, by = heard && doerOf(heard);
+    const heard = pairs.length ? acts[index].find((act) => (act.frame.teller || (act.frame.held === "heard" && acts[index].some((of) => !of.frame.aside && of.predicate.form.copula && of.predicate.quote !== undefined))) && !tellsHowOneIs(act) && !pairs.some((pair) => pair.acts.includes(act))) : undefined, by = heard && doerOf(heard);
     if (heard && by) pairs.unshift({ from: by, to: null, both: false, sure: 0, polarity: polarityOf(heard, denied(heard)), acts: [heard] });
     // 친구가 준 책을 동생이 찢었어요, …라고 했는데 담임은 장난이라고 합니다: who else did or said something, to no one the clause names,
     // where the sentence tells of two others.
@@ -1008,9 +1037,10 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       pairs.push({ from: other.doer, to: null, both: false, sure: 0, polarity: polarityOf(other.act, denied(other.act)), acts: [other.act] });
     // 형도 울고 누나도 울었어요: each of them.
     const asWell = alone ? inTurnWith(acts[index], alone).flatMap((act) => { const one = doerOf(act); return one && !same(one, doer!) ? [{ from: one, to: null, both: false, polarity: polarityOf(act, denied(act)), acts: [act] }] : []; }) : [];
-    const told: Array<Omit<Pair, "sure">> = alone
+    const all: Array<Omit<Pair, "sure"> & { sure?: number }> = alone
       ? [{ from: hearer?.here && !hearer.speaker ? hearer : back ? beside! : doer!, to: back ? doer! : beside ?? null, both: !!beside && alone.dir === "=", polarity: polarityOf(alone, denied(alone)), acts: [alone] }, ...asWell]
       : pairs;
+    const told = crowded ? all.map(onlyWhoDidIt).filter((pair) => !leftOpen(pair)) : all;
     // 김민수나 박지훈이 훔쳤어요: one of the two, and it does not say which.
     const oneOfThem = (party: Party | null) => !!party?.span && acts[index].some((act) => act.frame.people.some((p) => p.either && p.start === party.span!.start));
     for (const pair of told) if (pair.polarity === "reported" && (oneOfThem(pair.from) || oneOfThem(pair.to))) pair.polarity = "uncertain";

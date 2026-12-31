@@ -1571,6 +1571,18 @@ const POST_AFTER_NAME = /^(?:사원|인턴|대리|과장|차장|부장|팀장|�
 const surnameThen = (word: string, beside = false) =>
   isHangul(word) && word.length === 3 && SURNAMES.has(word[0]) && !isWord(word) && !isListedNoun(word) && (!looksVerbal(word) || /[아어]$/.test(word)) && !isVerbStem(word.slice(0, 2)) && !isPredicateStem(word.slice(0, 2)) && personKind(word) === null &&
   !/[팀부과실처국반조층점동사소원단회급측당들쪽씨님내끼리서만씩째분]$/.test(word) && !(/[한된던는할될은]$/.test(word) && (isListedNoun(word.slice(0, 2)) || isWord(word.slice(0, 2)))) && (isListedNoun(word.slice(1)) || Array.from(word.slice(1))[beside ? "some" : "every"]((c) => NAME_SYLLABLES.has(c)));
+/** 어르신, 코치, 병장, 선생님: what stands right after someone's whole name. */
+const TITLE_AFTER_WHOLE = /^(?:어르신|할머니|할아버지|선생|여사|학생|환자|환자분|목수|코치|감독|관장|사범|회장|총무|원장|사장|대표|이사|상무|전무|병장|상병|일병|이병|하사|중사|상사|소위|중위|대위|기사|간호사|의사|교수|강사|조교|팀장|과장|부장|차장|대리|주임|실장|점장|매니저|반장|조장|주장|형|누나|언니|오빠|이모|삼촌|씨)(?:님)?$/;
+/** 국판돌, 하지람, 피건호, 장보늬: a surname, be it a rare one, and two syllables, no word of any list; read only beside what someone is. */
+const unlistedWhole = (word: string, context: MentionContext) =>
+  /^[가-힣]{3}$/.test(word) && ANY_SURNAME.has(word[0]) && wordClass(word, context.unlistedNames) === "unknown" && !isWord(word) && !isListedNoun(word) && personKind(word) === null && !/[한된던는할될은쪽측팀부과실반번째님씨]$/.test(word) && !/(?:하고|하며|하지|지만|면서|니까|어서|아서)$/.test(word) && !isOfVerb(word);
+/** 기다린, 데려올: a verb before a noun. */
+function isOfVerb(word: string): boolean {
+  const last = decompose(word.at(-1)!);
+  if (!last || !/^[ㄴㄹㅁ]$/.test(last.final)) return false;
+  const stem = word.slice(0, -1) + compose(last.initial, last.vowel);
+  return isVerbStem(stem) || isPredicateStem(stem);
+}
 function nameAfterRole(next: Eojeol): boolean {
   const word = next.josa && !isWord(next.text) ? next.stem : next.text;
   if (!isHangul(word) || word.length < 2 || word.length > 3) return false;
@@ -2670,7 +2682,7 @@ function listEnd(sentence: string, tokens: Eojeol[], at: number): number {
     } else if (!LIST_GAP.test(gap)) {
       // 현서, 소망, 건우 등이: 등 after the last of a list takes the case of all of them. 건우 등 3명이, 건우 외 두 명에게:
       // so does the count of them.
-      if (/^\s+$/.test(gap) && LIST_CLOSE.test(tokens[index + 1].text)) return index + 1;
+      if (/^\s+$/.test(gap) && LIST_CLOSE.test(tokens[index + 1].text) && !onTheBack(tokens, index + 1)) return index + 1;
       const total = /^\s+$/.test(gap) && AND_OTHERS.test(tokens[index + 1].text) ? countedAt(tokens, index + 2) : -1;
       if (total >= 0) return total;
       // 채율, 로하, 해솔 걔네 셋이, 로하, 해솔 두 분이: the list gathered as a group, which takes the case of all of them.
@@ -2697,6 +2709,9 @@ const titleWord = (token: Eojeol | undefined) =>
   !!token && (ROLE_NOUNS.has(token.stem) || SPACED_TITLE.has(token.stem) || (token.stem.length > 1 && token.stem.endsWith("님") && ROLE_NOUNS.has(token.stem.slice(0, -1))));
 /** 등이, 등은, 등을: 등 ("and others") closing a list, with the case of the whole list. Not 등에서 or 등의. */
 const LIST_CLOSE = /^등(?:이|은|을|과|도|만|에게|한테|으로부터|이랑)$/;
+/** 박지훈이 등을 떠밀었어요, 아이 등을 세게 때렸어요: the back, by what is done to it, and no others. */
+export const onTheBack = (tokens: Eojeol[], at: number) =>
+  tokens[at]?.text === "등을" && [tokens[at + 1], tokens[at + 2]].some((t, k) => !!t && (k === 0 || !tokens[at + 1].josa || /^(?:손|주먹|발|손바닥|팔꿈치|막대기|책)/.test(tokens[at + 1].stem)) && /^(?:떠?밀|떠?미[는니]|때[리려렸린]|치(?:고|며|면서|는|더|지)|쳤|쳐|친|칩|두[드들]|토닥|긁|찼|차[고며]|찔|쓰다듬|어루만|만[지졌져]|밟|꼬집|툭|퍽|확|탁|세게)/.test(t.text));
 /**
  * A list is of people when one of them is read as a person: the last, which takes the case (민수, 지훈이가), or any
  * other of it (유나, 해나, 초아가 · 현서, 소망, 건우 등이).
@@ -3442,7 +3457,7 @@ function readMentions(
         // "옆집 아저씨가": someone of next door. "박씨 할아버지한테": by the surname.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
-      } else if (!actsHerself(tokens, i, context) && !seasonThen(tokens, i - 1) && (isNameToken(tokens, i - 1, context) || (before = nameBefore(tokens, i - 1, token, context)) || (!previous.josa && POST_AFTER_NAME.test(token.stem) && surnameThen(previous.stem)))) {
+      } else if (!actsHerself(tokens, i, context) && !seasonThen(tokens, i - 1) && (isNameToken(tokens, i - 1, context) || (before = nameBefore(tokens, i - 1, token, context)) || (!previous.josa && ((POST_AFTER_NAME.test(token.stem) && surnameThen(previous.stem)) || (TITLE_AFTER_WHOLE.test(token.stem) && unlistedWhole(previous.text, context)))))) {
         // "박서준 대리가", "지훈이 엄마가", "민수의 누나가": the role belongs to the named person. 라온 팀장님 stays a guess.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false, tentative: before ? !before.strong : undefined };
@@ -3954,7 +3969,8 @@ export function findMentions(
   if (!context.knownNames?.has("갑") && callsParties(sentence)) context = { ...context, knownNames: new Set([...(context.knownNames ?? []), ...PARTY_LETTERS]) };
   const line = chatLine(sentence);
   const speaker = line && speakerOf(line, context);
-  if (!line || !speaker) return mentionsIn(sentence, tokens, context);
+  // 창문 너머로 내 멱살을 잡음, 복도 안쪽에서: where, and no one guessed at.
+  if (!line || !speaker) return mentionsIn(sentence, tokens, context).filter((m) => !(m.tentative && !m.particle && /^(?:너머|틈|틈새|안쪽|바깥|바깥쪽|위쪽|아래쪽)/.test(tokens.find((t) => t.start >= m.end)?.text ?? "")));
   // [채율] [오후 3:15] 내가 너 죽일 거야: what is said is read on its own, and its I is the one who wrote it.
   const said = mentionsIn(sentence, tokens.filter((token) => token.start >= line.message.start), context);
   const others = said.filter((mention) => !mention.firstPerson);
@@ -4079,7 +4095,7 @@ function namesLeftBare(tokens: Eojeol[], found: Read[], context: MentionContext)
     // 문재희와 구본아가 저를 꼬집었어요: a surname and a name no list has, joined to someone.
     const whole = !joined && !read(at + 1) && read(at)?.kind === "person" && !read(at)!.firstPerson && /^(?:와|과|랑|이랑|하고)$/.test(tokens[at].josa) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를)$/.test(next.josa) && surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa));
     // 총무 방기준이 문자를 보냈어요, 회원 설유나에게: who someone is, and then their name.
-    const post = !whole && !joined && !read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를|과|와|께서|의)$/.test(next.josa) && surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa));
+    const post = !whole && !joined && !read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를|과|와|께서|의)$/.test(next.josa) && (surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa)) || unlistedWhole(next.stem, context));
     // 고등학교 친구 봄이가 전화했어요: a name of one syllable, with the 이 it is always said with.
     if (!read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^[가-힣]이(?:가|는|를|한테|에게|랑|의|도)$/.test(next.text) && hasFinal(next.text[0]) && !isListedNoun(next.text.slice(0, 2))) {
       const particle = next.text.slice(2);
