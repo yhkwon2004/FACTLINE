@@ -21,6 +21,11 @@ describe("given names without a surname or a title", () => {
     assert.deepEqual(people("은결이한테 물어봤어요."), ["은결/dative"]);
     assert.deepEqual(people("하늘이가 먼저 때렸어요."), ["하늘/subject"]);
   });
+  it("reads surnames few bear, those of two syllables, and given names in no list after a surname", () => {
+    for (const name of ["빈서준", "팽지훈", "나준호", "제갈민", "독고진", "선우빛나", "목진서"]) assert.deepEqual(people(`${name}${/[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 44032) % 28 ? "이" : "가"} 저를 밀쳤어요.`)[0], `${name}/subject`, name);
+    // Who someone is, and a verb said of someone one looks up to.
+    for (const text of ["상담원이 전화를 끊었어요.", "진정인은 회사에 있었습니다.", "선생님이 제 점수를 부르시는 바람에 울었어요."]) assert.ok(people(text).every((who) => !/^(?:상담원|진정인|부르시)/.test(who)), text);
+  });
   it("does not take a word for what someone is for their name, nor a verb for one", () => {
     for (const text of ["경관이 저를 밀쳤어요.", "그 부인이 저한테 화를 냈어요.", "보안 요원은 멀찍이 서 있었어요.", "사진 지우는 조건으로 만났어요.", "영상을 지우는 걸 봤어요.", "애 재우는 중에 전화가 왔어요."]) assert.deepEqual(people(text), [], text);
     assert.deepEqual(people("지우는 저를 밀쳤어요."), ["지우/subject"]);

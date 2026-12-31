@@ -857,13 +857,26 @@ function wordingStart(tokens: Eojeol[], frame: Act["frame"]): number {
   // 그만 나오라고 했어요, 그만 소리 지르라고 했어요: without it the act would be the other way round.
   return at > own && tokens[at - 1].text === "그만" ? tokens[at - 1].start : start;
 }
+/** '바보'라고 했어요, "너 죽는다"고 했어요: with all that is in the quotation marks, or as many of its last words as a caption holds. */
+function fromTheOpeningMark(sentence: string, tokens: Eojeol[], { predicate: { quote, last } }: Act["frame"], start: number): number {
+  if (quote === undefined || !tokens[quote].closesQuote) return start;
+  let open = quote;
+  while (open > 0 && !tokens[open].opensQuote) open--;
+  const mark = tokens[open].start - 1;
+  if (!tokens[open].opensQuote || mark < 0 || mark >= start || !/["'“‘「『]/.test(sentence[mark])) return start;
+  if (tokens[last].end - mark <= QUOTED_LIMIT) return mark;
+  const from = tokens.findIndex((token, k) => k > open && tokens[last].end - token.start <= QUOTED_LIMIT);
+  return from > open && from <= quote ? Math.min(start, tokens[from].start) : start;
+}
+/** As long as what is quoted may be and still be shown whole: as much as a caption holds. */
+const QUOTED_LIMIT = 36;
 /**
  * The words that tell the acts of a pair, and what the one who acts goes on to do in the clauses after them (때리고 문을
  * 잠그고 나갔어요). `rest` are the acts of the sentence after the last of the pair, up to the next pair, and `around` the
  * one whose clause an act is told inside (때린 걸 엄마가 봤어요), whose words belong to its wording.
  */
 function wordingOf(sentence: string, tokens: Eojeol[], acts: Act[], rest: Act[], around?: Act): { start: number; end: number } {
-  const start = wordingStart(tokens, acts[0].frame);
+  const start = fromTheOpeningMark(sentence, tokens, acts[0].frame, wordingStart(tokens, acts[0].frame));
   const endOf = (act: Act) => tokens[act.predicate.last].end;
   let end = endOf(acts[0]);
   const doer = acts.at(-1)!.subject;
@@ -935,7 +948,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const isMention = (party: Party, mention: Mention | undefined) => !!mention && (party.speaker ? mention.firstPerson : party.text === mention.text || party.name === mention.text);
     const agrees = (edge: { from: Party; to: Party; both: boolean }) =>
       !!whole?.target && ((isMention(edge.from, whole.actor) && isMention(edge.to, whole.target)) || (edge.both && isMention(edge.to, whole.actor) && isMention(edge.from, whole.target)));
-    const denied = (act: Act) => deniesAct(sentence, tokens, act, names);
+    // 때리거나 욕한 적 없어요: neither was done.
+    const denied = (act: Act): boolean => { const next = act.frame.or && acts[index].find((other) => other.frame === act.frame.or); return deniesAct(sentence, tokens, act, names) || (!!next && next !== act && denied(next)); };
     const pairs = pairsOf(acts[index], agrees, denied);
     // 저와 김민수는 부부예요, 김민수는 제 전 남편이에요: who they are to each other. 박지훈이랑 저랑 같이 가게를 운영했어요: what the two did together.
     acts[index].forEach((act, k) => {
@@ -1024,9 +1038,17 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const which = new Set(found.filter((_, k) => told[k].acts.every((act) => standsApart(act.frame))));
     // 저와 누나에게 욕을 했어요: done to both. 김민수랑 박지훈이 저를 때렸어요: by both. 고모랑 삼촌이 저랑 다퉜어요: with both.
     told.forEach((pair, k) => {
-      const people = [...new Set(pair.acts.flatMap((act) => act.frame.people))];
+      const people = [...new Set(pair.acts.flatMap((act) => act.frame.people))], everyone = [...new Set(acts[index].flatMap((act) => act.frame.people))];
       const written = (party: Party | null) => party?.span && people.find((p) => p.start === party.span!.start);
-      const beside = (party: Party | null) => { const one = written(party); return people.filter((p) => p !== one && areTogether(p, one)).map((p) => named(standing(p))); };
+      // 언니랑 오빠가 술을 마시고 저를 때렸어요, 언니랑 오빠가 찾아왔어요. 저를 때렸어요: both, though the clause names neither. Not 둘이 싸우다가 저를 때렸어요.
+      const before = (party: Party | null) => {
+        if (!party || party.here || party.speaker || pair.both) return [];
+        const near = party.near && everyone.find((p) => p.start === party.near!.start), last = near ? undefined : acts[index - 1]?.filter((act) => !act.frame.aside).at(-1);
+        if (near) return acts[index].some((act) => act.dir === "=" && act.frame.people.includes(near)) ? [] : everyone.filter((p) => p !== near && areTogether(p, near));
+        const one = last && last.dir !== "=" && last.subject?.key === party.key ? last.frame.people.find((p) => p.start === last.subject!.span?.start) : undefined;
+        return one ? last!.frame.people.filter((p) => p !== one && areTogether(p, one)) : [];
+      };
+      const beside = (party: Party | null) => { const one = written(party); return (one ? people.filter((p) => p !== one && areTogether(p, one)) : before(party)).filter((p) => !p.speaker || party !== pair.from).map((p) => named(standing(p))); };
       const among = areTogether(written(pair.from), written(pair.to));
       if (among && !pair.both) return;
       // 저랑 김민수랑 박지훈이 싸웠어요: each with each of the others.
@@ -1038,8 +1060,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
         if (!actor && !target) continue;
         const { actorImplied, actorIs, targetImplied, targetIs, ...relation } = found[k];
         const both: SourceRelation = {
-          ...relation, ...(actor ? { actor: actor.name, actorKind: actor.kind, actorAmbiguous: actor.ambiguous } : { ...(actorImplied ? { actorImplied } : {}), ...(actorIs ? { actorIs } : {}) }),
-          ...(target ? { target: target.name, targetKind: target.kind, targetAmbiguous: target.ambiguous } : { ...(targetImplied ? { targetImplied } : {}), ...(targetIs ? { targetIs } : {}) }),
+          ...relation, ...(actor ? { actor: actor.name, actorKind: actor.kind, actorAmbiguous: actor.ambiguous, ...(actor.implied ? { actorImplied: true } : {}) } : { ...(actorImplied ? { actorImplied } : {}), ...(actorIs ? { actorIs } : {}) }),
+          ...(target ? { target: target.name, targetKind: target.kind, targetAmbiguous: target.ambiguous, ...(target.implied ? { targetImplied: true } : {}) } : { ...(targetImplied ? { targetImplied } : {}), ...(targetIs ? { targetIs } : {}) }),
         };
         if (both.actor === both.target || found.some((r) => (r.actor === both.actor && r.target === both.target) || (pair.both && r.actor === both.target && r.target === both.actor))) continue;
         both.beside = besides(both);

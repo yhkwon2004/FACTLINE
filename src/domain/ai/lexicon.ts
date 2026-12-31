@@ -295,6 +295,12 @@ export const SURNAMES = new Set(
   ),
 );
 
+/**
+ * 빈, 탄, 견, 팽, 피, 음: surnames few people bear, and most of them words or parts of words. Only before a given name people are listed with
+ * (빈준호, 팽서준); 나 too, which is also the one who writes (나현택).
+ */
+export const RARE_SURNAMES = new Set(Array.from("계간갈견단당대동범빈빙상섭순승시온옹음종좌창초탄탕판팽평포피필형호화담묵영운라림나"));
+
 /** Two-syllable surnames. Only with one of these is a four-syllable word read as a full name. */
 export const COMPOUND_SURNAMES = new Set("남궁 황보 제갈 선우 독고 사공 서문 동방 어금 망절 소봉 장곡".split(" "));
 

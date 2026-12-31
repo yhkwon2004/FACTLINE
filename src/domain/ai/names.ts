@@ -2109,6 +2109,8 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   if (kind === "dictionary" && !e.verbal && e.withSpeaker && shape >= T.act) return weak("joined");
   // 이레가 저보다 먼저 들어왔어요: measured against the speaker in what they do, as a guess. Not 바다가 저보다 넓어요.
   if (kind === "dictionary" && !e.verbal && e.measuredWithSpeaker && (e.acts || e.moves || e.humanActsDirectly) && shape >= T.act) return weak("joined");
+  // 선배가 온유를 밀쳤어요: what someone does to a person right after it, and to no thing the word could be, as a guess. Not 선배가 문짝을 때렸어요.
+  if (kind === "dictionary" && !e.verbal && e.actedOnByPerson && shape >= T.dictionaryEvidence) return weak("act");
   // 이레랑 같은 팀이었어요: in the same group as someone, as a guess. Not 미술은 저랑 같은 반이에요: a class too.
   if (kind === "dictionary" && !e.verbal && e.sameGroup && shape >= T.act) return weak("together");
   // 남편이 이레랑 바람났어요, 소망이랑 사귄대요: the other side of a romance, as a guess. Not 모기랑 싸웠어요 or 회사랑 계약했어요:

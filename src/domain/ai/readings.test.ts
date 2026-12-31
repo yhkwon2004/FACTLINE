@@ -96,6 +96,61 @@ describe("whoever did it after all", () => {
   });
 });
 
+describe("two acts told in one breath", () => {
+  it("are both denied, feared or only supposed where the second is", () => {
+    // What the one who writes denies is never shown as what they did.
+    assert.deepEqual(told("저는 최유나를 욕하거나 밀친 적이 없습니다."), [["저 → 최유나", "욕하거나 밀친 적이 없습니다", "denied"]]);
+    assert.deepEqual(told("박지훈은 저를 밀치거나 욕하지 않았어요."), [["박지훈 → 저", "밀치거나 욕하지 않았어요", "denied"]]);
+    assert.deepEqual(people("박지훈이 저를 밀치거나 욕할까 봐 무서워요."), ["박지훈 → 저 uncertain"]);
+    assert.ok(people("박지훈이 저를 밀치거나 욕하면 신고할 거예요.").every((who) => who.startsWith("저")));
+    assert.deepEqual(told("욕하거나 밀친 사람은 없었어요."), []);
+  });
+
+  it("are both done where nothing denies them", () => {
+    assert.deepEqual(told("박지훈이 저를 밀치거나 욕해요."), [["박지훈 → 저", "밀치거나 욕해요", "reported"]]);
+    assert.deepEqual(told("저를 욕하거나 밀친 사람은 박지훈이에요."), [["박지훈 → 저", "욕하거나 밀친 사람은 박지훈이에요", "reported"]]);
+  });
+});
+
+describe("two people in one part", () => {
+  it("are both told of, whatever stands between them and the act", () => {
+    assert.deepEqual(people("조교가 저와 신병 여준서에게 고함을 질렀습니다.").sort(), ["조교 → 여준서 reported", "조교 → 저 reported"]);
+    assert.deepEqual(people("나랑 최유나 둘 다 박지훈한테 등을 맞았어.").sort(), ["박지훈 → 나 reported", "박지훈 → 최유나 reported"]);
+    assert.deepEqual(people("박지훈이 최유나랑 정하윤 머리를 때렸어요.").sort(), ["박지훈 → 정하윤 reported", "박지훈 → 최유나 reported"]);
+  });
+
+  it("go on together to what the next clause or sentence tells", () => {
+    assert.deepEqual(people("고모랑 삼촌이 번갈아 가면서 저한테 욕했어요.").sort(), ["고모 → 저 reported", "삼촌 → 저 reported"]);
+    assert.deepEqual(people("고모랑 삼촌이 술을 마시고 저를 밀쳤어요.").sort(), ["고모 → 저 reported", "삼촌 → 저 reported"]);
+    for (const who of ["고모 (추정) → 저 reported", "삼촌 (추정) → 저 reported"]) assert.ok(people("고모랑 삼촌이 찾아왔어요. 그리고 저를 밀쳤어요.").includes(who), who);
+  });
+});
+
+describe("someone before a clause inside another", () => {
+  it("is of the clause around it where no one else is", () => {
+    assert.ok(people("고모가 동거하는 남자한테 지갑을 뺏겼어요.").includes("남자 → 고모 reported"));
+    assert.ok(people("사촌이 만나던 사람한테 돈을 빌려줬어요.").includes("사촌 → 사람 reported"));
+    assert.deepEqual(people("그 집 아들이 또 시끄럽게 하면 가만 안 두겠다고 나를 협박했다."), ["그 집 아들 → 나 reported"]);
+    // Someone else helps whoever was hurt.
+    assert.ok(!people("삼촌이 때린 아이를 병원에 데려갔어요.").includes("삼촌 → 아이 other"));
+  });
+});
+
+describe("a doer no one knows", () => {
+  it("is no one else the text names", () => {
+    for (const text of ["누가 제 차를 긁었어요. 고모가 봤대요.", "고모가 있었는데 누가 저를 밀쳤어요.", "모르는 번호로 협박 문자가 왔어요. 고모가 신고하라고 했어요.", "박지훈이 저를 때렸는지 아무도 몰라요."])
+      assert.ok(!people(text).some((who) => /^(?:고모|박지훈)(?: \(추정\))? → (?:저|나)[^가-힣]*$/.test(who) && /때|밀|긁|협박/.test(told(text).find(([w]) => who.startsWith(w))?.[1] ?? "")), `${text} ${JSON.stringify(told(text))}`);
+  });
+});
+
+describe("a name someone goes by online", () => {
+  it("is someone in quotation marks, and no words anyone said", () => {
+    assert.deepEqual(told("닉네임 '초록우산'이 저를 욕했어요."), [["초록우산 → 저", "욕했어요", "reported"]]);
+    assert.deepEqual(told("음성방에서 '파란고래'가 나한테 욕을 했어요."), [["파란고래 → 나", "욕을 했어요", "reported"]]);
+    assert.deepEqual(people("박지훈이 '멍청이'라고 했어요."), ["박지훈 → 나 (추정) reported"]);
+  });
+});
+
 describe("what someone feels about another", () => {
   it("is felt by the one who writes, or whoever it is told of", () => {
     assert.deepEqual(told("고모가 보고 싶어요."), [["나 (추정) → 고모", "보고 싶어요", "planned"]]);
