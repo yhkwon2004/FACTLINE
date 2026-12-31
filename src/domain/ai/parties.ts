@@ -1400,12 +1400,18 @@ export function advance(discourse: Discourse, frame: Frame, facts: string[], sub
   if (frame.names) discourse.subject = discourse.topic = whoIs(frame.names, discourse);
 }
 const tokensOf = (frame: Frame) => frame.people.map((p) => `${p.text}${p.particle}`).concat(frame.topicThing ? [`${frame.topicThing}는`] : []);
-const partyOf = (choice: Choice): Party => ({
-  key: choice.key, text: choice.here ? choice.here.text : choice.person!.text, name: choice.person!.text,
-  speaker: choice.kind === "me", office: choice.kind === "office", here: !!choice.here,
-  ...(choice.here ? { span: { start: choice.here.start, end: choice.here.end }, particle: choice.here.particle } : {}),
-  ...(choice.here?.mention ?? choice.person?.mention ? { mention: choice.here?.mention ?? choice.person?.mention } : {}),
-});
+const partyOf = (choice: Choice): Party => {
+  // 범인은 박지훈이에요: by the name it gives them.
+  const here = choice.here?.same && WHO_DID_IT.test(choice.here.text) && !choice.here.same.speaker ? choice.here.same : choice.here;
+  return {
+    key: choice.key, text: here ? here.text : choice.person!.text, name: here !== choice.here ? here!.text : choice.person!.text,
+    speaker: choice.kind === "me", office: choice.kind === "office", here: !!here,
+    ...(here ? { span: { start: here.start, end: here.end }, particle: here.particle } : {}),
+    ...(here?.mention ?? choice.person?.mention ? { mention: here?.mention ?? choice.person?.mention } : {}),
+  };
+};
+/** 범인, 가해자: a word for whoever did it, which says less than their name. */
+const WHO_DID_IT = /^(?:가해자|범인|진범|장본인|당사자|주범)$/;
 
 /** `people`: whoever stands in a sentence that tells of nothing (저한테요, 우리 엄마한테). */
 export type Told = { tokens: Eojeol[]; frames: Frame[]; people?: Participant[] };
@@ -1619,13 +1625,15 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
       kind: { label: ACT_KINDS[kind.index], sure: kind.share, ...(isHarm_(kind.index) ? { harm: Math.max(kind.share, kind.harm ?? 0) } : {}) },
       // 저를 때린 게 맞나요?, 때린 게 맞는지 모르겠어요: asked, and not told.
       telling: [frame, ...(frame.aside ? frames.slice(at + 1).filter((next) => !next.aside && next.predicate.first <= frame.predicate.last + 2) : [])].some(({ words, predicate: { last } }) => /^맞(?:나|나요|을까|을까요|는지|는가요)$/.test(words.at(-1)!) || (!!tokens[last].asks && /^맞(?:죠|지|지요|아요|아|습니까)$/.test(words.at(-1)!))) ? { label: "maybe", sure: 1 }
+        // 저는 박지훈이 저를 밀었다고 생각해요: as the one who writes takes it to be.
+        : frame.aside && frame.teller && frames.slice(at + 1).some((next) => !next.aside && next.passesOn && next.predicate.first === frame.predicate.first && thinksSo(next.predicate, tokens)) ? { label: "maybe", sure: 1 }
         : frame.aside ? { label: frame.held ?? (frame.aside === "heard" || toldByOthers(frame, closing, tokens) ? "heard" : NOT_YET.has(ending) && !frame.unforeseen ? "plan" : "fact"), sure: 1 }
         // 류단비는 천 차장에게 머리를 맞았다고 진술함: as someone else tells it.
         // 박지훈이 저한테 맞았다고 주장해요: and as they say of me.
         : undergoes && !byWriter && !frame.people.some((p) => p.speaker && !frame.nested.has(p) && !/^(?:source|dative)$/.test(p.part)) ? { label: "heard", sure: 1 }
         : ending === "if" ? { label: "if", sure: 1 }
-        // 김도현이 저를 밀었다고 생각했는데: what one took to be so.
-        : thinks && !byWriter && /(?:생각|오해|착각|여[기겼긴]|의심|짐작|추측)/.test(frame.words.at(-1)!) ? { label: "maybe", sure: 1 }
+        // 김도현이 저를 밀었다고 생각했는데, 삼촌이 훔쳤다고 생각해요: what one took, or takes, to be so.
+        : thinks && !byWriter && /(?:생각|오해|착각|여[기겼긴]|의심|짐작|추측)/.test(frame.words.slice(frame.predicate.quote! - frame.predicate.first + 1).join(" ")) ? { label: "maybe", sure: 1 }
         : frame.hearsay ? { label: "heard", sure: 1 }
         // 상자를 던지려 했으나 붙잡혔어요: meant, and not done.
         : ending === "meant" && /려(?:고)? ?(?:했|하였|하다가|하던|하는데|하길래|해서|하자|하니|하면서|하며)|려다/.test(frame.words.join(" ")) ? { label: "plan", sure: 1 }

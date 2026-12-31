@@ -7,6 +7,7 @@
  *   node --import tsx scripts/check-names.ts --test     test split, totals only
  *   node --import tsx scripts/check-names.ts --record   also write the totals to ai/training/names-run.json
  *   node --import tsx scripts/check-names.ts --listed   let the engine use its learned lists as shipped
+ *   node --import tsx scripts/check-names.ts --whole    surnames with names no list has (ai/data/whole-name-eval.json), the engine as it ships
  *
  * A name counts as read when a person mention that is not a pronoun or a role noun covers one of the places it stands,
  * or when the name is offered for masking. It counts as read with a role when the mention is the person of that name
@@ -29,9 +30,11 @@ type Row = { text: string; people: string[]; kind: string };
 type Reading = { read: string[]; asParticipant: string[]; wrong: string[] };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const data = JSON.parse(readFileSync(path.join(root, "ai/data/name-eval.json"), "utf8"));
+/** Whole names are scored with the lists the engine ships with: what is asked is whether a name none of them has is read. */
+const whole = process.argv.includes("--whole");
+const data = JSON.parse(readFileSync(path.join(root, whole ? "ai/data/whole-name-eval.json" : "ai/data/name-eval.json"), "utf8"));
 
-const unlisted: MentionContext = { unlistedNames: new Set<string>([...data.names.dev, ...data.names.test]) };
+const unlisted: MentionContext = whole ? {} : { unlistedNames: new Set<string>([...data.names.dev, ...data.names.test]) };
 
 /** Where `name` stands in `text`, every time. */
 function occurrences(text: string, name: string) {
@@ -99,7 +102,7 @@ if (main) {
   const result = score(data[name] as Row[], listed ? {} : unlisted);
   const percent = (value: number | null) => (value === null ? "—" : (value * 100).toFixed(1) + "%");
   const t = result.totals;
-  console.log(`${name} · ${t.sentences} sentences · ${listed ? "with the learned lists as shipped" : "evaluation names withheld from the learned lists"}`);
+  console.log(`${name} · ${t.sentences} sentences · ${listed || whole ? "with the learned lists as shipped" : "evaluation names withheld from the learned lists"}`);
   console.log(`names read: ${t.read}/${t.names} (${percent(t.recall)}) · as a participant with a role: ${t.asParticipant}/${t.names} (${percent(t.participantRecall)})`);
   console.log(`wrong readings: ${t.wrongReadings} · of the readings, right: ${percent(t.precision)}`);
   console.log(`sentences without a name left alone: ${t.wordSentences - t.wordSentencesWrong}/${t.wordSentences} (${percent(t.wordSentencesClean)})`);

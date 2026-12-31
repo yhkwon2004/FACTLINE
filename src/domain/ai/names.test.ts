@@ -1310,7 +1310,7 @@ describe("names a complaint or a statement sets out: what is asked against someo
     assert.deepEqual(given("로하가 학폭위에 회부됐어요"), ["로하?"]);
     assert.deepEqual(given("로하로부터 협박을 당했습니다"), ["로하?"]);
     assert.deepEqual(given("로하와 그 친구들이 저를 둘러쌌습니다"), ["로하?"]);
-    assert.deepEqual(given("아이디 로하가 악플을 달았어요"), ["로하?"]);
+    assert.deepEqual(given("아이디 로하가 악플을 달았어요"), ["로하"]);
     for (const text of [
       "회사는 잘못을 인정했습니다", "회사가 영업정지 처분을 받았어요", "사건이 학폭위에 회부됐어요", "정부로부터 지원을 받았어요", "학교로부터 연락이 왔어요",
       "라벨을 달았어요", "아내와 그 친구들이 왔어요",
@@ -2260,5 +2260,26 @@ describe("a full name with the copula or before what is theirs, and a verb that 
     assert.deepEqual(people("세준 오빠가 저를 때렸어요."), ["세준 오빠/subject"]);
     assert.deepEqual(people("아린 언니가 저를 불렀어요."), ["아린 언니/subject"]);
     assert.deepEqual(findNames("이주한 대리님이 저를 밀쳤어요.", undefined, { knownNames: namesInText(["이주한 씨는 사과도 안 했어요."]) }).map((m) => m.text), ["이주한"]);
+  });
+});
+
+describe("a whole name that no list has", () => {
+  const all = (text: string) => findMentions(text).filter((m) => m.kind === "person" && !m.firstPerson).map((m) => `${m.text}/${m.role}`);
+  it("is read before a title written apart, whatever the name is made of", () => {
+    for (const [text, name] of [
+      ["노가을 님은 먼저 가셨어요.", "노가을/subject"], ["제갈솜 씨가 서류를 줬어요.", "제갈솜/subject"], ["옥새벽 씨한테 전화했어요.", "옥새벽/dative"], ["초코 님이 저를 놀렸어요.", "초코/subject"], ["이레 씨는 모르셨어요.", "이레/subject"],
+    ]) assert.deepEqual(all(text), [name], text);
+    for (const text of ["수박 씨가 많아요.", "하나 님은 다 아세요."]) assert.deepEqual(all(text), [], text);
+  });
+  it("is read by the particle on it, by who is named beside it, and by what is theirs", () => {
+    for (const [text, name] of [
+      ["봉구름이 저를 밀쳤어요.", "봉구름/subject"], ["갈채윤의 가방이 없어졌어요.", "갈채윤/genitive"], ["피의자 염찬을 처음 봤어요.", "염찬/object"], ["방여울 때문에 그만뒀어요.", "방여울/genitive"],
+      ["어제 맹나루 안 옴.", "맹나루/subject"], ["야 고노을 너 어디야.", "고노을/subject"], ["닉네임 초코우유가 저를 협박했어요.", "초코우유/subject"],
+    ]) assert.deepEqual(all(text), [name], text);
+  });
+  it("is not made of a word, a season or a verb", () => {
+    for (const text of ["포장재가 도착했어요.", "조선소가 문을 닫았어요.", "이여름이 지나면 나아질 거예요.", "닉네임 변경이 안 됐어요.", "모바일 게임을 했어요.", "끝내 안 나타남."]) assert.deepEqual(all(text), [], text);
+    assert.deepEqual(all("밥을 하다가 언니가 울었어요."), ["언니/subject"]);
+    assert.deepEqual(all("이서연이 고모가 저를 밀었다고 했어요."), ["이서연/subject", "고모/subject"]);
   });
 });
