@@ -13,7 +13,7 @@ import { decompose, finalOf } from "./hangul";
 import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, standsApart, type Participant } from "./acts";
-import { readActs, toldOf, type Act, type Party } from "./parties";
+import { feltAbout, readActs, toldOf, type Act, type Party } from "./parties";
 import { didTogether, relatedIn, type Related } from "./related";
 import { keepsFrom, tellsBy } from "./telling";
 import { tellsTime } from "./sixw";
@@ -684,7 +684,7 @@ const HOW_ONE_IS = new Set(
     "짜증나 화나 열받 빡치 답답하 억울하 속상하 서운하 섭섭하 황당하 어이없 기막히 슬프 서글프 우울하 불안하 괴롭 서럽 외롭 지치 지겹 싫 좋").split(" "),
 );
 /** 바빠서, 무서워요, but not 목이 졸렸어요; 적이 한 명도 없어요, 아무도 없었어요: there is no act in it. 연락이 없어요 and 답이 없어요 say what one does not do. */
-const tellsHowOneIs = ({ predicate, frame }: Act) => (HOW_ONE_IS.has(predicate.form.stem) && !(frame.noun && kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h"))) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !(frame.noun && namesDoing(frame.noun)));
+const tellsHowOneIs = ({ predicate, frame }: Act) => !feltAbout(frame) && ((HOW_ONE_IS.has(predicate.form.stem) && !(frame.noun && kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h"))) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !(frame.noun && namesDoing(frame.noun))));
 /** What one says one will do, or asks for (보내겠다고 말했다, 갚아 달라고 했어요), is told as what is still to come. */
 const isToCome = (act: Act) => act.predicate.quote !== undefined && act.kind.label !== "threat" && PLANNED.test(act.frame.words.join(" "));
 /** 돌려줬다고 들었어요: what others said, whoever the one who heard it is. Not 욕을 들었어요. */

@@ -46,3 +46,13 @@ describe("whoever is told that something was done", () => {
     assert.deepEqual(people("병장이 휴가를 자른다고 후임들한테 말했어요."), ["병장 → 후임들 reported"]);
   });
 });
+
+describe("whom it is told, called by a word that begins as 하다 does", () => {
+  it("is no part of the verb of saying", () => {
+    for (const who of ["할아버지께", "할머니한테", "한 과장님한테", "하 대리한테"]) assert.deepEqual(people(`삼촌이 저를 밀쳤다고 ${who} 말했어요.`), ["삼촌 → 저 reported"], who);
+  });
+
+  it("is the one who said it, where that is what 한 tells of them", () => {
+    assert.ok(people("저한테 한심하다고 한 과장이 전화를 했어요.").every((who) => /^(?:한 )?과장 → 저/.test(who)));
+  });
+});

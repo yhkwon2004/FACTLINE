@@ -71,6 +71,47 @@ describe("a name and the word that points at it", () => {
   });
 });
 
+describe("whoever was not there, or was only talked of", () => {
+  it("is not taken for the one who did it", () => {
+    for (const text of ["고모가 없을 때 저를 밀쳤어요.", "고모가 나가자마자 저를 밀쳤어요.", "고모가 잠들면 저를 욕해요.", "고모 얘기를 꺼냈더니 저를 밀쳤어요.", "고모 편을 든다고 저를 밀쳤어요.", "고모 집에서 저를 밀쳤어요."])
+      assert.ok(!people(text).some((line) => /^고모 → (?:저|나)/.test(line)), `${text} ${people(text)}`);
+  });
+
+  it("leaves whoever the sentence says did it", () => {
+    assert.deepEqual(people("고모가 없을 때 삼촌이 저를 밀쳤어요."), ["삼촌 → 저 reported"]);
+    assert.deepEqual(people("삼촌은 고모가 없으면 저를 욕해요."), ["삼촌 → 저 reported"]);
+    assert.deepEqual(people("고모 일로 화가 난 삼촌이 저를 밀쳤어요."), ["삼촌 → 저 reported"]);
+    // Whoever goes on to do it was there: 나가면서, 나가더니.
+    assert.ok(people("삼촌이 나가면서 저를 밀쳤어요.").includes("삼촌 → 저 reported"));
+  });
+});
+
+describe("whoever did it after all", () => {
+  it("did it to the one it was said to be done to", () => {
+    assert.deepEqual(people("고모가 저를 밀친 게 아니라 삼촌이 밀쳤어요."), ["고모 → 저 denied", "삼촌 → 저 reported"]);
+  });
+
+  it("is seen doing it to whoever it is done to", () => {
+    assert.ok(people("삼촌한테 고모가 맞는 걸 봤어요.").includes("삼촌 → 고모 reported"));
+  });
+});
+
+describe("what someone feels about another", () => {
+  it("is felt by the one who writes, or whoever it is told of", () => {
+    assert.deepEqual(told("고모가 보고 싶어요."), [["나 (추정) → 고모", "보고 싶어요", "planned"]]);
+    assert.deepEqual(told("저는 삼촌이 무서워요."), [["저 → 삼촌", "무서워요", "reported"]]);
+    assert.ok(people("동생이 무섭대요.").every((line) => line.startsWith("동생")));
+  });
+});
+
+describe("words that only look like something else", () => {
+  it("are read for what they are there", () => {
+    // 전: what is fried, and not 저는. 공사장: a place. 나 참: said in passing.
+    for (const text of ["설날에 전 부치다가 허리를 다쳤어요.", "공사장이 너무 시끄러워요."]) assert.ok(people(text).every((line) => !/^(?:전|공사장)/.test(line)), text);
+    assert.deepEqual(people("박지훈이 나 밀친 거 사과 안 했어.")[0], "박지훈 → 나 reported");
+  });
+});
+
 describe("what is done to a part of someone", () => {
   it("is done by whoever has 한테 there, and goes with its noun", () => {
     assert.deepEqual(told("삼촌한테 목이 졸려서 병원에 갔어요.")[0], ["삼촌 → 나 (추정)", "삼촌한테 목이 졸려서 병원에 갔어요", "reported"]);

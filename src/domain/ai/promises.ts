@@ -90,6 +90,13 @@ export function kindOfWords({ noun, carries }: Frame, tokens: Eojeol[]): "threat
   if ((noun && NAMED_HARM.test(noun)) || (said && threatens(said, false)) || belittles(of.predicate.form.stem, [...(of.noun ? [of.noun] : []), ...(of.predicate.form.noun ? [of.predicate.form.noun] : []), ...of.objects])) return "threat";
   return /^(?:is|so|asks)$/.test(how) ? null : "communication";
 }
+/** 욕설 문자를 받았어요, 협박 전화가 왔어요, 악성 댓글을 달았어요: a message named for the harm in it. */
+const HARMFUL_NOTE = /^(?:협박|협박성|욕|욕설|폭언|막말|조롱|비난|비방|모욕|악성|음란|성희롱|위협|저주|혐오|인신공격)$/, NOTE = /^(?:문자|카톡|톡|메시지|메세지|쪽지|전화|댓글|글|메일|이메일|편지|디엠|음성|영상통화|게시글|리뷰)$/;
+export function namedForHarm({ predicate: { first, quote } }: Frame, tokens: Eojeol[]): boolean {
+  if (quote !== undefined) return false;
+  const at = NOTE.test(tokens[first]?.stem ?? "") ? first : first - 1, before = tokens[at - 1];
+  return !!before && NOTE.test(tokens[at]?.stem ?? "") && !before.josa && HARMFUL_NOTE.test(before.stem);
+}
 /** Whether what was said is a threat (true), is none (false), or is for the model to tell: 때린대요 may as well be what goes on. */
 export function threatens(said: Said, byWriter: boolean): boolean | null {
   const { how, cues } = said, will = how === "will" || how === "coming";

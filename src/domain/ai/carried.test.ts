@@ -47,3 +47,11 @@ describe("harm that comes of what the one who writes does", () => {
     assert.deepEqual(people("삼촌이 가족들까지 다 죽이겠다고 했어요."), ["삼촌 → 나 (추정) reported"]);
   });
 });
+
+describe("a message named for the harm in it, and words said in harm", () => {
+  it("is a threat, whichever way it went and whatever was said", () => {
+    const kinds = (text: string) => relations(text).map((r) => r.kind);
+    for (const text of ["박지훈한테 욕설 문자를 받았어요.", "박지훈이 저한테 협박 전화를 했어요.", "박지훈이 제 글에 악성 댓글을 달았어요.", "박지훈은 연락을 받았다고 저를 욕했어요."]) assert.deepEqual(kinds(text), ["threat"], text);
+    assert.deepEqual(kinds("박지훈한테 안부 문자를 받았어요."), ["communication"]);
+  });
+});
