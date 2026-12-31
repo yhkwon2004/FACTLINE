@@ -690,7 +690,7 @@ export function predicateAt(tokens: Eojeol[], at: number, someone: (at: number) 
   if (/^(?:둔|산|쓴)$/.test(token.text) && tokens[at + 1] && /^(?:을|를|이|가|은|는|도)$/.test(tokens[at + 1].josa) && isListedNoun(tokens[at + 1].stem) && tokens.slice(Math.max(0, at - 4), at).some((t) => /^(?:이|가)$/.test(t.josa) && !!t.stem)) return { stem: token.text === "둔" ? "두" : token.text === "산" ? "사" : "쓰" };
   if (/^베란다$/.test(token.text)) return null;
   // 제가 부친 전을, 어제 부친 편지를: fried, and sent. Not 부친 말씀을.
-  if (token.text === "부친" && /^(?:전|전을|전은|전이|편지|편지를|편지가|택배|택배를|돈을|돈이|짐|짐을|소포|소포를|부침개|부침개를|등기)$/.test(next)) return { stem: "부치" };
+  if (token.text === "부친" && FRIED_OR_SENT.test(next)) return { stem: "부치" };
   // 흰 차가 서 있었다: a car.
   if (token.text === "차가" && next) return null;
   // 문가 쪽 침대, 문가에: by the door.
@@ -1060,6 +1060,8 @@ export function predicatesOf(tokens: Eojeol[], someone: (at: number) => boolean 
   let open = -1, serial = -1;
   for (let at = 0; at < tokens.length; at++) {
     if (tokens[at].opensQuote && tokens.slice(at).some((t) => t.closesQuote)) open = open < 0 ? at : open;
+    // 저번에 말한 염 과장 있잖아, 앞에서 얘기했던 분이: as told before, and nothing anyone does.
+    if (/^(?:말한|말했던|말하던|얘기한|얘기했던|얘기하던|이야기한|이야기했던|언급한|언급했던|적은|적었던|썼던)$/.test(tokens[at].text) && /^(?:저번에|전번에|지난번에|전에|아까|앞에서|앞서|앞에|위에서|위에|방금|내가|제가)$/.test(text(at - 1) ?? "") && someone(at + 1)) continue;
     const inside = open >= 0;
     // '박지훈'한테 욕을 했어요, '초코문어'가 저를: a name in quotation marks, and nothing anyone said.
     if (inside && tokens[at].closesQuote && at - open <= 2 && !/[다라자냐까요죠지네]$/.test(tokens[at].stem) && (/^(?:이|가|을|를|은|는|의|도|와|과|랑|이랑|한테|에게|께|더러|한테서|에게서|로부터|으로부터)$/.test(tokens[at].josa) || (!tokens[at].josa && /^(?:님|씨)(?:이|가|을|를|은|는|의|도|과|와|이랑|랑|한테|에게|에게서|한테서|께서|께)?$/.test(text(at + 1) ?? "")))) { open = -1; continue; }
@@ -1542,6 +1544,8 @@ const DOES_IT = /^(?:부인|감독|간호|경비|중개|대리|후원|지휘|담
 const doneToObject = (tokens: Eojeol[], at: number) => at > 0 && /^(?:을|를)$/.test(tokens[at - 1].josa) && !meansSomeone(tokens[at - 1].stem, true) && !pausesAfter(tokens, at - 1) && DOES_IT.test(tokens[at].text);
 
 /** 단톡방에, 택배로, 누구랑: where, how and who it was asked of; no one an act is told of. */
+/** 전, 편지 of 제가 부친 전을, 어제 부친 편지가: what one fries or sends. Not 부친 말씀, 부친 명의. */
+const FRIED_OR_SENT = /^(?:전|편지|택배|돈|짐|소포|부침개|등기|서류|계란말이)(?:을|를|은|는|이|가|도|만)?$/;
 const NOT_ANYONE = /^(?:소매|창문|단톡방|단톡|톡방|카톡방|채팅방|대화방|단체방|오픈채팅방|단체대화방|택배|퀵|등기|누구|누구누구)$/;
 /** 대로, 채, 듯이: how something was done, by the same one. */
 const IN_THE_SAME_WAY = /^(?:대로|채|채로|듯|듯이|만큼|척|체)(?:은|는|도)?$/;
@@ -1731,6 +1735,8 @@ function bareAndDoneTo(tokens: Eojeol[], { people, nested, noun, predicate: { fo
 function meansNoOne(tokens: Eojeol[], at: number, word: string) {
   const { josa } = tokens[at], next = pausesAfter(tokens, at) ? "" : tokens[at + 1]?.text ?? "";
   if (NOT_ANYONE.test(word) || (word === "가게" && letsGo(tokens, at))) return true;
+  // 김지원이 가방을 던졌어요. … 지원이 끊겼어요, 연기가 나서: a thing and what happens to it, as the dictionary has the two together.
+  if (next && /^(?:이|가|은|는|도)$/.test(josa) && isListedNoun(word) && (word === "지원" || meansSomeone(word, false) === null) && KINDS.get(`${word}+${formOf(next)?.stem}`)?.includes("hasE")) return true;
   // 술만 마시면 사람이 달라져요: the one told of, and no one else.
   if (word === "사람" && /^[이은]$/.test(josa) && /^(?:달라[지진졌져]|변[하해했한]|바뀌|바뀐|이상해|못[ 돼됐]|좋[아은])/.test(next)) return true;
   // 병신 같다고, 바보 취급했어요: what someone is called.
@@ -1742,6 +1748,8 @@ function meansNoOne(tokens: Eojeol[], at: number, word: string) {
   if (word === "종" && josa === "이") return true;
   // 간식을 나눠 주심, 얼음 주심: gave, at the end of a note.
   if (word === "주심" && !josa && !next) return at > 0;
+  // 제가 부친 전을, 어제 부친 편지가: fried, and sent.
+  if (word === "부친" && !josa) return FRIED_OR_SENT.test(next);
   // 명절에 전 부치다가, 전 구워 놨더니: what is fried, and not 저는.
   if (word === "전" && !josa) return /^(?:부치|부쳐|부쳤|부친|부칠|부침|지지|지져|지졌|굽|구워|구웠|구운|뒤집)/.test(next);
   if (word === "이사") return !/^(?:이|가|은|는|한테|에게|께|께서|의|와|과|랑|님)/.test(josa) || (/^(?:이|가|은|는)$/.test(josa) && (/^(?:다음|내일|모레|언제|아직|벌써|미루|미뤄|미뤘|늦|끝|취소|못|안|힘들|결정)/.test(next) || /^\d/.test(next)));
@@ -1964,8 +1972,6 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
     if (!/^(?:(?:다른 )?(?:한|두|세|네|몇|몇몇|여러|다섯|여섯|일곱|여덟|아홉|열|\d+) ?)(?:명|분|사람|놈|녀석)$/.test(count.text) || who.speaker || who.points || who.at + 1 !== count.from || (who.particle && tokens[who.at].text !== who.text)) continue;
     out.splice(k, 2, { ...who, at: count.at, particle: count.particle, part: count.part });
   }
-  // 키 큰 형이: tall, and no eldest brother.
-  for (const who of out) if (/^큰 /.test(who.text) && tokens[who.from - 1]?.text === "키") { who.from -= 1; who.start = tokens[who.from].start; who.text = `키 ${who.text}`; who.mention = undefined; }
   // 추 사장이라는 분이, 옹지후라는 남학생이: one, by the name.
   for (let k = out.length - 2; k >= 0; k--) {
     const [who, one] = [out[k], out[k + 1]], naming = /^(.*?)(?:이)?라(?:는|고 하는)$/.exec(tokens[who.at].text);
@@ -2086,6 +2092,8 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
   }
   // 우리 반 학생을: 우리 says which class, not whose the student is.
   for (let k = out.length - 1; k >= 0; k--) if (out[k].speaker && MINE.test(out[k].text) && out.some((o) => !o.speaker && o.from <= out[k].from && o.at > out[k].at)) out.splice(k, 1);
+  // 키 큰 형이, 덩치 큰 선배가: tall, and no eldest brother.
+  for (const who of out) if (/^큰 /.test(who.text) && /^(?:키|덩치|체격|몸집|목소리|눈)$/.test(tokens[who.from - 1]?.text ?? "")) { who.from -= 1; who.start = tokens[who.from].start; who.text = `${tokens[who.from].text} ${who.text}`; who.mention = undefined; }
   withWhatTheyAre(out, tokens);
   joinPeople(out, tokens);
   // 최유나의 동거인 박지훈이: only whose 박지훈 is.
@@ -2254,6 +2262,8 @@ export type Frame = {
   toldBy?: Participant;
   /** 남편 of 남편은 언니가 말렸는데도 저를 때렸어요: whom the sentence is told of, before a clause of someone else's. */
   headed?: Participant;
+  /** 저를 때린 적 없다고 했어요, 때리지 않았다고 말했다: whether what is said is that it was never done (parties.ts sets that). */
+  never?: true;
   /** 회사로 찾아가겠다고 문자를 보냈습니다: whether what is said threatens (parties.ts sets that). */
   menaces?: true;
   /** 부엌으로 와서 (내 손목을 잡아끌었다): what someone did on the way to harm. */

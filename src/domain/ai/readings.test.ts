@@ -682,3 +682,73 @@ describe("whose word it is", () => {
     assert.equal(people("제가 잘못했어요. 화가 나서 고모 등을 떠밀었어요.").at(-1), "나 (추정) → 고모 reported");
   });
 });
+
+describe("a story with more than one other person in it", () => {
+  it("goes on with whoever did harm, over the one who stood in between, gave or lent", () => {
+    assert.deepEqual(people("박지훈이 제 우산을 부러뜨렸어요. 이서연이 새 우산을 빌려줬어요. 그다음 날에는 제 등을 밀쳤어요."), ["박지훈 → 저 reported", "이서연 reported", "박지훈 (추정) → 저 reported"]);
+    assert.deepEqual(harmBy("박지훈이 제 어깨를 쳤어요. 최유나가 두 사람 사이를 막아섰어요. 그래도 멈추지 않고 제 가방을 던졌어요."), ["박지훈", "박지훈"]);
+    assert.deepEqual(harmBy("고모부가 던진 컵에 맞았어요. 고모가 달려와 고모부를 떼어 놓았어요. 그 뒤로도 저를 죽이겠다고 협박했어요."), ["고모부", "고모부"]);
+    assert.deepEqual(harmBy("박지훈이 저를 때렸어요. 최유나는 옆에서 그걸 들었어요. 그 뒤에도 제 자료를 지우겠다고 협박했어요."), ["박지훈", "박지훈"]);
+    // Whoever was just brought up, and whoever a home was shared with.
+    assert.deepEqual(harmBy("지난달에 새로 온 박 부장님이 제 자리를 옮겼어요. 최유나가 같이 따져 줬어요. 어제는 제 컵을 바닥에 던졌어요."), ["박 부장님"]);
+    assert.deepEqual(harmBy("저번에 말한 염 과장 있잖아. 오늘 또 나한테 상자를 던졌어."), ["염 과장"]);
+    assert.deepEqual(harmBy("최유나와 1년 만나다 헤어졌어요. 고모가 저희 집에 와서 같이 지냈어요. 고모는 밤마다 문단속을 해 줬어요. 그 뒤로 하루에 서른 번씩 전화하고, 안 만나 주면 회사로 찾아가겠다고 문자를 보냈어요."), ["최유나"]);
+  });
+
+  it("names no one where it cannot be told which of them did it", () => {
+    assert.deepEqual(harmBy("저는 고3 조카를 키우는 삼촌입니다. 조카는 편의점에서 일합니다. 점장이 월급을 안 줬답니다. 같이 일하는 누나는 그만뒀대요. 조카가 따지자 까분다며 욕을 했답니다."), []);
+  });
+
+  it("keeps to the one the sentence is told of, over a clause of someone else's", () => {
+    assert.deepEqual(people("박지훈은 최유나가 말렸는데도 저를 때렸어요."), ["박지훈 → 저 reported"]);
+    assert.deepEqual(people("시누이는 시아버지가 부르면 저를 욕해요."), ["시누이 → 저 reported"]);
+    assert.deepEqual(harmBy("박지훈 말고 최유나가 제 우산을 부러뜨렸어요."), ["최유나"]);
+  });
+});
+
+describe("what was taken back", () => {
+  it("is no longer told as done", () => {
+    assert.deepEqual(harmBy("처음에는 박지훈이 저를 밀었다고 했어요. 다시 물어보니 서로 부딪쳤대요."), []);
+    assert.deepEqual(harmBy("같은 반 아이가 박지훈이 때렸다고 신고했어요. 나중에 착각했다며 사과했어요."), []);
+    assert.deepEqual(people("최유나가 정하윤을 때렸다는 소문이 돌았어요. 알고 보니 잘못 들은 말이었어요."), ["최유나 → 정하윤 denied"]);
+  });
+
+  it("is denied by whoever says it was never done", () => {
+    assert.deepEqual(people("박지훈이 저를 때린 적 없다고 했어요."), ["박지훈 → 저 denied"]);
+    assert.deepEqual(people("박지훈이 저를 때리지 않았다고 했어요."), ["박지훈 → 저 denied"]);
+    assert.deepEqual(people("박지훈은 최유나를 때리지 않았다고 진술했다."), ["박지훈 → 최유나 denied"]);
+    // Being run down is none of that, nor is a threat with 않겠다.
+    assert.deepEqual(people("사장님이 손님들 앞에서 저한테 못 배웠다고 하셨어요."), ["사장님 → 저 reported"]);
+    assert.deepEqual(people("박지훈이 안 갚으면 가만두지 않겠다고 했어요."), ["박지훈 → 나 (추정) reported"]);
+  });
+});
+
+describe("what is done for someone, in play or by name only", () => {
+  it("is no harm", () => {
+    for (const text of ["고모가 저를 일으켜 의자에 앉혔어요.", "박지훈이 차 안을 같이 뒤져 주었어요.", "고모가 활짝 웃으며 떡을 주셨어요.", "외가 사촌들이랑 눈싸움을 했어요. 박지훈이 큰 눈덩이를 저한테 던졌어요.", "박지훈이랑 피구를 했어요. 저는 공에 맞았어요.", "박지훈이 저를 형이라고 불렀어요."]) assert.deepEqual(harmBy(text), [], text);
+  });
+
+  it("is harm all the same where the words say so", () => {
+    assert.deepEqual(harmBy("박지훈이 저를 월급 도둑이라고 불렀어요."), ["박지훈"]);
+    assert.deepEqual(harmBy("최유나가 저를 보고 낄낄 웃었어요."), ["최유나"]);
+    assert.deepEqual(harmBy("외가 사촌들이랑 눈싸움을 했어요. 박지훈이 일부러 돌을 넣은 눈덩이를 저한테 던졌어요."), ["박지훈"]);
+    assert.deepEqual(harmBy("박지훈이랑 피구를 했어요. 박지훈이 제 얼굴을 때렸어요."), ["박지훈"]);
+  });
+});
+
+describe("who someone is, by a name no list has or by how they look", () => {
+  it("is read beside a post, a rank or a friend", () => {
+    assert.deepEqual(harmBy("피건호 병장이 저한테 욕을 했어요."), ["피건호 병장"]);
+    assert.deepEqual(harmBy("국판돌 어르신이 저한테 소리를 질렀어요."), ["국판돌 어르신"]);
+    assert.deepEqual(harmBy("친구 장보늬가 저를 놀렸어요."), ["장보늬"]);
+    assert.deepEqual(harmBy("추 사장이라는 분이 저한테 욕을 했어요."), ["추 사장"]);
+    assert.deepEqual(people("키 큰 형이 제 가방을 뺏었어요."), ["키 큰 형 → 저 reported"]);
+  });
+
+  it("is no one where the word is a thing", () => {
+    assert.deepEqual(people("제가 부친 전을 고모가 버렸어요."), ["고모 → 저 reported"]);
+    assert.deepEqual(people("흰 차가 서 있었어요."), []);
+    assert.deepEqual(people("박지훈이 등을 떠밀었어요."), ["박지훈 → 나 (추정) reported"]);
+    assert.deepEqual(people("창문 너머로 박지훈이 제 멱살을 잡았어요."), ["박지훈 → 저 reported"]);
+  });
+});

@@ -3401,7 +3401,9 @@ function readMentions(
     } else if (
       previous &&
       (ROLE_NOUNS.has(token.stem) || (token.stem.length > 1 && token.stem.endsWith("님") && ROLE_NOUNS.has(token.stem.slice(0, -1))) ||
-        plural || group || NAMED_ELDER.has(token.stem) || (token.stem === "샘" && !previous.josa))
+        plural || group || NAMED_ELDER.has(token.stem) || (token.stem === "샘" && !previous.josa) ||
+        // 피건호 병장이, 하지람 감독이: a rank or a post no list of roles has, after a whole name.
+        (!previous.josa && /^(?:병장|상병|일병|이병|하사|중사|상사|소위|중위|대위|감독|코치|사범|목수|간호사|관장|총무)(?:님)?$/.test(token.stem) && !found.some((one) => one.start === previous.start) && unlistedWhole(previous.text, context)))
     ) {
       const lead = previous.text;
       if (group || plural) {

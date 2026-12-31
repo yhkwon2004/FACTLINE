@@ -6,6 +6,7 @@
  * the sentence so the caller can verify it against the source.
  */
 import type { SourceRelation } from "../services/RelationshipGraph";
+import { INSULT } from "./promises";
 import { chatLine } from "./chat";
 import { classifyRelation } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
@@ -651,7 +652,8 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
   const says = quote !== undefined && quote < last ? sentence.slice(tokens[quote + 1].start, tokens[last].end) : "";
   if (says && frame.passesOn) return DENIED.test(says);
   const why = !!says && (!ONLY_SAYS.test(says) || DOES_BY_IT.test(says));
-  const upheld = quote !== undefined && (why || (!saysOfThen(quoted) && !neverDid(tokens.slice(frame.from, quote + 1), people) && (kindOf([act]).kind === "threat" || saysOfNow(quoted))));
+  // 못 배웠다고 하셨어요: what someone is run down for, and no denial.
+  const upheld = quote !== undefined && (why || INSULT.test(quoted) || (!saysOfThen(quoted) && !neverDid(tokens.slice(frame.from, quote + 1), people) && (kindOf([act]).kind === "threat" || saysOfNow(quoted))));
   if (upheld && quote === last) return false;
   const said = sentence.slice(tokens[upheld ? quote + 1 : first].start, tokens[last].end).replace(ASKS_IF_NOT, "").replace(COUNTLESS, "");
   if (upheld) return DENIED.test(said);
@@ -697,10 +699,11 @@ const isHeard = ({ predicate: { quote, last }, frame }: Act) => quote !== undefi
 const onlyHears = (act: Act, { speaker }: Party) =>
   speaker && isHeard(act) && !act.frame.people.some((p) => p.speaker && !/^(?:topic|subject)$/.test(p.part)) && !act.subject?.speaker;
 const polarityOf = (act: Act, denied: boolean): SourceRelation["polarity"] =>
-  act.frame.setRight ? "denied" : act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
+  // 때리지 않았다고 했어요, 때린 적 없대요: harm that someone says was never done is denied, whoever says so.
+  act.frame.setRight || (denied && isHarm([act]) && act.predicate.quote !== undefined) ? "denied" : act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
 /** 아는 사람이 없어요, 아무도 없었어요, 돕는 분이 있어요: that there is someone or no one, which no one does. */
 const ANYONE = /(?:^|\s)(?:사람|사람들|분|분들|이|애|애들|놈|아무도|아무|누구|누가)$/;
-const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));
+const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || (predicate.form.stem === "있" && !!frame.newcomer) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));
 /** 최도윤이 온다는 걸 안 알려줬어요, 갚는다는 걸 안 지켰어요: the sentence tells of the telling or the keeping, not of what was to be told. */
 const PASSES_ON = /^(?:알려주|알리|말|얘기|이야기|전하|전달|밝히|털어놓|설명|숨기|속이|지키|어기|까먹|잊)/;
 const onlyPassedOn = (acts: Act[], act: Act) => !!act.frame.aside && /[다라]는$/.test(act.frame.words.at(-1)!) && PASSES_ON.test(acts.slice(acts.indexOf(act) + 1).find((next) => !next.frame.aside)?.predicate.form.stem ?? "");
@@ -956,8 +959,9 @@ function onlyWhoDidIt<P extends Omit<Pair, "sure"> & { sure?: number }>(pair: P)
   if (!to || related || both || !from.here || from.speaker || to.here || (to.near && !saysWho(pair)) || act.dir !== ">" || act.predicate.form.undergone || act.frame.again || act.predicate.quote !== undefined || !isHarm(acts) || (sure ?? 0) * kindOf(acts).score >= 0.88) return pair;
   return Math.max(...acts.map((one) => one.sure.subject)) * kindOf(acts).score >= (saysWho(pair) ? HARM_SURE : 0.95) ? { ...pair, to: null, sure: 0 } : pair;
 }
-function leftOpen({ acts, from, to, related, sure }: Omit<Pair, "sure"> & { sure?: number }): boolean {
-  if (related) return false;
+function leftOpen({ acts, from, to, related, sure, polarity }: Omit<Pair, "sure"> & { sure?: number }): boolean {
+  // 때리지 않았다고 말했다: and no one is told to have done it.
+  if (related || polarity === "denied") return false;
   // 최유나, 정하윤, 오세준 셋이서; 최유나 아니면 정하윤이: what is sure of them all is not all sure of each.
   if (acts.some(({ frame: { people } }) => people.some((p) => (p.start === from.span?.start || p.start === from.near?.start) && (!!p.either || !!p.beside || !!p.counted || people.some((o) => o.beside === p))))) return false;
   const { kind, score } = kindOf(acts), [act] = acts;
