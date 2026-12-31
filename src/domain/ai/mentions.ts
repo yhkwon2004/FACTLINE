@@ -20,7 +20,7 @@ import {
   CARRYING, RAN_OFF, TREATED_AS, actsAsSubject, becameSo, clauseHeadName, nameLike, ongoingAt, onShift, readGivenName, speaksAfter, suffered, wordClass,
   type GivenName,
 } from "./names";
-import { firmAt, namesFirm, personKind } from "./people";
+import { DEPARTMENT, firmAt, namesFirm, personKind } from "./people";
 import { isListedNoun } from "./spacing-lattice";
 import { isOneSyllableVerb, looksVerbal, quotedVerb, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { THINGS, countedSpan, idiomApart, idiomJoined } from "./things";
@@ -106,7 +106,7 @@ function tellsOfNoun(word: string): boolean {
   return /[아어]$/.test(word.slice(0, 2)) && /[준줌줄줘본봄볼]$/.test(word) && isVerbStem(word[0]);
 }
 /** 모바일, 서리태, 옥상문: everyday words that begin as a surname does and go on as a given name may; 이 지경, 제 담임: two words written as one; 어두운, 안아준: an adjective, a verb. */
-const NO_FULL_NAME = new Set("모바일 마니아 서리태 옥상문 탁자보 이지경 이모양 제담임 어두운 소리친 안아준 안아줌 안아줄 안아줘 부서진 심해진 강해진 약해진 편해진 진해진 연해진 주어진 채워진 지워진".split(" "));
+const NO_FULL_NAME = new Set("소유라 소유물 모바일 마니아 서리태 옥상문 탁자보 이지경 이모양 제담임 어두운 소리친 안아준 안아줌 안아줄 안아줘 부서진 심해진 강해진 약해진 편해진 진해진 연해진 주어진 채워진 지워진".split(" "));
 /**
  * Does a bare Hangul word read as a personal name?
  *
@@ -298,6 +298,10 @@ function classify(stem: string, context: MentionContext): Found | null {
     // "A씨", "김씨", "김모씨": a label rather than an identity.
     if (/^[A-Z]$/.test(base) || (base.length === 1 && SURNAMES.has(base)) || /^[가-힣]{1,2}모$/.test(base))
       return { surface: stem, kind: "person", ambiguous: true };
+    // 원무과장님이, 시설팀장님께: what they do where they work.
+    if (DEPARTMENT.test(base) && title.length > 1) return { surface: stem, kind: "person", ambiguous: true };
+    // pt쌤이, PT샘한테: what is taught.
+    if (/^(?:pt|gx|it|ai|ta)$/i.test(base) && /^(?:쌤|샘)$/.test(title)) return { surface: stem, kind: "person", ambiguous: true };
     if (MASKED.test(base) || LATIN.test(base) || isKnownName(base, context))
       return { surface: base, kind: "person", ambiguous: false };
     if (ROLE_NOUNS.has(base)) return { surface: stem, kind: "person", ambiguous: true };
@@ -2903,6 +2907,8 @@ function fullNameGiven(word: string, context: MentionContext) {
 }
 function nicknamed(token: Eojeol, context: MentionContext): { name: string; tentative: boolean } | null {
   const match = NICKNAME.exec(token.stem);
+  // 원무과장님이, 시설팀장님께: by the part of the place they work in.
+  if (match && DEPARTMENT.test(match[1])) return null;
   if (!match || isWord(token.stem)) return null;
   const [, name, link, after] = match;
   // 돈카쓰, 가쓰오: a food, not a friend. 클래쓰: a word borrowed from abroad (클래스), as it is said.

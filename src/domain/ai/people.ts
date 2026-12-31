@@ -16,8 +16,12 @@ const endsWithOneOf = (word: string, heads: Set<string>) => {
   for (let from = 1; from <= word.length - 2; from++) if (heads.has(word.slice(from))) return true;
   return false;
 };
+/** 원무, 총무, 시설: a part of a workplace, before a title (원무과장님), and no one's name. */
+export const DEPARTMENT = /^(?:원무|총무|인사|행정|경리|회계|재무|교무|학생|생산|물류|시설|관리|영업|기획|홍보|구매|품질|법무|보안|전산|간호|진료|수술|외래|사업|개발|연구|마케팅|고객|민원|안전|환경|생활|운영|현장|공장|자재|배송|주방|병동)(?:과|부|팀|실)?$/;
 function plainKind(word: string): PersonKind | null {
   if (PERSON.has(word) || PERSON_HEADS.has(word)) return "person";
+  // pt쌤, PT샘: a teacher, by letters.
+  if (/^(?:pt|gx|it|ai)(?:쌤|샘|선생|강사|트레이너)$/i.test(word)) return "person";
   if (OFFICE.has(word) || OFFICE_HEADS.has(word)) return "office";
   if (MAYBE.has(word)) return "maybe";
   if (MAYBE_OFFICE.has(word)) return "maybe-office";

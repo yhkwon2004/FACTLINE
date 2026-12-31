@@ -12,7 +12,7 @@ import { decompose, hasFinal, isHangul, stemSyllables } from "./hangul";
 import { FIRST_PERSON, PRONOUNS, ROLE_NOUNS, SURNAMES, conceptCounts, matchVerb, verbConcepts, type Concept } from "./lexicon";
 import { shapeFeatures } from "./name-shape";
 import { looksVerbal, type Eojeol } from "./text";
-import { personKind } from "./people";
+import { DEPARTMENT, personKind } from "./people";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord, isEverydayWord, isVerbalWord } from "./vocabulary";
 import shapeModel from "./models/name-shape.json";
 import givenNames from "./models/given-names.json";
@@ -2059,6 +2059,8 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   const weak = (by: NameReason): GivenName => ({ name, strong: false, by });
   // 화정에서 운정까지: a place.
   if (e.route) return null;
+  // 원무과장님이: where they work.
+  if (DEPARTMENT.test(name)) return null;
   // 로하들이 몰려와서, 해솔이들이랑: a name with 들 is a guess unless a list or the text gives it as a name. Kinds of
   // people are said so too (관종들이, 잼민들이), and the lists of what people are called have some of them, so of a word
   // no hand list has only one that looks like a name, or one the linking 이 marks, is read at all.
@@ -2395,7 +2397,7 @@ const POST_AFTER = new Set(
   ).split(" "),
 );
 /** 민수 아저씨가, 라온 아줌마가: words for a grown-up that a name before them makes someone's own. */
-export const NAMED_ELDER = new Set(["아저씨", "아줌마", "아주머니"]);
+export const NAMED_ELDER = new Set(["아저씨", "아줌마", "아주머니", "어르신", "노인"]);
 /**
  * 로하 아들이, 해솔 동료가, 채율 룸메가: someone else the named person has: a child, family by marriage, a partner, a
  * mate at school, work or home, a close friend.

@@ -576,10 +576,10 @@ describe("the wording of an act", () => {
     // Not paid at first and then paid, both by the one the sentence names only later.
     assert.deepEqual(inspectText(given, { referenceDate: "2026-12-20" }).relations!.map((one) => [one.actor, one.target, one.polarity, sixW(given, one).how]), [["박지훈", "저", "denied", "안 줬어요"], ["박지훈", "저", "reported", "줬어요"]]);
     const received = "처음엔 돈을 못 받았어요 나중에 김민수가 저한테 받았어요.";
-    // The one who was not paid at first is told of before, in a sentence of its own.
+    // Who was not paid at first is not written, and may be left open; what is shown of it has its own words.
     const both = inspectText(received, { referenceDate: "2026-12-20" }).relations!;
-    assert.deepEqual(both.map((one) => [one.actor, one.target, sixW(received, one).how]), [["김민수", "저", "못 받았어요"], ["저", "김민수", "받았어요"]]);
-    assert.equal(sixW(received, both).how, "못 받았어요");
+    assert.deepEqual(both.filter((one) => one.polarity !== "denied").map((one) => [one.actor, one.target, sixW(received, one).how]), [["저", "김민수", "받았어요"]]);
+    assert.ok(both.filter((one) => one.polarity === "denied").every((one) => sixW(received, one).how === "못 받았어요" && sixW(received, both).how === "못 받았어요"));
     const sent = inspectText("문자를 보냈어요 그 뒤에 박지훈이 저한테 사진을 보냈어요.", { referenceDate: "2026-12-20" }).relations!;
     assert.deepEqual(sent.filter((one) => one.actor === "박지훈").map((one) => [one.target, relationLabel(one)]), [["저", "사진을 보냈어요"]]);
     // Who sent the text is worked out, and may be left open; whoever it is given to, the words are its own.

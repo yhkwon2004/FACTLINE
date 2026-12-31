@@ -62,7 +62,8 @@ export function toldTo(tokens: Eojeol[], { quote, first, last, form }: Predicate
   if (!/^(?:did|does|is|so)$/.test(how) || (form.copula && form.noun === "뭐")) return null;
   // 경찰에, 구청에다: said to an office, for no one takes 에 alone.
   const placed = (p: Participant) => /^에(?:는|도|다|다가)?$/.test(p.particle), hears = (p: Participant) => !p.speaker && (placed(p) ? /^(?:place|dative)$/.test(p.part) : p.part === "dative");
-  const before = own.filter((p) => p.at < first), late = own.filter((p) => p.at > quote && p.at <= last && hears(p));
+  // 최유나가 뺨을 맞았다고 저한테 털어놓았어요: after what is quoted, even the one who writes is only told of it.
+  const before = own.filter((p) => p.at < first), late = own.filter((p) => p.at > quote && p.at <= last && (hears(p) || (p.speaker && p.part === "dative")));
   const early = before.filter(hears), [one] = early, others = early.filter((p) => lastOf(p) !== lastOf(one));
   const subjects = before.filter((p) => /^(?:subject|topic)$/.test(p.part)), [subject] = subjects;
   // 피고소인은 이모에게 고소인이 돈을 훔쳤다고 말하였다: who says so stands first, and is told of by itself (saidOfAnother in acts.ts).

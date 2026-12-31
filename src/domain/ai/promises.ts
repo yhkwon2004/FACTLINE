@@ -102,8 +102,12 @@ const NAMED_HARM = /^(?:협박|욕|욕설|폭언|막말|구박|조롱|비난|으
 export function kindOfWords({ noun, carries }: Frame, tokens: Eojeol[]): "threat" | "communication" | null {
   const { of, how: { how } } = carries!, said = wordsSaid(of, tokens, "speaks", how);
   if ((noun && NAMED_HARM.test(noun)) || (said && threatens(said, false)) || belittles(of.predicate.form.stem, [...(of.noun ? [of.noun] : []), ...(of.predicate.form.noun ? [of.predicate.form.noun] : []), ...of.objects])) return "threat";
+  // 이모부한테 죽여 버린다는 말을 들었어요: with no one it is told of. Not 형이 동생을 때린다는 말을 들었어요.
+  if (how === "does" && said?.cues.includes("harms") && DEADLY.test(of.words.join("")) && !of.people.some((p) => /^(?:subject|topic|object)$/.test(p.part) && !p.speaker)) return "threat";
   return /^(?:is|so|asks)$/.test(how) ? null : "communication";
 }
+/** 죽여 버린다, 묻어 버린다, 다 뿌린다: what no one says goes on, and someone says they will do. */
+const DEADLY = /(?:죽여|죽인|때려죽|밟아|묻어|묻는|없애|조진|조져|담근|담가|패버|팬다|박살|찢어|갈아|뿌린|퍼뜨린|퍼트린|까발|매장)/;
 /** 욕설 문자를 받았어요, 협박 전화가 왔어요, 악성 댓글을 달았어요: a message named for the harm in it. */
 const HARMFUL_NOTE = /^(?:협박|협박성|욕|욕설|폭언|막말|조롱|비난|비방|모욕|악성|음란|성희롱|위협|저주|혐오|인신공격)$/, NOTE = /^(?:문자|카톡|톡|메시지|메세지|쪽지|전화|댓글|글|메일|이메일|편지|디엠|음성|영상통화|게시글|리뷰)$/;
 export function namedForHarm({ predicate: { first, quote } }: Frame, tokens: Eojeol[]): boolean {

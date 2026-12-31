@@ -733,6 +733,8 @@ const NOT_THEM = 0.8;
 const onlyTheTime = ({ frame, predicate }: Act) => frame.aside === "when" && !kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h");
 /** Who an act that tells of no two people is shown to be of: one the sentence names, more likely than not. */
 const DOER_SURE = 0.5;
+/** How sure it must be of whoever only the text before names, for harm that it tells to no one: 결국 컵을 던졌어요. */
+const SURELY_THE_SAME = 0.9;
 /** The same beside two others the sentence tells of, unless what they did is harm. */
 const ELSE_SURE = 0.8;
 /** 저만 때렸어요, 저까지 욕했어요: as likely whom it was done to as who did it. */
@@ -740,8 +742,10 @@ const THEM_ALONE = /^(?:만|까지|마저|조차)$/;
 function doerOf(act: Act): Party | undefined {
   if (act.sure.subject < DOER_SURE) return besideVerb(act);
   const { subject, frame, predicate } = act;
-  if (!subject || !(subject.here || subject.near)) return undefined;
   const does = kindOfPredicate(predicate.form.stem, frame.noun);
+  // 손님이 고함을 쳤어요. 사장님은 주방에 계셨어요. 결국 컵을 바닥에 던졌어요: 손님 all the same, told of the text before, where there can be no doubt.
+  const goesOn = !!subject && !subject.speaker && !subject.office && act.sure.subject >= SURELY_THE_SAME && /^(?:violence|threat)$/.test(act.kind.label) && act.kind.sure >= 0.5 && act.telling.label === "fact" && !frame.aside && !!does?.includes("h") && does.includes("onlyA") && !predicate.form.undergone;
+  if (!subject || !(subject.here || subject.near || goesOn)) return undefined;
   // 제 졸업식에 와서 난장판을 만들겠다고: nor is the one who writes who did it for being named as the one something is of or was done to.
   // 제 자전거를 넘어뜨렸어요: least of all by the clause itself.
   const saidToAct = (part?: string) => /^(?:subject|topic|loose|front)$/.test(part ?? "");
