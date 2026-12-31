@@ -514,6 +514,12 @@ function verbsAfterAll(out: Eojeol[]) {
   }
   return out;
 }
+/** 남편이요, 저한테요, 과장이요,: the 요 people say after a particle before a pause, and the particle under it. Not 건가요, or 가요,. */
+function beforePoliteYo(found: { stem: string; josa: string; role: Role | null; agrees: boolean }, after: string) {
+  if (found.josa !== "요" || !/^,/.test(after) || !/[이가은는을를도랑테게서]$/.test(found.stem)) return found;
+  const under = splitJosa(found.stem);
+  return under.agrees && under.stem && /^(?:이|가|께서|은|는|을|를|한테|에게|한테서|에게서|이랑|랑|하고|도|에서)$/.test(under.josa) ? under : found;
+}
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   return verbsAfterAll(tokensOf(sentence, offset));
 }
@@ -537,7 +543,7 @@ function tokensOf(sentence: string, offset: number): Eojeol[] {
         const start = at + starts[k];
         const after = k + 2 === starts.length ? piece.text.slice(lead + bare.length) + match[0].slice(piece.at + piece.text.length) : "";
         const quoted = quotedWord(text);
-        const { stem, josa, role } = quoted ?? splitJosa(withoutLaughFinal(text, after));
+        const { stem, josa, role } = quoted ?? beforePoliteYo(splitJosa(withoutLaughFinal(text, after)), after);
         const token: Eojeol = { start, end: start + text.length, text, stem, josa, role };
         if (opens && k === 0) token.opensQuote = true;
         if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text) || quoted) token.closesQuote = true;

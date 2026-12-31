@@ -804,7 +804,7 @@ const NAMED_KIND = new Set(
 const BECAUSE_OF = /^(?:인해|인하여|인한|인했|말미암아|말미암은)/;
 /** 로하로 밝혀졌어요, 김민수로 추정되는, 해솔로 보이는: who someone turned out, or is taken, to be. */
 const TAKEN_FOR =
-  /^(?:밝혀|드러났|드러나|드러난|확인됐|확인되|확인된|확인돼|추정되|추정된|추정돼|추정됨|보이는|보였|보이던|의심되|의심된|의심돼|지목된|지목됐|지목되|지목돼|특정됐|특정된|특정되|특정돼|알려진|알려졌|짐작되|짐작된)/;
+  /^(?:밝혀|드러났|드러나|드러난|확인됐|확인되|확인된|확인돼|확인됨|파악됐|파악되|파악된|파악됨|판단됐|판단되|판단된|판단됨|인정됐|인정되|인정된|인정됨|지목됨|특정됨|의심됨|짐작됨|드러남|추정되|추정된|추정돼|추정됨|보이는|보였|보이던|의심되|의심된|의심돼|지목된|지목됐|지목되|지목돼|특정됐|특정된|특정되|특정돼|알려진|알려졌|짐작되|짐작된)/;
 /** 명의가 김민수로 돼 있어요, 예금주를 로하로 바꿨어요: what makes a title, an account or a contract someone's. */
 const REGISTERED = /^(?:돼|되어|됐|되었|된|되|바뀌|바뀐|바뀜|바꿨|바꿔|바꾼|바꾸|바꿈|변경|등록|기재|올라|올려|적혀|해놨|해놓|해뒀|해두|찍혀|찍혔|찍힌|찍힘|나와|나왔|나온|나옴|표시|표기)/;
 /** 명의, 예금주, 계약자: a title, an account or a contract, and who stands in it. */
@@ -1559,6 +1559,14 @@ function bareRoleOpens(tokens: Eojeol[], at: number, sentence: string, isPerson:
   return actsAsSubject(tokens, at, isPerson) ? lead : -1;
 }
 /** 민수, 상우가, 채율: a word after the word for who someone is that may be their given name. */
+/** 총무, 회원, 직원, 동업자: a word for who someone is, right before their name. */
+const POST_BEFORE_NAME = /^(?:총무|회원|회장|부회장|직원|학생|교사|강사|코치|기사|인턴|사원|대리|과장|차장|부장|팀장|실장|점장|조장|반장|부반장|주임|선임|매니저|친구|동료|선배|후배|이웃|동업자|룸메이트|룸메|관장|원장|목사|신도|경비원|간호사|간병인|동기|담당자|담당|상담사|운전자|승객|손님|고객|주민|입주민)$/;
+/** 대리, 사원, 과장: a post written after a name. */
+const POST_AFTER_NAME = /^(?:사원|인턴|대리|과장|차장|부장|팀장|실장|점장|주임|선임|책임|수석|조교|교사|강사|코치|기사|매니저|일병|상병|병장|이병|하사|중사|상사|순경|경장|경사)(?:님)?$/;
+/** 방기준, 구본아, 문겨레: a surname and two more syllables that are no word all together, though the last two may be. */
+const surnameThen = (word: string, beside = false) =>
+  isHangul(word) && word.length === 3 && SURNAMES.has(word[0]) && !isWord(word) && !isListedNoun(word) && (!looksVerbal(word) || /[아어]$/.test(word)) && !isVerbStem(word.slice(0, 2)) && !isPredicateStem(word.slice(0, 2)) && personKind(word) === null &&
+  !/[팀부과실처국반조층점동사소원단회급측당들쪽씨님내끼리서만씩째분]$/.test(word) && !(/[한된던는할될은]$/.test(word) && (isListedNoun(word.slice(0, 2)) || isWord(word.slice(0, 2)))) && (isListedNoun(word.slice(1)) || Array.from(word.slice(1))[beside ? "some" : "every"]((c) => NAME_SYLLABLES.has(c)));
 function nameAfterRole(next: Eojeol): boolean {
   const word = next.josa && !isWord(next.text) ? next.stem : next.text;
   if (!isHangul(word) || word.length < 2 || word.length > 3) return false;
@@ -3428,7 +3436,7 @@ function readMentions(
         // "옆집 아저씨가": someone of next door. "박씨 할아버지한테": by the surname.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
-      } else if (!actsHerself(tokens, i, context) && !seasonThen(tokens, i - 1) && (isNameToken(tokens, i - 1, context) || (before = nameBefore(tokens, i - 1, token, context)))) {
+      } else if (!actsHerself(tokens, i, context) && !seasonThen(tokens, i - 1) && (isNameToken(tokens, i - 1, context) || (before = nameBefore(tokens, i - 1, token, context)) || (!previous.josa && POST_AFTER_NAME.test(token.stem) && surnameThen(previous.stem)))) {
         // "박서준 대리가", "지훈이 엄마가", "민수의 누나가": the role belongs to the named person. 라온 팀장님 stays a guess.
         start = previous.start;
         entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: false, tentative: before ? !before.strong : undefined };
@@ -4062,6 +4070,17 @@ function namesLeftBare(tokens: Eojeol[], found: Read[], context: MentionContext)
     // 작업반장이 저와 뚜안을 밀쳤어요, 티엔과 저를 불렀어요: a word no list has, joined to the one who writes in what is done to people.
     const joined = !read(at + 1) && !!read(at)?.firstPerson && /^(?:와|과|랑|이랑|하고)$/.test(tokens[at].josa) && next.start - tokens[at].end === 1 && /^(?:을|를|한테|에게)$/.test(next.josa) && isHangul(next.stem) && next.stem.length >= 2 && next.stem.length <= 4 && wordClass(next.stem, context.unlistedNames) === "unknown" && !isListedNoun(next.stem) && personKind(next.stem) === null && !looksVerbal(next.stem) && tokens.slice(at + 2, at + 6).some((t) => DONE_TO_BODY.test(t.text) || /^(?:불[러렀]|욕|협박|놀[리려렸]|혼[냈내]|괴롭|따[돌라])/.test(t.text));
     // 석진이랑 두리가 이한이를 밀었어요: a word that looks like a name, joined to someone in what is done to another.
+    // 문재희와 구본아가 저를 꼬집었어요: a surname and a name no list has, joined to someone.
+    const whole = !joined && !read(at + 1) && read(at)?.kind === "person" && !read(at)!.firstPerson && /^(?:와|과|랑|이랑|하고)$/.test(tokens[at].josa) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를)$/.test(next.josa) && surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa));
+    // 총무 방기준이 문자를 보냈어요, 회원 설유나에게: who someone is, and then their name.
+    const post = !whole && !joined && !read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를|과|와|께서|의)$/.test(next.josa) && surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa));
+    // 고등학교 친구 봄이가 전화했어요: a name of one syllable, with the 이 it is always said with.
+    if (!read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^[가-힣]이(?:가|는|를|한테|에게|랑|의|도)$/.test(next.text) && hasFinal(next.text[0]) && !isListedNoun(next.text.slice(0, 2))) {
+      const particle = next.text.slice(2);
+      out.push({ at: at + 1, text: next.text.slice(0, 2), start: next.start, end: next.start + 2, particle, role: /^[가는]$/.test(particle) ? "subject" : particle === "를" ? "object" : /^(?:한테|에게)$/.test(particle) ? "dative" : particle === "의" ? "genitive" : "comitative", kind: "person", ambiguous: false, firstPerson: false, tentative: true });
+      continue;
+    }
+    if (whole || post) { out.push({ at: at + 1, text: next.stem, start: next.start, end: next.start + next.stem.length, particle: next.josa, role: next.role ?? "subject", kind: "person", ambiguous: false, firstPerson: false, tentative: true }); continue; }
     const alike = !joined && !read(at + 1) && read(at)?.kind === "person" && !read(at)!.firstPerson && /^(?:와|과|랑|이랑|하고)$/.test(tokens[at].josa) && next.start - tokens[at].end === 1 && /^[이가]$/.test(next.josa) && isHangul(next.stem) && next.stem.length === 2 && !isCommonWord(next.stem) && personKind(next.stem) === null && nameShape(next.stem) >= NAME_THRESHOLDS.dictionaryEvidence && tokens.slice(at + 2, at + 8).some((t) => DONE_TO_BODY.test(t.text) || /^(?:욕|놀[리려렸]|협박)/.test(t.text)) && found.some((m) => m.at > at + 1 && (m.kind === "person") && /^(?:을|를|한테|에게)$/.test(m.particle));
     if (alike) { out.push({ at: at + 1, text: next.stem, start: next.start, end: next.start + next.stem.length, particle: next.josa, role: "subject", kind: "person", ambiguous: false, firstPerson: false, tentative: true }); continue; }
     // 조장이 빈센트의 등을 때렸어요: a word no list has, whose body someone hits.

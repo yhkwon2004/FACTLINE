@@ -443,6 +443,43 @@ describe("a slip", () => {
   });
 });
 
+describe("a statement that quotes what was said", () => {
+  it("is of whoever threatened or mocked, and not of whoever tells it", () => {
+    assert.deepEqual([...new Set(harmBy("정하윤은 박지훈이 \"네 부모님 가게에 찾아가서 다 말하겠다\"고 협박했다고 진술함."))], ["박지훈"]);
+    assert.deepEqual([...new Set(harmBy("정하윤은 박지훈이 자신을 '돼지'라고 놀렸다고 진술함."))], ["박지훈"]);
+    assert.deepEqual(harmBy("정하윤은 박지훈과 최유나가 번갈아 가며 자신의 팔을 꼬집었다고 진술함.").sort(), ["박지훈", "최유나"]);
+  });
+
+  it("tells by whom something was undergone", () => {
+    assert.deepEqual(people("정하윤은 박지훈에게 머리채를 잡혔다고 주장함."), ["박지훈 → 정하윤 uncertain"]);
+    assert.deepEqual(harmBy("제 자전거를 부순 학생은 박지훈으로 확인됨."), ["박지훈"]);
+  });
+});
+
+describe("an account put right as it is told", () => {
+  it("is of whoever it was after all", () => {
+    const read = harmBy("팀장이 저한테 서류철을 던졌어요. 아니 팀장이 아니라 과장이요, 오 과장. 팀장님은 그날 출장이었어요.");
+    assert.deepEqual(read, ["오 과장"]);
+  });
+
+  it("is of whoever the trouble is said to be with", () => {
+    assert.deepEqual(harmBy("고모는 좋은 분이에요. 문제는 고모부인데요. 새벽에 전화해서 저한테 욕을 했어요."), ["고모부"]);
+  });
+});
+
+describe("whoever stops a hand", () => {
+  it("does no harm by it", () => {
+    assert.ok(!harmBy("박 부장이 저한테 손을 들려고 하는데 최유나 대리님이 팔을 잡았어요.").some((who) => who.includes("최유나")));
+    assert.ok(!harmBy("삼촌이 컵을 던지려 했으나 고모가 팔을 붙잡았습니다.").includes("고모"));
+  });
+});
+
+describe("what must not be done", () => {
+  it("is not done by whoever says so", () => {
+    for (const text of ["선생님이 친구를 때리면 안 된다고 하셨어요.", "선생님께서 친구를 때리거나 욕하는 일이 있어서는 안 된다고 말씀하셨습니다."]) assert.deepEqual(harmBy(text), [], text);
+  });
+});
+
 describe("whose what was harmed is", () => {
   it("is whoever has the body or the thing right after them", () => {
     assert.deepEqual(people("박지훈이 하윤이 뺨을 때렸어요."), ["박지훈 → 하윤 reported"]);
@@ -503,7 +540,7 @@ describe("a record of others", () => {
 
   it("means whoever says so by 자신, and turns nothing round that was heard or undergone", () => {
     assert.equal(people("정하윤은 박지훈이 자신을 밀쳤다고 말했다.")[0], "박지훈 → 자신 (정하윤 추정) uncertain");
-    assert.deepEqual(people("최유나는 고객에게 심한 욕을 들었다고 진술했다."), ["고객 → 최유나 reported"]);
+    assert.deepEqual(people("최유나는 고객에게 심한 욕을 들었다고 진술했다."), ["고객 → 최유나 uncertain"]);
     assert.deepEqual(people("최유나는 박지훈에게 \"찾아가서 부숴 버리겠다\"는 말을 들었어요."), ["박지훈 → 최유나 reported"]);
     assert.deepEqual(people("박지훈이 고모를 때렸다는 말이 동네에 돌아요."), ["박지훈 → 고모 uncertain"]);
   });

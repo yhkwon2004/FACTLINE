@@ -53,7 +53,7 @@ export function heldAs(tokens: Eojeol[], first: number, around: Predicate): Held
   // 언니죠?, 언니잖아요?: one says so and only wants it confirmed.
   if (by === "asks" && TAGGED.test(text)) return { held: "maybe", ...not };
   if (by === "asks" || (around.link !== "so" && asks(text))) return null;
-  if (/(?:may|seems|fears|will)/.test(by) || UNSURE.test(text) || THINKS.test(text) || /것으로 ?(?:보|추|생각|의심)/.test(text)) return { held: "maybe", ...not };
+  if (/(?:may|seems|fears|will)/.test(by) || UNSURE.test(text) || THINKS.test(text) || /(?:것|걸)(?:으)?로 ?(?:보[이여임]|추정|추측|짐작|생각|의심|판단|여겨|사료)/.test(text)) return { held: "maybe", ...not };
   // 김민수였는지 기억이 안 나요, 김민수인지 모르겠어요.
   if (/[가-힣]지(?:는|도|를|가)? [가-힣]/.test(text) && /[인맞는은을일닌]지(?:는|도|를|가)? /.test(text)) return { held: "maybe", ...not };
   if (by === "said" || by === "speaks" || /(?:라며|라면서)$/.test(text) || /라는 (?:소문|말|얘기|이야기|소리|주장|제보)/.test(text)) return { held: "heard", ...not };

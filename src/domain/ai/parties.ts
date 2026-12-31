@@ -84,6 +84,8 @@ export type Discourse = {
   cast: Cast;
   /** What was last told to be lent, to whom and by whom. */
   loan: Loan | null;
+  /** 고모부 of 문제는 고모부예요: whom the text said the trouble is with, until it tells of someone else. */
+  introduced: string | null;
   /** 운영진 of 운영진께 알립니다, 선생님 of 담당 선생님께 드립니다: whom the text is written to, and does nothing in it for that. */
   addressed: Set<string>;
   /** 조카 of 조카가 보고 있었어요: whoever the last clause tells of as only there. */
@@ -108,7 +110,23 @@ function harmerOf({ predicate: { form }, noun, objects }: Frame, subject: string
 export type Cast = { who: Map<Participant, string>; named: Map<string, number>; lead: string | null };
 /** How many clauses back who was the subject or the other of one still counts, and how many people a clause is weighed of besides those it names. */
 const REMEMBERED = 40, WEIGHED = 9;
-const emptyDiscourse = (writer = true, style: string[] = []): Discourse => ({ people: [], subject: null, other: null, stem: "", clock: 0, topic: null, who: new Map(), ahead: [], writer, style, past: [], cast: { who: new Map(), named: new Map(), lead: null }, loan: null, idle: null, harmer: null, victim: null, addressed: new Set() });
+const emptyDiscourse = (writer = true, style: string[] = []): Discourse => ({ people: [], subject: null, other: null, stem: "", clock: 0, topic: null, who: new Map(), ahead: [], writer, style, past: [], cast: { who: new Map(), named: new Map(), lead: null }, loan: null, idle: null, harmer: null, victim: null, introduced: null, addressed: new Set() });
+/** 팀장이 서류를 던졌어요. 아니 팀장이 아니라 과장이요, 오 과장: who it was after all, put right by the one who tells it. */
+function settleCorrections(text: Told[]) {
+  text.forEach(({ tokens }, s) => {
+    const not = tokens.findIndex((t, k) => k > 0 && k <= 4 && /^아니(?:라|고)$/.test(t.text) && /^[이가]$/.test(tokens[k - 1].josa)), said = tokens[not + 1];
+    if (s === 0 || not < 0 || !said || !/^(?:아니|아|어|아뇨|잠깐|참)$/.test(tokens[0].text)) return;
+    const wrong = tokens[not - 1].stem, right = /^(.+?)(?:이요|요|이에요|예요|이었어요|였어요|입니다|이었습니다)?$/.exec(said.text)?.[1].replace(/이$/, (last) => (said.josa === "이" ? "" : last)) ?? said.stem;
+    if (!right || right === wrong || text[s].frames.some((f) => harmerOf(f, "A", "B"))) return;
+    // 오 과장: the name that follows says it more fully.
+    const fuller = tokens.slice(not + 2).findIndex((t) => t.text.replace(/(?:이요|요|이에요|예요|입니다)$/, "") === right), name = fuller > 0 ? `${tokens[not + 1 + fuller].text} ${right}` : right;
+    for (const told of [text[s - 1], text[s - 2]]) for (const frame of told?.frames ?? []) for (const p of frame.people) {
+      if (p.speaker || !(p.text === wrong || p.text.split(" ").at(-1) === wrong) || !/^(?:subject|topic|loose|dative|source)$/.test(p.part)) continue;
+      Object.assign(p, { text: name, mention: undefined, aka: [], same: undefined });
+      return;
+    }
+  });
+}
 /** 둘, 두 사람: the last two told of together. */
 const TWO = /^(?:(?:그|이) ?)?(?:둘|두 ?(?:사람|분|명|학생|친구|아이|애))(?: 다)?$/;
 /** 병태랑 우식이는 똑같다. 둘이 같이 나를 놀렸다; 강이든, 오태율 둘이서 필통을 던짐: each of the two who were named together. */
@@ -139,6 +157,7 @@ function settlePairs(text: Told[]) {
 /** A text about to be read, of which nothing has been told yet. */
 export function freshDiscourse(text: Told[], own = true): Discourse {
   settleSelf(text);
+  settleCorrections(text);
   settlePairs(text);
   text.forEach(({ frames }, s) => s > 0 && stepsInBefore(inTurn(text[s - 1].frames).at(-1), inTurn(frames)[0]));
   // 내가 잘못했어요. 화가 나서 영감 등을 떠밀었어요: what one owns up to is told right after.
@@ -708,9 +727,9 @@ function ownerToldOf({ objects, noun }: Frame, text: Told[], at: number): Partic
   const things = [...(noun ? [noun] : []), ...objects.slice(0, 1)];
   for (const told of [text[at], text[at + 1]]) for (const { predicate: { form, first }, from, people, nested, out, topicThing, thing, words } of told?.frames ?? []) {
     if (!things.some((one) => one === topicThing || one === thing || told!.tokens.slice(from, first).some((t) => t.stem === one && /^(?:은|는|이|가)$/.test(t.josa)))) continue;
-    const kept = !form.copula && /^(?:아끼|만들|사)$/.test(form.stem) && /(?:던|ㄴ|신|든|산) ?(?:거|것|건|게)/.test(words.join(" "));
+    const kept = !form.copula && /^(?:아끼|만들|사|해오|사오|가져오|장만하|마련하|물려받|모으|키우)$/.test(form.stem) && /(?:던|ㄴ|신|든|산) ?(?:거|것|건|게)/.test(words.join(" "));
     if (!kept && (!form.copula || !/^(?:거|것|꺼|소유|물건|재산)$/.test(form.noun ?? ""))) continue;
-    const own = people.filter((p) => !nested.has(p) && !out.has(p) && (!kept || p.part === "subject"));
+    const own = people.filter((p) => (kept || !nested.has(p)) && !out.has(p) && (!kept || p.part === "subject"));
     if (own.length === 1) return own[0];
   }
   return undefined;
@@ -737,7 +756,7 @@ const ACTED = /(?:연극|뮤지컬|드라마|영화|웹툰|소설|만화|게임|
 /** 뒤통수를 쳤어, 말하자면 그렇다는 거지: only a way of speaking. */
 const SO_TO_SPEAK = /말하자면|비유하자면|비유적으로|말이 그렇다는|그런 셈이/;
 /** 실수로, 손이 미끄러졌어요, 일부러 그런 건 아니에요: not meant, as the one who writes tells it. Not 실수였다고 해요, which someone else says. */
-const NOT_MEANT = /걸려 ?넘어|넘어지(?:면서|는 바람)|넘어진 거(?:라|예|였)|부딪(?:쳐|혀)서|놓(?:쳐서|치는 바람)|실수(?:로|였|예요|이에요|입니다|였는데|라서|인데|임)|(?:손|발)이 미끄러|부주의(?:로|였)|일부러 (?:그런|한) (?:건|게|거|거는|것은|것이|것도) 아니|고의(?:는|가)? ?아니/, PLAINLY_NOT = /(?:실수였(?:는데|지만|고|어요|어|습니다|음|거든)|일부러 (?:그런|한) (?:건|게|거|것은|것이) 아(?:닌데|니고|니라|니에요|닙니다|님|니야))/, EXCUSE = /(?:실수(?!로 [가-힣]+에|로 [가-힣]+[을를])|미끄러|일부러|고의)[^.!?]*(?:다고|라고|대요|래요|래$|대$|답니다|라며|다며|라면서|다면서|라는|다는|라지만|라던데|다던데|우기|주장|변명|핑계)/;
+const NOT_MEANT = /헛디[디뎌뎠뎠딘]|균형을 잃|걸려 ?넘어|넘어지(?:면서|는 바람)|넘어진 거(?:라|예|였)|부딪(?:쳐|혀)서|놓(?:쳐서|치는 바람)|실수(?:로|였|예요|이에요|입니다|였는데|라서|인데|임)|(?:손|발)이 미끄러|부주의(?:로|였)|일부러 (?:그런|한) (?:건|게|거|거는|것은|것이|것도) 아니|고의(?:는|가)? ?아니/, PLAINLY_NOT = /(?:실수였(?:는데|지만|고|어요|어|습니다|음|거든)|일부러 (?:그런|한) (?:건|게|거|것은|것이) 아(?:닌데|니고|니라|니에요|닙니다|님|니야))/, EXCUSE = /(?:실수(?!로 [가-힣]+에|로 [가-힣]+[을를])|미끄러|일부러|고의)[^.!?]*(?:다고|라고|대요|래요|래$|대$|답니다|라며|다며|라면서|다면서|라는|다는|라지만|라던데|다던데|우기|주장|변명|핑계)/;
 const onlyActed = (text: Told[], s: number) => {
   const said = text[s].tokens.map((t) => t.text).join(" "), before = text[s - 1]?.tokens.map((t) => t.text).join(" ") ?? "";
   // 연극에서 심술쟁이 역을 맡았어요. 친구를 밀치는 장면을 연습해요: told of a play by the sentence before.
@@ -856,7 +875,7 @@ export function subjectChoices(frame: Frame, said: string[], discourse: Discours
       return someone.map((s) => ({ key: s.person.key, kind: "person", person: s.person, here: s.here[0], ...weighed(statesOf(s, discourse, frame, told.length), facts, stoodAs(s.person, discourse)) }));
   }
   // 건물 주인한테 욕을 들었다. … 나한테 그랬다: whoever did the harm told before.
-  const lone = !!discourse.idle && !!discourse.harmer && discourse.harmer !== discourse.idle && !!harmerOf(frame, "A", null) && !frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && !(p.speaker && /^(?:dative|object|genitive)$/.test(p.part)));
+  const lone = !!discourse.harmer && (discourse.harmer === discourse.introduced || (!!discourse.idle && discourse.harmer !== discourse.idle)) && (!!harmerOf(frame, "A", null) || (frame.predicate.quote !== undefined && frame.words.slice(1).some((word) => SAID_IN_HARM.test(word) || /^(?:소리|고함)/.test(word)))) && !frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && !(p.speaker && /^(?:dative|object|genitive)$/.test(p.part)));
   const again = (frame.soToMe || lone) && discourse.harmer !== ME && told.some((s) => s.person.key === discourse.harmer) ? discourse.harmer : null;
   // 나 잘못한 거 있음. 화나서 시우 폰 던져서: the one who owns up to it, and not whose it was.
   const owns = frame.roused && !!harmerOf(frame, "A", null) && !frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && (/^(?:subject|topic)$/.test(p.part) || (p.part === "loose" && p.at + 1 === frame.predicate.first))) ? told.find((s) => s.person.speaker)?.person.key : undefined;
@@ -926,7 +945,7 @@ export function otherChoices(frame: Frame, facts: string[], discourse: Discourse
     // 부모님 집에 찾아가서 망신을 주겠다고 했어요: nor to those only in what is said.
     .filter((s) => !(frame.predicate.quote !== undefined && frame.predicate.quote < frame.predicate.last && !s.person.speaker && s.here.length > 0 && s.here.every((p) => /^(?:genitive|loose|place)$/.test(p.part) && p.at < frame.predicate.quote!) && !frame.hearsay && !frame.passesOn && /겠(?:다|단|대)|(?:줄|할|올|갈|[가-힣]) ?(?:거|게)/.test(frame.words.join(" "))))
     // “네 짐 다 내놓겠다”고 했습니다: to whoever it calls 너.
-    .filter((s) => !frame.toYou || !discourse.writer || subject.key === ME || s.person.speaker)
+    .filter((s) => !frame.toYou || !!frame.teller || !discourse.writer || subject.key === ME || s.person.speaker)
     // 회사에 알리겠다고 협박했어요, 제 남편한테 전화하겠다고 했어요: nor whom it would go to.
     .filter((s) => !(frame.wouldGoTo && s.here.length > 0 && s.here.every((p) => frame.wouldGoTo!.includes(p) || frame.nested.has(p)) && !s.person.speaker))
     // 언니가 말렸는데도 저를 때렸어요: and it was not me that she stopped.
@@ -1104,7 +1123,8 @@ export function advance(discourse: Discourse, frame: Frame, facts: string[], sub
   }
   if (isLoan(frame)) discourse.loan = lendingOf(frame) === "lends" ? { by: other, to: subject, of: frame.objects } : { by: subject, to: other, of: frame.objects };
   else if (frame.lent && lendingOf(frame.lent)) discourse.loan = loanOf(frame.lent, [...frame.objects, frame.lent.head ?? ""], discourse);
-  discourse.idle = ONLY_THERE.test(frame.predicate.form.stem) ? subject : null;
+  // 시어머니가 사주신 거예요: nor does whoever a thing only came from.
+  discourse.idle = ONLY_THERE.test(frame.predicate.form.stem) || (!!frame.aside && /^(?:사주|주|선물하|만들|골라주|빌려주|물려주|해주|챙겨주)$/.test(frame.predicate.form.stem)) ? subject : null;
   const harmer = frame.aside ? null : harmerOf(frame, subject, other);
   if (harmer) { discourse.harmer = harmer; discourse.victim = harmer === subject ? other : subject; }
   // 동생이 맞았어요: whoever did it is not said.
@@ -1115,6 +1135,8 @@ export function advance(discourse: Discourse, frame: Frame, facts: string[], sub
   const named = frame.people.filter((p) => !frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part)).at(-1);
   if (named) discourse.topic = whoIs(named, discourse);
   // 저를 때린 건 김민수예요. 사과도 안 해요: the text goes on about the one it named.
+  if (frame.introduces) discourse.introduced = discourse.harmer = whoIs(frame.names!, discourse);
+  else if (!frame.aside && frame.people.some((p) => !p.speaker && !frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part) && whoIs(p, discourse) !== discourse.introduced)) discourse.introduced = null;
   if (frame.names) discourse.subject = discourse.topic = whoIs(frame.names, discourse);
 }
 const partyOf = (choice: Choice): Party => ({
@@ -1213,8 +1235,15 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     else if (threat === false && kind.index === THREAT && (byWriter || frame.inAnswer || kind.share < SURE_THREAT)) kind = best(ACT_KINDS.map((k) => (k === "threat" || (says && k !== "communication") ? -Infinity : sumFor(model.kind, k, about))));
     // 저를 때렸다고 했어요, 욕을 했다고 합니다: by what is said to have been done.
     // 저를 욕했다고 들었어요: and so is what one heard of.
-    const sort = frame.hearsay || (frame.predicate.quote !== undefined && !frame.carries && HEARD_SO.test(tokens[frame.predicate.last].text)) ? sortOf(frame.predicate.form.stem, [...(frame.noun ? [frame.noun] : []), ...frame.objects]) : null;
+    // 류단비는 천 차장에게 머리를 맞았다고 진술함: and by what someone says was done to them.
+    const undergoes = frame.predicate.quote !== undefined && frame.predicate.quote < frame.predicate.last && !frame.carries && !frame.passesOn && saysOfPast(tokens[frame.predicate.quote].text) && (!!frame.predicate.form.undergone || !!harmerOf(frame, null, "B"));
+    const sort = frame.hearsay || undergoes || (!!frame.predicate.words && !frame.passesOn) || (frame.predicate.quote !== undefined && !frame.carries && HEARD_SO.test(tokens[frame.predicate.last].text)) ? sortOf(frame.predicate.form.stem, [...(frame.noun ? [frame.noun] : []), ...frame.objects]) : null;
     if (sort === "violence" || sort === "threat") kind = { index: ACT_KINDS.indexOf(sort), share: 0.9 };
+    // 상혁이가 필립이를 밀쳤어. 필립이가 옛날 별명을 불렀다고: only why.
+    if (s > 0 && frames.length === 1 && frame.predicate.quote === undefined && /다고$/.test(tokens.at(-1)!.text) && frame.predicate.last === tokens.length - 1 && inTurn(text[s - 1].frames).some((f) => harmerOf(f, "A", "B"))) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
+    // 석 과장이 손을 들려고 하는데 대리님이 팔을 잡았어요: to stop what was about to be done.
+    const holds = /^(?:잡|붙잡|막|막아서|가로막|떼어놓|떼어내|끌어안|붙들|뜯어말리)$/.test(frame.predicate.form.stem) && frame.people.some((p) => !frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part));
+    if (holds && ((before && tellsBy(tokens, before.predicate) === "meant" && /^(?:but|and|so)$/.test(before.predicate.link)) || /(?:맞|때리|다치|밀치|던지)지(?:는|도|를)? ?(?:않|못|안)|못 ?때리/.test(tokens.slice(frame.predicate.first, frame.predicate.last + 4).map((t) => t.text).join(" ")))) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
     // 이것도 못하냐 병신아, 그랬어요. "밤길 조심해라." 저한테 그랬습니다: by what was said right before.
     if (/^(?:그러|이러|하)$/.test(frame.predicate.form.stem) && !frame.noun && frame.predicate.quote === undefined && saysInsult(text, s, frame)) kind = { index: THREAT, share: 0.9 };
     // 죽이겠다는 말을 들었어요, 만나자는 문자를 받았어요: by what the words are.
@@ -1227,7 +1256,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     // 뺨을 맞았다고 털어놓았어요: whoever had it done to them only tells of it.
     if (frame.predicate.quote !== undefined && !frame.carries && TELLS_OF_IT.test(saidWith(frame, tokens)) && (frame.predicate.form.undergone || (kindOfPredicate(frame.predicate.form.stem, frame.noun ?? nounWith(frame.predicate.form.stem, frame.objects))?.includes("hasB") && !kindOfPredicate(frame.predicate.form.stem, frame.noun)?.includes("onlyA")))) kind = { index: ACT_KINDS.indexOf("communication"), share: 0.9 };
     // 담당 선생님께 드립니다, 물을 주었어요: a verb of giving and of telling is no harm by itself.
-    if (/^(?:드리|주|알리|말씀드리|문의드리|문의하|요청드리|요청하|부탁드리|부탁하|보고하|보고드리|줍|신고하|건네|주워주|챙겨주|데려다주|사주|빌려주|도와주|태워주|찾아주|고쳐주|모셔가|위로하|돌보)$/.test(frame.predicate.form.stem) && (frame.predicate.quote === undefined || (saysOfPast(tokens[frame.predicate.quote].text) && (HEARD_SO.test(tokens[frame.predicate.last].text) || SAY_SO.test(tokens[frame.predicate.last].text)))) && !frame.carries && !harmerOf(frame, "A", "B") && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index])) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
+    if (/^(?:드리|주|알리|말씀드리|문의드리|문의하|요청드리|요청하|부탁드리|부탁하|보고하|보고드리|줍|신고하|건네|주워주|챙겨주|데려다주|사주|빌려주|도와주|태워주|찾아주|고쳐주|모셔가|위로하|돌보|내리|태우|재우|씻기)$/.test(frame.predicate.form.stem) && (frame.predicate.quote === undefined || (saysOfPast(tokens[frame.predicate.quote].text) && (HEARD_SO.test(tokens[frame.predicate.last].text) || SAY_SO.test(tokens[frame.predicate.last].text)))) && !frame.carries && !harmerOf(frame, "A", "B") && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index])) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
     // 어떤 분이랑 세게 부딪쳤어요: into each other. 술만 먹으면 그래요: with nothing told before that it could be.
     if (/^부딪[치히]$/.test(frame.predicate.form.stem) && !frame.predicate.form.undergone && !frame.people.some((p) => !frame.nested.has(p) && /^(?:source|dative)$/.test(p.part)) && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index])) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
     if (/^(?:그러|이러)$/.test(frame.predicate.form.stem) && !frame.noun && frame.predicate.quote === undefined && !readings[0].discourse.harmer && !saysInsult(text, s, frame) && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index])) kind = { index: ACT_KINDS.indexOf("other"), share: 0.9 };
@@ -1243,6 +1272,8 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
       frame, predicate: frame.predicate, facts, edge: likeliest(pairs, sideBySideBefore(text, s, at, readings[0].discourse.cast.who)),
       kind: { label: ACT_KINDS[kind.index], sure: kind.share },
       telling: frame.aside ? { label: frame.held ?? (frame.aside === "heard" || toldByOthers(frame, closing, tokens) ? "heard" : NOT_YET.has(ending) && !frame.unforeseen ? "plan" : "fact"), sure: 1 }
+        // 류단비는 천 차장에게 머리를 맞았다고 진술함: as someone else tells it.
+        : undergoes && !byWriter && !frame.people.some((p) => p.speaker && !frame.nested.has(p)) ? { label: "heard", sure: 1 }
         : ending === "if" ? { label: "if", sure: 1 }
         : frame.hearsay ? { label: "heard", sure: 1 }
         // 상자를 던지려 했으나 붙잡혔어요: meant, and not done.
@@ -1291,6 +1322,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
       if (!/^(?:so|and|while|then)$/.test(link) || quote !== undefined || act.frame.aside || act.telling.label !== "fact" || last + 1 < next.frame.from || !/^(?:violence|threat)$/.test(act.kind.label)) continue;
       if (thinksSo(next.predicate, tokens) && !next.frame.people.some((p) => !next.frame.nested.has(p) && !p.head && p.at < next.predicate.first && /^(?:subject|topic)$/.test(p.part))) act.telling = { label: "maybe", sure: 1 };
       if (next.frame.aside || /[았었였했쳤렸겼졌됐팠갔왔샀났봤랐꼈닸]/.test(frames[k].words.at(-1)!) || !next.subject || next.subject.key !== act.subject?.key || next.frame.people.some((p) => !next.frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part))) continue;
+      if (way === "plan" && /^(?:화|짜증|성질|신경질|성)$/.test(act.frame.noun ?? "") && /^(?:while|and)$/.test(link)) act.telling = next.telling;
       if ((way === "maybe" || (way === "heard" && next.predicate.quote !== undefined)) && /^(?:violence|threat)$/.test(next.kind.label)) act.telling = next.telling;
     }
     for (const act of acts) {

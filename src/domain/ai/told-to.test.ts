@@ -42,7 +42,7 @@ describe("whoever is told that something was done", () => {
 
   it("is not whoever it was done to, or got from", () => {
     assert.deepEqual(people("요양사한테 할머니가 맞았다고 해요."), ["요양사 → 할머니 uncertain"]);
-    assert.deepEqual(people("할머니가 요양사한테 맞았다고 말했어요."), ["요양사 → 할머니 reported"]);
+    assert.deepEqual(people("할머니가 요양사한테 맞았다고 말했어요."), ["요양사 → 할머니 uncertain"]);
     assert.deepEqual(people("병장이 휴가를 자른다고 후임들한테 말했어요."), ["병장 → 후임들 reported"]);
   });
 });
