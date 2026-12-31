@@ -50,6 +50,8 @@ export function paysOf(frame: Frame): "gives" | "keeps" | "gets" | null {
   const verb = nounAndVerb(frame), { quote, first, verb: at } = frame.predicate;
   if (GOT.test(verb) || (frame.lent && FOUND.test(verb) && lendingOf(frame.lent) === "lends") || (/^(?:받|못받)/.test(verb) && (frame.lent ? lendingOf(frame.lent) !== null : /(?:^| )못/.test(frame.words.join(" ")) && frame.objects.every((o) => MONEY.test(o))))) return "gets";
   if (frame.lent && KEPT.test(verb) && !(quote !== undefined && at > quote)) return "keeps";
+  // 빌린 돈을 갚는다는 약속을 안 지켰어요: by whoever borrowed it.
+  if (frame.lent && /^(?:지키|어기|깨|미루|넘기)$/.test(frame.predicate.form.stem) && [frame.noun, ...frame.objects].some((word) => /^(?:약속|기한|날짜|기일)$/.test(word ?? ""))) return "gives";
   if (!BACK.test(verb)) return null;
   // 못 갚게 했어요: someone else's doing.
   if (/^갚게|돌려주게/.test(verb)) return null;

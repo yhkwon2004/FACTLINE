@@ -1564,7 +1564,7 @@ function bareRoleOpens(tokens: Eojeol[], at: number, sentence: string, isPerson:
 }
 /** 민수, 상우가, 채율: a word after the word for who someone is that may be their given name. */
 /** 총무, 회원, 직원, 동업자: a word for who someone is, right before their name. */
-const POST_BEFORE_NAME = /^(?:총무|회원|회장|부회장|직원|학생|교사|강사|코치|기사|인턴|사원|대리|과장|차장|부장|팀장|실장|점장|조장|반장|부반장|주임|선임|매니저|친구|동료|선배|후배|이웃|동업자|룸메이트|룸메|관장|원장|목사|신도|경비원|간호사|간병인|동기|담당자|담당|상담사|운전자|승객|손님|고객|주민|입주민)$/;
+const POST_BEFORE_NAME = /^(?:총무|회원|회장|부회장|직원|학생|교사|강사|코치|기사|인턴|사원|대리|과장|차장|부장|팀장|실장|점장|조장|반장|부반장|주임|선임|매니저|친구|동료|선배|후배|이웃|동업자|룸메이트|룸메|관장|원장|목사|신도|경비원|간호사|간병인|동기|담당자|담당|상담사|운전자|승객|손님|고객|주민|입주민|남자친구|여자친구|남친|여친|복학생|신입생|신입|후임|이장|제자|의사|변호사|형사|사장|대표|이사|조카|사촌|동서|처남|처제|올케|시누이|형부|매형|매제|사위|며느리|형|누나|언니|오빠|동생|남동생|여동생|이모|고모|삼촌|숙모|남편|아내|와이프|아들|딸|손자|손녀|약혼자|동거인|세입자|집주인|임차인|임대인|가해자|피해자|고소인|피고소인|목격자|증인|신고인)$/;
 /** 대리, 사원, 과장: a post written after a name. */
 const POST_AFTER_NAME = /^(?:사원|인턴|대리|과장|차장|부장|팀장|실장|점장|주임|선임|책임|수석|조교|교사|강사|코치|기사|매니저|일병|상병|병장|이병|하사|중사|상사|순경|경장|경사)(?:님)?$/;
 /** 방기준, 구본아, 문겨레: a surname and two more syllables that are no word all together, though the last two may be. */
@@ -4097,7 +4097,7 @@ function namesLeftBare(tokens: Eojeol[], found: Read[], context: MentionContext)
     // 문재희와 구본아가 저를 꼬집었어요: a surname and a name no list has, joined to someone.
     const whole = !joined && !read(at + 1) && read(at)?.kind === "person" && !read(at)!.firstPerson && /^(?:와|과|랑|이랑|하고)$/.test(tokens[at].josa) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를)$/.test(next.josa) && surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa));
     // 총무 방기준이 문자를 보냈어요, 회원 설유나에게: who someone is, and then their name.
-    const post = !whole && !joined && !read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^(?:이|가|은|는|에게|한테|을|를|과|와|께서|의)$/.test(next.josa) && (surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa)) || unlistedWhole(next.stem, context));
+    const post = !whole && !joined && !read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && (/^(?:이|가|은|는|에게|한테|을|를|과|와|께서|의)$/.test(next.josa) || (!next.josa && /^(?:알[지죠아]|기억나|기억하|생각나|있잖|있지|말이|말인|얘기|이야기|말하는)/.test(tokens[at + 2]?.text ?? ""))) && (surnameThen(next.stem, /^(?:이|가|은|는|에게|한테)$/.test(next.josa)) || unlistedWhole(next.stem, context));
     // 고등학교 친구 봄이가 전화했어요: a name of one syllable, with the 이 it is always said with.
     if (!read(at + 1) && !tokens[at].josa && POST_BEFORE_NAME.test(tokens[at].text) && next.start - tokens[at].end === 1 && /^[가-힣]이(?:가|는|를|한테|에게|랑|의|도)$/.test(next.text) && hasFinal(next.text[0]) && !isListedNoun(next.text.slice(0, 2))) {
       const particle = next.text.slice(2);
