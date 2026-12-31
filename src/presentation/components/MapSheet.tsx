@@ -55,7 +55,7 @@ export function MapSheet({ sheet, scope, unsaved, editHref, mediaUrl, backing }:
     </>}
     {besides.length > 0 && <>
       <h3>관계도에 없는 문장 {besides.length}개</h3>
-      <p className="device-help">누가 누구에게 한 일인지 분명하지 않아 선으로 그리지 않은 일이 있는 문장이에요.</p>
+      <p className="device-help">선으로 그리지 않은 내용이 있는 문장이에요. 누가 한 일인지 분명하지 않거나 사람 사이의 일이 아닌 문장이 들어 있어요.</p>
       <ul className="map-sheet-besides">
         {besides.map((one) => <li key={one.evidenceId + one.candidateId}>{one.quote}<small>근거 · {one.record}</small></li>)}
       </ul>

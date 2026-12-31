@@ -4069,14 +4069,18 @@ function nicknamesIn(sentence: string, tokens: Eojeol[]): Array<{ from: number; 
   });
 }
 /** 닉네임, 대화명: right before what someone goes by, with or without marks around it. 닉네임 변경이: and what is done with one. */
-const GOES_BY_NICK = /^(?:닉네임|닉|아이디|아뒤|대화명|활동명|별명|별칭)$/, ABOUT_NICKNAMES = /^(?:변경|설정|등록|검색|삭제|공개|추천|중복|수정|확인|도용|사용|칸|창|목록|옆|뒤|앞|밑|아래|위|비밀번호|비번|하나|두|세|여러)/;
+const GOES_BY_NICK = /^(?:닉네임|닉|아이디|아뒤|대화명|활동명|별명|별칭)$/, ABOUT_NICKNAMES = /^(?:변경|설정|등록|검색|삭제|공개|추천|중복|수정|확인|도용|사용|칸|창|목록|옆|뒤|앞|밑|아래|위|비밀번호|비번|하나|두|세|여러|계정|카드|패스|로그인|로그아웃|해킹|호칭|짓|번호|정보|이름|명의|접속|차단|신고|양도|판매|거래|구매|생성|탈퇴|정지|복구|분실|유출|추적|주인|소유자|공유|대여|인증|아이콘|사진|프로필|글자|뜻|의미)/;
+/** 욕하다, 보내다, 가져가다: what whoever goes by it does, and no thing of the same word. */
+const NICK_ACTS = /욕|협박|때[리렸려]|밀[쳤치]|말[했하]|보[냈내]|가져|뺏|빼앗|사기|신고|올[렸리려]|달았|달아|댓글|전화|연락|놀[리렸려]|괴롭|강퇴|초대|만나|만났|나타|나왔|나옴|비웃|조롱|소리|고함|훔[쳤치]|속[였이]|부탁|사과|알려/;
 /** 닉네임 밤고래가 제 검을 가져갔어요, 아이디 초록우산이 욕을 올렸어요, 닉네임 까치발 님이: known only by that. */
 function unquotedNicknames(tokens: Eojeol[]): Array<{ from: number; at: number; name: string; josa?: string }> {
   return tokens.flatMap((token, k) => {
     const next = tokens[k + 1], title = tokens[k + 2];
     if (!GOES_BY_NICK.test(token.text) || !next || next.opensQuote || token.opensQuote || ABOUT_NICKNAMES.test(next.text) || !/^[가-힣A-Za-z0-9_]{2,12}$/.test(next.stem)) return [];
     const cased = /^(?:이|가|은|는|을|를|한테|에게|의|랑|이랑|하고|와|과|도|께|한테서|에게서|이라는|라는)$/.test(next.josa) && next.text === next.stem + next.josa, called = !next.josa && /^(?:님|씨)$/.test(title?.stem ?? "");
-    return cased || called ? [{ from: k + 1, at: k + 1, name: next.stem }] : [];
+    // 닉네임 카드를, 아이디 화면이: a word for a thing only where it does what someone does (닉네임 초코우유가 욕을 했어요), or is spoken to.
+    const thing = isListedNoun(next.stem) && !called && !/^(?:한테|에게|께|한테서|에게서|이라는|라는)$/.test(next.josa) && !(/^(?:이|가|은|는|도)$/.test(next.josa) && tokens.slice(k + 2).some((t) => NICK_ACTS.test(t.text)));
+    return (cased && !thing) || called ? [{ from: k + 1, at: k + 1, name: next.stem }] : [];
   });
 }
 export function findMentions(

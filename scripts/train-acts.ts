@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { NO_ONE_IN_PARTICULAR, standsApart, type Frame } from "../src/domain/ai/acts";
 import { harmTold,
-  ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf, type Told,
+  aboutAtLast, ACT_KINDS, advance, aheadOf, around, asideParties, directionFeatures, DIRECTIONS, factsOf, factsWith, freshDiscourse, hashOf, otherChoices, readActs, scoresOf, subjectChoices, tellingFeatures, TELLINGS, unpack, forLabel, type Act, type ActWeights, type Choice, type Direction, type NetPart, type StoredWeights, toldOf, type Told,
 } from "../src/domain/ai/parties";
 import { NET_SETTINGS, trainNets, type NetLesson } from "./party-nets";
 import { findMentions, namesInText } from "../src/domain/ai/mentions";
@@ -52,12 +52,15 @@ function readText(t: MarkedText): Read {
     });
   };
   const marks = [...placed(t.acts, false), ...placed(t.asides ?? [], true)];
+  let lately: "me" | "other" | null = null;
   return {
     by: t.by, text: t.text, marks, asides: !!t.asides,
     sentences: sentences.map((s) => {
       const tokens = tokenize(s.text);
       // As the app reads it: with whoever stands in a sentence of no act, and quoted words told (quoted-words.ts).
-      return { start: s.start, text: s.text, ...toldOf(tokens, findMentions(s.text, tokens, context)) };
+      const told = toldOf(tokens, findMentions(s.text, tokens, context), lately);
+      lately = aboutAtLast(told) ?? lately;
+      return { start: s.start, text: s.text, ...told };
     }),
   };
 }

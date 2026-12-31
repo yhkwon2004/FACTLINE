@@ -34,6 +34,14 @@ export type Eojeol = Span & {
   asks?: true;
   /** "나가"라고, read as 나가라고: the last of the words someone said, with the ending it is told with (quoted-words.ts). */
   told?: true;
+  /** 나가 of 나가라고, read of "나가"라고; 너 of 나, read of "너 같은 건"이라고 저한테: the word as it was said. */
+  was?: string;
+  /** "나 맞았어"라고, read as 자기 맞았다고: 나 between the marks is whoever says so, and 너 the one who writes where it is said to them. */
+  said?: "self" | "me";
+  /** 내 of "내 가방 찢었어"라고: whose something is, and not who does something. */
+  whose?: true;
+  /** 맞았어요 of 저는 경찰서에 갔어요. "박지훈한테 맞았어요"라고 말했어요: who says the words that end here, as far as the text tells. */
+  by?: "me" | "other";
 };
 
 const CLOSERS = new Set(Array.from("\"'”’)]}>」』"));
@@ -412,7 +420,7 @@ export function piecesOf(chunk: string): Array<{ text: string; at: number }> {
 const OPENING_QUOTE = /["'“‘「『]/;
 const CLOSING_QUOTE = /["'”’」』]/;
 /** 고발합니다'라고, 싫어"라며: a quotation that closes inside the word, before what tells it was said. */
-const CLOSES_INSIDE = /[가-힣?!.~]["'”’」』](?:이?라|하|고|며|는|란)/;
+const CLOSES_INSIDE = /[가-힣?!.~]["'”’」』](?:이?라|하|고|며|면서|는|란)/;
 
 /** 선배(로하)한테: a cut the spacing model would make inside brackets, or right at them, which belong to the word. */
 function withinBrackets(word: string, cut: number): boolean {

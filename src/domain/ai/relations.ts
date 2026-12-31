@@ -14,7 +14,7 @@ import { decompose, finalOf } from "./hangul";
 import { findMentions, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, standsApart, type Participant } from "./acts";
-import { feltAbout, readActs, toldOf, type Act, type Party } from "./parties";
+import { aboutAtLast, feltAbout, readActs, toldOf, type Act, type Party } from "./parties";
 import { didTogether, relatedIn, type Related } from "./related";
 import { keepsFrom, tellsBy } from "./telling";
 import { tellsTime } from "./sixw";
@@ -614,7 +614,8 @@ const ASKS_IF_NOT = /아니(?:었|였)?(?:느냐|냐|니)\S*/g;
  * come. One who refuses so denies nothing that was done, as 안 때렸다고 했어요 and 그런 적 없다고 했어요 do.
  */
 const saysOfNow = (said: string) =>
-  /[겠는][다대]|수(?:가|는|도)? ?없[다대]/.test(said) || [...said.matchAll(/([가-힣])[다대]/g)].some(([, before]) => finalOf(before) === "ㄴ");
+  // 안 그럴 거라고: nor of what is to come.
+  /[겠는][다대]|수(?:가|는|도)? ?없[다대]/.test(said) || finalOf(/([가-힣]) ?(?:거|것)이?라(?:고|며|면서)/.exec(said)?.[1] ?? "") === "ㄹ" || [...said.matchAll(/([가-힣])[다대]/g)].some(([, before]) => finalOf(before) === "ㄴ");
 /** 했어요, 말했어요, 주장해요, 우겨요, 잡아뗐어요: that something was said, and nothing else done by it. */
 const ONLY_SAYS =
   /(?:^| )(?:하|했|한|할|함|합|해|말|얘기|이야기|주장|그러|그랬|그런|그럽|그래|우기|우겼|우겨|우긴|잡아[떼뗐뗀]|발뺌|부인|진술|증언|답|대답|답변|설명|해명|변명|보고|통보|통지|전하|전했|전해|전달|들|듣|믿|생각|알|적|썼|쓰|써|되|돼|됐|판단|확인|확신|인정|시인|고백|자백|털어놓|둘러[대댔]|시치미)[가-힣]*[^가-힣]*$/;
@@ -634,11 +635,16 @@ const saysNotOnly = (words: Eojeol[], first: number) =>
  * 아니 걔가 때렸어요), then the endings the whole clause has to show, and at last the reader trained on statements
  * (사과도 없었고요, 답이 없습니다).
  */
+const quoteless = ({ predicate: { quote } }: Act["frame"]) => quote === undefined;
 function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention[]) {
   const { frame } = act, { first, last } = frame.predicate;
   // 언니한테 안 때렸다고 말했어요: what is told denies nothing of the telling.
   const from = frame.tells ? first : frame.from, words = tokens.slice(from, last + 1);
   if (saysNotOnly(words, first - from) || keepsFrom(frame.words)) return false;
+  // "나 아니야"라고 했어요: said so, whatever it was that was not.
+  if (frame.predicate.form.stem === "아니" && frame.predicate.quote !== undefined && frame.predicate.quote === first) return DENIED.test(sentence.slice(tokens[Math.min(first + 1, last)].start, tokens[last].end).replace(ASKS_IF_NOT, ""));
+  // 제 팔을 잡고 놓지 않았어요: held on all the while.
+  if (/^(?:놓|놔|놔주|놓아주|풀어주)$/.test(frame.predicate.form.stem) && quoteless(frame)) return false;
   // 목소리 높이는 일 없이, 다투는 일도 없이: it never came to that.
   if (/(?:는|[가-힣]) (?:일|적)(?:이|도)? 없이/.test(frame.words.join(" ")) && words.some((t, k) => /^(?:일|적)(?:이|도)?$/.test(t.text) && words[k + 1]?.text.startsWith("없이"))) return true;
   // "너 하나 자르는 건 일도 아니다"라며 협박: 아니다 is of what was said, between marks.
@@ -646,8 +652,9 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
   // 적이 한 명도 없어요, 증거가 없어요: what there is none of, where nothing anyone would have done is told. Not 때린 적이 없어요.
   if (frame.predicate.form.stem === "없" && tellsHowOneIs(act)) return neverDid(words, people);
   // 가만두지 않겠다고 협박했어요, 못 준다고 했어요: what is threatened or refused is no denial, only the saying itself may be denied.
-  const quote = frame.predicate.quote ?? (/대(?:요|서|)$/.test(tokens[last].text) ? last : undefined);
-  const quoted = quote === undefined ? "" : sentence.slice(tokens[first].start, tokens[quote].end);
+  const quote = frame.predicate.quote ?? (/대(?:요|서|)$|[다라자냐](?:며|면서)$/.test(tokens[last].text) ? last : undefined);
+  // "양육비 못 줘"라고 했어요: as it would be told (못 준다고), and not by the ending it had in speech.
+  const quoted = quote === undefined ? "" : tokens.slice(first, quote + 1).some((t) => t.told) ? tokens.slice(first, quote + 1).map((t) => t.text).join(" ") : sentence.slice(tokens[first].start, tokens[quote].end);
   // 협박한 적이 없다고 했어요, 협박하지 않았다고 했어요 deny it. 돈을 안 갚았다고 협박했어요, 숙제를 안 했다고 때렸어요: only what for.
   const says = quote !== undefined && quote < last ? sentence.slice(tokens[quote + 1].start, tokens[last].end) : "";
   if (says && frame.passesOn) return DENIED.test(says);
@@ -698,9 +705,11 @@ const isHeard = ({ predicate: { quote, last }, frame }: Act) => quote !== undefi
 /** 저는 이서연이 돈을 돌려줬다고 들었어요: whoever heard of an act is not whom it was done to, unless the words that tell it say so (저를 욕했다고). */
 const onlyHears = (act: Act, { speaker }: Party) =>
   speaker && isHeard(act) && !act.frame.people.some((p) => p.speaker && !/^(?:topic|subject)$/.test(p.part)) && !act.subject?.speaker;
+/** 때릴 뻔했어요, 맞을 뻔했는데: it came close to it, and was not done. */
+const NEARLY = /(?:^| )[가-힣]*[^가-힣]?뻔(?:했|한|하|함)/;
 const polarityOf = (act: Act, denied: boolean): SourceRelation["polarity"] =>
   // 때리지 않았다고 했어요, 때린 적 없대요: harm that someone says was never done is denied, whoever says so.
-  act.frame.setRight || (denied && isHarm([act]) && (act.predicate.quote !== undefined || (!act.frame.aside && !act.frame.teller && act.frame.held === undefined))) ? "denied" : act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
+  act.frame.setRight || (/^(?:violence|threat|payment)$/.test(act.kind.label) && NEARLY.test(act.frame.words.join(" "))) || (denied && isHarm([act]) && (act.predicate.quote !== undefined || (!act.frame.aside && !act.frame.teller && act.frame.held === undefined))) ? "denied" : act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
 /** 아는 사람이 없어요, 아무도 없었어요, 돕는 분이 있어요: that there is someone or no one, which no one does. */
 const ANYONE = /(?:^|\s)(?:사람|사람들|분|분들|이|애|애들|놈|아무도|아무|누구|누가)$/;
 const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || !!frame.ofYou || (predicate.form.stem === "있" && !!frame.newcomer) || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));
@@ -732,8 +741,9 @@ function namedAlone(tokens: Eojeol[], acts: Act[], actor: Mention | undefined): 
 }
 /** So sure of someone else, the model is right against the particles. */
 const NOT_THEM = 0.8;
-/** 경찰이 왔을 때는, 제가 나갔을 때는: with no one across from them, only the time of what the sentence tells. Not 남편이 때릴 때마다. */
-const onlyTheTime = ({ frame, predicate }: Act) => frame.aside === "when" && !kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h");
+/** 경찰이 왔을 때는, 제가 나갔을 때는: with no one across from them, only the time of what the sentence tells. Not 남편이 때릴 때마다. 알고 보니 tells of nothing done. */
+const onlyTheTime = ({ frame, predicate }: Act) =>
+  (frame.aside === "when" && !kindOfPredicate(predicate.form.stem, frame.noun)?.includes("h")) || /^(?:알고|듣고) ?보니/.test(frame.words.join(" "));
 /** Who an act that tells of no two people is shown to be of: one the sentence names, more likely than not. */
 const DOER_SURE = 0.5;
 /** How sure it must be of whoever only the text before names, for harm that it tells to no one: 결국 컵을 던졌어요. */
@@ -801,7 +811,7 @@ const inTurnWith = (acts: Act[], act: Act) => acts.filter((other, k) => {
 /** 제가 때렸어요, 제가 화가 나서 컵을 던졌어요: that the one who writes did harm is shown only where the sentence says that it was them. Not 접시를 깨뜨렸어요, of no one it names. */
 const blamesWriter = ({ edge, kind, frame, predicate }: Act) =>
   !!edge?.from.speaker && !edge.both && /^(?:violence|threat)$/.test(kind.label) && !frame.roused && !predicate.form.undergone && (!edge.from.here || /^(?:와|과|랑|이랑|하고)$/.test(edge.from.particle ?? "")) && !/^(?:subject|topic|loose|front)$/.test(edge.from.near?.part ?? "");
-function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolean, denies: (act: Act) => boolean): Pair[] {
+function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolean, denies: (act: Act) => boolean, onAnotherDay: (act: Act) => boolean): Pair[] {
   const pairs: Pair[] = [];
   let open = false;
   const between = (a: Act["edge"], b: Act["edge"]) => !!a && !!b && a.both === b.both && same(a.from, b.from) && same(a.to, b.to);
@@ -836,9 +846,12 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
     pairs.push({ from: edge.from, to: edge.to, both: edge.both, sure: edge.sure, polarity, acts: [act] });
     open = true;
   }
+  // 박지훈이 저를 때렸는데 자기는 안 때렸대요: what the one who writes tells of stands, whatever others say of it; and so it does beside 오늘은 안 때렸어요.
+  const flatly = (pair: Pair) => pair.polarity === "reported" && pair.acts.every((act) => act.predicate.quote === undefined && act.telling.label === "fact" && !isHeard(act));
+  const saidByThem = (pair: Pair) => pair.polarity === "denied" && pair.acts.some((act) => act.predicate.quote !== undefined || act.telling.label === "heard" || isHeard(act) || onAnotherDay(act));
   // 위협한 게 아니라고 하는데 분명히 위협했어요, 협박을 했다고들 하는데 협박한 건 아니에요: of the same act denied and told, the last word counts.
   return pairs.filter((pair, k) => !pairs.slice(k + 1).some((later) =>
-    (later.polarity === "denied") !== (pair.polarity === "denied") && later.both === pair.both && same(later.from, pair.from) && same(later.to, pair.to) &&
+    !(flatly(pair) && saidByThem(later)) && (later.polarity === "denied") !== (pair.polarity === "denied") && later.both === pair.both && same(later.from, pair.from) && same(later.to, pair.to) &&
     // 월급을 줬다고 하는데 안 줬어요: though what it was is written once.
     later.acts.some((a) => pair.acts.some((b) => actName(a) === actName(b) || (b.predicate.quote !== undefined && a.predicate.form.stem === b.predicate.form.stem && (!a.frame.noun || !b.frame.noun))))));
 }
@@ -959,13 +972,18 @@ const isHarm = (acts: Act[]) => /^(?:violence|threat)$/.test(kindOf(acts).kind);
 /** 삼촌이 문을 걷어찼어요: whether the clause says of them with 이 or 가 what is harm by its verb alone. */
 const saysWho = ({ acts, from }: Pick<Pair, "acts" | "from">) =>
   acts.some(({ frame, predicate: { form } }) => frame.people.some((p) => p.start === from.span?.start && p.part === "subject" && /^(?:이|가|께서)$/.test(p.particle) && !p.mayOwn && !frame.nested.has(p)) && ["h", "onlyA"].every((k) => kindOfPredicate(form.stem, frame.noun)?.includes(k)));
+/** 서문결이 '한 번만 더 이르면 흙 넣는다'고 했대요: whether the clause writes who says the words that do the harm. */
+const saysItself = ({ acts, from }: Pick<Pair, "acts" | "from">) =>
+  from.here && !from.speaker && acts.some(({ frame, predicate: { quote } }) => (quote !== undefined || frame.predicate.link === "quote") && !frame.passesOn && frame.people.some((p) => p.start === from.span?.start && /^(?:subject|topic)$/.test(p.part) && !frame.nested.has(p)));
 /** 이모부가 소리를 질렀어요, 의자를 걷어찼어요: whoever the clause writes did it, though it is not sure whom it was at; told of them alone. */
 function onlyWhoDidIt<P extends Omit<Pair, "sure"> & { sure?: number }>(pair: P): P {
   const { acts, from, to, both, related, sure } = pair, [act] = acts, { quote, first } = act.predicate;
   // 정우진이 이서연을 해고하겠다고 협박했어요: a threat by its own word, whomever it was said to.
   const aloud = quote !== undefined && /^(?:.* )?(?:협박|위협|공갈|욕|욕설|고함|호통|소리|윽박)/.test(act.frame.words.slice(quote - first + 1).join(" "));
-  if (!to || related || both || !from.here || from.speaker || to.here || (to.near && !saysWho(pair)) || act.dir !== ">" || act.predicate.form.undergone || act.frame.again || (quote !== undefined && !aloud) || !isHarm(acts) || (sure ?? 0) * sureOfHarm(acts) >= (aloud ? HARM_SURE : 0.88)) return pair;
-  return Math.max(...acts.map((one) => one.sure.subject)) * sureOfHarm(acts) >= (saysWho(pair) || aloud ? HARM_SURE : 0.95) ? { ...pair, to: null, sure: 0 } : pair;
+  // 구 팀장님이 '이거 초등학생이 썼어?' 하시더라고요: said by them, whomever it was meant for.
+  const itself = quote !== undefined && !aloud && saysItself(pair);
+  if (!to || related || both || !from.here || from.speaker || to.here || (to.near && !saysWho(pair)) || act.dir !== ">" || act.predicate.form.undergone || act.frame.again || (quote !== undefined && !aloud && !itself) || !isHarm(acts) || (sure ?? 0) * sureOfHarm(acts) >= (aloud || itself ? HARM_SURE : 0.88)) return pair;
+  return Math.max(...acts.map((one) => one.sure.subject)) * sureOfHarm(acts) >= (saysWho(pair) || aloud || itself ? HARM_SURE : 0.95) ? { ...pair, to: null, sure: 0 } : pair;
 }
 function leftOpen({ acts, from, to, related, sure, polarity }: Omit<Pair, "sure"> & { sure?: number }): boolean {
   // 때리지 않았다고 말했다: and no one is told to have done it.
@@ -994,8 +1012,14 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
   });
   // The acts of each sentence, with whoever a clause leaves out. A line of a saved conversation is left to its own words:
   // each has its own 저, and what someone wrote to someone is no account of what was done.
-  const told = read.map(({ source, tokens, names }) => (chatLine(source.text) ? { tokens, frames: [] } : toldOf(tokens, names)));
-  const acts = readActs(told, undefined, own);
+  let lately: "me" | "other" | null = null;
+  const told = read.map(({ source, tokens, names }) => {
+    if (chatLine(source.text)) return { tokens, frames: [] };
+    const one = toldOf(tokens, names, lately);
+    lately = aboutAtLast(one) ?? lately;
+    return one;
+  });
+  const acts = readActs(told, undefined, own), asToldIn = told.map(({ tokens }) => tokens);
   const results: SourceRelation[] = [];
   // Of a text with no one else in it but one, it can hardly be anyone else.
   const crowded = new Set(acts.flat().flatMap((act) => act.frame.people.filter((p) => !p.speaker && !p.office && p.points === undefined && !/^(?:(?:한|두|세|네|몇|몇몇|여러|\d+) ?)?(?:명|분|사람|사람들|아무|아무도|누구|누구도|누군가|다들|모두)$/.test(p.text)).map((p) => p.text.split(" ").at(-1)!.replace(/님$/, "")))).size > 1;
@@ -1006,8 +1030,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const agrees = (edge: { from: Party; to: Party; both: boolean }) =>
       !!whole?.target && ((isMention(edge.from, whole.actor) && isMention(edge.to, whole.target)) || (edge.both && isMention(edge.to, whole.actor) && isMention(edge.from, whole.target)));
     // 때리거나 욕한 적 없어요: neither was done.
-    const denied = (act: Act): boolean => { const next = act.frame.or && acts[index].find((other) => other.frame === act.frame.or); return deniesAct(sentence, tokens, act, names) || (!!next && next !== act && denied(next)); };
-    const pairs = pairsOf(acts[index], agrees, denied);
+    const denied = (act: Act): boolean => { const next = act.frame.or && acts[index].find((other) => other.frame === act.frame.or); return deniesAct(sentence, asToldIn[index], act, names) || (!!next && next !== act && denied(next)); };
+    const pairs = pairsOf(acts[index], agrees, denied, (act) => asToldIn[index].slice(act.frame.from, act.predicate.first).some((t) => /^(?:오늘|요즘|요새|이제|지금|최근|이번|이번에|그날|그 ?뒤로|그다음|다음)(?:은|는|엔|에는)?$/.test(t.text)));
     // 저와 김민수는 부부예요, 김민수는 제 전 남편이에요: who they are to each other. 박지훈이랑 저랑 같이 가게를 운영했어요: what the two did together.
     acts[index].forEach((act, k) => {
       const related = relatedIn(tokens, act.frame), two = related ? [related.from, related.to] : kindOf([act]).kind !== "violence" && kindOf([act]).kind !== "threat" && act.telling.label !== "if" ? didTogether(tokens, acts[index].map((a) => a.frame), act.frame) : null;

@@ -896,3 +896,66 @@ describe("whoever comes, is called or is met", () => {
     assert.equal(kinds("고모한테 밀려서 넘어졌어요.")[0], "violence");
   });
 });
+
+describe("the words between quotation marks", () => {
+  it("point at whoever says them and whoever hears them", () => {
+    assert.deepEqual(people("고모가 \"나 삼촌한테 맞았어\"라고 했어요."), ["삼촌 → 고모 (추정) uncertain"]);
+    assert.deepEqual(people("최유나가 저한테 \"정하윤이 제 우산을 부러뜨렸어요\"라고 했어요."), ["정하윤 → 최유나 (추정) uncertain", "최유나 → 저 reported"]);
+    assert.deepEqual(people("이서연이 저한테 \"정하윤이 네 우산을 부러뜨렸어\"라고 했어요."), ["정하윤 → 나 (추정) uncertain", "이서연 → 저 reported"]);
+    assert.deepEqual(people("제가 이모한테 \"저 고모한테 맞았어요\"라고 했어요."), ["고모 → 저 reported", "저 → 이모 reported"]);
+    assert.deepEqual(harmBy("고모가 저한테 \"네가 먼저 밀쳤잖아\"라고 했어요."), []);
+    assert.equal(people("삼촌은 병원에 갔어요. 하윤이가 울면서 왔어요. \"나 삼촌한테 맞았어\"라고 했어요.").at(-1), "삼촌 → 하윤 (추정) uncertain");
+  });
+  it("threaten whoever hears them, and come from whoever says them", () => {
+    for (const said of ["오늘 맞을래?", "맞고 싶어?", "우산 부러뜨릴 거야", "꼬집어 줄까?", "너 가만 안 둘 거야"]) {
+      const text = `박지훈이 저한테 "${said}"라고 했어요.`;
+      assert.deepEqual([people(text), kinds(text)], [["박지훈 → 저 reported"], ["threat"]], text);
+    }
+    assert.deepEqual(people("고모부가 이서연한테 \"너 맞을래?\"라고 했어요."), ["고모부 → 이서연 reported"]);
+    assert.deepEqual(people("고모부가 저한테 맞았다고 우겨요."), ["저 → 고모부 uncertain"]);
+    assert.deepEqual(kinds("고모부가 \"두고 보자\"라며 전화를 끊었어요."), ["threat"]);
+    for (const text of ["고모가 \"잘 자\"라며 전화를 끊었어요.", "박지훈이 저한테 \"우산 빌려 줄까?\"라고 했어요.", "이모가 \"옷 잘 샀다\" 이러더라고요.", "이모가 죽고 싶다고 했어요.", "이서연이 \"걱정 마, 내가 버려 줄게\"라고 했어요."])
+      assert.ok(!kinds(text).includes("threat"), text);
+  });
+  it("refuse without denying anything that was done", () => {
+    for (const text of ["고모부가 \"월세 못 줘\"라고 했어요.", "이모가 \"이제 안 갈 거야\"라고 했어요.", "고모부가 돈 못 준다며 전화를 끊었어요."]) assert.match(people(text).join(), / reported$/, text);
+    assert.match(people("고모부가 \"안 꼬집었어\"라고 했어요.").join(), / denied$/);
+  });
+  it("take someone to task where another has done harm", () => {
+    assert.deepEqual(harmBy("삼촌이 이모를 밀쳤어요. 제가 \"삼촌!\" 하고 소리쳤어요."), ["삼촌"]);
+    assert.deepEqual(harmBy("삼촌이 저를 꼬집었어요. 이모가 와서 \"당신 미쳤어요?\"라고 소리쳤어요."), ["삼촌"]);
+    assert.deepEqual(harmBy("삼촌이 저한테 \"너 뭐 하는 거야\"라고 소리쳤어요."), ["삼촌"]);
+  });
+});
+
+describe("what was not done after all, and what was", () => {
+  it("is told apart by whoever says so and by how close it came", () => {
+    assert.deepEqual(people("고모부가 저를 밀칠 뻔했어요."), ["고모부 → 저 denied"]);
+    assert.ok(!people("고모부가 제 팔을 붙잡고 놔주지 않았어요.").some((line) => / denied$/.test(line)));
+    // What the one who writes tells of stands beside what the other says of it.
+    assert.deepEqual(told("고모부가 저를 꼬집었는데 안 꼬집었대요.").map(([, , how]) => how), ["reported", "denied"]);
+    assert.equal(people("삼촌이 저를 꼬집었어요. 아니, 고모부가 꼬집었어요.")[0], "삼촌 → 저 denied");
+    assert.equal(people("삼촌이 저를 꼬집었어요. 제가 잘못 봤어요. 고모부였어요.")[0], "삼촌 → 저 denied");
+    assert.equal(people("저는 삼촌이 저를 밀쳤다고 했어요. 알고 보니 제가 미끄러진 거였어요.")[0], "삼촌 → 저 denied");
+    assert.equal(people("삼촌이 저를 꼬집었어요. 아니 진짜 꼬집었다니까요.")[0], "삼촌 → 저 reported");
+    assert.equal(people("고모가 이모를 밀쳤다는 소문이 돌았어요. 이모는 잘못 안 했어요.")[0], "고모 → 이모 uncertain");
+  });
+});
+
+describe("whoever a clause leaves out", () => {
+  it("is not whoever it was done to as well, or only told of it", () => {
+    assert.deepEqual(harmBy("저를 꼬집고 이모까지 꼬집었어요."), []);
+    assert.deepEqual(harmBy("이모까지 저한테 욕했어요."), ["이모"]);
+    assert.deepEqual(harmBy("고모부가 제 우산을 부러뜨렸어요. 이모가 저한테 전화해 줬어요. 제가 가서 \"왜 그러세요\"라고 따졌어요. 그러자 저를 밀쳤어요."), ["고모부", "고모부"]);
+    assert.deepEqual(harmBy("고모부가 저를 밀쳤어요. 가게 주인이 내쫓았어요. 그러자 밖에서 저를 꼬집었어요."), ["고모부", "고모부"]);
+    assert.equal(people("고모부가 저를 꼬집었어요. 이모가 경찰을 불렀어요. 집에 돌아가서 최유나한테 말했어요.").at(-1), "나 (추정) → 최유나 reported");
+    assert.deepEqual(people("고모부가 제 짝을 꼬집었어요."), ["고모부 → 제 짝 reported"]);
+  });
+  it("did harm though a rescue, a game, a toy or a slip is told of beside it", () => {
+    for (const text of [
+      "고모부가 저를 걷어찼어요. 이모가 저를 구해 줬어요.", "대사를 까먹었다고 연극 선생님이 저를 꼬집었어요.", "물총을 잃어버렸다고 고모부가 저를 꼬집었어요.", "농구 중계를 보다가 고모부가 저한테 리모컨을 던졌어요.",
+      "실수로 물을 엎었는데 고모부가 저를 꼬집었어요.", "고모부가 제 멱살을 잡아서 계단에서 떨어질 뻔했어요.",
+    ]) assert.ok(kinds(text).includes("violence"), text);
+    for (const text of ["실수로 이서연이 제 발을 밟았어요.", "연극에서 박지훈이 저를 밀치는 역할이에요.", "이모가 제 손을 잡았어요. 손이 따뜻했어요.", "이모가 넘어질 뻔한 저를 붙잡았어요."]) assert.ok(!kinds(text).includes("violence"), text);
+  });
+});

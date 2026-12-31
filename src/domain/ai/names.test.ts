@@ -2278,7 +2278,7 @@ describe("a whole name that no list has", () => {
     ]) assert.deepEqual(all(text), [name], text);
   });
   it("is not made of a word, a season or a verb", () => {
-    for (const text of ["포장재가 도착했어요.", "조선소가 문을 닫았어요.", "이여름이 지나면 나아질 거예요.", "닉네임 변경이 안 됐어요.", "모바일 게임을 했어요.", "끝내 안 나타남."]) assert.deepEqual(all(text), [], text);
+    for (const text of ["포장재가 도착했어요.", "조선소가 문을 닫았어요.", "이여름이 지나면 나아질 거예요.", "닉네임 변경이 안 됐어요.", "아이디 창고가 꽉 찼어요.", "별명 스티커를 붙였어요.", "모바일 게임을 했어요.", "끝내 안 나타남."]) assert.deepEqual(all(text), [], text);
     assert.deepEqual(all("밥을 하다가 언니가 울었어요."), ["언니/subject"]);
     assert.deepEqual(all("이서연이 고모가 저를 밀었다고 했어요."), ["이서연/subject", "고모/subject"]);
   });

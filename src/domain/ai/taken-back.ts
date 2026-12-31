@@ -8,16 +8,18 @@
 import { kindOfPredicate, nounWith, sortOf, type Participant } from "./acts";
 import { PAST } from "./hangul";
 import type { Act } from "./parties";
+import { personKind } from "./people";
+import { isListedNoun } from "./spacing-lattice";
 import type { Eojeol } from "./text";
 
 /** 말을 바꾸었습니다, 착각했다며, 거짓말이었대요, 그런 게 아니었대요: whoever said so takes it back. */
-const TAKES_BACK = /말을 (?:바꾸|바꿨)|거짓말이었|지어낸 (?:말|얘기|이야기|거|것)|그런 게 아니었|아니었(?:다고|대|답)|(?:착각|오해)(?:했|하였|였|이었|한 (?:거|것))|기억해 ?[냈내]/;
+const TAKES_BACK = /말을 (?:바꾸|바꿨)|거짓말이었|지어낸 (?:말|얘기|이야기|거|것)|그런 게 아니었|아니었(?:다고|대|답)|(?:착각|오해)(?:했|하였|였|이었|한 (?:거|것))|다시 기억해 ?[냈내]|기억해 ?[냈내][^.]*(?:아니|다른)/;
 /** 다시 물어보니 서로 부딪쳤대요, 혼자 넘어졌다고 했어요, 스스로 보여 줬다고 해요: another account, in which no one did it. */
 const ANOTHER_ACCOUNT = /(?:서로|혼자(?:서)?|스스로|자기가|지가|제 ?풀에|실수로)(?: [가-힣]+){0,3} ?(?:부딪|넘어|미끄러|다[쳤친치]|굴[렀러]|걸려|긁[혔히]|떨어|보여 ?(?:줬|주|준))[^.]*(?:대요?$|대요? |다고|답니다|댔|래요?$|라고|던데|더라)/;
 /** 제가 착각했다고 우겨요, 혼자 넘어졌다고 변명해요: as whoever is blamed would have it, and not as whoever said so. */
 const CLAIMED = /(?:제가|내가|저희가|우리가)[^.]*(?:착각|오해|거짓말|지어)|우[기겨긴겼]|주장|변명|발뺌|잡아[떼뗐]|몰아|핑계|둘러[대댔]/;
 /** 소문이 사실이 아니었어요, 헛소문이었대요, 잘못 들은 말이었어요, 제 오해였어요, 누가 그랬는지는 밝혀지지 않았어요. */
-const CAME_TO_NOTHING = /사실이 아니(?:었|라|래|더|고|에|야|지)|사실무근|사실과 (?:다르|달랐|다른)|잘못 ?(?:들은|알려진|전해진|안|알고)|오해(?:였|이었|라|임|로)|헛소문|뜬소문|거짓 ?소문|(?:누가|누구|범인|진범|가해자|사실 ?여부)[^.]*밝혀지지 ?않/;
+const CAME_TO_NOTHING = /사실이 아니(?:었|라|래|더|고|에|야|지)|사실무근|사실과 (?:다르|달랐|다른)|잘못 ?(?:들은|알려진|전해진|안 (?:거|것|일)|알고)|오해(?:였|이었|라|임|로)|헛소문|뜬소문|거짓 ?소문|(?:누가|누구|범인|진범|가해자|사실 ?여부)[^.]*밝혀지지 ?않/;
 /** 이전에는, 평소에는: of another time than what is told. */
 const AT_OTHER_TIMES = /(?:이전|그전|전|예전|그동안|평소|지난번)(?:까지|에|에는|엔|까지는|은)? (?:[가-힣]+ )?$/;
 const NEVER = /(?:그런|이런) ?(?:일|적|행동|짓|사실)(?:은|이|도)? ?(?:(?:전혀|한번도|한 번도|아직|아직까지|결코|절대) ?)*없/;
@@ -34,9 +36,15 @@ export const IN_TRUTH = /^(?:사실은|실은|알고보니|보니|보니까|실�
 const BUT_THEN = new RegExp(`[${PAST}](?:는데|지만|으나|더니|는데요)$`);
 /** 제가 발을 헛디딘 거였어요, 바람에 넘어진 거였어요: how it came about with no one doing it. */
 const BY_ITSELF = /넘어[졌진지]|부딪|미끄러|헛디[디뎌뎠딘]|걸려|걸린|굴[렀러]|긁[혔힌히]|떨어[졌진지]|바람에|저절로|실수(?:로|였|인)/;
+/** 알고 보니 … 거였어요, 그런데 사실은 … 거더라고요: how it really was. Not 알고 보니 더 세게 때린 거였어요, which BY_ITSELF leaves out. */
+const CAME_ABOUT = /^(?:(?:그런데|근데|하지만|그러나|그래서|나중에) )?(?:알고 ?보니(?:까)?|사실은|실은|실제로는|보니(?:까)?) .*(?:[은는던ㄴ진힌린친딘] ?(?:거|것)(?:였|이었|더라|래|이래)|[ㄴ은]거였)/;
 /** 사실이 아니었어요, 거짓말이었어요: told of what was said right before. Not 사실이 아니라고 하더라고요, which someone else says. */
 const NOT_TRUE = /(?:사실이|진짜가|정말이) 아니(?:었(?!다고|대|답|다며)|에요|예요|야(?=$|[ .])|더라)|거짓(?:말|이)?(?:이)?었(?!다고|대|답|다며)|헛소문(?:이)?었(?!다고|대|답)/;
 
+/** 아니, 정정할게요, 잘못 말했어요, 제가 착각했어요: what comes after it sets right what came before. */
+const CORRECTS = /^(?:아 )?아니(?:다|요|에요|예요|야)?(?: |$)|정정(?:할|합|하)|잘못 ?(?:말했|적었|썼|봤|알았)|(?:^|제가 |내가 )착각(?:했|이)|다시 ?(?:말할|말씀드릴|적을|쓸)/;
+/** 김민수였어요, 김민수가 맞아요: who it was. */
+const IT_WAS = /(?:이었|였|이에|예|입니)(?:어요|습니다|다|음|요)[^가-힣]*$|(?:이|가) 맞(?:아요|습니다|다|음)/;
 /** 오해했어요, 착각했습니다; 생각했는데, 알았는데 … 아니었어요. */
 const MISTAKEN = /^(?:오해|착각)(?:를|을)? ?(?:했|하였|한)/, TOOK_IT_SO = /^(?:생각|알|의심|여겼|믿|짐작|추측)/, WAS_NOT = /^(?:그게 |그건 |그런 게 |전혀 |사실은 |실제로는 )*아니(?:었|더라|에요|예요)/;
 
@@ -63,6 +71,8 @@ export class Accounts {
   private readonly accused: Act[] = [];
   /** The harm told by what someone says in the sentence before. */
   private justSaid: Act[] = [];
+  /** 제가 착각했어요: the harm told last, once the one who writes says that they were mistaken. */
+  private mistaken?: Act;
   constructor(private readonly setRight: (act: Act) => void) {}
 
   /** What a sentence makes of the accounts before it. `keys` are those whom it names itself, and `done` the harm told of so far. */
@@ -85,8 +95,16 @@ export class Accounts {
     if (CAME_TO_NOTHING.test(said) || saysOfThat(said, NOTHING_SO) || saysOfThat(said, NOTHING_SO_HEARD)) this.rumours.forEach(setRight);
     // 박 부장님이 소리를 지르실까 걱정됩니다. 지금까지 그런 일은 없었습니다: what was only feared or said has not been.
     if (saysOfThat(said, NOTHING_SO)) for (const one of done.slice(-3)) if (/^(?:heard|maybe|if)$/.test(one.telling.label) && isAgainst(one)) setRight(one);
+    // 박지훈이 저를 때렸어요. 아니, 김민수가 때렸어요; 제가 착각했어요. 김민수였어요: someone else, as the one who said so sets it right.
+    // Not 아니 팀장이 아니라 과장이요, which names them both and is put right as it is read (settleCorrections in parties.ts).
+    const corrects = CORRECTS.test(said) && !/[이가] 아니(?:라|고)/.test(said), wrong = this.mistaken ?? (corrects ? done.at(-1) : undefined), who = wrong?.subject?.key;
+    const named = IT_WAS.test(said) && acts.some(({ predicate: { form } }) => form.copula && !!form.noun && form.noun.length > 1 && form.noun !== who && (!isListedNoun(form.noun) || personKind(form.noun) === "person"));
+    const right = !!wrong && who !== undefined && !keys.has(who) && (named || acts.some((act) => act.subject?.here && !act.subject.speaker && !act.denied.is && act.predicate.form.stem === wrong.predicate.form.stem) || (keys.size === 1 && IT_WAS.test(said)));
+    if (right) setRight(wrong);
+    this.mistaken = corrects && !right ? done.at(-1) : undefined;
     // 언니한테 고모가 때렸다고 했어요. 그런데 사실이 아니었어요: nor what was said right before. Not where it names whoever did it again.
-    if (NOT_TRUE.test(said)) for (const one of this.justSaid) if (!keys.has(one.subject!.key)) setRight(one);
+    // 저는 처음에 민수가 때렸다고 했어요. 알고 보니 부딪친 거였어요: and it came about by itself after all.
+    if (NOT_TRUE.test(said) || (CAME_ABOUT.test(said) && BY_ITSELF.test(said) && !CLAIMED.test(said))) for (const one of this.justSaid) if (!keys.has(one.subject!.key)) setRight(one);
   }
 
   /** 때렸다고 했는데 알고 보니 부딪친 거였어요, 훔쳤다는 소문이 돌았지만 사실이 아니었어요: taken back in one breath with it. */
