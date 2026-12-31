@@ -7,7 +7,7 @@
  * one picks the subject among the speaker, the people of the text, a thing and no one; one the counterpart; one the
  * direction. Whoever no word of the clause names is marked `here: false`.
  */
-import { areTogether, formOf, inTurn, isDoneTo, standsApart, COUNTLESS, FAMILY, framesOf, headNoun, kindOfPredicate, nounSort, nounWith, participantsOf, RANK, SELF, sortOf, type Frame, type Part, type Participant, type Predicate } from "./acts";
+import { areTogether, formOf, inTurn, isDoneTo, saysWhile, standsApart, stepsInBefore, COUNTLESS, FAMILY, framesOf, headNoun, kindOfPredicate, nounSort, nounWith, participantsOf, RANK, SELF, sortOf, type Frame, type Part, type Participant, type Predicate } from "./acts";
 import { finalOf, PAST } from "./hangul";
 import { verbConcepts } from "./lexicon";
 import type { Mention } from "./mentions";
@@ -93,6 +93,7 @@ const emptyDiscourse = (writer = true, style: string[] = []): Discourse => ({ pe
 /** A text about to be read, of which nothing has been told yet. */
 export function freshDiscourse(text: Told[], own = true): Discourse {
   settleSelf(text);
+  text.forEach(({ frames }, s) => s > 0 && stepsInBefore(inTurn(text[s - 1].frames).at(-1), inTurn(frames)[0]));
   const discourse = emptyDiscourse(namesWriter(text, own), styleOf(text));
   discourse.cast = castOf(text);
   return discourse;
@@ -563,11 +564,25 @@ function saidToHaveDone({ predicate, words, people, nested, out, thing, innerThi
   const own = people.filter((p) => !nested.has(p) && !out.has(p)), [one, another] = own.filter((p) => p.part === "subject" && /^(?:이|가|께서)$/.test(p.particle));
   return one && !another && !one.speaker && !own.some((p) => p.part === "topic" || (p !== one && areTogether(p, one))) ? one : undefined;
 }
+/** 언니 of 언니가 먼저 때렸다고 엄마한테 일렀어요: whoever has 이 or 가 in what is told is who it is of. Undefined where it names none so, or two. */
+function toldToHaveDone({ people, nested, teller, predicate }: Frame) {
+  const [one, another] = teller && !predicate.form.copula ? people.filter((p) => !nested.has(p) && p.part === "subject") : [];
+  return one && !another ? one : undefined;
+}
 /** 제 of 제가 돈을 빌린 사람은 이모예요: who did it, where the clause around it names the other. Undefined where it does not say, or says two. */
 function doerOfNamed({ people, nested, out }: Frame) {
   if (!people.some((p) => p.named && isDoneTo(p))) return undefined;
   const [one, another] = people.filter((p) => !p.named && !nested.has(p) && !out.has(p) && /^(?:subject|topic)$/.test(p.part));
   return one && !another ? one : undefined;
+}
+/**
+ * 제 of 언니가 말렸는데도 제가 또 때렸어요: the one who writes, where they alone are said to have done it and nothing tells that someone else says so
+ * (제가 때렸다고 했어요, 제가 때렸대요) or saw it.
+ */
+function mineToTell({ predicate: { form, quote }, words, people, nested, out, noun, objects }: Frame) {
+  if (quote !== undefined || form.copula || form.undergone || /(?:[다라냐자](?:며|면서|고|는)|[대래](?:요|서|더라[가-힣]*)?)[^가-힣]*$/.test(words.at(-1)!) || [noun, ...objects].some((word) => word && /^(?:걸|것|거|줄|모습|소리)$/.test(word))) return undefined;
+  const own = people.filter((p) => !nested.has(p) && !out.has(p)), [one, another] = own.filter((p) => p.part === "subject");
+  return one?.speaker && !another && one.particle === "가" && !own.some((p) => p.part === "topic") ? one : undefined;
 }
 /**
  * 제가 이모한테 빌려준 돈을 안 갚아요, 언니가 카메라를 빌려갔는데 안 돌려줘요: whose giving back it is and to whom, or whose getting back and from whom, by the clause
@@ -598,10 +613,15 @@ function loanOf(inner: Frame, of: string[], discourse: Discourse): Loan {
 export function subjectChoices(frame: Frame, said: string[], discourse: Discourse): Choice[] {
   const facts = hashed(said), others = !!frame.notMe || CAME_FROM_OTHERS(frame) || standsBareBefore(frame);
   const told = standings(frame, discourse), stands = (p: Participant | undefined) => p && told.some((s) => !s.nested && s.here.includes(p)) ? p : undefined;
-  const doer = stands(saidToHaveDone(frame)) ?? stands(frame.people.find((p) => p.does)) ?? stands(doerOfNamed(frame)), named = frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && /^(?:subject|topic)$/.test(p.part));
+  const doer = stands(saidToHaveDone(frame)) ?? stands(toldToHaveDone(frame)) ?? stands(frame.people.find((p) => p.does)) ?? stands(doerOfNamed(frame)) ?? stands(mineToTell(frame)), named = frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && /^(?:subject|topic)$/.test(p.part));
   // 민재가 때리기 전에 제가 밀었어요, 제가 못 나가게 문을 잠갔어요: nor whoever stands only in a clause inside, where someone else is said to
   // be or it was done for them. 이서연이 저를 때리는 걸 봤어요: nor whoever is seen to do it.
-  const onlyInside = (s: Standing) => s.nested && (named || !!frame.meantFor?.some((p) => s.here.includes(p)) || (seesOthers(frame) && s.here.every((p) => p.part === "subject")));
+  // 언니한테 남편이 때렸다고 말했어요: nor whoever is only in what was told.
+  const onlyInside = (s: Standing) => s.nested && (named || !!frame.tells || !!frame.meantFor?.some((p) => s.here.includes(p)) || (seesOthers(frame) && s.here.every((p) => p.part === "subject")));
+  // 언니가 말렸는데도 저를 때렸어요: nor whoever only stood by, unless the clause itself says so.
+  const isAnother = (s: Standing) => !s.here.length && !!frame.notThem?.some((p) => (discourse.cast.who.get(p) ?? keyOf(p)) === s.person.key);
+  // 아들이 보는 앞에서 저를 때렸어요: nor whoever only looks on.
+  const looksOn = (s: Standing) => s.here.length > 0 && s.here.every((p) => p.part === "front");
   // 저 때문에 동생이 울었어요: nor whoever it is put down to. Not 저 때문에 망했다는 말을 들었어요, who hears it.
   const isCause = (s: Standing) => !s.nested && s.here.length > 0 && s.here.every((p) => p.cause) && !(frame.predicate.quote !== undefined && /^(?:들|듣)/.test(frame.words.at(-1)!));
   // 병원에서 이모가 넘어졌다고 전화가 왔어요: nor whom the call was about, after whoever it came from.
@@ -620,7 +640,7 @@ export function subjectChoices(frame: Frame, said: string[], discourse: Discours
   const asker = frame.asker ? whoIs(frame.asker, discourse) : null;
   const payer = loan?.subject && !told.some(writes) && told.some((s) => s.person.key === loan.subject) ? loan.subject : null, owed = (s: Standing) => !!loan && s.person.key === loan.other && !writes(s);
   // 저랑 동생을 때렸어요: nor anyone it was done to.
-  const all = told.filter((s) => (doer ? !s.nested && s.here.includes(doer) : payer ? s.person.key === payer : comes ? s.person.key === comes : !owed(s) && !(asker === s.person.key && !writes(s)) && !(others && s.person.speaker) && !isTheOther(frame, s, discourse) && !onlyInside(s) && !isPlace(s) && !isHearer(s) && !isCause(s) && !isToldOf(s) && !(!s.nested && s.here.length && s.here.every(isDoneTo)))), count = all.filter((s) => !s.person.speaker).length;
+  const all = told.filter((s) => (doer ? !s.nested && s.here.includes(doer) : payer ? s.person.key === payer : comes ? s.person.key === comes : !owed(s) && !(asker === s.person.key && !writes(s)) && !(others && s.person.speaker) && !isTheOther(frame, s, discourse) && !onlyInside(s) && !isAnother(s) && !looksOn(s) && !isPlace(s) && !isHearer(s) && !isCause(s) && !isToldOf(s) && !(!s.nested && s.here.length && s.here.every(isDoneTo)))), count = all.filter((s) => !s.person.speaker).length;
   // 엄마와 아빠가 서로 욕을 했어요: one of the two.
   const own = (s: Standing) => (s.nested ? undefined : s.here[0]), two = frame.each ? all.filter((s) => all.some((t) => t !== s && areTogether(own(t), own(s)))) : [];
   const choices: Choice[] = (two.length ? two : all).map((s) => ({
@@ -654,13 +674,17 @@ export function otherChoices(frame: Frame, facts: string[], discourse: Discourse
   // 신고했더니 제 동생을 협박했어요: whoever I reported did that, and is not the one they did it to.
   const nextDoneTo = new Set(answered(frame) ? doneToNext(discourse).map((p) => whoIs(p, discourse) ?? "") : []);
   const partners = frame.each ? all.filter((s) => other(s) && (areTogether(subject.here, own(s)) || (own(s)?.part === "comitative" && !!subject.here))) : [];
-  // 저만 욕한 게 아니라 제 동생도 욕했어요, 아빠 엄마 때렸어: the form says whom.
-  const whom = partners.length ? [] : all.filter((s) => other(s) && own(s)?.doneTo);
+  // 저만 욕한 게 아니라 제 동생도 욕했어요, 아빠 엄마 때렸어: the form says whom. 경찰에 돈을 뺏겼다고 신고했어요: and so it does who is told.
+  const whom = partners.length ? [] : all.filter((s) => other(s) && (own(s)?.doneTo || (!!own(s) && !!frame.toldTo?.includes(own(s)!))));
   const choices: Choice[] = (partners.length ? partners : whom.length ? whom : payee ? all.filter((s) => s.person.key === payee) : all)
     .filter((s) => !isTheOther(frame, s, discourse) && !(loan && s.person.key === loan.subject))
     // 두 사람이 서로 욕을 했어요: among themselves.
     .filter((s) => !(frame.notMine && s.person.speaker && !own(s)))
     .filter((s) => own(s) || !nextDoneTo.has(s.person.key))
+    // 언니가 말렸는데도 저를 때렸어요: and it was not me that she stopped.
+    .filter((s) => own(s) || !frame.spares?.some((p) => (discourse.cast.who.get(p) ?? keyOf(p)) === s.person.key))
+    // 친구들 앞에서 뺨을 맞았어요, 애들 보는 데서 욕을 들었어요: nor from whoever only looks on.
+    .filter((s) => !(s.here.length && s.here.every((p) => p.part === "front") && (frame.predicate.form.undergone || !!does?.includes("hasB"))))
     // 저 때문에 동생이 욕을 먹었어요: nor from whoever it is put down to.
     .filter((s) => !(own(s)?.cause && frame.predicate.quote === undefined && frame.predicate.form.stem !== "시달리" && (frame.predicate.form.undergone || !!does?.includes("hasB"))))
     .filter((s) => other(s) && !(frame.each && !partners.length && !!subject.here && !subject.here.speaker && MANY.test(subject.here.text)))
@@ -692,6 +716,12 @@ export function directionFeatures(frame: Frame, facts: string[], subject: Choice
   return ["bias", ...facts, `${subject.kind}-${other.kind}`].map(hashOf).concat(at, facts.filter((f) => /^(?:v|nv|n|f|c|q|sv):/.test(f)).map((f) => together(at, hashOf(f))));
 }
 export const DIRECTIONS: Direction[] = [">", "<", "="];
+/** The direction of an act where its form alone tells it, or null. */
+function settledWay(frame: Frame, other: Choice): Direction | null {
+  if (frame.each) return "=";
+  // 옆집 사람이 저한테 맞았다며 신고했어요, 경찰에 맞았다고 신고했어요: whoever says so says it to someone, whatever became of them.
+  return other.kind !== "none" && (saysWhile(frame) || !!frame.toldTo) ? ">" : null;
+}
 /** What tells the sort of an act, how it is told and whether it is denied: the facts of its clause and the words of its predicate. */
 export function tellingFeatures(frame: Frame, facts: string[], tokens: Eojeol[], closing: Frame | null): number[] {
   const { predicate } = frame;
@@ -887,11 +917,11 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     const closing = inTurn(frames).filter((other) => !other.aside).at(-1) ?? null, ending = tellsBy(tokens, frame.predicate), about = tellingFeatures(frame, facts, tokens, closing);
     // 돈을 갚겠다고 한 뒤로: the saying is told, whatever was said of what; it may only threaten. 제가 훔쳤다고 의심해요: what one only thinks
     // is neither.
-    const thinks = thinksSo(frame.predicate, tokens);
-    let kind = best(ACT_KINDS.map((k) => ((thinks || frame.hears ? k !== "other" : frame.passesOn ? k !== "communication" : frame.saying && k !== "communication" && k !== "threat") ? -Infinity : sumFor(model.kind, k, about)))), telling = best(TELLINGS.map((k) => sumFor(model.telling, k, about))), denial = sum(model.denied, about);
+    const thinks = thinksSo(frame.predicate, tokens), says = frame.saying || saysWhile(frame);
+    let kind = best(ACT_KINDS.map((k) => ((thinks || frame.hears ? k !== "other" : frame.passesOn ? k !== "communication" : says && k !== "communication" && k !== "threat") ? -Infinity : sumFor(model.kind, k, about)))), telling = best(TELLINGS.map((k) => sumFor(model.telling, k, about))), denial = sum(model.denied, about);
     const said = wordsSaid(frame, tokens, ending), byWriter = !!ways[0].subject.person?.speaker, threat = said && !thinks && !frame.hears && !frame.passesOn && threatens(said, byWriter), THREAT = ACT_KINDS.indexOf("threat");
     if (threat && kind.index !== THREAT) kind = { index: THREAT, share: 0.9 };
-    else if (threat === false && kind.index === THREAT && (byWriter || kind.share < SURE_THREAT)) kind = best(ACT_KINDS.map((k) => (k === "threat" || (frame.saying && k !== "communication") ? -Infinity : sumFor(model.kind, k, about))));
+    else if (threat === false && kind.index === THREAT && (byWriter || kind.share < SURE_THREAT)) kind = best(ACT_KINDS.map((k) => (k === "threat" || (says && k !== "communication") ? -Infinity : sumFor(model.kind, k, about))));
     // 저를 병원에 못 가게 했어요: only keeping someone from something, unless the clause clearly tells more of it.
     if (kind.share < 0.5 && keepsFrom(frame.words)) kind = { index: ACT_KINDS.indexOf("other"), share: kind.share };
     told.push({
@@ -923,9 +953,11 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
       const features = other.kind === "none" ? null : directionFeatures(act.frame, facts, subject, other);
       return {
         ...act, subject: subject.person ? partyOf(subject) : null, thing: subject.kind === "thing", other: other.person ? partyOf(other) : null, sure,
-        dir: features ? act.frame.each ? "=" : DIRECTIONS[best(DIRECTIONS.map((d) => sumFor(model.direction, d, features))).index] : null,
+        dir: features ? settledWay(act.frame, other) ?? DIRECTIONS[best(DIRECTIONS.map((d) => sumFor(model.direction, d, features))).index] : null,
       };
     });
+    // 동생이 누나가 먼저 때렸다고 엄마한테 일렀어요: what someone else tells of another is only heard. Not 남편이 저를 때렸다고 언니한테 털어놨어요, which he owns up to.
+    acts.forEach((act, k) => { const next = acts[k + 1]; if (act.frame.teller && next?.frame.tells && next.subject && !next.subject.speaker && next.subject.key !== act.subject?.key) act.telling = { label: "heard", sure: 1 }; });
     n += frames.length;
     // The first word of the sentence for each one it names, by any of the ways its clauses were read.
     const first = new Map<string, Participant>(), readings = [...new Set(mine.map(({ who }) => who))];
@@ -941,9 +973,9 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
 /** How likely each pair of a doer and a receiver of a clause is, over every way it may be read. */
 type Pairs = Map<string, { from: Choice; to: Choice; both: boolean; sure: number }>;
 function addPair(pairs: Pairs, frame: Frame, facts: string[], subject: Choice, other: Choice, share: number, model: ActWeights) {
-  const features = directionFeatures(frame, facts, subject, other);
+  const features = directionFeatures(frame, facts, subject, other), settled = settledWay(frame, other);
   // 민재랑 정우가 서로 때렸어요: each did it to the other.
-  const ways = frame.each ? DIRECTIONS.map((d) => Number(d === "=")) : shares(DIRECTIONS.map((d) => sumFor(model.direction, d, features)));
+  const ways = settled ? DIRECTIONS.map((d) => Number(d === settled)) : shares(DIRECTIONS.map((d) => sumFor(model.direction, d, features)));
   DIRECTIONS.forEach((d, w) => {
     const both = d === "=", [from, to] = d === "<" ? [other, subject] : [subject, other];
     const key = both ? "=" + [from.key, to.key].sort().join("\u0000") : [from.key, to.key].join("\u0000");
@@ -962,5 +994,7 @@ function likeliest(pairs: Pairs): Act["edge"] {
   let sure = top.sure;
   for (const pair of pairs.values())
     if (pair !== top && pair.both === both && (asWell(pair.from, pair.to, from, to) || (both && asWell(pair.to, pair.from, from, to)))) sure += pair.sure;
-  return { from: partyOf(top.from), to: partyOf(top.to), both: top.both, sure: Math.min(1, sure) };
+  // 엄마랑 아빠가 싸웠어요: what they did to each other is told of them as they stand in the text.
+  const [first, then] = both && from.here && to.here && to.here.start < from.here.start ? [to, from] : [from, to];
+  return { from: partyOf(first), to: partyOf(then), both, sure: Math.min(1, sure) };
 }

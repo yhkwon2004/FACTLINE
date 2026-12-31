@@ -4,6 +4,8 @@
  *
  *   npm run ai:check-records              the statements of three writers, with a reader taught by the others only
  *   … -- --hold=W2,W4,W5                  other writers
+ *   … -- --folds=4 [--models=PREFIX]      every writer, in four groups, each read by what the other three teach; the statements
+ *                                         written to teach one pattern each (W46 on) are learned from and not scored
  *   … -- --test                           ai/data/statement-eval.json with the reader the app ships: once, totals only
  *   … -- --show=20 [--only=who|alone|kind|told|words|when|date|where|event]   what was read wrong (never of the test)
  *
@@ -13,8 +15,8 @@
  * those out, for which nothing says whether it is right, and one read of an act that only tells when or why (때린 뒤로,
  * 욕할 때마다), which the marks leave out everywhere. An act of two people named side by side counts once.
  */
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { framesOf, participantsOf } from "../src/domain/ai/acts";
@@ -30,13 +32,23 @@ const args = process.argv.slice(2);
 const option = (name: string, otherwise = "") => (args.find((a) => a.startsWith(`--${name}=`)) ?? `=${otherwise}`).split("=").slice(1).join("=");
 const test = args.includes("--test"), held = option("hold", "W2,W4,W5").split(","), show = test ? 0 : Number(option("show", "0")), only = option("only", "who");
 
-let texts: MarkedText[];
-if (test) texts = readStatements("ai/data/statement-eval.json");
+const count: Record<string, number> = {};
+/** Written to teach one pattern each, so that they say little of what people write. */
+const TAUGHT = /^W(?:4[6-9]|[5-9]\d)$/, folds = Number(option("folds", "0")), models = option("models");
+let texts: MarkedText[] = [];
+if (folds) {
+  const everyone = [...new Set(readStatements("ai/data/statement-supervision.json").map((t) => t.by))];
+  const parts = await Promise.all(Array.from({ length: folds }, (_, f) => new Promise<Record<string, number>>((done, fail) => {
+    const flags = [`--hold=${everyone.filter((_, k) => k % folds === f).join(",")}`, "--counts", ...(models ? [`--model=${models}.${f}.json`] : [])];
+    execFile(process.execPath, ["--import", "tsx", "scripts/check-records.ts", ...flags], { maxBuffer: 1 << 24 }, (error, out) => (error ? fail(error) : done(JSON.parse(out))));
+  })));
+  for (const part of parts) for (const [key, value] of Object.entries(part)) count[key] = (count[key] ?? 0) + value;
+} else if (test) texts = readStatements("ai/data/statement-eval.json");
 else {
-  texts = readStatements("ai/data/statement-supervision.json").filter((t) => held.includes(t.by));
-  // The shipped model has seen these writers, so one that has not is taught first.
-  const at = mkdtempSync(join(tmpdir(), "acts-")), weights = join(at, "acts.json");
-  execFileSync(process.execPath, ["--import", "tsx", "scripts/train-acts.ts", `--hold=${held.join(",")}`, `--out=${weights}`], { stdio: ["ignore", "ignore", "inherit"] });
+  texts = readStatements("ai/data/statement-supervision.json").filter((t) => held.includes(t.by) && !(args.includes("--counts") && TAUGHT.test(t.by)));
+  // The shipped model has seen these writers, so one that has not is taught first; with --model=FILE it is kept, and read back later.
+  const kept = option("model"), at = mkdtempSync(join(tmpdir(), "acts-")), weights = kept || join(at, "acts.json");
+  if (!existsSync(weights)) execFileSync(process.execPath, ["--import", "tsx", "scripts/train-acts.ts", `--hold=${held.join(",")}`, `--out=${weights}`], { stdio: ["ignore", "ignore", "inherit"] });
   useWeights(JSON.parse(readFileSync(weights, "utf8")));
   rmSync(at, { recursive: true });
 }
@@ -65,7 +77,6 @@ function tellsWhen(relation: SourceRelation, knownNames: Set<string>) {
   return told[0]?.aside === "when";
 }
 
-const count: Record<string, number> = {};
 const add = (key: string) => { count[key] = (count[key] ?? 0) + 1; };
 const shown: string[] = [];
 const note = (about: string, line: string) => { if (only === about) shown.push(line); };
@@ -153,11 +164,13 @@ for (const { text, event, acts, asides, times, places } of texts) {
   if (classification[0]?.label === event) add("event"); else note("event", `${text}\n  ${event}, read ${classification[0]?.label}`);
 }
 
+if (args.includes("--counts")) { console.log(JSON.stringify({ ...count, texts: texts.length })); process.exit(0); }
 const share = (right: string, all: string) => `${count[right] ?? 0}/${count[all] ?? 0} (${((100 * (count[right] ?? 0)) / Math.max(1, count[all] ?? 0)).toFixed(1)}%)`;
 if (show) console.log(shown.slice(0, show).join("\n") + "\n");
-count.texts = texts.length;
-console.log(`${test ? "test" : `writers ${held.join(", ")}`} · ${texts.length} statements`);
-console.log(`누가→누구  정밀도 ${share("right", "read")} · 재현율 ${share("right", "marked")} · 둘 다 쓰인 것 ${share("written.right", "written")} · 생략된 것 ${share("left.right", "left")}${count.inner ? ` · 다른 절 안의 것 ${share("inner.right", "inner")}` : ""}`);
+if (!folds) count.texts = texts.length;
+const f1 = (200 * (count.right ?? 0)) / Math.max(1, (count.read ?? 0) + (count.marked ?? 0));
+console.log(`${folds ? `every writer, in ${folds} groups` : test ? "test" : `writers ${held.join(", ")}`} · ${count.texts} statements`);
+console.log(`누가→누구  정밀도 ${share("right", "read")} · 재현율 ${share("right", "marked")} · F1 ${f1.toFixed(1)} · 둘 다 쓰인 것 ${share("written.right", "written")} · 생략된 것 ${share("left.right", "left")}${count.inner ? ` · 다른 절 안의 것 ${share("inner.right", "inner")}` : ""}`);
 console.log(`상대 없는 관계  누가 ${share("alone.right", "alone")} · 표시하지 않은 행위에서 읽은 관계 ${count.unmarked ?? 0} · 때·까닭만 알리는 절에서 읽은 관계 ${count["when.told"] ?? 0}`);
 console.log(`맞은 관계  종류 ${share("kind", "right")} · 말한 방식 ${share("told", "right")} · 문구 ${share("words", "right")}`);
 console.log(`언제 ${share("when", "when.all")} · 날짜 ${share("date", "date.all")} · 시각 ${share("clock", "clock.all")} · 기한·시작이 사건 날짜가 된 것 ${count.misdated ?? 0}`);

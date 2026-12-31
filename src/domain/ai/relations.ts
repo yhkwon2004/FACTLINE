@@ -634,8 +634,9 @@ const saysNotOnly = (words: Eojeol[], first: number) =>
  */
 function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention[]) {
   const { frame } = act, { first, last } = frame.predicate;
-  const words = tokens.slice(frame.from, last + 1);
-  if (saysNotOnly(words, first - frame.from) || keepsFrom(frame.words)) return false;
+  // 언니한테 안 때렸다고 말했어요: what is told denies nothing of the telling.
+  const from = frame.tells ? first : frame.from, words = tokens.slice(from, last + 1);
+  if (saysNotOnly(words, first - from) || keepsFrom(frame.words)) return false;
   // 적이 한 명도 없어요, 증거가 없어요: what there is none of, where nothing anyone would have done is told. Not 때린 적이 없어요.
   if (frame.predicate.form.stem === "없" && tellsHowOneIs(act)) return neverDid(words, people);
   // 가만두지 않겠다고 협박했어요, 못 준다고 했어요: what is threatened or refused is no denial, only the saying itself may be denied.
@@ -650,7 +651,7 @@ function deniesAct(sentence: string, tokens: Eojeol[], act: Act, people: Mention
   const said = sentence.slice(tokens[upheld ? quote + 1 : first].start, tokens[last].end).replace(ASKS_IF_NOT, "").replace(COUNTLESS, "");
   if (upheld) return DENIED.test(said);
   const after = Math.max(-1, ...frame.people.filter((p) => p.at < first).map((p) => p.at)) + 1;
-  return DENIED.test(said) || neverDid(words, people) || deniesOwnPredicate(words, tokens[Math.max(after, frame.from)].start) || (act.denied.is && act.denied.sure >= 0.7);
+  return DENIED.test(said) || neverDid(words, people) || deniesOwnPredicate(words, tokens[Math.max(after, from)].start) || (act.denied.is && act.denied.sure >= 0.7);
 }
 
 /**
@@ -691,7 +692,7 @@ const isHeard = ({ predicate: { quote, last }, frame }: Act) => quote !== undefi
 const onlyHears = (act: Act, { speaker }: Party) =>
   speaker && isHeard(act) && !act.frame.people.some((p) => p.speaker && !/^(?:topic|subject)$/.test(p.part)) && !act.subject?.speaker;
 const polarityOf = (act: Act, denied: boolean): SourceRelation["polarity"] =>
-  act.telling.label === "heard" || act.telling.label === "maybe" || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
+  act.telling.label === "heard" || act.telling.label === "maybe" || act.frame.unclear || isHeard(act) ? "uncertain" : act.frame.asked && act.telling.label !== "plan" && !isToCome(act) ? "uncertain" : denied ? "denied" : act.telling.label === "plan" || isToCome(act) ? "planned" : "reported";
 /** 아는 사람이 없어요, 아무도 없었어요, 돕는 분이 있어요: that there is someone or no one, which no one does. */
 const ANYONE = /(?:^|\s)(?:사람|사람들|분|분들|이|애|애들|놈|아무도|아무|누구|누가)$/;
 const tellsThereIs = ({ frame, predicate, subject }: Act) => !!frame.empty || (/^(?:없|있|많|적)$/.test(predicate.form.stem) && !!subject && ANYONE.test(subject.text));
@@ -828,8 +829,13 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
  * Where the wording of an act starts: at its predicate, with the word that denies it and the noun a light verb goes with
  * (연락을 한 번도 안 했어요), in the act's own clause, after whoever stands in it.
  */
-function wordingStart(tokens: Eojeol[], { predicate, from, people, nounAt, each }: Act["frame"]) {
-  const { first, verb, last, form } = predicate;
+function wordingStart(tokens: Eojeol[], frame: Act["frame"]): number {
+  const { predicate, from, people, nested, nounAt, each, passesOn, tells } = frame, { first, verb, last, form } = predicate;
+  // 경찰에 돈을 뺏겼다고 신고했어요, 언니한테 남편이 저를 때렸다고 말했어요: with what is told, and whoever it is of.
+  if (tells) return Math.min(wordingStart(tokens, { ...frame, predicate: tells, tells: undefined, passesOn: undefined }), ...people.filter((p) => nested.has(p) && p.at < tells.first).map((p) => tokens[p.from].start));
+  // 담임은 김민수가 저를 때렸대요: what 담임 says is of 김민수.
+  const of = passesOn ? people.find((p) => nested.has(p) && /^(?:subject|topic)$/.test(p.part) && p.at < first && first - p.from <= 6) : undefined;
+  if (of) return tokens[of.from].start;
   let own = from;
   for (const p of people) if (p.at < first) own = Math.max(own, p.at + 1);
   while (own < first && CONJUNCTION.test(tokens[own].text)) own++;
@@ -892,15 +898,16 @@ const ONE_DOES_BOTH = /(?:고|고서|구|며|면서|다가|[아어여해려와�
 /** Which sort of act a wording of several is told as: the gravest of those the model is fairly sure of. */
 const GRAVITY = ["violence", "threat", "payment", "work", "family", "communication", "other"];
 function kindOf(acts: Act[]): { kind: string; score: number } {
-  const sure = acts.filter((a) => a.kind.sure >= 0.5);
+  // 담임은 김민수가 저를 협박했대요: 담임 only says so.
+  const sure = acts.filter((a) => a.kind.sure >= 0.5), done = acts.filter((a) => !a.frame.passesOn);
   // 협박했어요, 위협을 했어요: names its kind itself.
-  const named = acts.find((a) => /협박|위협/.test(a.frame.words.join(" ") + " " + (a.frame.noun ?? "")));
+  const named = done.find((a) => /협박|위협/.test(a.frame.words.join(" ") + " " + (a.frame.noun ?? "")));
   if (named) return { kind: "threat", score: Math.max(0.5, named.kind.label === "threat" ? named.kind.sure : 0) };
   // 폭행을 당했어요, 추행했어요: so does this.
-  const struck = acts.find((a) => /폭행|폭력|추행|구타|강간|강제추행|몸싸움/.test(a.frame.noun ?? "") || /^(?:성?폭행|성?추행|구타|강간)/.test(a.predicate.form.stem));
+  const struck = done.find((a) => /폭행|폭력|추행|구타|강간|강제추행|몸싸움/.test(a.frame.noun ?? "") || /^(?:성?폭행|성?추행|구타|강간)/.test(a.predicate.form.stem));
   if (struck) return { kind: "violence", score: Math.max(0.5, struck.kind.label === "violence" ? struck.kind.sure : 0) };
   // 때리는 시늉을 했어요, 죽이는 척했어요: a threat, not what it plays at.
-  const plays = acts.find((a) => /(?:^| )(?:시늉|흉내|척|체)/.test(a.frame.words.join(" ")) && a.kind.label === "violence");
+  const plays = done.find((a) => /(?:^| )(?:시늉|흉내|척|체)/.test(a.frame.words.join(" ")) && a.kind.label === "violence");
   if (plays) return { kind: "threat", score: plays.kind.sure };
   const act = [...(sure.length ? sure : acts)].sort((a, b) => GRAVITY.indexOf(a.kind.label) - GRAVITY.indexOf(b.kind.label) || b.kind.sure - a.kind.sure)[0];
   return { kind: act.kind.label, score: act.kind.sure };

@@ -26,6 +26,37 @@ describe("whoever a clause inside is of", () => {
   });
 });
 
+describe("whoever only stands by", () => {
+  it("is not taken for the one who did it for looking on", () => {
+    // Who did it is left out, and is not whoever saw it.
+    for (const text of ["딸이 보는 앞에서 저를 밀쳤어요.", "손님들이 다 있는 자리에서 저를 욕했어요.", "고모가 있는 데서 저를 때렸어요.", "반 애들 보는 데서 뺨을 맞았어요.", "동료들 앞에서 욕을 들었어요."]) assert.deepEqual(told(text), [], text);
+    assert.deepEqual(people("삼촌이 아기가 자는 옆에서 저를 때렸어요."), ["삼촌 → 저 reported"]);
+    assert.deepEqual(people("과장님은 다들 있는 자리에서 저를 욕했어요."), ["과장님 → 저 reported"]);
+    assert.deepEqual(people("박지훈이 고모가 보는 앞에서 저를 밀쳤어요."), ["박지훈 → 저 reported"]);
+    assert.deepEqual(people("할머니가 보는 앞에서 삼촌한테 맞았어요."), ["삼촌 → 나 (추정) reported"]);
+  });
+
+  it("is not taken for the one who did it for stepping in", () => {
+    // 고모 stepped in, and someone it does not name went on.
+    assert.deepEqual(told("고모가 말렸는데도 저를 때렸어요."), [["고모", "말렸는데도", "reported"]]);
+    assert.deepEqual(told("고모가 말렸는데도 저를 밀치려고 했어요."), [["고모", "말렸는데도", "reported"]]);
+    assert.deepEqual(people("삼촌은 고모가 말려도 계속 저를 때려요."), ["삼촌 → 저 reported", "고모 → 삼촌 reported"]);
+    assert.deepEqual(people("고모가 말렸어요. 그래도 저를 밀쳤어요."), ["고모 → 나 (추정) reported"]);
+    assert.deepEqual(people("고모가 말렸는데도 제가 또 때렸어요."), ["저 → 고모 reported"]);
+    // Whoever hits while stepping in is another matter.
+    assert.deepEqual(people("고모가 말리다가 저를 때렸어요."), ["고모 → 저 reported"]);
+  });
+
+  it("is not taken for the one who did it for telling of it", () => {
+    assert.deepEqual(told("반장은 최유나가 저를 밀쳤대요."), [["최유나 → 저", "밀쳤대요", "uncertain"], ["반장 → 저", "최유나가 저를 밀쳤대요", "uncertain"]]);
+    assert.deepEqual(told("반장은 제가 먼저 밀쳤대요."), [["반장 → 저", "제가 먼저 밀쳤대요", "uncertain"]]);
+    assert.deepEqual(told("반장은 최유나가 저를 밀쳤다며 전화했어요."), [["최유나 → 저", "밀쳤다며", "uncertain"], ["반장 → 저", "최유나가 저를 밀쳤다며 전화했어요", "reported"]]);
+    // What others say of the one who writes is no account of what they did.
+    assert.deepEqual(people("윗집 할아버지가 저한테 맞았다며 신고했어요."), ["윗집 할아버지 → 저 reported"]);
+    assert.deepEqual(told("제가 밀쳤다며 신고했어요."), []);
+  });
+});
+
 describe("the one who writes", () => {
   it("is never shown to have done the harm they tell of", () => {
     for (const text of ["제가 그만 만나자고 하면 때려요.", "제 우산을 부러뜨렸어요.", "제 도시락을 쏟아 버렸어요.", "저를 멍청이라고 불렀어요.", "저를 술에 취해서 밀쳤어요."])
