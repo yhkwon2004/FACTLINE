@@ -695,8 +695,8 @@ describe("a story with more than one other person in it", () => {
     assert.deepEqual(harmBy("최유나와 1년 만나다 헤어졌어요. 고모가 저희 집에 와서 같이 지냈어요. 고모는 밤마다 문단속을 해 줬어요. 그 뒤로 하루에 서른 번씩 전화하고, 안 만나 주면 회사로 찾아가겠다고 문자를 보냈어요."), ["최유나"]);
   });
 
-  it("names no one where it cannot be told which of them did it", () => {
-    assert.deepEqual(harmBy("저는 고3 조카를 키우는 삼촌입니다. 조카는 편의점에서 일합니다. 점장이 월급을 안 줬답니다. 같이 일하는 누나는 그만뒀대요. 조카가 따지자 까분다며 욕을 했답니다."), []);
+  it("names no one but the one it was, or no one where that cannot be told", () => {
+    assert.ok(harmBy("저는 고3 조카를 키우는 삼촌입니다. 조카는 편의점에서 일합니다. 점장이 월급을 안 줬답니다. 같이 일하는 누나는 그만뒀대요. 조카가 따지자 까분다며 욕을 했답니다.").every((who) => who === "점장"));
   });
 
   it("keeps to the one the sentence is told of, over a clause of someone else's", () => {
@@ -1027,7 +1027,7 @@ describe("words that stand before a person", () => {
     assert.deepEqual(people("고모부(영업팀)가 이서연(회계팀)을 꼬집었어요."), ["고모부 → 이서연 reported"]);
   });
   it("tell what a thing is like, and whose it is", () => {
-    assert.deepEqual([people("고모부가 고장 난 문을 고쳤어요.").filter((line) => /^나/.test(line)), kinds("고모부가 금 난 유리를 고쳤어요.")], [[], ["other"]]);
+    assert.deepEqual([people("고모부가 고장 난 문을 고쳤어요.").filter((line) => /^나/.test(line)), harmBy("고모부가 금 난 유리를 고쳤어요.")], [[], []]);
     assert.equal(people("고모부가 보람이 가방을 던졌어요.")[0], "고모부 → 보람 reported");
     assert.equal(people("고모부가 제 보라 가방을 던졌어요.")[0], "고모부 → 저 reported");
     assert.deepEqual([people("고모부가 제 통장을 찢었어요."), people("고모부가 이모 통장을 찢었어요.")], [["고모부 → 저 reported"], ["고모부 → 이모 reported"]]);

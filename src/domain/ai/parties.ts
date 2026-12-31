@@ -323,6 +323,12 @@ export function freshDiscourse(text: Told[], own = true): Discourse {
   const discourse = emptyDiscourse(namesWriter(text, own), styleOf(text));
   discourse.cast = castOf(text);
   discourse.ward = wardOf(text, discourse.cast);
+  // 딸이 "유나가 내 공책 찢었어. 그래서 나도 밀었어"라고 했어요: whoever says so did it to whoever did it to them.
+  text.forEach(({ frames }, s) => frames.forEach((frame) => {
+    const self = frame.people.find((p) => p.saysSo && p.particle === "도" && p.part !== "object"), first = s > 0 && self && !frame.again && harmerOf(frame, "A", null) ? text[s - 1].frames.find((f) => f.teller && harmerOf(f, "A", null) && f.predicate.form.stem) : undefined;
+    const did = first?.people.find((p) => !p.saysSo && !p.speaker && !first.nested.has(p) && /^(?:subject|topic)$/.test(p.part));
+    if (did) frame.again = did;
+  }));
   // 팔을 꺾었대요, 컵을 던지고 욕했답니다: told as others have it.
   for (const { tokens, frames } of text) {
     const main = inTurn(frames), closing = main.at(-1);
@@ -1568,7 +1574,9 @@ export function advance(discourse: Discourse, frame: Frame, facts: string[], sub
   const wards = keepsOff(frame, discourse, subject);
   // 김동현이 최서윤을 때리는 걸 봤습니다: told as seen, and so done.
   const seen = frame.aside === "seen" && !facts.includes("denied") && !frame.not;
-  const harmer = (frame.aside && !seen) || frame.passesOn || harms === false || wards ? null : harmerOf(frame, subject, other) ?? (harms ? (gets ? other : subject) : null), someone = subject && subject !== ME ? subject : null;
+  // 딸이 "유나가 내 공책 찢었어"라고 했어요: and what whoever it was done to tells of. Not 박지훈이 저한테 맞았다고 해요, of the one who writes.
+  const told = frame.aside === "heard" && !!frame.teller && !facts.includes("denied") && !frame.not, whoDid = (frame.aside && !seen && !told) || frame.passesOn || harms === false || wards ? null : harmerOf(frame, subject, other) ?? (harms ? (gets ? other : subject) : null);
+  const harmer = told && whoDid === ME ? null : whoDid, someone = subject && subject !== ME ? subject : null;
   if (discourse.came && !frame.aside && subject !== discourse.came && frame.people.some((p) => !p.speaker && !frame.nested.has(p) && !frame.out.has(p) && whoIs(p, discourse) === subject) && !SEES_TO.test(frame.words.at(-1)!.replace(/[^가-힣]+$/, ""))) discourse.came = null;
   if (someone && !frame.aside) { if (harmer === someone) discourse.kindly.delete(someone); else if (harms === false && !frame.not && !facts.includes("denied") && DONE_FOR.test(frame.words.join(" "))) discourse.kindly.add(someone); }
   if (someone && !frame.aside) { if (!frame.not && !facts.includes("denied") && IS_GONE.test(`${frame.noun ?? ""} ${frame.words.join(" ")}`.trim())) discourse.gone.add(someone); else discourse.gone.delete(someone); }

@@ -79,10 +79,10 @@ test("a sentence that the map cannot draw is listed; questions, wishes and bare 
 });
 
 test("a sentence with harm that no one is named for stays listed, whatever else of it is drawn", () => {
-  const text = "저는 고3 조카를 키우는 삼촌입니다. 조카는 편의점에서 일합니다. 점장이 월급을 안 줬답니다. 같이 일하는 누나는 그만뒀대요. 조카가 따지자 까분다며 욕을 했답니다.";
+  const text = "이모와 고모가 놀러 왔어요. 다음 날 제 화분을 깨뜨렸어요.";
   const analysis = inspectText(text, { referenceDate: "2026-12-20", own: true }), map = relationshipGraph([{ id: "f", own: true, analysis } as never], []);
-  assert.ok(map.offMap?.some((one) => one.quote.includes("욕을 했답니다")));
-  assert.ok(!map.offMap?.some((one) => one.quote.includes("월급을")));
+  assert.ok(map.offMap?.some((one) => one.quote.includes("화분을")));
+  assert.ok(!map.offMap?.some((one) => one.quote.includes("놀러")));
   // Where it is clear who did it, nothing is left out.
   const clear = inspectText("박지훈이 저를 밀쳤어요. 최유나가 말렸어요.", { referenceDate: "2026-12-20", own: true });
   assert.ok(clear.candidates.every((one) => !one.leftOpen));
