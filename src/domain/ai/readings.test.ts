@@ -917,6 +917,10 @@ describe("the words between quotation marks", () => {
     for (const text of ["고모가 \"잘 자\"라며 전화를 끊었어요.", "박지훈이 저한테 \"우산 빌려 줄까?\"라고 했어요.", "이모가 \"옷 잘 샀다\" 이러더라고요.", "이모가 죽고 싶다고 했어요.", "이서연이 \"걱정 마, 내가 버려 줄게\"라고 했어요."])
       assert.ok(!kinds(text).includes("threat"), text);
   });
+  it("run over several sentences and are still of whoever says them", () => {
+    assert.deepEqual([people("고모부가 \"설거지는 다 했니? 너 같은 놈은 나가\"라고 했어요."), kinds("고모부가 \"설거지는 다 했니? 너 같은 놈은 나가\"라고 했어요.")], [["고모부 → 나 (추정) reported"], ["threat"]]);
+    assert.deepEqual(kinds("이모가 \"설거지는 다 했니? 고마워\"라고 했어요."), ["communication"]);
+  });
   it("refuse without denying anything that was done", () => {
     for (const text of ["고모부가 \"월세 못 줘\"라고 했어요.", "이모가 \"이제 안 갈 거야\"라고 했어요.", "고모부가 돈 못 준다며 전화를 끊었어요."]) assert.match(people(text).join(), / reported$/, text);
     assert.match(people("고모부가 \"안 꼬집었어\"라고 했어요.").join(), / denied$/);

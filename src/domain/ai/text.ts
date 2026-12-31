@@ -106,7 +106,31 @@ function gluedEnd(text: string, at: number, end: number) {
 const AFTER_QUOTATION =
   /^\s+(?:이?라고|하고|하며|하면서|이?라며|하는|하던|하더니|하자|하길래|하니까|소리|외치|외쳤|물었|물어|말했|말하|했|욕|중얼|속삭|대답|답했|따졌|쏘아)/;
 
-export function splitSentences(text: string, limit = Infinity): Sentence[] {
+const MARKS_IN_PAIRS: Record<string, string> = { "“": "”", "‘": "’", "「": "」", "『": "』" };
+/** 라고, 하면서, 고: written on to the closing mark, by which someone says what stands before it. */
+const SAID_ON = /^(?:이?라(?:고|며|면서|는|던|네)|하(?:고|며|면서|는|던|더니|자|시|셨)|(?:고|며|면서|는)(?=\s))/;
+/** How much of a quotation is left to be said for it to stand whole. */
+const QUOTED_AT_MOST = 120;
+/**
+ * 어머님이 “이걸 음식이라고 했니? 개도 안 먹겠다”라고 하셨어요: whether the mark at `at` only ends one of the sentences someone is quoted for, so that all of
+ * them stay with who says them. Not where the quotation is long, runs over a line, or is said by no one after it.
+ */
+function endsWithinWords(text: string, start: number, at: number, end: number): boolean {
+  let closes = "";
+  for (let k = start; k < at; k++) {
+    const mark = text[k];
+    if (closes) { if (mark === closes) closes = ""; }
+    else if (MARKS_IN_PAIRS[mark]) closes = MARKS_IN_PAIRS[mark];
+    else if ((mark === '"' || mark === "'") && (k === start || /[\s(,.…:]/.test(text[k - 1]))) closes = mark;
+  }
+  const shut = closes ? text.indexOf(closes, at) : -1;
+  if (shut < end || shut - at > QUOTED_AT_MOST || /[\r\n]/.test(text.slice(at, shut))) return false;
+  const after = text.slice(shut + 1, shut + 16);
+  return SAID_ON.test(after) || AFTER_QUOTATION.test(after);
+}
+
+/** The sentences of a text. `whole` keeps a quotation of several sentences in the one that says who said it. */
+export function splitSentences(text: string, limit = Infinity, whole = true): Sentence[] {
   const out: Sentence[] = [];
   let start = 0;
   for (let i = 0; i < text.length && out.length < limit; i++) {
@@ -132,6 +156,7 @@ export function splitSentences(text: string, limit = Infinity): Sentence[] {
     while (end < text.length && TERMINATORS.has(text[end])) end++;
     while (end < text.length && CLOSERS.has(text[end])) end++;
     if (end < text.length && !/\s/.test(text[end]) && !gluedEnd(text, i, end)) continue;
+    if (whole && endsWithinWords(text, start, i, end)) continue;
     // 로하가 “꺼져!” 하고 소리쳤어요: the quotation stays in the sentence that says who said it.
     if (/["”'’」』]/.test(text.slice(i, end)) && /["“'‘「『]/.test(text.slice(start, i)) && AFTER_QUOTATION.test(text.slice(end))) continue;
     if (char === "." && end === i + 1 && digitsBefore(text, i) && end < text.length) continue;

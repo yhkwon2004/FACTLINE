@@ -223,7 +223,7 @@ const unlistedText = unlistedWords.map((word) => pick(THING_FRAMES)(word));
 // The official texts in ai/data, cut into sentences; a heading or a list of numbers is not a sentence.
 const officialFiles = readdirSync(path.join(root, "ai/data")).filter((file) => /(?:-law|-decree|^precedent-.*)\.txt$/.test(file)).sort();
 const official = officialFiles.flatMap((file) =>
-  splitSentences(readText(`ai/data/${file}`).replace(/<[^>]*>/g, " ").replace(/[【】［］\[\]]/g, " "))
+  splitSentences(readText(`ai/data/${file}`).replace(/<[^>]*>/g, " ").replace(/[【】［］\[\]]/g, " "), Infinity, false)
     .map((sentence) => sentence.text)
     .filter((text) => text.split(/\s+/).length >= 4 && hangulShare(text) >= 0.6),
 );

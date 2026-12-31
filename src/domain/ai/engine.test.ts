@@ -58,6 +58,9 @@ describe("segmentation", () => {
     const texts = (text: string) => splitSentences(text).map((sentence) => sentence.text);
     assert.deepEqual(texts('로하가 "꺼져!" 하고 소리쳤어요.'), ['로하가 "꺼져!" 하고 소리쳤어요.']);
     assert.deepEqual(texts("로하가 “너 죽을래?”라고 했어요. 그래서 울었어요."), ["로하가 “너 죽을래?”라고 했어요.", "그래서 울었어요."]);
+    // Several sentences of someone's words stay with who says them.
+    assert.deepEqual(texts('고모가 “밥은 먹었니? 국 데워 줄게”라고 하셨어요. 저는 괜찮다고 했어요.'), ['고모가 “밥은 먹었니? 국 데워 줄게”라고 하셨어요.', '저는 괜찮다고 했어요.']);
+    assert.deepEqual(texts('제목은 “바다. 그리고 섬”입니다. 다 읽었어요.'), ['제목은 “바다.', '그리고 섬”입니다.', '다 읽었어요.']);
     // With no quotation marks, an exclamation still ends its sentence.
     assert.deepEqual(texts("그만해! 내가 말했잖아."), ["그만해!", "내가 말했잖아."]);
   });
