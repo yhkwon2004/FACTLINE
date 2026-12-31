@@ -997,6 +997,8 @@ function closesClause(token: Eojeol) {
   // 친구하고, 학교에서는: with a case particle a word is an argument. 타다가 is a verb the tokenizer cuts as 타다 + 가; 바다가 is the sea.
   if (role && !looksVerbal(stem) && !(text.endsWith("다가") && !isCommonWord(stem) && !isDictionaryWord(stem))) return false;
   if (isVerbalWord(text)) return true;
+  // 라인이 멈추자 내 팔을 꼬집었다: what came first, and another does what comes next. Not 여자, 의자 or 피해자.
+  if (!josa && text.length > 2 && text.endsWith("자") && isVerbStem(text.slice(0, -1))) return true;
   return !josa && joinsClauses(text);
 }
 /** 나아짐, 편해짐, 심해짐, 멀어짐: -아지다 or -어지다 in the noun form a chat message ends on. */

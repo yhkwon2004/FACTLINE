@@ -787,6 +787,9 @@ const inTurnWith = (acts: Act[], act: Act) => acts.filter((other, k) => {
   return Math.abs(k - at) === 1 && !!acts[Math.max(k, at)].frame.too && actName(other) === actName(act);
 });
 /** `agreed` tells whether the particles of the whole sentence give the same two. */
+/** 제가 때렸어요, 제가 화가 나서 컵을 던졌어요: that the one who writes did harm is shown only where the sentence says that it was them. Not 접시를 깨뜨렸어요, of no one it names. */
+const blamesWriter = ({ edge, kind, frame, predicate }: Act) =>
+  !!edge?.from.speaker && !edge.both && /^(?:violence|threat)$/.test(kind.label) && !frame.roused && !predicate.form.undergone && !edge.from.here && !/^(?:subject|topic|loose|front)$/.test(edge.from.near?.part ?? "");
 function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolean, denies: (act: Act) => boolean): Pair[] {
   const pairs: Pair[] = [];
   let open = false;
@@ -794,12 +797,12 @@ function pairsOf(acts: Act[], agreed: (edge: NonNullable<Act["edge"]>) => boolea
   acts.forEach((act, k) => { if (acts[k - 1]?.edge && toldAgain(acts[k - 1], act, denies)) act.edge = { ...acts[k - 1].edge! }; });
   // 한수빈은 이서연이 돈을 돌려줬다는 말을 들었다: whoever heard of it is not whom it was done to; both have to stand in what was heard.
   const told = acts.filter((act) => act.edge && !act.frame.empty && canStand(act.edge.from) && canStand(act.edge.to) && !onlyHears(act, act.edge.from) && !onlyHears(act, act.edge.to) && act.telling.label !== "if" && (act.predicate.quote !== undefined || !tellsHowOneIs(act)) && (act.frame.aside !== "heard" || (act.edge.from.here && act.edge.to.here)));
-  const known = told.filter((act) => act.edge!.sure >= enough(act));
+  const known = told.filter((act) => act.edge!.sure >= enough(act) && !blamesWriter(act));
   const beside = (act: Act) => act.edge!.sure >= BESIDE_SURE && [-1, 1].some((step) => known.some((other) => other === acts[acts.indexOf(act) + step] && between(other.edge, act.edge)));
   // 김민수도 욕하고 박지훈도 욕했어요: said of each alike, so what is sure of the one holds for the other.
   const alike = (act: Act) => act.edge!.sure >= AGREED_SURE && inTurnWith(acts, act).some((other) => known.includes(other) && other.edge!.both === act.edge!.both && (same(other.edge!.to, act.edge!.to) || same(other.edge!.from, act.edge!.from)));
   const sure = told.filter((act) => known.includes(act) || beside(act) || alike(act));
-  const shown = new Set(told.filter((act) => sure.includes(act) || (act.edge!.sure >= AGREED_SURE && agreed(act.edge!) && !sure.some((other) => between(other.edge, act.edge)))));
+  const shown = new Set(told.filter((act) => sure.includes(act) || (!blamesWriter(act) && act.edge!.sure >= AGREED_SURE && agreed(act.edge!) && !sure.some((other) => between(other.edge, act.edge)))));
   for (const act of acts) {
     const { edge } = act, last = pairs.at(-1);
     if (!edge || !shown.has(act)) {
@@ -968,7 +971,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
       actorKind: whole!.actor.kind, targetKind: target?.kind ?? null,
       actorAmbiguous: whole!.actor.ambiguous, targetAmbiguous: target?.ambiguous ?? false,
       action: whole!.action, kind: whole!.kind, typeLabel: RELATION_LABELS[whole!.kind] ?? whole!.kind, score: whole!.score,
-      polarity: whole!.polarity, directed: whole!.kind !== "family" && !whole!.mutual && !!target,
+      // 애들한테 욕했다는 거: only what is said.
+      polarity: whole!.polarity === "reported" && /다는 ?(?:거|것|얘기|이야기|말|소문|소식)(?:야|지|요|임|더라)?[.?!\s]*$/.test(sentence) ? "uncertain" : whole!.polarity, directed: whole!.kind !== "family" && !whole!.mutual && !!target,
       amount: amountOf(0, sentence.length), mentions,
     });
     const { act: first, doer } = (!pairs.length && (aloneOf(acts[index]) ?? namedAlone(tokens, acts[index], whole?.actor))) || {}, again = first && acts[index][acts[index].indexOf(first) + 1];

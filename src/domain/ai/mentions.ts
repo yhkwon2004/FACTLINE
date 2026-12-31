@@ -1095,7 +1095,8 @@ export function namesWhoseAct(tokens: Eojeol[], at: number, spoken = false): num
       if (/[가-힣](?:는|던|은)$/.test(before.text) || (!before.josa && decompose(before.text.at(-1)!)?.final === "ㄴ")) return head - 1;
     }
     // 남편이 아니라 시동생이에요: past the one it was not, and no other with a part of its own. 김민수 또는 박지훈이에요: 또는 is no 또 with 는.
-    if (/^(?:이|가|을|를|은|는|에|에서|한테|에게)$/.test(josa) && !/^아니[라고]$/.test(tokens[head + 1].text) && !OR.test(text)) return -1;
+    // Not 쌍둥이 중 형인, whose 이 is of the word.
+    if (/^(?:이|가|을|를|은|는|에|에서|한테|에게)$/.test(josa) && !/^아니[라고]$/.test(tokens[head + 1].text) && !OR.test(text) && !(josa === "이" && isListedNoun(text))) return -1;
   }
   return -1;
 }
@@ -3016,6 +3017,8 @@ function fullNameByContext(sentence: string, tokens: Eojeol[], at: number, isPer
   if (isListedNoun(stem) || /^[영공일이삼사오육륙칠팔구십백천만억조]+$/.test(stem) || (AFTER_STEM.has(stem.at(-1)!) && (isVerbStem(stem.slice(0, -1)) || isPredicateStem(stem.slice(0, -1))))) return null;
   // 조세정의 실현, 부르시는 바람에: what is of a thing, and a verb said of someone one looks up to.
   // 조치경과 상의하고: 조치 and 경과.
+  // 간미래의 책상을 걷어찼어요: but whose a thing of someone's own is.
+  if (token.josa === "의" && OF_A_PERSON.has(tokens[at + 1]?.stem ?? "")) return nameShape(given) >= NAME_THRESHOLDS.dictionaryEvidence && !isWord(stem.slice(0, 2)) ? { strong: false } : null;
   if (token.josa === "의" || (isWord(stem.slice(0, 2)) && isWord(stem.slice(2) + token.josa)) || (stem.endsWith("시") && (isPredicateStem(stem.slice(0, -1)) || isVerbStem(stem.slice(0, -1))))) return null;
   if (looksVerbal(stem) || isPredicateStem(stem) || isCommonWord(given) || ROLE_NOUNS.has(given) || nameShape(given) < 0.5 || (given[1] === "이" && hasFinal(given[0]))) return null;
   // 매건우가, 궁서연이: a given name of the hand list leaves nothing else the word could be.
@@ -4011,6 +4014,8 @@ function untitled(sentence: string, tokens: Eojeol[], context: MentionContext): 
 /** 만나요, 혼냄: verbs that take someone, which the dictionary has as nouns or not at all. */
 const TAKES_SOMEONE = /^(?:만나|만남|혼내|혼냄|데려|데리)/;
 /** 머리를 때렸어요, 손목을 잡았어요: what is done to a part of someone. */
+/** 던지다, 부수다, 뺏다, 숨기다: what someone does to another's things. */
+const BREAKS_OR_TAKES = /^(?:던[지져졌진질짐]|집어던|내던|부[수숴쉈순숨]|박살|망가|밟|걷어[차찼]|찢|뺏|빼앗|숨[기겨겼긴]|버[리려렸린]|훔[치쳐쳤친]|가져[가갔간]|뒤[지져졌진]|깨|떨어뜨|엎|쏟|낙서|구[기겨겼])/;
 const PART_OF_BODY = /^(?:머리|머리채|머리카락|얼굴|뺨|볼|코|귀|목|목덜미|멱살|어깨|팔|팔뚝|손|손목|손등|가슴|배|등|등짝|옆구리|허리|엉덩이|허벅지|다리|종아리|정강이|무릎|발|발등|발목|뒤통수|이마|턱)$/;
 const DONE_TO_BODY = /^(?:때[리려렸린릴림]|내리[치쳐쳤친칠침]|후려|쳤|치[고는다]|쳐|밀[치쳐쳤친침]|밀[었어고]|꼬집|할퀴|깨[물문]|움켜|잡[았고아은는]|걷어[차찼]|찼|차[고는]|비틀|꺾|눌[렀러]|누르|조[르른]|졸[랐라]|만[졌지져]|더듬|긁)/;
 /**
@@ -4019,7 +4024,10 @@ const DONE_TO_BODY = /^(?:때[리려렸린릴림]|내리[치쳐쳤친칠침]|후
  */
 function whoseBody(tokens: Eojeol[], at: number, read: (at: number) => Read | undefined): "sure" | "guess" | undefined {
   const { text, stem, josa } = tokens[at], next = tokens[at + 1];
-  if (josa || text !== stem || !next || !/^[을를]?$/.test(next.josa) || !PART_OF_BODY.test(next.stem) || !tokens.slice(at + 2, at + 6).some((t) => DONE_TO_BODY.test(t.text))) return undefined;
+  if (josa || text !== stem || !next || !/^[을를]?$/.test(next.josa)) return undefined;
+  // 봉구가 나래 폰을 벽에 던졌어요: a name of the lists, though it is a word as well, before what someone carries and another breaks or takes.
+  if (next.josa && OF_A_PERSON.has(next.stem) && !PART_OF_BODY.test(next.stem) && (GIVEN_NAMES.has(text) || WORD_LIKE_GIVEN_NAMES.has(text)) && !THINGS.has(text) && tokens.slice(at + 2, at + 6).some((t) => BREAKS_OR_TAKES.test(t.text)) && tokens.slice(0, at).some((t, k) => /^(?:이|가|은|는|께서)$/.test(t.josa) && read(k)?.kind === "person")) return "guess";
+  if (!PART_OF_BODY.test(next.stem) || !tokens.slice(at + 2, at + 6).some((t) => DONE_TO_BODY.test(t.text))) return undefined;
   if (text.length === 3 && looksLikeName(text) && !isWord(text)) return "sure";
   if (text.length !== 2 || isCommonWord(text) || THINGS.has(text) || /^(?:인형|동상|석상|조각|로봇|미라|해골|돼지|토끼|여우|늑대|사자)$/.test(text) || personKind(text) !== null || nameShape(text) < NAME_THRESHOLDS.dictionaryEvidence) return undefined;
   return tokens.slice(0, at).some((t, k) => /^(?:이|가|은|는|께서)$/.test(t.josa) && read(k)?.kind === "person") ? "guess" : undefined;

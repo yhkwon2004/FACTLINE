@@ -105,5 +105,7 @@ export function threatens(said: Said, byWriter: boolean): boolean | null {
   if (will && byWriter && !cues.some((cue) => !/^(?:law|if|comes|tells)$/.test(cue))) return false;
   if (cues.includes("dares")) return true;
   if (how === "will") return cues.some((cue) => cue !== "if") ? true : cues.length ? null : false;
+  // 네 사진 다 뿌린다는 말을 들었어요.
+  if (how === "coming" && cues.some((cue) => /^(?:shows|harms|names|spoils|keeps|law)$/.test(cue))) return true;
   return null;
 }

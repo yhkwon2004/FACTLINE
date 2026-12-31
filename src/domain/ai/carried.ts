@@ -37,7 +37,9 @@ export function carriedBy(tokens: Eojeol[], clause: Predicate, around: Predicate
   const { stem } = around.form, way = GETS.test(stem) || /(?:받|듣)$/.test(stem) ? "gets" : COMES.test(stem) ? "comes" : SAYS.test(stem) || (around.form.noun && HOLDS_WORDS.test(around.form.noun) && stem === `${around.form.noun}하`) ? "says" : null;
   if (!way) return null;
   const how = saidAs(tokens.slice(clause.first, clause.last + 1).map((t) => t.text).join(" ").replace(/(?:는|던|란)$/, "고"), !!clause.form.copula);
-  return { way, how, directed: /^(?:will|coming|bids|lets|asks|wants)$/.test(how), news: /^(?:did|does)$/.test(how) };
+  // 네 사진 다 뿌린다는 말을 들었어요: said to whoever it calls 너, and no news of anyone.
+  const toYou = how === "does" && tokens.slice(Math.max(0, clause.first - 8), clause.last + 1).some((t) => /^["'“‘]?(?:너|네|니|너희|니네|당신)(?:가|는|를|한테|도|랑)?$/.test(t.text));
+  return { way, how: toYou ? "coming" : how, directed: toYou || /^(?:will|coming|bids|lets|asks|wants)$/.test(how), news: !toYou && /^(?:did|does)$/.test(how) };
 }
 
 /** 친구한테 말하면 죽인다는, 엄마한테 전화하라는: whoever has 한테 right before a verb of turning to someone is of that verb. */
@@ -51,7 +53,8 @@ const REPORTS = /^(?:신고|고소|고발)하$/, REPORTED_TO = /경찰|검찰|�
  */
 export function partnerIn(before: Participant[], { way, directed, news }: Carried, clause: Predicate, undergone: boolean, inside: Predicate[]): Participant | undefined {
   const at = (p: Participant) => p.part === "source" || p.part === "dative" || (p.office && p.part === "place" && /^에서/.test(p.particle) && way !== "says");
-  const one = before.find(at), others = before.filter((p) => p !== one && at(p) && p.beside !== one && one?.beside !== p);
+  // 도서관에서 선우빈에게 … 는 말을 들었어요: someone, before a place.
+  const one = before.find((p) => at(p) && !p.office) ?? before.find(at), others = before.filter((p) => p !== one && at(p) && p.beside !== one && one?.beside !== p);
   if (!one) return undefined;
   if (one.part === "source") return way === "says" ? undefined : one;
   // 언니한테 이서연이 저를 욕했다는 말을 들었어요: someone else stands between them and what was said.
