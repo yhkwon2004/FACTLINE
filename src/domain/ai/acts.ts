@@ -10,11 +10,11 @@
 import { KINDS } from "./act-frames";
 import { compose, decompose, hasFinal, finalOf, PAST } from "./hangul";
 import { ANY_SURNAME, COMPOUND_SURNAMES, FIRST_PERSON, matchVerb, ORGANIZATION_SUFFIX, ROLE_NOUNS, verbConcepts, type Concept } from "./lexicon";
-import { AND_OTHERS, countedAt, countOf, namesWhoseAct, onTheBack, OR, type Mention } from "./mentions";
+import { AND_OTHERS, countedAt, countOf, isPassbook, namesWhoseAct, onTheBack, OR, type Mention } from "./mentions";
 import SORTED from "./models/act-sorts.json";
 import { hidesName, hidesPlace, letterFor, onlyMarks } from "./hidden-names";
 import { firmAt, personKind } from "./people";
-import { headOf, isFunctionWord, isListedNoun, stemAmong } from "./spacing-lattice";
+import { headOf, isFunctionWord, isGivenName, isListedNoun, stemAmong } from "./spacing-lattice";
 import { lendingOf } from "./lending";
 import { toldTo, type ToldTo } from "./told-to";
 import { carriedBy, HOLDS_WORDS, partnerIn, type Carried } from "./carried";
@@ -1086,6 +1086,8 @@ export type Predicate = {
 export const pausesAfter = (tokens: Eojeol[], at: number) => !!tokens[at] && !!tokens[at + 1] && tokens[at + 1].start - tokens[at].end > 1;
 /** 밀어, 걸어, 감싸, 집어: the first of two verbs that tell one act. */
 /** 손님, 보호자, 어르신: whoever comes in; 간호사, 직원, 야간조 선생님, 최유나 간호사: whoever works there. */
+/** 담당, 상담, 응대: what a post is for (환자 담당 간호사, 손님 응대 직원), and no two people. */
+const POST_FOR = /^(?:담당|상담|응대|안내|이송|관리|전담|민원|병동|매장|외래|접수|수납|전화|방문|안전|현장|간호|돌봄|서비스|지원|보호)$/;
 const COMES_BY = /^(?:손님|고객|고객님|보호자|환자|어르신|민원인|승객|취객|입주민|방문객|학부모|투숙객)$/, WORKS_THERE = /^(?:[가-힣0-9]{1,5} )?(?:간호사|간호조무사|직원|요양보호사|간병인|간병사|아르바이트생|알바|알바생|점원|점장|점장님|매니저|상담원|상담사|경비원|경비반장|경비반장님|조리원|조리사|영양사|선생님|의사|실장|실장님|팀장|팀장님|캐셔|안내원|승무원|기사님)$/;
 /** 때리다, 밀치다, 협박하다: done to someone, who is what 을 or 를 stands on. */
 const ONLY_TO_SOMEONE = /^(?:때리|패|밀치|꼬집|폭행하|구타하|협박하|위협하|괴롭히|놀리|비웃|조롱하|모욕하|깔보|따돌리|때려눕히|두들겨패|욕하)$/;
@@ -1762,6 +1764,12 @@ function byNoOneKnown(tokens: Eojeol[], { from, people, nested, out, predicate: 
 const ONLY_SOMEONE_DOES = /^(?:던지|집어던지|내던지|욕하|협박하|놀리|꼬집|걷어차|비웃|조롱하|밀치|후려치|훔치|빼앗|뺏|찢|찢어버리|숨기|쥐어박|쥐어뜯|할퀴|따돌리|괴롭히|윽박지르|비꼬|비아냥거리|소리치|고함치|삿대질하)$/;
 /** 화, 힘, 기분, 돌멩이: what stands with 이 or 가 there without being anyone. */
 const NO_NICKNAME = /^(?:화|힘|기분|손|발|말|술|돌|공|돌멩이|물건|의자|바람|비|눈|개|고양이|강아지|새|원숭이|곰|소|닭|벌|쥐|차|버스|트럭|기계|누가|아무도|뭐|무엇|것|거|게|건|수|적|일|때|데|문제|이유|생각|마음|속|욕|소문|시비|싸움)$/;
+/** 고양이, 오토바이, 셔터, 바람, 주먹: what may hit, bite or break something, and is no one. */
+export const NO_ONES = /^(?:[가-힣]*(?:강아지|고양이|원숭이?|까마귀|까치|비둘기|갈매기|참새|멧돼지|고라니|너구리|들개|돗개|유기견|맹견|반려견|염소|거위|말벌|꿀벌|벌레|모기|파리|진드기|승용차|화물차|자동차|경찰차|구급차|트럭|버스|택시|오토바이|자전거|킥보드|스쿠터|기차|지하철|전동차|드론|로봇|기계|셔터|자동문|엘리베이터|에스컬레이터|현관문|방문|창문|유리창?|간판|천장|벽돌|나뭇가지|바람|태풍|우박|소나기|폭우|파도|번개|막대기?|몽둥이|주먹|손바닥|축구공|야구공|농구공|배구공)|개|새|곰|소|닭|벌|쥐|뱀|말|차|문|벽|돌|공|물|불|비|눈|손|발|팔|화|힘|기분|술|빗물|전기|기둥|나무|가지|의자|책상|화분|상자|가방|그네|시소|선반|짐|파편|조각|불똥|몸|마음|속|생각|정신|소문|말투|태도|행동|문제|일|시비|싸움)$/;
+/** 토마스, 다나카: names from abroad that the lists have for a place or a book as well. */
+const FROM_ABROAD = /^(?:토마스|다나카|데이비드|마이클|피터|제임스|로버트|윌리엄|조지|스미스|존슨|사토|스즈키|야마다|나카무라|마리아|안나|소피아|에밀리|제시카|엘리자베스|사라|줄리아|안젤라|크리스|다니엘|앤디|토니|헨리|에릭|케빈|브라이언|알렉스|모하메드|무함마드|알리|압둘라|왕웨이|리웨이|첸|장웨이|뚜안|응우옌|흐엉|란|마이|쏨차이|수라즈|라마)$/;
+/** 멍이 들게, 피가 나도록: what comes of it, before it. */
+const COMES_OF_IT = /^(?:멍|피|코피|혹|소리|자국|상처|정신|숨|눈물|이빨|이|티|표)$/;
 /** 감자 of 감자가 가방을 던졌대, 왕눈이 of 왕눈이가 내 이어폰을 밟았어: someone by a name no list has, for they do what only someone does. */
 function nicknamed(tokens: Eojeol[], { thing, people, nested, out, noun, objects, predicate: { first, form, quote } }: Frame): Participant | undefined {
   if (!thing || quote !== undefined || form.undergone || NO_NICKNAME.test(thing) || BODY_PARTS.has(thing) || BODY_PARTS.has(`${thing}이`) || people.some((p) => !nested.has(p) && !out.has(p) && /^(?:subject|topic)$/.test(p.part))) return undefined;
@@ -1772,8 +1780,27 @@ function nicknamed(tokens: Eojeol[], { thing, people, nested, out, noun, objects
   if (namesDoing(thing) || tokens.slice(at + 1, first).some((t) => !t.josa && /(?:[다라냐자]고|[다라]며|[아어여해와워]서|니까|는데|지만|더니|길래)[^가-힣]*$/.test(t.text) && t.text.length > 2)) return undefined;
   // 왕눈이가: 이 is of what they are called, where no word is that without it.
   const called = token.josa === "이가" ? `${thing}이` : thing, does = noun ? `${noun}${form.stem}` : form.stem, kinds = kindOfPredicate(form.stem, noun ?? nounWith(form.stem, objects));
+  // 마이클이 저를 때렸고 박지훈이 말렸어요, 302호가 저를 발로 찼어요, 미소가 저를 때리자: done to someone, by a word that no list has, by the number of where they live, or by one that people are called.
+  // Not 까마귀가 도시락을 찢었어요; 까치가 스틱을 던졌어요 is of someone they call so.
+  if (NO_ONES.test(called) && (!ONLY_SOMEONE_DOES.test(form.stem) || /^(?:찢|찢어버리|할퀴|훔치|빼앗|뺏|밀치|걷어차)$/.test(form.stem))) return undefined;
+  const blows = !!kinds?.includes("onlyA") && kinds.includes("h") && !NO_ONES.test(called) && !COMES_OF_IT.test(called) && people.some((p) => !nested.has(p) && !out.has(p) && !p.office && p.at > at && /^(?:object|dative|genitive)$/.test(p.part)) &&
+    (/^\d{1,4}호$/.test(called) || isGivenName(called) || FROM_ABROAD.test(called) || (!isListedNoun(called) && !isDictionaryWord(called)));
+  if (blows && !tokens.slice(at + 1, first).some((t) => /(?:게|도록)$/.test(t.text) && !!formOf(t.text))) return { text: called, start: token.start, end: token.start + called.length, from: at, at, particle: token.josa.replace(/^이가$/, "가"), part: "subject", speaker: false, office: false };
   if (!(ONLY_SOMEONE_DOES.test(does) || ONLY_SOMEONE_DOES.test(form.stem) || ((called !== thing || (thing.length > 2 && thing.endsWith("이") && !/(?:양이|아지|랑이|숭이|팡이|렁이|파이|종이|덩이|벌이|먹이|놀이|오이)$/.test(thing))) && kinds?.includes("onlyA") && (kinds.includes("h") || people.some((p) => !nested.has(p) && /^(?:genitive|object|dative)$/.test(p.part)))))) return undefined;
   return { text: called, start: token.start, end: token.start + called.length, from: at, at, particle: token.josa.replace(/^이가$/, "가"), part: "subject", speaker: false, office: false };
+}
+/**
+ * 고양이가 화분을 깨뜨려서 김민수가 웃었어요, 셔터가 제 손을 때렸고 언니가 도와줬어요, 알파가 저를 밀쳤고: whether a clause of harm writes what did it with 이 or 가,
+ * and it is no one that was read. No one else it tells of did it then. Not 박지훈의 주먹이 제 얼굴을 때렸어요, 박지훈이 던진 공이 저를 때렸어요.
+ */
+function doneByNoOne(tokens: Eojeol[], frame: Frame): boolean {
+  const { from, people, nested, out, predicate: { first, form, quote } } = frame;
+  if (quote !== undefined || form.undergone || !harmful(frame) || saysWhoDoes(frame)) return false;
+  const at = tokens.findIndex((t, k) => k >= from && k < first && /^(?:이|가|이가)$/.test(t.josa) && t.role === "subject" && !COMES_OF_IT.test(t.stem) && (!HAPPENS.test(t.stem) || NO_ONES.test(t.stem)));
+  if (at < 0 || people.some((p) => p.from <= at && at <= p.at) || /^(?:누|누군|아무|뭐|무엇|것|거|게|수|적|일|때|데|줄|리)$/.test(tokens[at].stem)) return false;
+  // 손이 올라오더니 때렸어요, 화가 나게 때렸어요: of a clause of its own. Not 천둥이 욕을 퍼붓는 것처럼 쳤어요.
+  if (!/^(?:천둥|번개|벼락|바람|파도|비|눈)$/.test(tokens[at].stem) && tokens.slice(at + 1, first).some((t) => !!formOf(t.text) && !t.josa)) return false;
+  return !people.some((p) => p.at < at && !p.office && (nested.has(p) || out.has(p) || /^(?:genitive|loose)$/.test(p.part)));
 }
 /** 밖에서 욕하는 소리가 들렸어요: heard, and of no one the clause names. */
 const onlyHeardOf = (tokens: Eojeol[], { aside, people, out, predicate: { last } }: Frame) =>
@@ -1877,7 +1904,8 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
     const loose = mention.role === "subject" && LOOSE.test(mention.particle);
     // 박지훈이 언니가 보는 앞에서 저를 때렸어요: 박지훈 did it before her, and she is no sister of theirs. Not 지훈이 엄마가 보는 앞에서.
     const [, who, seen] = /^([가-힣]{3,})이 ([가-힣]+)$/.exec(mention.text) ?? [];
-    if (who && at === from + 1 && FAMILY.test(who[0]) && mention.role === "subject" && looksOnFrom(tokens, at + 1)) {
+    // 박지훈이 엄마가 없을 때 저를 때렸어요, 박지훈이 동생이 나가자 저를 밀었어요: and so while someone is away, asleep or gone.
+    if (who && at === from + 1 && FAMILY.test(who[0]) && mention.role === "subject" && (looksOnFrom(tokens, at + 1) || isAway(tokens, at + 1))) {
       const one = { ...mention, text: who, end: mention.start + who.length, particle: "이" };
       out.push({ text: who, start: one.start, end: one.end, from, at: from, particle: "이", part: "subject", speaker: false, office: false, mention: one });
       out.push({ text: seen, start: tokens[at].start, end: tokens[at].start + seen.length, from: at, at, particle: mention.particle, part: "subject", speaker: false, office: false });
@@ -1943,6 +1971,9 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
     if (MINE.test(token.text) && next && isNoVerb(tokens, at + 1)) return void out.push({ ...base, text: token.text, end: token.end, part: "genitive", speaker: true, office: false });
     if (FIRST_PERSON.has(word) && word !== "본인" && (told || token.josa || /^(?:나|저|우리|저희)$/.test(token.text)))
       return void out.push({ ...base, text: word, part: told ? "dative" : partOf(token), speaker: true, office: false });
+    if (isPassbook(tokens, at)) return;
+    // 고장 난 문을 고쳤어요, 금 난 유리를, 구멍 난 옷을: 난 of 나다.
+    if (token.text === "난" && at > 0 && !tokens[at - 1].josa && /^(?:고장|구멍|금|흠|흠집|불|병|얼룩|소문|화|혼|바닥|펑크|녹|곰팡이|멍|상처|티|탈|배탈|몸살|열|땀|피|코피|털|풀|뿔|싹|빵꾸|신|신명|냄새|소리|바람|욕심|심술|골|성|겁|동|조각|결딴|거덜|들통|끝장|사고|물난리|난리)$/.test(tokens[at - 1].text)) return;
     if (/^(?:난|전)$/.test(token.text) && !(token.text === "전" && isFormer(tokens, at)) && !(token.text === "난" && ((/고$/.test(tokens[at - 1]?.text ?? "") && /^(?:뒤|후|다음|이후|직후|지)/.test(next?.text ?? "")) || /^(?:거|것|게|건|걸|데|듯|모양|상태|사고|상처|소문|자리|불|병|일이|일로)/.test(next?.text ?? "")))) return void out.push({ ...base, text: token.text, end: token.end, part: "topic", speaker: true, office: false });
     // 자꾸 날 불러요, 걔가 날 때렸어요: 나를. Not 다음 날, 방학식 날 or 쉬는 날.
     if (/^(?:날|절)$/.test(token.text) && next && (at === 0 || tokens[at - 1].josa || /^(?:자꾸|계속|막|또|맨날|매일|매번|항상|늘|왜|진짜|다|다들|갑자기|몰래|억지로|일부러|먼저|괜히)$/.test(tokens[at - 1].text))) return void out.push({ ...base, text: token.text, end: token.end, part: "object", speaker: true, office: false });
@@ -2174,6 +2205,8 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
       if (two && free(from - 2) && WHICH_ONE.some(([a, b]) => a.test(two.text) && b.test(one.text))) from -= 2;
       // Not 언니랑 사귀는 오빠가, where 언니랑 is of what tells which one.
       else if (/^(?:만나|사귀|동거하)[는던]$/.test(one.text) && /^(?:와|과|랑|이랑|하고)$/.test(two?.josa ?? "")) break;
+      // 구두를 신고 사장님이: 신다, and no 신고 학생.
+      else if (one.text === "신고" && !/^(?:학생|남성|여성|시민|주민|고객|직원|아동|가족)$/.test(tokens[from].stem)) break;
       // 욕을 한 사람은: who said it, and not one person.
       else if (one.text === "한" && /^[을를]$/.test(two?.josa ?? "")) break;
       else if ((!one.josa || /^(?:아는|만나는|사귀는|동거하는)$/.test(one.text)) && WHO_THEY_ARE.test(one.text) && !/^(?:그|이|저)$/.test(one.text)) from--;
@@ -2298,10 +2331,26 @@ export function participantsOf(tokens: Eojeol[], people: Mention[]): Participant
     if (bare && /^(?:앞에서|앞에|옆에서|옆에|뒤에서|곁에서|면전에서|몰래)(?:는|도|만)?$/.test(next)) person.part = "front";
     if (looksOnFrom(tokens, person.at + 1)) person.part = "front";
   }
+  // 그 사람이, 규현이가요, 저한테 화를 냈어요: by the name said right after.
+  for (let k = 0; k + 1 < out.length; k++) {
+    const [one, other] = [out[k], out[k + 1]];
+    if (one.points !== undefined && !one.speaker && !one.same && /^(?:subject|topic)$/.test(one.part) && other.part === "subject" && !other.speaker && !other.office && other.points === undefined && other.from === one.at + 1 && pausesAfter(tokens, one.at)) one.same = other;
+  }
+  // 박지훈 이서연이 저를 때렸어요: both, by two whole names side by side. Not 박지훈 이서연 폰을.
+  for (let k = out.length - 2; k >= 0; k--) {
+    const [one, other] = [out[k], out[k + 1]], inFull = (p: Participant) => p.mention?.kind === "person" && !p.mention.tentative && p.text.length === 3 && ANY_SURNAME.has(p.text[0]) && isGivenName(p.text.slice(1));
+    if (one.part === "loose" && !one.particle && !one.beside && other.part === "subject" && /^[이가]$/.test(other.particle) && other.from === one.at + 1 && !pausesAfter(tokens, one.at) && inFull(one) && inFull(other)) Object.assign(one, { part: "subject", beside: other });
+  }
+  // 환자 이송 직원을, 손님 응대 직원에게: one person, by what the post is for.
+  for (let k = out.length - 2; k >= 0; k--) {
+    const [one, other] = [out[k], out[k + 1]];
+    if (!one.particle && !one.speaker && !one.named && COMES_BY.test(one.text) && other.from === one.at + 1 && POST_FOR.test(tokens[other.from].text) && other.at > other.from) out.splice(k, 2, { ...other, text: `${one.text} ${other.text}`, start: one.start, from: one.from });
+    else if (!one.particle && !one.speaker && !one.named && COMES_BY.test(one.text) && other.from === one.at + 2 && POST_FOR.test(tokens[one.at + 1].text)) out.splice(k, 2, { ...other, text: `${one.text} ${tokens[one.at + 1].text} ${other.text}`, start: one.start, from: one.from });
+  }
   // 3번 테이블 손님 간호사에게 욕설함, 보호자 이서연 직원을 밀침: whoever came, and then whoever works there. Not 환자 보호자에게.
   for (let k = out.length - 1; k >= 0; k--) {
     const both = out[k], cut = both.at - both.from >= 1 && /^(?:에게|한테|께|을|를|의)$/.test(both.particle) && !both.speaker ? tokens.findIndex((t, at) => at >= both.from && at < both.at && COMES_BY.test(t.text)) : -1;
-    if (cut < 0 || out.some((p) => p !== both && /^(?:subject|topic)$/.test(p.part)) || !WORKS_THERE.test(tokens.slice(cut + 1, both.at).map((t) => t.text).concat(tokens[both.at].stem).join(" "))) continue;
+    if (cut < 0 || out.some((p) => p !== both && /^(?:subject|topic)$/.test(p.part)) || POST_FOR.test(tokens[cut + 1].text) || !WORKS_THERE.test(tokens.slice(cut + 1, both.at).map((t) => t.text).concat(tokens[both.at].stem).join(" "))) continue;
     const came = { ...both, text: tokens.slice(both.from, cut + 1).map((t) => t.text).join(" "), end: tokens[cut].end, at: cut, particle: "", part: "subject" as const, mention: undefined, aka: undefined };
     out.splice(k, 1, came, { ...both, text: tokens.slice(cut + 1, both.at).map((t) => t.text).concat(tokens[both.at].stem).join(" "), start: tokens[cut + 1].start, from: cut + 1, aka: undefined });
   }
@@ -2451,6 +2500,8 @@ export type Frame = {
   notThem?: Participant[];
   /** 최유나 of 컵을 깬 건 최유나인데 욕은 제가 먹었어요: who was just said to have done something else, and is not whoever this came from. */
   notFrom?: Participant[];
+  /** 박지훈 of 욕을 들었어요. 상대는 박지훈이었어요, me of 고모부가 밀어서 무릎이 까졌어요: the side of a harm the clause leaves out, where the text around it says who. */
+  otherSide?: Participant | "me";
   /** 신 차장이 욕을 했다고 합니다, 권태오가 제 아들을 때렸다고 했어요: what others say was done, and by whom; not said by them. */
   hearsay?: true;
   /** 엄 씨가 한 것 같아요, 최유나가 그런 게 아니에요: who did, or did not do, what was told right before. */
@@ -2825,11 +2876,16 @@ const TO_ONESELF = /^(?:긋|자해하|쥐어뜯|깨물|할퀴|베|데|다치|삐
 const TOLD_OR_SHOWN = /^(?:알리|말하|말씀드리|얘기하|이야기하|이르|일러바치|고자질하|전화하|연락하|신고하|고소하|고발하|제보하|폭로하|공개하|유포하|퍼뜨리|퍼트리|뿌리|까발리|까|올리|돌리|보내|전송하|전달하|넘기|보여주|소문내|찾아가|찾아오|쫓아가|쫓아오|불)$/;
 /** 협박했어요, 겁을 줬어요, 으름장을 놨어요: says it to frighten whoever hears it. */
 const TO_FRIGHTEN = /^(?:협박|위협|공갈|으름장|엄포|윽박|겁(?:을 ?)?[주줬줘])/;
-function wouldGoTo(tokens: Eojeol[], { predicate: { first, last, form, quote }, people, nested, out, noun, onlyIf, from }: Frame): Participant[] {
+/** 소리를 질렀어요, 화를 냈어요, 저를 노려봤어요: what one does in anger while saying so. */
+export const IN_ANGER = /^(?:[가-힣]+[은는이가을를에께게한테]* )?(?:소리(?:를|만)? ?(?:지르|질[러렀])|고함|고성|언성|화(?:를|만)? ?(?:내|냈|냄)|욕|협박|위협|윽박|으름장|엄포|겁(?:을)? ?[주줬]|노려|쏘아|삿대질|손가락질|난리|날뛰|행패|책상을|문을 (?:쾅|세게|발로))/;
+function wouldGoTo(tokens: Eojeol[], frame: Frame): Participant[] {
+  const { predicate: { first, last, form }, people, nested, out, noun, onlyIf, from } = frame;
+  // 회사에 알리겠다며 소리를 질렀어요: said along with what is done in anger.
+  const along = saysWhile(frame) && /겠다(?:며|면서)[^가-힣]*$/.test(tokens[last].text) && IN_ANGER.test(tokens.slice(last + 1, last + 5).map((t) => t.text).join(" ")), quote = along ? last : frame.predicate.quote;
   // 돈을 of 돈을 안 주면 언니한테 찾아가겠다고 is of what it hangs on.
   const objects = tokens.slice((onlyIf?.last ?? from - 1) + 1, first).filter((t) => t.role === "object").map((t) => t.stem);
-  if (quote === undefined || quote >= last || !TOLD_OR_SHOWN.test(form.stem) || (sortOf(form.stem, [...(noun ? [noun] : []), ...objects]) === "payment" && !/^(?:올리|돌리)$/.test(form.stem))) return [];
-  if (!/^(?:will|coming|does)$/.test(saidAs(tokens.slice(first, quote + 1).map((t) => t.text).join(" "), false))) return [];
+  if (quote === undefined || (quote >= last && !along) || !(TOLD_OR_SHOWN.test(form.stem) || (along && form.stem === "보고하")) || (sortOf(form.stem, [...(noun ? [noun] : []), ...objects]) === "payment" && !/^(?:올리|돌리)$/.test(form.stem))) return [];
+  if (!along && !/^(?:will|coming|does)$/.test(saidAs(tokens.slice(first, quote + 1).map((t) => t.text).join(" "), false))) return [];
   const goes = people.filter((p) => !nested.has(p) && !out.has(p) && !p.speaker && /^(?:dative|place)$/.test(p.part) && p.at < first);
   // 두부김밥한테 집 찾아간다고, 언니한테 사진을 회사에 뿌린다고 협박했어요: with another place for it to go, 언니 is who hears it.
   return PLACE_TO_GO.test(tokens[first - 1]?.stem ?? "") && !goes.some((p) => p.at === first - 1) ? [] : goes.length > 1 ? goes.slice(-1) : goes;
@@ -2919,13 +2975,25 @@ function awayThen(tokens: Eojeol[], before: Frame | undefined, frame: Frame): Pa
 /** 우리 애, 아들, 막내, 손주; 내담자, 신고 학생: a child of the one who writes, or whom a record is of, who tells what became of them. */
 const TELLS_OF_THEMSELVES = /(?:^| )(?:애|아이|아기|아들|아들내미|딸|딸아이|딸내미|첫째|둘째|셋째|넷째|막내|큰애|작은애|큰아이|작은아이|큰딸|큰아들|손자|손녀|손주|조카|외손자|외손녀|내담자|피해 ?학생|신고 ?학생)$/;
 /** Who told that, in 아들이 그러는데 하윤이가 때렸대요 and 딸한테 물어보니 짝꿍이 밀었대요, where the clause does not write whom it was done to. */
-function toldByChild(tokens: Eojeol[], before: Frame, { predicate: { form, quote, last, first }, noun, objects, people, nested, out }: Frame): Participant | undefined {
-  const kinds = kindOfPredicate(form.stem, noun ?? nounWith(form.stem, objects)), own = people.filter((p) => !nested.has(p) && !out.has(p));
-  if (!kinds?.includes("h") || !kinds.includes("onlyA") || form.undergone || !(quote === undefined ? /(?:대요?|답니다|단다|다네요?|다더라고요?|다던데요?)[^가-힣]*$/ : /다고[^가-힣]*$/).test(tokens[quote ?? last].text)) return undefined;
-  if (!own.some((p) => /^(?:subject|topic)$/.test(p.part) && !p.speaker && p.at < first) || own.some((p) => /^(?:object|dative|genitive|source)$/.test(p.part))) return undefined;
-  const { predicate: { form: tells } } = before, part = /^(?:그러|말하|얘기하|이야기하|이르|울|전화하|털어놓)$/.test(tells.stem) ? /^(?:subject|topic)$/ : /^(?:물어보|묻|여쭤보|캐묻|듣)$/.test(tells.stem) ? /^(?:dative|source)$/ : null;
-  const one = part && before.people.filter((p) => !before.nested.has(p) && !before.out.has(p) && !p.speaker && part.test(p.part));
-  return one && one.length === 1 && TELLS_OF_THEMSELVES.test(one[0].text) ? one[0] : undefined;
+function toldByChild(tokens: Eojeol[], frames: Frame[], frame: Frame): Participant | undefined {
+  const { predicate: { form }, noun, objects } = frame, kinds = kindOfPredicate(form.stem, noun ?? nounWith(form.stem, objects)), at = frames.indexOf(frame);
+  const here = (f: Frame) => f.people.filter((p) => !f.nested.has(p) && !f.out.has(p)), heard = ({ predicate: { quote, last } }: Frame) => (quote === undefined ? /(?:대요?|답니다|단다|다네요?|다더라고요?|다던데요?)[^가-힣]*$/ : /다고[^가-힣]*$/).test(tokens[quote ?? last].text);
+  if (!kinds?.includes("h") || !kinds.includes("onlyA") || form.undergone || !(heard(frame) || (/^(?:so|and)$/.test(frame.predicate.link) && heard(frames[frames.length - 1])))) return undefined;
+  for (let k = at - 1; k >= 0; k--) {
+    const { stem } = frames[k].predicate.form, part = /^(?:그러|말하|얘기하|이야기하|이르|울|전화하|털어놓)$/.test(stem) ? /^(?:subject|topic)$/ : /^(?:물어보|묻|여쭤보|캐묻|듣)$/.test(stem) ? /^(?:dative|source)$/ : null;
+    if (!part) continue;
+    const one = here(frames[k]).filter((p) => !p.speaker && part.test(p.part)), since = [...frames.slice(k + 1, at), frame];
+    // 아들이 그러는데 짝꿍이 화가 나서 때렸대요, 조카가 그러는데 박지훈이 모자를 뺏어서 밟았대요: by someone it names, and to no one it names.
+    const by = since.some((f) => here(f).some((p) => /^(?:subject|topic)$/.test(p.part) && !p.speaker && p.at < f.predicate.first)), to = since.some((f) => here(f).some((p) => /^(?:object|dative|genitive|source)$/.test(p.part)));
+    return one.length === 1 && TELLS_OF_THEMSELVES.test(one[0].text) && by && !to ? one[0] : undefined;
+  }
+  return undefined;
+}
+/** 없을 때, 주무시는 동안, 나간 사이에, 나가자, 집에 없을 때: while or once someone is away or asleep, before what else is told. */
+function isAway(tokens: Eojeol[], at: number): boolean {
+  const k = /^(?:집|학교|회사|방|가게|밖|옆|교실|자리|화장실|병원|마트)(?:에|에서|으로|로)?$/.test(tokens[at]?.text ?? "") ? at + 1 : at, word = tokens[k]?.text ?? "";
+  const when = /^(?:없|있|자|주무시|잠든|나가|나간|외출|출근|퇴근|떠나|떠난|가|간|오|들어가|들어간|일하|씻)/.test(word) && /^(?:때|동안|사이|뒤|후|틈|전)(?:에|에는|엔|마다)?$/.test(tokens[k + 1]?.text ?? "");
+  return (when || /^(?:나가|떠나|가|오|들어가|들어오|잠들|외출하|출근하)자(?:마자)?$/.test(word)) && tokens.slice(k + 1).some((t) => !!formOf(t.text));
 }
 /** 말리다, 가로막다, 빌다, 울다: what someone does while another goes on with it. */
 const STANDS_BETWEEN = /^(?:말리|뜯어말리|막|막아서|가로막|제지하|만류하|붙잡|떼어놓|떼어내|떼놓|떼내|타이르|달래|사정하|애원하|매달리|빌|울)$/;
@@ -3039,6 +3107,8 @@ function provoked(tokens: Eojeol[], frames: Frame[]) {
     if (!frame.again && !frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && !p.onlyOf && /^(?:object|dative|genitive|source)$/.test(p.part)) && frame.people.some((p) => p !== who && !p.speaker && !frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part))) for (const one of harmful(frame) || !main[k + 1] ? [frame] : [frame, main[k + 1]]) one.again ??= who;
   });
 }
+/** 사람, 분, 애, 놈: a word that says no more of someone than what is told of them does. */
+const ANYONE = /^(?:사람|분|애|아이|놈|년|새끼|녀석|학생)$/;
 /** 문제, 상대, 가해자: what someone is said to be who the trouble is with. */
 const THE_ONE = /^(?:문제|상대|상대방|가해자|범인|장본인|당사자|주범)$/;
 /** 문제는 박사과정 선배인데요, 류 선배라고. 새벽에 전화해서: whom a text begins to tell of, by the name it goes on to give. */
@@ -3095,7 +3165,7 @@ function introduce(tokens: Eojeol[], frame: Frame) {
   if (frame.names || !form.copula || !form.noun || topic < 0 || (topicThing && !THE_ONE.test(topicThing)) || (meansSomeone(form.noun, true) !== "person" && !(/^[가-힣]{2,4}$/.test(form.noun) && !isListedNoun(form.noun) && !isDictionaryWord(form.noun) && !isVerbStem(form.noun)))) return;
   const said = tokens.slice(first + 1).findIndex((t) => t.text.startsWith(form.noun!) && /^(?:이?라고|이?라는|예요|이에요|입니다|인데)/.test(t.text.slice(form.noun!.length))), at = said >= 0 && !tokens[first + said].josa && /^[가-힣]{1,3}$/.test(tokens[first + said].text) ? first + 1 + said : first;
   let from = at;
-  while (from - 1 > (at === first ? frame.from + topic : first) && !tokens[from - 1].josa && /^[가-힣]{1,5}$/.test(tokens[from - 1].text) && !formOf(tokens[from - 1].text)) from--;
+  while (from - 1 > (at === first ? frame.from + topic : first) && !tokens[from - 1].josa && /^(?:[가-힣]{1,5}|\d{1,4}(?:동|호|층|반|번|학년|번지))$/.test(tokens[from - 1].text) && !formOf(tokens[from - 1].text)) from--;
   const text = tokens.slice(from, at).map((t) => t.text).concat(form.noun).join(" ");
   frame.names = { text, start: tokens[from].start, end: tokens[at].start + form.noun.length, from, at, particle: "", part: "subject", speaker: false, office: false };
   frame.introduces = true;
@@ -3511,6 +3581,21 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     const naming = frame.aside === "whose" ? frame.people.find((p) => p.named && p.part === "subject") : undefined, lead = naming && frames.find((f) => !f.aside && f.predicate.last + 1 === frame.predicate.first && /^(?:so|and|final|while)$/.test(f.predicate.link) && f.predicate.quote === undefined);
     if (naming && lead && !lead.people.some((p) => !lead.nested.has(p) && !lead.out.has(p) && /^(?:subject|topic)$/.test(p.part)) && !/[다요]$/.test(tokens[lead.predicate.last].text)) lead.people.push({ ...naming, part: "subject", does: true });
   }
+  // 제 팔을 꼬집으면서 욕을 한 사람은 고모부예요, 저를 밀치고 때리면서 소리를 지른 건 박지훈이에요: and so did they what is told along with it, over a thing or two.
+  for (const frame of frames) {
+    const naming = frame.aside === "whose" ? frame.people.find((p) => p.named && p.part === "subject") : undefined;
+    for (let head = frame; naming; ) {
+      const lead = frames.filter((f) => !f.aside && f.predicate.last < head.predicate.first).sort((a, b) => b.predicate.last - a.predicate.last)[0];
+      if (!lead || !/^(?:and|while)$/.test(lead.predicate.link) || lead.predicate.quote !== undefined || saysWhile(lead) || tokens.slice(lead.predicate.last + 1, head.predicate.first).some((t) => /^(?:이|가|은|는|께서)$/.test(t.josa))) break;
+      if (!lead.people.some((p) => p.does)) {
+        if (lead.people.some((p) => !lead.nested.has(p) && !lead.out.has(p) && /^(?:subject|topic)$/.test(p.part)) || pausesAfter(tokens, lead.predicate.last)) break;
+        lead.people.push({ ...naming, part: "subject", does: true });
+      }
+      head = lead;
+    }
+    // 욕한 사람은 501호 주민입니다: 사람 is whoever it names. Not 저와 다투던 사람은 감우석 씨뿐이에요, which tells of no harm.
+    if (naming && !naming.speaker && harmful(frame) && !/^(?:싸우|다투|말다툼하|언쟁하|부딪치|부딪히)$/.test(frame.predicate.form.stem)) for (const f of frames) for (const p of f.people) if (p !== naming && !p.same && !p.named && p.at > frame.predicate.last && p.at < naming.from && ANYONE.test(p.text)) p.same = naming;
+  }
   // 여름은 주무관이 자신에게 "쓸모없는 놈"이라고 소리쳤다고 진술했다: whoever the sentence is about, where another does it to them.
   const about = people.find((p) => p.part === "topic" && !p.speaker && !p.office);
   if (about) for (const frame of frames) for (const p of frame.people) if (THEMSELVES.test(p.text) && !p.same && p.at > about.at && frame.people.some((q) => q !== about && q !== p && q.part === "subject" && q.at > about.at && q.at < p.at)) p.same = about;
@@ -3558,7 +3643,7 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
       }
     }
     // 아들이 그러는데 하윤이가 때렸대요, 딸한테 물어보니 짝꿍이 밀었대요, 막내가 울면서 형이 꼬집었다고 했어요: to the child who tells of it, where it does not say to whom.
-    const child = before && !frame.again ? toldByChild(tokens, before, frame) : undefined;
+    const child = before && !frame.again ? toldByChild(tokens, inTurn(frames), frame) : undefined;
     if (child) frame.again = child;
     // 이번 시험 진짜 나를 두들겨 패네: a thing, bare before what it does to me.
     if (harmful(frame) && !frame.people.some((p) => !frame.nested.has(p) && !frame.out.has(p) && !p.speaker) && bareThing(tokens, frame)) frame.unknownDoer = true;
@@ -3590,6 +3675,9 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     // 고모부가 서기관을 때렸어요, 벽을 때렸어요: whatever that is, it was not me. Not 뺨을 때렸어요, 하루 종일을 괴롭혔어요.
     const struck = ONLY_TO_SOMEONE.test(frame.predicate.form.stem) && !frame.predicate.form.undergone && frame.predicate.quote === undefined ? tokens[frame.predicate.first - 1] : undefined;
     if (struck && /^[을를]$/.test(struck.josa) && /^(?:[가-힣]{2,}|[벽문차책북창상땅공돌컵병])$/.test(struck.stem) && !isBodyPart(struck.stem) && !STRUCK_ON_ONE.test(struck.stem) && !frame.people.some((p) => !p.office && p.from <= frame.predicate.first - 1 && frame.predicate.first - 1 <= p.at)) frame.notMine = true;
+    // 박지훈이 도하한테 욕을 했어요, 강아지한테 돌을 던졌어요, 김노아보고 꺼지라고 욕했어요: to whoever that is, and not to me.
+    if (tokens.some((t, k) => k >= frame.from && k < frame.predicate.first && ((/^(?:한테|에게|께|더러)$/.test(t.josa) && !/^(?:나|저|내|제|우리|저희|자기|서로|모두|다|사람들?|남)$/.test(t.stem)) || (/^[가-힣]{2,4}보고$/.test(t.text) && !/^(?:나|저|너|우리|저희|업무|주간|월간|일일|매출|서면|구두|중간|결과|상황|현황|진행|사후|사전|출장|긴급|최종|마주|바라|돌아|올려|내려|쳐다|지켜|살펴|물어|알아|찾아|눈치)보고$/.test(t.text))) &&
+      !frame.people.some((p) => p.from <= k && k <= p.at)) && !TOLD_OR_SHOWN.test(frame.predicate.form.stem) && !frame.people.some((p) => p.speaker && !frame.nested.has(p) && !/^(?:subject|topic)$/.test(p.part))) frame.notMine = true;
     // 고모에게서 맞았어요, 선배들로부터 욕을 먹었어요, 박지훈에 의해 폭행당했어요: by them, as 고모한테 맞았어요 says it.
     if (frame.predicate.quote === undefined && frame.people.some((p) => p.part === "source" && !frame.nested.has(p))) {
       const kinds = kindOfPredicate(frame.predicate.form.stem, frame.noun ?? nounWith(frame.predicate.form.stem, frame.objects));
@@ -3601,8 +3689,14 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     // 동생 때리지 마라, 욕하지 마세요: told not to, and not done.
     if (frame.predicate.quote === undefined && /지(?:는|도|를)? ?(?:마(?:라|세요|요|십시오|시오|시길|셔요?)?|말(?:자|아라|아요?|게|길)|맙시다)[^가-힣]*$/.test(frame.words.join(" "))) frame.empty = true;
     if (/^(?:알|모르|생각하)$/.test(frame.predicate.form.stem) && /^줄(?:은|로|도|로만)?$/.test(tokens[frame.predicate.first - 1]?.text ?? "")) frame.supposed = true;
+    // 박지훈은 마이클이 저를 때리는 걸 봤어요: by whoever stands with 이 there, though no one was read, and not by who saw it.
+    if (/^(?:seen|heard)$/.test(frame.aside ?? "")) {
+      const about = frame.people.filter((p) => !frame.nested.has(p) && /^(?:subject|topic)$/.test(p.part)), at = about.length ? tokens.findIndex((t, k) => k > about[0].at && k < frame.predicate.first && /^(?:이|가|이가)$/.test(t.josa) && t.role === "subject" && !frame.people.some((p) => p.from <= k && k <= p.at)) : -1, sees = at < 0 ? [] : about.filter((p) => p.at < at);
+      if (sees.length && harmful(frame)) { for (const p of sees) frame.nested.add(p); frame.thing ??= tokens[at].stem; frame.from = Math.min(frame.from, at); frame.notThem = [...(frame.notThem ?? []), ...sees]; }
+    }
     const nick = nicknamed(tokens, frame);
     if (nick) frame.people.push(nick), (frame.notMe = true);
+    else if (doneByNoOne(tokens, frame)) frame.unknownDoer = true;
     // 언니가 없을 때 저를 때려요, 언니 얘기를 꺼냈더니 저를 때렸어요: nor whoever was away, or was only what the clause before was about.
     const kinds = kindOfPredicate(frame.predicate.form.stem, frame.noun ?? nounWith(frame.predicate.form.stem, frame.objects)), harms = !!kinds?.includes("h") && kinds.includes("hasA") && !frame.predicate.form.undergone;
     const away = harms ? awayThen(tokens, before, frame) : [], matters = harms && before ? before.people.filter((p) => p.onlyOf === "matter" && !before.people.some((q) => q !== p && q.text === p.text)) : [];

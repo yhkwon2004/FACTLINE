@@ -4,6 +4,7 @@
  * Each is told by the clause itself, by what it stands before or by whoever it is said of, and never by a word standing anywhere in the
  * sentence: 야구방망이로 쳤어요 is no game, 저는 넘어지는 바람에 다쳤어요 says nothing of whoever pushed, and 그 장면이 CCTV에 찍혔어요 is of no play.
  */
+import { noHarmDone } from "./harmless";
 import { inTurn, kindOfPredicate, nounWith, type Frame, type Participant } from "./acts";
 import type { Told } from "./parties";
 
@@ -113,4 +114,4 @@ function byAccident(text: Told[], s: number, frame: Frame, isDoer: (p: Participa
 
 /** Whether what a clause tells of is no harm: done in a game, acted, or not meant. `isDoer` tells whoever is read to have done it. */
 export const noHarmMeant = (text: Told[], s: number, frame: Frame, isDoer: (p: Participant) => boolean): boolean =>
-  onlyActed(text, s, frame) || inAGame(text, s, frame) || byAccident(text, s, frame, isDoer);
+  noHarmDone(text[s].tokens, frame) || onlyActed(text, s, frame) || inAGame(text, s, frame) || byAccident(text, s, frame, isDoer);

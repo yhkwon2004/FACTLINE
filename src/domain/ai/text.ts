@@ -7,7 +7,7 @@
 import { isSavedChatLine } from "./chat";
 import { compose, decompose, hasFinal, hasTenseFinal, isHangulSyllable } from "./hangul";
 import { hidesName, jamoInName, jamoLetter, NUMBERED, onlyMarks } from "./hidden-names";
-import { FIRST_PERSON, ROLE_NOUNS } from "./lexicon";
+import { FIRST_PERSON, ROLE_NOUNS, SURNAMES, isKnownVerb } from "./lexicon";
 import { isGluedText, isOrdinaryWord, spacingContext, wordStarts, type SpacingContext } from "./spacing";
 import { headOf, isGivenName } from "./spacing-lattice";
 
@@ -561,6 +561,14 @@ function beforePoliteYo(found: { stem: string; josa: string; role: Role | null; 
 export function tokenize(sentence: string, offset = 0): Eojeol[] {
   return verbsAfterAll(tokensOf(sentence, offset));
 }
+/** 때린건, 던진거, 욕한게, 저를 민건: what was done and the 것 that tells of it, with no space between. Not 물건, 사건, 안건. */
+function thingToldOf(word: string, before: Eojeol | undefined, last: boolean): number[] {
+  // 두식이가 나 밀쳤던거: at the end it only tells what was done.
+  if (last) return [];
+  const [, act = ""] = /^([가-힣]{1,5})(?:건|거|게|걸|거는|놈은|놈이|애는|애가)$/.exec(word) ?? [];
+  if (!act || decompose(act[act.length - 1])?.final !== "ㄴ" || isOrdinaryWord(word)) return [];
+  return act.length > 1 ? (isKnownVerb(act) || /(?:부순|부쉈던|맞은|혼난|당한|찢은|걷어찬|할퀸|깨문|넘어뜨린|망가뜨린|괴롭힌)$/.test(act) ? [act.length] : []) : /^[민친찬깬문판찢]$/.test(act) && !!before && (/^[을를]$/.test(before.josa) || /^[나날절]$/.test(before.text)) ? [1] : [];
+}
 function tokensOf(sentence: string, offset: number): Eojeol[] {
   const out: Eojeol[] = [];
   const word = sentence.includes("(") ? new RegExp(CHUNK_WITH_NOTE, "g") : /\S+/g;
@@ -575,7 +583,7 @@ function tokensOf(sentence: string, offset: number): Eojeol[] {
       // 어제민수가저를밀쳤어요: where spaces were left out, each word the spacing model finds is a token of its own.
       const bracketed = bare.includes("(");
       const cuts = TAGGED_WORD.test(bare) || namesPlace(bare, context) || ROLE_NOUNS.has(NUMBERED.exec(bare)?.[1] ?? "") ? [] : wordStarts(bare, context).filter((cut) => !(bracketed && withinBrackets(bare, cut)) && !insideHandle(bare, cut) && !beforeEnding(bare, cut) && !LONE_PARTICLE.test(bare.slice(0, cut)));
-      const starts = [0, ...joinParticles(bare, cuts), bare.length];
+      const starts = [0, ...(cuts.length || bracketed ? joinParticles(bare, cuts) : thingToldOf(bare, out[out.length - 1], !/[가-힣]/.test(sentence.slice(match.index + match[0].length)))), bare.length];
       for (let k = 0; k + 1 < starts.length; k++) {
         const text = bare.slice(starts[k], starts[k + 1]);
         const start = at + starts[k];
@@ -584,7 +592,7 @@ function tokensOf(sentence: string, offset: number): Eojeol[] {
         const { stem, josa, role } = quoted ?? beforePoliteYo(splitJosa(withoutLaughFinal(text, after)), after);
         // 이모부(정육 담당)가, 최 부장(인사팀)은: read as 이모부가 and 부장은; the note stays in what the word spans.
         // Not 여자애(라온)가, whose name the note gives.
-        const [, noted, note = ""] = (josa && /^([가-힣]{1,8})\(([^()]*)\)$/.exec(stem)) || [], plain = noted && (ROLE_NOUNS.has(noted) || /^(?:씨|님)$/.test(noted)) && (/\s/.test(note) || (isOrdinaryWord(note) && !isGivenName(note)) || /(?:담당|소속|팀|반|부서|층|집|호|쪽|측|지점|본사)$/.test(note)) ? noted : undefined;
+        const [, noted, note = ""] = (josa && /^([가-힣]{1,8})\(([^()]*)\)$/.exec(stem)) || [], plain = noted && (ROLE_NOUNS.has(noted) || /^(?:씨|님)$/.test(noted) || (noted.length === 3 && SURNAMES.has(noted[0]) && isGivenName(noted.slice(1)))) && (/\s/.test(note) || (isOrdinaryWord(note) && !isGivenName(note)) || /(?:담당|소속|팀|반|부서|층|집|호|쪽|측|지점|본사|[가-힣]{2}(?:부|과|실)$|파트|학년)$/.test(note)) ? noted : undefined;
         const token: Eojeol = { start, end: start + text.length, text: plain ? plain + josa : text, stem: plain ?? stem, josa, role };
         if (opens && k === 0) token.opensQuote = true;
         if ((closes && k + 2 === starts.length) || CLOSES_INSIDE.test(text) || quoted) token.closesQuote = true;

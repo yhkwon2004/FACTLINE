@@ -805,7 +805,8 @@ const actName = (act: Act) => (act.frame.noun ?? act.predicate.form.stem).replac
  * that was told or told where it was denied, with no one named the second time. Not 때려서 때렸어요.
  */
 const toldAgain = (before: Act | undefined, act: Act, denies: (act: Act) => boolean) =>
-  !!before && before.predicate.link === "but" && actName(before) === actName(act) && act.frame.people.every((p) => act.frame.nested.has(p)) && denies(before) !== denies(act);
+  // 월급을 줬다고 하는데 안 줬어요: and so where it does not say again what.
+  !!before && before.predicate.link === "but" && (actName(before) === actName(act) || (before.predicate.quote !== undefined && before.predicate.form.stem === act.predicate.form.stem && !act.frame.noun && !act.frame.objects.length)) && act.frame.people.every((p) => act.frame.nested.has(p)) && denies(before) !== denies(act);
 /** 욕하고 and 욕했어요 of 김민수도 욕하고 박지훈도 욕했어요: the act a clause tells of someone else as well. */
 const inTurnWith = (acts: Act[], act: Act) => acts.filter((other, k) => {
   const at = acts.indexOf(act);
@@ -987,7 +988,7 @@ function onlyWhoDidIt<P extends Omit<Pair, "sure"> & { sure?: number }>(pair: P)
   const aloud = quote !== undefined && /^(?:.* )?(?:협박|위협|공갈|욕|욕설|고함|호통|소리|윽박)/.test(act.frame.words.slice(quote - first + 1).join(" "));
   // 구 팀장님이 '이거 초등학생이 썼어?' 하시더라고요: said by them, whomever it was meant for.
   const itself = quote !== undefined && !aloud && saysItself(pair);
-  if (!to || related || both || !from.here || from.speaker || to.here || (to.near && !saysWho(pair)) || act.dir !== ">" || act.predicate.form.undergone || act.frame.again || (quote !== undefined && !aloud && !itself) || !isHarm(acts) || (sure ?? 0) * sureOfHarm(acts) >= (aloud || itself ? HARM_SURE : 0.88)) return pair;
+  if (!to || related || both || !from.here || from.speaker || to.here || (to.near && !saysWho(pair)) || act.dir !== ">" || act.predicate.form.undergone || act.frame.again || act.frame.otherSide || (quote !== undefined && !aloud && !itself) || !isHarm(acts) || (sure ?? 0) * sureOfHarm(acts) >= (aloud || itself ? HARM_SURE : 0.88)) return pair;
   return Math.max(...acts.map((one) => one.sure.subject)) * sureOfHarm(acts) >= (saysWho(pair) || aloud || itself ? HARM_SURE : 0.95) ? { ...pair, to: null, sure: 0 } : pair;
 }
 function leftOpen({ acts, from, to, related, sure, polarity }: Omit<Pair, "sure"> & { sure?: number }): boolean {
