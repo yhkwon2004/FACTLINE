@@ -131,6 +131,11 @@ const SAID = /^(?:했|해요|합니|하고|하며|하면서|하는|하던|한다
  * 받았어요, 받지 않았어요, 폭언을 듣고, 괴롭힘에 시달렸어요. Not 받을 or 당할, which may not happen.
  */
 const SUFFER = /^(?:당[했하한해]|받[았아고은는지]|들었|들은|들어야|듣[고지]|겪[었어고은지]|시달)/;
+/**
+ * Suffering a thing that is not an act noun: 사기를 당했어요, 주먹을 맞았어요, 매를 얻어맞고. Whole
+ * forms, so 맞은편, 당해 연도 and 생일을 맞아 are not among them.
+ */
+const SUFFERED_THING = /^(?:당(?:했|하[고지며면는던다]|하였|한$|해(?:서|요|도|야)$|할$)|(?:얻어)?맞(?:았|고(?:서|는|도)?$|은$|을$))/;
 /** Borrowed or collected from someone: 빌렸어요, 꿨어요, 수령했어요. */
 const TAKEN_FROM = /^(?:빌렸|빌린|빌려서|빌릴|꿨|꾸었|꾼|수령)/;
 /**
@@ -175,7 +180,7 @@ function transfer(tokens: Eojeol[], index: number): "out" | "in" | null {
 /** The first predicate at or after `from`: the verb that governs the noun before it. */
 function governingVerb(tokens: Eojeol[], from: number) {
   for (let i = from; i < tokens.length; i++) {
-    if (transfer(tokens, i) || SUFFER.test(tokens[i].text) || isPredicate(tokens[i])) return i;
+    if (transfer(tokens, i) || SUFFER.test(tokens[i].text) || SUFFERED_THING.test(tokens[i].text) || isPredicate(tokens[i])) return i;
   }
   return -1;
 }
@@ -212,12 +217,14 @@ type Owner = { mention: Mention; giver: boolean; verb: number };
 /**
  * The owner of what the act was done to: 제 in "제 팔을 잡았어요", 박지훈 in "박지훈의 새
  * 휴대폰을 던졌어요", the owner of the account money went to ("제 계좌로 돈을 보냈어요"). Only
- * a person counts, and only through an object, a dative or that account (제 생각에, 회사의
- * 돈을 do not). The owned noun is not itself a participant: "제 동생을" is the target as it
- * stands, and a person noun after the owner ("제 손자를", "제 옆 사람에게") is not a thing.
- * `giver` marks one from whom the subject got it: who did an act named as a noun to the subject
- * (김민수의 폭행을 당했어요) or whose thing the subject received (김민수의 전화를 받았어요); `verb`
- * is then the token of that verb.
+ * a person counts, and only through an object or that account (제 생각에, 회사의 돈을 do not).
+ * A thing written with 에게 or 한테 is left out: with a passive verb it is who did it ("김민수의
+ * 개에게 물렸어요"), and the verb's form does not tell. The owned noun is not itself a
+ * participant: "제 동생을" is the target as it stands, and a person noun after the owner ("제
+ * 손자를", "제 옆 사람에게") is not a thing. `giver` marks one from whom the subject got it: who
+ * did an act named as a noun to the subject (김민수의 폭행을 당했어요), whose doing the subject
+ * suffered (김민수의 주먹을 맞았어요) or whose thing the subject received (김민수의 전화를
+ * 받았어요); `verb` is then the token of that verb.
  */
 function owner(
   tokens: Eojeol[], names: Mention[], actor: Mention | undefined, context: MentionContext, kind: string,
@@ -236,7 +243,7 @@ function owner(
         const destination = ACCOUNT.test(token.stem) && /^(?:으로|로|에)$/.test(token.josa);
         // An act one suffers in: "김민수의 괴롭힘에 시달렸어요".
         const sufferedIn = token.role === "locative" && ACT_NOUN.test(token.stem);
-        return token.role === "object" || token.role === "dative" || destination || sufferedIn ? i : -1;
+        return token.role === "object" || destination || sufferedIn ? i : -1;
       }
       if (POSITION.test(token.text) || ACT_NOUN.test(token.text) || isVerbalWord(token.text) || isPersonWord(token.text, context)) return -1;
     }
@@ -280,9 +287,16 @@ function owner(
         candidates.push({ ...base, giver: true });
       continue;
     }
-    if (noun.role !== "object" && noun.role !== "dative") {
+    if (noun.role !== "object") {
       // An account counts only as where something was sent.
       if (out) candidates.push({ ...base, destination: true });
+      continue;
+    }
+    // Suffered, whatever the noun: "김민수의 사기를 당했어요", "주먹을 맞았어요". It was the owner's
+    // doing, never the subject's act on the owner, so it names the owner only as the last thing
+    // told and as a fact (not 당할 뻔했어요, not 맞고 쓰러졌어요).
+    if (SUFFERED_THING.test(verbText)) {
+      if (actor && final && !/^(?:당할|맞을|얻어맞을)/.test(verbText)) candidates.push({ ...base, giver: true });
       continue;
     }
     // Received or borrowed from its owner: "김민수의 전화를 받았어요", "김민수가 제 돈을 넘겨받았어요",
@@ -353,10 +367,12 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const polarity: SourceRelation["polarity"] =
       hearsay || subjects.length > 1 ? "uncertain" : denied ? "denied" : planned ? "planned" : uncertain ? "uncertain" : "reported";
 
-    // Passive wording and "received from" name the affected party first, as does what the subject
-    // suffered or got from a possessor (김민수의 폭행을 당했어요, 김민수의 전화를 받았어요). Hearsay
-    // keeps the one who tells it.
-    if (target && ((possessor?.giver && !hearsay) || /맞았|맞고|얻어맞|폭행당|협박당|괴롭힘당|당했/.test(action))) [actor, target] = [target, actor];
+    // Passive wording names the affected party first: 김민수에게 맞았어요. For a possessor the
+    // wording of the rest of the sentence does not tell (제 가방을 던져서 황당했어요), so only what
+    // the subject suffered or got from the owner turns it around (김민수의 폭행을 당했어요, 김민수의
+    // 전화를 받았어요). Hearsay keeps the one who tells it.
+    const turned = possessor ? possessor.giver && !hearsay : /맞았|맞고|얻어맞|폭행당|협박당|괴롭힘당|당했/.test(action);
+    if (target && turned) [actor, target] = [target, actor];
     else if (
       target && !possessor && kind === "payment" && /받았다|받았다고|받았어|받았습니다|수령했|돌려받|빌렸/.test(action) &&
       target.role !== "object"

@@ -480,6 +480,36 @@ describe("analysis", () => {
     assert.deepEqual(targets("저는 박지훈이 김민수의 협박을 받았다는 이야기를 들었어요."), [["저", null, false]]);
     assert.deepEqual(targets("저는 김민수의 막말을 들었어요."), [["저", null, false]]);
   });
+  it("turns a possessor around only for what the subject suffered from the owner", () => {
+    // 당했, 맞았 and 맞고 elsewhere in the sentence, or inside 황당했, 담당했 and 부당했, do not say
+    // that the owner did it: the subject still acted on the owner's thing.
+    for (const text of [
+      "김민수가 제 가방을 던져서 황당했어요.", "김민수가 제 사건을 담당했어요.", "김민수가 제 머리채를 잡아서 폭행을 당했어요.",
+      "회사 주차장에서 김민수가 제 팔을 잡아당겨서 넘어졌고 그대로 당했어요.", "김민수가 제 돈을 빌려 가서 사기를 당했어요.",
+      "김민수가 제 월급을 깎은 것은 부당했어요.", "김민수가 제 돈을 가져가서 사기당했어요.",
+    ])
+      assert.deepEqual(targets(text), [["김민수", "제", true]], text);
+    assert.deepEqual(targets("박지훈이 저희 아이의 팔을 잡아당겨서 괴롭힘을 당했어요."), [["박지훈", "저희 아이", true]]);
+    assert.deepEqual(targets("제가 김민수의 머리를 때렸다가 오히려 당했어요."), [["제", "김민수", true]]);
+    // A thing the subject suffered (주먹을 맞았어요) was its owner's doing: the owner comes first
+    // when it is told as a fact and nothing else follows.
+    for (const text of [
+      "저는 김민수의 주먹을 맞았어요.", "저는 김민수의 주먹을 얻어맞았어요.", "저는 김민수의 주먹을 맞은 적이 있어요.", "저는 김민수의 매를 맞았어요.",
+    ])
+      assert.deepEqual(targets(text), [["김민수", "저", true]], text);
+    // Otherwise no one is named, rather than the subject as the one who did it.
+    for (const text of [
+      "저는 김민수의 주먹을 맞고 쓰러졌어요.", "저는 김민수의 주먹을 맞을 뻔했어요.", "저는 김민수의 사기를 당해서 돈을 잃었어요.",
+      "저는 박지훈의 장난을 당하고 울었어요.",
+    ])
+      assert.deepEqual(targets(text), [["저", null, false]], text);
+    // 맞은편 and 당해 연도 are not verbs of suffering.
+    assert.deepEqual(targets("김민수가 제 가방을 맞은편 건물에 던졌어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 월급을 당해 연도에 깎았어요."), [["김민수", "제", true]]);
+    // A thing written with 에게 may be who did it (개에게 물렸어요), so its owner is not read.
+    assert.deepEqual(targets("저는 김민수의 개에게 물렸어요."), [["저", null, false]]);
+    assert.deepEqual(targets("김민수가 제 강아지에게 돌을 던졌어요."), [["김민수", null, false]]);
+  });
   it("takes whoever was talked about as the target of the talk", () => {
     assert.deepEqual(targets("김민수가 단톡방에서 제 욕을 했어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 박지훈의 험담을 했어요."), [["김민수", "박지훈", true]]);
