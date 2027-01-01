@@ -52,9 +52,15 @@ export async function AccountEntry({ mode, params }: { mode: keyof typeof copy; 
         </div>
 
         <div className={styles.actions}>
+          {/* On the first screen the way in that needs no sign-up comes first, and it opens a conversation. */}
+          {deviceMode && mode === "welcome" && <>
+            <GuestEntryButton next={typeof params.next === "string" && params.next ? next : "/vault/cases/start"} returning={false} primary />
+            <p className={styles.guestNote}>가입 없이 바로 시작해요. 기록은 이 기기에만 보관돼요.</p>
+            <p className={styles.or}><span>계정이 있다면</span></p>
+          </>}
           {google && <GoogleSignIn next={next} mode={joining ? "register" : "login"} />}
           {!google && passwordLoginEnabled() && emailForm}
-          {deviceMode && <GuestEntryButton next={next} returning={Boolean(session?.isGuest)} />}
+          {deviceMode && mode !== "welcome" && <GuestEntryButton next={next} returning={Boolean(session?.isGuest)} />}
           <p className={styles.switchAccount}>
             {joining ? "이미 계정이 있나요?" : "계정이 없나요?"}
             <Link href={nextLink}>{joining ? "로그인" : "회원가입"}</Link>

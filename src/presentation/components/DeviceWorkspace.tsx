@@ -32,6 +32,7 @@ import {
   Copy,
   RefreshCw,
   TriangleAlert,
+  PenLine,
 } from "lucide-react";
 import {
   DeviceVault,
@@ -175,7 +176,7 @@ export function DeviceVaultProvider({
     const form = e.currentTarget,
       password = String(new FormData(form).get("password") ?? "");
     try {
-      if(existingVault===false&&password!==String(new FormData(form).get('confirmPassword')??''))throw Error('보관함 암호가 일치하지 않습니다.');
+      if(existingVault===false&&password!==String(new FormData(form).get('confirmPassword')??''))throw Error('두 암호가 서로 달라요. 다시 확인해 주세요.');
       const v = await DeviceVault.open(userId, password),
         record = await v.readVersioned<unknown>("workspace");
       const loaded = record ? validateState(record.value) : newState();
@@ -189,7 +190,10 @@ export function DeviceVaultProvider({
       form.reset();
       void navigator.storage?.persist?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "보관함을 열지 못했습니다.");
+      const message = e instanceof Error ? e.message : "보관함을 열지 못했습니다.";
+      // The vault's own wording for a wrong password reads like the two fields of a new vault.
+      setError(existingVault !== false && message === "암호가 일치하지 않습니다."
+        ? "암호가 맞지 않아요. ‘암호 보기’를 켜고 입력한 글자를 확인해 보세요." : message);
     } finally {
       setBusy(false);
     }
@@ -254,18 +258,13 @@ export function DeviceVaultProvider({
           <h1>{isGuest ? "게스트 보관함" : "이 기기의 보관함"}</h1>
           <p>{isGuest ? "기록은 이 브라우저에 암호화해 보관해요. 다음에도 게스트로 들어와 같은 암호로 열 수 있어요." : "원본과 실명은 암호화해 이 브라우저에 보관해요."}</p>
           <form onSubmit={open}>
-            <Field label={existingVault === false ? "새 보관함 암호" : "보관함 암호"}>
-              <Input
-                disabled={!clientReady || busy}
-                name="password"
-                type="password"
-                autoComplete="off"
-                minLength={10}
-                required
-                placeholder="10자 이상"
-              />
-            </Field>
-            {existingVault===false&&<Field label="보관함 암호 확인"><Input type="password" name="confirmPassword" required minLength={10} autoComplete="off" disabled={!clientReady||busy}/></Field>}
+            <VaultPassword create={existingVault === false} disabled={!clientReady || busy} />
+            {existingVault === false && (
+              <p className="device-warning">
+                <TriangleAlert size={16} aria-hidden="true" />
+                암호를 잊으면 기록을 되찾을 수 없어요. 꼭 기억할 수 있는 암호로 정해 주세요.
+              </p>
+            )}
             <Button disabled={!clientReady || busy}>
               <LockKeyhole size={17} />
               {busy ? "여는 중…" : !clientReady ? "보관함 확인 중…" : existingVault===false?"이 기기에 보관함 만들기":"보관함 열기"}
@@ -309,6 +308,122 @@ export function DeviceVaultProvider({
       </div>
       {children}
     </Context.Provider>
+  );
+}
+/** The vault password fields: what was typed can be shown, and the length and match are told while typing. */
+function VaultPassword({ create, disabled }: { create: boolean; disabled: boolean }) {
+  const [shown, setShown] = useState(false),
+    [first, setFirst] = useState(""),
+    [second, setSecond] = useState("");
+  const type = shown ? "text" : "password";
+  return (
+    <>
+      <Field label={create ? "새 보관함 암호" : "보관함 암호"}>
+        <Input disabled={disabled} name="password" type={type} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          minLength={10} required placeholder="10자 이상" value={first} onChange={(e) => setFirst(e.target.value)}
+          aria-describedby={create ? "vault-password-length" : undefined} />
+      </Field>
+      {create && (
+        <p id="vault-password-length" className="device-hint" data-ok={first.length >= 10 || undefined}>
+          {first.length >= 10 ? <Check size={15} aria-hidden="true" /> : null}10자 이상 · 지금 {first.length}자
+        </p>
+      )}
+      {create && (
+        <Field label="보관함 암호 확인">
+          <Input type={type} name="confirmPassword" required minLength={10} autoComplete="off" autoCapitalize="none" spellCheck={false}
+            disabled={disabled} value={second} onChange={(e) => setSecond(e.target.value)} />
+        </Field>
+      )}
+      {create && second.length > 0 && (
+        <p role="status" className="device-hint" data-ok={first === second || undefined}>
+          {first === second ? <><Check size={15} aria-hidden="true" />두 암호가 같아요.</> : "두 암호가 아직 달라요."}
+        </p>
+      )}
+      <label className="device-show">
+        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+        암호 보기
+      </label>
+    </>
+  );
+}
+/**
+ * Opens a conversation at once: in the newest case that is the user's own and open, or in a new one.
+ * A new case gets a dated name, which can be changed on the case screen.
+ */
+function StartConversation() {
+  const store = useVault();
+  const router = useRouter();
+  const started = useRef(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const own = store.state.cases.find((c) => !c.isDemo && !c.locked);
+    if (own) return router.replace("/vault/cases/" + own.id + "/conversation");
+    const day = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" }).format(new Date());
+    const taken = new Set(store.state.cases.map((c) => c.title));
+    let title = `${day}에 시작한 기록`;
+    for (let n = 2; taken.has(title); n++) title = `${day}에 시작한 기록 ${n}`;
+    const c = newCase(title);
+    store
+      .commit((s) => s.cases.unshift(c))
+      .then(() => router.replace("/vault/cases/" + c.id + "/conversation"))
+      .catch((e) => setError(e instanceof Error ? e.message : "대화를 시작하지 못했어요."));
+  }, [store, router]);
+  return (
+    <Card>
+      {error ? (
+        <>
+          <p role="alert" className="notice error">{error}</p>
+          <Link className="primary-link mt-5" href="/vault/cases/new">사건 이름을 정해서 만들기</Link>
+        </>
+      ) : (
+        <p role="status">대화를 준비하고 있어요…</p>
+      )}
+    </Card>
+  );
+}
+/** The case name, which its owner can change. */
+function CaseTitle({ item }: { item: DeviceCase }) {
+  const store = useVault();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  if (!editing)
+    return (
+      <h1 className="case-title">
+        {item.title}
+        {!item.locked && !item.isDemo && (
+          <button type="button" aria-label="사건 이름 바꾸기" title="사건 이름 바꾸기" onClick={() => setEditing(true)}>
+            <PenLine size={17} aria-hidden="true" />
+          </button>
+        )}
+      </h1>
+    );
+  return (
+    <form
+      className="case-title-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const title = String(new FormData(e.currentTarget).get("title") ?? "").trim();
+        if (title.length < 2 || title.length > 120) return setError("2~120자로 입력해 주세요.");
+        try {
+          await store.commit((s) => {
+            const c = s.cases.find((c) => c.id === item.id);
+            if (!c || c.locked) throw Error("잠긴 사건입니다.");
+            c.title = title;
+          });
+          setError("");
+          setEditing(false);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : "저장 실패");
+        }
+      }}
+    >
+      <Input name="title" aria-label="사건 이름" defaultValue={item.title} required minLength={2} maxLength={120} autoFocus />
+      <Button>저장</Button>
+      <Button type="button" variant="ghost" onClick={() => { setError(""); setEditing(false); }}>취소</Button>
+      {error && <p role="alert" className="notice error">{error}</p>}
+    </form>
   );
 }
 function RestoreVault({ userId, ready, onRestore }: { userId: string; ready: boolean; onRestore: () => void }) {
@@ -369,7 +484,11 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
   const router = useRouter();
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  /** The case a conversation continues in: the newest one that is the user's own and open. */
+  const own = state.cases.find((c) => !c.isDemo && !c.locked);
+  const talk = own ? "/vault/cases/" + own.id + "/conversation" : "/vault/cases/start";
   if (path[0] === "settings" || path[0] === "mypage") return <VaultSettings />;
+  if (path[0] === "cases" && path[1] === "start") return <StartConversation />;
   if (path[0] === "cases" && path[1] === "new")
     return (
       <Card>
@@ -475,7 +594,7 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
   if (mobile) return <section className="phone-notebook">
     <p className="phone-date">{new Intl.DateTimeFormat("ko-KR",{month:"long",day:"numeric",weekday:"long"}).format(new Date())}</p>
     <h1>기록 수첩</h1>
-    <Link className="phone-record" href={state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation"}><MessageCircle/><span>대화로 기록<small>{state.cases[0]?.title ?? "말하면 기록되고, 자료를 연결해요"}</small></span><ArrowRight size={18}/></Link>
+    <Link className="phone-record" href={talk}><MessageCircle/><span>대화로 기록<small>{own?.title ?? "말하면 기록되고, 자료를 연결해요"}</small></span><ArrowRight size={18}/></Link>
     <Link className="phone-record" href="/vault/life"><Mic/><span>오늘 일 기록하기<small>녹음하거나 파일 가져오기</small></span><ArrowRight size={18}/></Link>
     <div className="section-heading"><h2>최근 사건</h2><Link href="/vault/cases">전체 보기</Link></div>
     <CaseList cases={state.cases.slice(0,3)}/><DemoLoader/>
@@ -493,8 +612,8 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
       <div className="home-actions">
         {[
           {
-            label: "대화로 기록", hint: state.cases[0]?.title ?? "말하면 기록되고, 자료를 연결해요",
-            href: state.cases[0] ? "/vault/cases/"+state.cases[0].id+"/conversation" : "/vault/cases/new?start=conversation",
+            label: "대화로 기록", hint: own?.title ?? "말하면 기록되고, 자료를 연결해요",
+            href: talk,
             Icon: MessageCircle,
           },
           {
@@ -544,7 +663,7 @@ export function DeviceWorkspace({ path, mobile = false }: { path: string[]; mobi
 function PhoneCase({item}:{item:DeviceCase}) {
   const base="/vault/cases/"+item.id;
   return <section className="phone-notebook"><Link className="phone-date" href="/vault/cases">내 사건</Link>
-    <h1>{item.title}</h1><p className="device-help">자료 {item.evidence.length} · 확인한 기록 {item.events.length}</p>
+    <CaseTitle item={item} /><p className="device-help">자료 {item.evidence.length} · 확인한 기록 {item.events.length}</p>
     <Link href={base+"/evidence#capture"} className="phone-record"><Mic/><span>자료 기록하기<small>녹음 · 메모 · 파일</small></span><Plus size={20}/></Link>
     <h2>사건 살펴보기</h2><nav className="phone-case-menu" aria-label="사건 살펴보기">
     {([["conversation","대화로 기록","말하면 기록 · 자료 연결"],["review","진술 검토","인물 · 시간 · 사건"],["timeline","타임라인","시간순 기록"],["evidence#relationships","관계 지도","인물과 행위"],["legal-reference","법률 근거","법령 · 판례"],["report","상담 자료","확인한 기록 내보내기"]]).map(([slug,title,hint])=>
@@ -946,7 +1065,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     <div className="device-case">
       <div className="page-heading">
         <div className="min-w-0">
-          <h1>{item.title}</h1>
+          <CaseTitle item={item} />
           <p>
             {item.isDemo
               ? "합성 시연 자료 · 실제 사건이 아닙니다"

@@ -1165,3 +1165,81 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .device-verified{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:12px;color:#1e6b3a}.device-unverified{margin-top:12px;padding:10px 14px;border-radius:12px;background:#fff6e5}.device-unverified summary{display:flex;align-items:center;gap:6px;color:#8a5300}.device-unverified ul{margin:8px 0 0;padding-left:18px;list-style:disc}
 .device-brief{margin-bottom:24px}.device-brief h2{display:flex;align-items:center;gap:8px}.device-brief h2 svg{color:#0b57d0}.device-brief h3{margin:22px 0 10px;font-size:14px;font-weight:600}.device-brief>p{font-size:14px;line-height:1.9;margin-top:10px}.device-brief ul{display:grid;gap:8px;padding-left:18px;list-style:disc;font-size:13px;line-height:1.8}.device-brief ul small{color:#0b57d0;font-weight:500}.device-brief-timeline{display:grid;gap:14px;margin:18px 0 0;padding:0;list-style:none;border-left:2px solid #d2e3fc}.device-brief-timeline li{display:grid;gap:3px;padding-left:16px;font-size:14px;line-height:1.7}.device-brief-timeline strong{font-size:12px;font-weight:600;color:#0b57d0}.device-brief-timeline small{font-size:12px;color:#5f6368}.device-copy{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:18px;color:#0b57d0;font-size:12px}.device-copy:hover{background:#e8f0fe}
 @media print{.device-engines,.device-copy,.device-tools{display:none}}
+
+/* Fewer steps, readable at any age: vault password hints, renamable case titles, tabs that fit a phone. */
+.device-hint{display:flex;align-items:center;gap:6px;margin-top:-8px;font-size:14px;line-height:1.5;color:#5f6368}
+.device-hint[data-ok]{color:#1e6b3a}
+.device-show{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;color:#33445a;cursor:pointer}
+.device-show input{width:20px;height:20px;flex:none;accent-color:#0b57d0}
+.device-warning{display:flex;align-items:flex-start;gap:8px;margin:0!important;padding:10px 12px;border-radius:12px;background:#fff6e5;color:#6b4200!important;font-size:14px!important;line-height:1.6!important}
+.device-warning svg{flex:none;margin-top:3px}
+.case-title{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.case-title button{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;color:#5f6368}
+.case-title button:hover{background:#eef3fb;color:#0b57d0}
+.case-title-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.case-title-form input{flex:1 1 220px;min-width:0}
+.case-title-form .notice{flex-basis:100%;margin:0}
+.case-tabs a{padding:10px 14px;font-size:14px;min-height:40px;display:inline-flex;align-items:center}
+.phone-main .case-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;overflow:visible;margin:0 0 22px;padding-bottom:12px}
+.phone-main .case-tabs a{justify-content:center;min-height:48px;padding:6px 4px;border-radius:12px;background:#f3f6fb;color:#45546b;font-size:14px;line-height:1.25;text-align:center;word-break:keep-all}
+.phone-main .case-tabs a[aria-current=page]{background:#e8f0fe;color:#0b57d0;font-weight:650}
+.phone-main .device-status{font-size:13px}
+.phone-main .device-status button{min-height:44px}
+.phone-main .device-unlock p,.phone-main .device-help,.phone-main .device-unlock details{font-size:14px;line-height:1.75}
+.phone-main .device-unlock summary{display:flex;align-items:center;min-height:44px}
+.phone-main .phone-record small,.phone-main .phone-case-menu small{font-size:14px}
+.phone-main .phone-date{font-size:14px}
+.phone-main .phone-case-menu a{min-height:56px}
+.phone-dock a{min-height:56px;font-size:13px}
+.phone-main .device-engines span{font-size:13px}
+.phone-main .page-heading p{font-size:14px}
+/* On a phone every control is at least 44px tall and text that carries meaning is 14px or more. */
+.phone-top>a{display:inline-flex;align-items:center;min-height:44px}
+.phone-top .surface-choice{font-size:13px}
+.phone-main .device-status a{display:inline-flex;align-items:center;min-height:44px;padding-inline:8px}
+.phone-main .profile-link{width:44px;height:44px;flex:none}
+.phone-main details>summary{padding-block:12px;font-size:14px}
+.phone-main select{min-height:44px;font-size:15px}
+.phone-main input[type=checkbox],.phone-main input[type=radio]{width:20px;height:20px;flex:none;accent-color:#0b57d0}
+.phone-main .device-form label,.phone-main .device-consent{font-size:14px}
+.phone-main .device-timeline-bar{font-size:14px}
+.phone-main .device-timeline-bar button{min-height:44px;font-size:14px}
+.phone-main .device-date{font-size:14px}
+.phone-main .device-timeline-title{font-size:15px}
+.phone-main .device-timeline details{font-size:14px}
+.phone-main .device-copy{min-height:44px;padding-inline:14px;font-size:14px}
+.phone-main .device-brief-timeline li strong,.phone-main .device-brief-timeline li small{font-size:14px}
+.phone-main .device-brief ul{font-size:14px}
+.phone-main .device-brief ul small{font-size:13px}
+.phone-main .device-chips button,.phone-main .device-engine-line>button{min-height:44px;font-size:14px}
+.phone-main .device-engine-line{font-size:14px}
+.phone-main .device-files>button{font-size:14px}
+.phone-main .device-files small{font-size:13px}
+.phone-main .device-candidate small{font-size:13px}
+.phone-main .device-add summary,.phone-main .file-upload-action{font-size:15px}
+.phone-main .section-heading a{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+.phone-main .case-row p{font-size:13px}
+.phone-main p.muted{font-size:14px}
+.phone-main .diagram-header-actions>button{min-height:44px;font-size:13px}
+.phone-main .diagram-camera button{width:44px;height:44px}
+.phone-main .diagram-camera button.diagram-overview{width:auto;font-size:13px}
+.phone-main .diagram-camera span{font-size:12px}
+.phone-main .relation-reader label,.phone-main .relation-kind{font-size:14px}
+.phone-main .relation-reader select,.phone-main .relation-reader button{font-size:14px}
+.phone-main a.inline-flex{min-height:44px;align-items:center}
+.phone-main .device-unlock a{display:inline-flex;align-items:center;min-height:44px}
+.phone-main .device-form label:has(>input[type=checkbox]),.phone-main .record-capture label{display:inline-flex;align-items:center;gap:10px;min-height:44px}
+.phone-main .diagram-header-actions>button.diagram-mode,.phone-main .diagram-header-actions>button{min-height:44px;min-width:44px;justify-content:center}
+.phone-main .section-heading a{min-width:44px;justify-content:center}
+.phone-main .device-case small.block{font-size:14px}
+/* Text size: the whole workspace is drawn larger, so text, controls and spacing grow together. */
+.phone-top-actions{display:flex;align-items:center;gap:14px}
+.text-choice{font-weight:600;color:#0b57d0}
+.phone-frame[data-text=large],.app-frame[data-text=large]{zoom:1.12}
+.phone-frame[data-text=xlarge],.app-frame[data-text=xlarge]{zoom:1.25}
+.phone-main .device-status{flex-wrap:wrap;gap:6px 8px;margin-bottom:14px}
+.phone-main .device-status>span,.phone-main .device-status a,.phone-main .device-status button{white-space:nowrap}
+.phone-main .device-status a{padding-inline:4px}
+.phone-main .device-status button{padding-inline:12px;margin-left:auto}
+.phone-main .device-status a+button{margin-left:0}
+.phone-main .device-case .page-heading{margin-bottom:18px}

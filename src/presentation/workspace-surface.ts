@@ -16,3 +16,15 @@ export async function changeWorkspaceSurface(form: FormData) {
   if (next !== "mobile" && next !== "desktop") return;
   (await cookies()).set("eumlog_view", next, {path:"/", sameSite:"lax", httpOnly:true, maxAge:31536000});
 }
+
+/** How large the workspace is drawn: a reading preference kept on this browser, like the surface. */
+export async function workspaceTextSize(): Promise<"normal" | "large" | "xlarge"> {
+  const saved = (await cookies()).get("eumlog_text")?.value;
+  return saved === "large" || saved === "xlarge" ? saved : "normal";
+}
+
+export async function changeTextSize(form: FormData) {
+  const next = form.get("size");
+  if (next !== "normal" && next !== "large" && next !== "xlarge") return;
+  (await cookies()).set("eumlog_text", next, {path:"/", sameSite:"lax", httpOnly:true, maxAge:31536000});
+}
