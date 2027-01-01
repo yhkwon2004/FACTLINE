@@ -1237,9 +1237,17 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .text-choice{font-weight:600;color:#0b57d0}
 .phone-frame[data-text=large],.app-frame[data-text=large]{zoom:1.12}
 .phone-frame[data-text=xlarge],.app-frame[data-text=xlarge]{zoom:1.25}
+/* The relation diagram follows the pointer in screen pixels and has its own zoom buttons: it keeps its scale. */
+[data-text=large] .diagram-stage{zoom:calc(1/1.12)}
+[data-text=xlarge] .diagram-stage{zoom:.8}
+/* Paper keeps the normal size whatever the screen shows. */
+@media print{.phone-frame[data-text],.app-frame[data-text]{zoom:1}[data-text] .diagram-stage{zoom:1}}
 .phone-main .device-status{flex-wrap:wrap;gap:6px 8px;margin-bottom:14px}
 .phone-main .device-status>span,.phone-main .device-status a,.phone-main .device-status button{white-space:nowrap}
 .phone-main .device-status a{padding-inline:4px}
 .phone-main .device-status button{padding-inline:12px;margin-left:auto}
 .phone-main .device-status a+button{margin-left:0}
 .phone-main .device-case .page-heading{margin-bottom:18px}
+.phone-main .diagram-header{flex-wrap:wrap}
+.phone-main .diagram-header>:first-child{flex:1 1 120px}
+.phone-main .diagram-header h2{word-break:keep-all}
