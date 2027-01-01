@@ -151,12 +151,18 @@ export const TOLD_AS = { reported: "원문 진술", denied: "하지 않았다는
 
 /** What marks whoever did it where no sentence says so, but the one who wrote the record did when asked. */
 export const TOLD_BY_WRITER = "작성자가 알려 줌";
-type Between = { actor: string; target: string | null; directed: boolean; actorImplied?: boolean; actorTold?: boolean; targetImplied?: boolean; actorIs?: string; targetIs?: string };
-/** Who did it to whom, and what of it the sentence does not say itself: 남편 → 나 (추정), 걔 (채율 추정) → 저, 최유나 (작성자가 알려 줌) → 저. */
-export function relationPeople({ actor, target, directed, actorImplied, actorTold, targetImplied, actorIs, targetIs }: Between): string {
+/** How a conversation shows who someone in a message of it is: they sent it, it went to them, it calls them so, or, in a room of several, it seems to have gone to them by what is said around it. */
+export type InTalk = "sent" | "got" | "called" | "guess";
+/** Whether someone a sentence does not name is only worked out, and not shown by the conversation it is of. */
+export const workedOut = (implied: boolean | undefined, inTalk: InTalk | undefined) => (inTalk ? inTalk === "guess" : !!implied);
+type Between = { actor: string; target: string | null; directed: boolean; actorImplied?: boolean; actorTold?: boolean; targetImplied?: boolean; actorIs?: string; targetIs?: string; actorInTalk?: InTalk; targetInTalk?: InTalk };
+/** What marks someone a message does not name: the one it went to, or, where a message goes on over several lines, the one who sent it. */
+const BY_TALK: Partial<Record<InTalk, string>> = { got: " (대화 상대)", sent: " (보낸 사람)" };
+/** Who did it to whom, and what of it the sentence does not say itself: 남편 → 나 (추정), 걔 (채율 추정) → 저, 최유나 (작성자가 알려 줌) → 저, 박지훈 (대화 상대) → 나. */
+export function relationPeople({ actor, target, directed, actorImplied, actorTold, targetImplied, actorIs, targetIs, actorInTalk, targetInTalk }: Between): string {
   // 제가, 내 가방: 제 or 내 by itself would say whose something is.
-  const named = (name: string, implied?: boolean, is?: string, told?: boolean) => (name === "제" ? "저" : name === "내" ? "나" : name) + (told ? ` (${TOLD_BY_WRITER})` : is ? ` (${is} 추정)` : implied ? " (추정)" : "");
-  return named(actor, actorImplied, actorIs, actorTold) + (target ? (directed ? " → " : " ↔ ") + named(target, targetImplied, targetIs) : "");
+  const named = (name: string, implied?: boolean, is?: string, told?: boolean, inTalk?: InTalk) => (name === "제" ? "저" : name === "내" ? "나" : name) + (told ? ` (${TOLD_BY_WRITER})` : is ? ` (${is} 추정)` : workedOut(implied, inTalk) ? " (추정)" : implied && inTalk && name !== "나" ? BY_TALK[inTalk] ?? "" : "");
+  return named(actor, actorImplied, actorIs, actorTold, actorInTalk) + (target ? (directed ? " → " : " ↔ ") + named(target, targetImplied, targetIs, false, targetInTalk) : "");
 }
 /**
  * 때리지 않았다고 했어요, 저는 안 때렸어요: someone says they did not do what they may be blamed for. Not 생활비를 안

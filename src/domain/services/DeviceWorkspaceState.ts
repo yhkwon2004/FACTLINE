@@ -203,9 +203,9 @@ export function confirmCandidate(
 /** Is this piece of evidence a text record written in the conversation? */
 export const isChatRecord = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin">) =>
   evidence.origin === "chat" || !!c.conversation?.some((turn) => turn.id === evidence.id);
-/** Whether a text is the user's own words, so that its "저" is the user and nothing but the user stands behind it. */
+/** Whether a text is the user's own words, so that its "저" is the user and nothing but the user stands behind it. Not a conversation they are one of (writer.name is what it calls them). */
 export const isOwnWords = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin" | "writer">) =>
-  !!evidence.writer?.me || isChatRecord(c, evidence);
+  (!!evidence.writer?.me && !evidence.writer.name) || isChatRecord(c, evidence);
 
 /** Records filed from one conversation turn, or from any other piece of evidence. */
 export const turnEvents = (c: Pick<DeviceCase, "events">, turnId: string) => c.events.filter((e) => e.evidenceId === turnId);

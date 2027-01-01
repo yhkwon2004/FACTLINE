@@ -1,6 +1,6 @@
 import {introductions} from "./Introductions";
 import {oldSpellings,oneThroughout,ownless,spelled} from "./PersonWords";
-import { relationLabel } from "../ai/labels";
+import { relationLabel ,workedOut,type InTalk} from "../ai/labels";
 import { findMentions, participantName, personIdentity, vouchedGivenNames } from "../ai/mentions";
 import { PRONOUNS, ROLE_NOUNS } from "../ai/lexicon";
 import { wordClass } from "../ai/names";
@@ -14,6 +14,7 @@ import { sentenceNames } from "./Sentences";
 export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;
  /** Not written in the sentence: worked out from the clauses around the act (때려서 신고했어요: who hit is the one told of before, who was hit the writer). */actorImplied?:boolean;targetImplied?:boolean;
  /** With `actorImplied`: not worked out, but given by the one who wrote the record when asked who it was. */actorTold?:true;
+ /** Of a message of a conversation: how it is known who did it, and to whom. */actorInTalk?:InTalk;targetInTalk?:InTalk;
  /** Whom the word of the sentence points at among the people the record told of before it (걔 → 채율, 오빠 → 둘째 오빠): worked out, too. */actorIs?:string;targetIs?:string;
  /** Where `action` stands in `quote`, and the clauses of the quote that tell it. An analysis made before several acts of a sentence were read has neither. */actionAt?:number;clause?:{start:number;end:number};
  /** The sentence has whom it was done to for its subject (남편한테 맞았어요, 민수가 저한테 빌려 갔어요). */turned?:boolean;
@@ -299,8 +300,8 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
   if(!relation.target)nodes.set(target,{id:target,label,kind:"action",evidenceIds:[file.id],quote:relation.quote,aliases:["action:"+file.id+":"+relation.id]});
   if(source===target)continue;
   const candidate=file.analysis?.candidates?.find(x=>x.id===relation.candidateId && x.quote===relation.quote);
-  const workedOut={...(relation.actorTold?{sourceTold:true as const}:relation.actorImplied||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(relation.targetImplied||relation.targetIs)?{targetImplied:true}:{})};
-  edges.push({id:file.id+":"+name,alias:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,...workedOut,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
+  const unsaid={...(relation.actorTold?{sourceTold:true as const}:workedOut(relation.actorImplied,relation.actorInTalk)||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(workedOut(relation.targetImplied,relation.targetInTalk)||relation.targetIs)?{targetImplied:true}:{})};
+  edges.push({id:file.id+":"+name,alias:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,...unsaid,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
   for(const fact of sure(relation,file))settled.add(fact);
  }
  // Older approved records remain visible; they do not acquire a guessed recipient or relationship.

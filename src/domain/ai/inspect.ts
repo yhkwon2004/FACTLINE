@@ -9,7 +9,7 @@ import { classifyEvent } from "./classifiers";
 import { parseDate, type ParsedDate } from "./dates";
 import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName, namesInText } from "./mentions";
-import { mainRelations } from "./labels";
+import { mainRelations, workedOut } from "./labels";
 import { namesFrom } from "./names-seen";
 import { extractRelations, type DoerState } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
@@ -52,6 +52,11 @@ export type InspectOptions = {
    * the sentence of exactly these words, and for what it leaves out: nothing it says is changed.
    */
   answers?: readonly DoerAnswer[];
+  /**
+   * Whoever the user says they are in a saved conversation, as it calls them, and null where they say they are not in it; without it, whoever the
+   * conversation itself marks as its keeper (talk.ts).
+   */
+  self?: string | null;
 };
 export type DoerAnswer = { quote: string; doers: readonly string[] };
 
@@ -129,7 +134,8 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set([...(options.knownNames ?? []), ...seen.names]), seen: seen.places }), seen: seen.places };
   // Harm told in a sentence that does not make clear whose it was: no one is named for it, and the sentence is listed as such.
   const open = new Set<string>(), doers = new Map<string, DoerState>(), answers = new Map((options.answers ?? []).flatMap(({ quote, doers: names }) => { const nth = analysed.findIndex((sentence) => sentence.text === quote); return nth >= 0 && names.length ? [[nth, names] as const] : []; }));
-  const relations = extractRelations(text, analysed, context, { vectors: options.vectors, own: options.own, whole, answers, open, doers });
+  let talk: Inspection["talk"], notices: ReadonlySet<number> = new Set();
+  const relations = extractRelations(text, analysed, context, { onTalk: (found) => { notices = new Set(found.notices); talk = { speakers: found.speakers.map(({ label }) => label), me: found.me?.label ?? null }; }, vectors: options.vectors, own: options.own, whole, answers, open, doers, self: options.self });
   const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
@@ -141,7 +147,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     const relation = bySentence.get(String(index));
     // Who the sentence itself gives as the one who acted. Whoever it leaves out is in the relation, marked as worked out.
     const actor = relation
-      ? relation.actorImplied ? null : relation.actor
+      ? workedOut(relation.actorImplied, relation.actorInTalk) ? null : relation.actor
       : findMentions(sentence.text, undefined, context).find((m) => m.role === "subject")?.text ?? null;
     return {
       id: String(index),
@@ -205,8 +211,10 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     languages: characterMix(text),
     classification,
     uncertain: (classification[0]?.score ?? 0) < 0.55,
-    candidates,
+    // 저장한 날짜, …님이 들어왔습니다: nothing anyone said or did, though the day counts for what follows it.
+    candidates: notices.size ? candidates.filter((candidate) => !notices.has(Number(candidate.id))) : candidates,
     relations,
+    ...(talk ? { talk } : {}),
     associations,
     references: options.references ?? [],
     model: engineModel(analysed.some((s) => options.vectors?.has(s.text)), !!whole),

@@ -1,8 +1,10 @@
 /** Trained classifiers of the engine, loaded once from the bundled weights. */
-import { featurize, featurizeReply } from "./features";
+import { featurize, featurizeInTalk, featurizeMessage, featurizeReply, MESSAGE_KINDS } from "./features";
 import { deserialize, predict, rank, type SerializedSoftmax, type SoftmaxModel } from "./softmax";
 import eventWeights from "./models/event.json";
 import intentWeights from "./models/intent.json";
+import messageWeights from "./models/message-acts.json";
+import talkWeights from "./models/talk-acts.json";
 import relationWeights from "./models/relation.json";
 import replyWeights from "./models/reply.json";
 import understandingWeights from "./models/understanding.json";
@@ -30,6 +32,16 @@ function refined(task: Task, builtIn: Score[], vector?: ArrayLike<number> | null
 /** Relation kind of one sentence: payment, violence, threat, communication, family, work or other. */
 export function classifyRelation(sentence: string, vector?: ArrayLike<number> | null): Score[] {
   return refined("relation", rank(model("relation", relationWeights), featurize(sentence)), vector);
+}
+
+/** What one message of a conversation does: menace, insult, press, sorry, tells, jokes or plain (scripts/train-talk.ts). */
+export const classifyMessage = (message: string): Score[] => rank(model("message", messageWeights), featurizeMessage(message));
+
+/** What each message of a conversation seems to do by itself, and how likely it is a menace or an insult among the others (scripts/train-talk.ts). */
+export function classifyTalk(messages: ReadonlyArray<{ from: string; text: string }>): Array<{ seems: Record<(typeof MESSAGE_KINDS)[number], number>; harsh: number }> {
+  const one = model("message", messageWeights), among = model("talk", talkWeights), at = MESSAGE_KINDS.map((kind) => one.labels.indexOf(kind));
+  const seems = messages.map(({ text }) => { const p = predict(one, featurizeMessage(text)); return at.map((k) => p[k]); }), from = messages.map((m) => m.from), texts = messages.map((m) => m.text);
+  return seems.map((p, k) => ({ seems: Object.fromEntries(MESSAGE_KINDS.map((kind, i) => [kind, p[i]])) as Record<(typeof MESSAGE_KINDS)[number], number>, harsh: predict(among, featurizeInTalk(seems, from, texts, k))[among.labels.indexOf("harsh")] }));
 }
 
 /** Conversation move of one message: 진술, 정정, 질문 or 자료 설명. */

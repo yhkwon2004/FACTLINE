@@ -19,6 +19,8 @@ type File = Pick<
   DeviceEvidence,
   "id" | "name" | "text" | "analysis" | "versions" | "segments"
 > & Pick<Partial<DeviceEvidence>, "origin" | "writer" | "type">;
+/** A conversation that says itself who kept it (회원님, 나), until the user says who they are in it. */
+const keptByUser = (file: File) => !file.writer && !!file.analysis?.talk?.me;
 type Span = { start: number; end: number };
 type Person = {
   id: string;
@@ -110,11 +112,11 @@ export function indexCase(item: {
     item.evidence.flatMap(toldIn),
     (item.conversation ?? []).flatMap((turn) => turn.hiddenTerms ?? []),
     item.evidence.flatMap((f) => (f.writer && !f.writer.me && f.writer.name) || []),
-    item.evidence.filter((f) => f.origin === "chat" || turns.has(f.id) || f.writer?.me).flatMap(toldIn),
+    item.evidence.filter((f) => f.origin === "chat" || turns.has(f.id) || f.writer?.me || keptByUser(f)).flatMap(toldIn),
   );
   /** Whose words a record is, which says who its "저" is. */
   const sourceOf = (file: File) => ({
-    id: file.id, name: file.name, own: file.origin === "chat" || turns.has(file.id),
+    id: file.id, name: file.name, own: file.origin === "chat" || turns.has(file.id) || keptByUser(file),
     ...(file.writer ? { writer: file.writer } : {}), ...(file.type?.startsWith("audio/") ? { spoken: true } : {}),
   });
   const names = new Map<string, ReadonlySet<string>>();

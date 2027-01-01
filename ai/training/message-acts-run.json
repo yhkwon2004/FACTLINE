@@ -1,0 +1,91 @@
+{
+  "data": [
+    "ai/data/message-acts.json",
+    "ai/data/talk-supervision.json"
+  ],
+  "messages": 7480,
+  "talks": 240,
+  "writers": 24,
+  "settings": {
+    "message": {
+      "dimension": 32768,
+      "epochs": 30,
+      "average": true
+    },
+    "talk": {
+      "dimension": 32,
+      "epochs": 60,
+      "average": true,
+      "learningRate": 0.3,
+      "l2": 0.0001
+    }
+  },
+  "unseen": {
+    "accuracy": 78.7,
+    "byKind": {
+      "insult": 80.3,
+      "jokes": 75.5,
+      "menace": 83.2,
+      "plain": 78.1,
+      "press": 78.7,
+      "sorry": 88.2,
+      "tells": 73.8
+    },
+    "harshInTalks": {
+      "alone": [
+        {
+          "least": 0.4,
+          "right": 60.4,
+          "found": 83.6
+        },
+        {
+          "least": 0.5,
+          "right": 71.1,
+          "found": 78.7
+        },
+        {
+          "least": 0.6,
+          "right": 81.4,
+          "found": 75.4
+        },
+        {
+          "least": 0.7,
+          "right": 87.1,
+          "found": 72.1
+        }
+      ],
+      "among": [
+        {
+          "least": 0.3,
+          "right": 83.1,
+          "found": 80.3
+        },
+        {
+          "least": 0.4,
+          "right": 87.3,
+          "found": 78.7
+        },
+        {
+          "least": 0.5,
+          "right": 90.2,
+          "found": 75.4
+        },
+        {
+          "least": 0.6,
+          "right": 92.4,
+          "found": 69.7
+        },
+        {
+          "least": 0.7,
+          "right": 95.2,
+          "found": 64.8
+        }
+      ]
+    }
+  },
+  "bytes": {
+    "message": 472771,
+    "talk": 307
+  },
+  "seconds": 27
+}

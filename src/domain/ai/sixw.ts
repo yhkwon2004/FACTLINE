@@ -7,8 +7,10 @@
  */
 import { mainTime, timesIn } from "./dates";
 import { finalOf } from "./hangul";
+import type { InTalk } from "./labels";
 import { LOCATION_SUFFIX } from "./lexicon";
-import { findMentions, type Mention, type MentionContext } from "./mentions";
+import { chatLine } from "./chat";
+import { isChatLine, findMentions, type Mention, type MentionContext } from "./mentions";
 import { quotedVerb, tokenize, type Eojeol } from "./text";
 import { THINGS } from "./things";
 import { isVerbalWord } from "./vocabulary";
@@ -52,6 +54,8 @@ type Relation = {
   actor: string; target: string | null; action: string;
   /** Where the act stands in the sentence and the clauses that tell it, and who of its people the sentence leaves out (relations.ts). */
   actionAt?: number; clause?: { start: number; end: number }; actorImplied?: boolean; actorTold?: boolean; targetImplied?: boolean;
+  /** Of a message of a conversation: how it is known who of its two did it. */
+  actorInTalk?: InTalk; targetInTalk?: InTalk;
 };
 type Span = { start: number; end: number };
 
@@ -147,6 +151,16 @@ export function sixW(
   const laid = located.length ? ofActs(sentence, tokens, mentions, located, given) : null;
   if (laid) return laid;
   const relation = located.length ? undefined : told[0];
+  // [박 팀장] [오후 3:15] 너 내일 안 나오면 죽는다: who sent it, to whom by the conversation it is of, and its words.
+  const line = isChatLine(sentence, context) ? chatLine(sentence) : null, message = relation?.actorInTalk || relation?.targetInTalk ? relation : undefined;
+  if (message || (line && !relation)) {
+    const guess = { ...(message?.actorInTalk === "guess" ? { who: message.actor } : {}), ...(message?.targetInTalk === "guess" ? { whom: message.target! } : {}) };
+    return {
+      who: message ? (guess.who ? null : message.actor) : subjects[0]?.text ?? line!.speaker.text, whom: message && !guess.whom ? message.target : null,
+      when: timeOf(sentence, has(given.timeText?.split(" · ")[0].trim())), where: has(given.location), what: [], how: has(message?.action) ?? (line ? trimmed(line.message.text) : null), why: null,
+      ...(guess.who || guess.whom ? { implied: guess } : {}),
+    };
+  }
 
   let who = has(relation?.actor) ?? subjects[0]?.text ?? null;
   let whom = has(relation?.target) ?? (relation ? null : (mentions.find((m) => m.role === "dative" && m.text !== who)?.text ?? null));

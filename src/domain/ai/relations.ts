@@ -5,6 +5,7 @@
  * plans come from grammar, and every reported span is a verbatim substring of
  * the sentence so the caller can verify it against the source.
  */
+import { STAND_INS, relationsOfTalk, talkIn, type Talk } from "./talk";
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { INSULT } from "./promises";
 import { classifyRelation } from "./classifiers";
@@ -20,7 +21,7 @@ import { didTogether, relatedIn, type Related } from "./related";
 import { putBack, sayingsIn } from "./sayings";
 import { keepsFrom, tellsBy } from "./telling";
 import { tellsTime } from "./sixw";
-import { looksVerbal, quotedVerb, tokenize, type Eojeol, type Sentence } from "./text";
+import { splitSentences, looksVerbal, quotedVerb, tokenize, type Eojeol, type Sentence } from "./text";
 import { THINGS, countedSpan, idiomApart } from "./things";
 import { isVerbalWord } from "./vocabulary";
 
@@ -1048,6 +1049,12 @@ export type ReadingOptions = {
   /** Whether the one who writes tells of themselves (parties.ts, readActs). */
   own?: boolean;
   answers?: Answers;
+  /** Whoever the user says they are in a saved conversation, as it calls them (talk.ts). */
+  self?: string | null;
+  /** Sentences, by their number, that are read elsewhere: the messages of a conversation. */
+  apart?: ReadonlySet<number>;
+  /** Told of the conversation the text is, where it is one. */
+  onTalk?: (talk: Talk) => void;
   /** Gathers the sentences, by their number, that tell of harm which is put down to no one, as it is not clear who did it to whom. */
   open?: Set<string>;
   /** Gathers those that tell of harm and not of who did it: "unsaid" where that is worth asking, "unknown" where they say that no one knows. */
@@ -1056,6 +1063,15 @@ export type ReadingOptions = {
 export type DoerState = "unsaid" | "unknown";
 /** The relations of a text. */
 export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, options: ReadingOptions = {}): SourceRelation[] {
+  // [박 팀장] [오후 3:15] 너 내일 안 나오면 죽는다: each message as said by whoever sent it to whoever it went to, and what the keeper wrote around them as any text.
+  const talk = talkIn(text, sentences.slice(0, 90), context, options.self);
+  if (!talk) return writtenRelations(text, sentences, context, options);
+  const read = (words: string, own: boolean) => relationsOf(words, splitSentences(words), { ...context, knownNames: new Set([...(context.knownNames ?? []), ...STAND_INS]) }, { own }, () => undefined);
+  const said = new Set([...talk.messages.map(({ nth }) => nth), ...talk.notices]), around = writtenRelations(text, sentences, context, { ...options, own: options.own || !!talk.me, apart: said });
+  options.onTalk?.(talk);
+  return [...around, ...relationsOfTalk(talk, sentences, context, read)].sort((a, b) => Number(a.candidateId) - Number(b.candidateId));
+}
+function writtenRelations(text: string, sentences: Sentence[], context: MentionContext, options: ReadingOptions): SourceRelation[] {
   const { answers, open, doers } = options;
   const gather = (nth: number, _clause: string, unsaid: Unsaid) => { if (unsaid.open) open?.add(String(nth)); if (unsaid.doer && doers?.get(String(nth)) !== "unsaid") doers?.set(String(nth), unsaid.doer); };
   if (!answers?.size) return relationsOf(text, sentences, context, options, gather);
@@ -1083,12 +1099,13 @@ const NEVER_WAS = /^(?:\S+ ){0,3}?\S*(?:까 ?봐|(?:적|일|사람|사람들|건
 /** How sure it has to be of harm that the verb by itself does not tell of, before the one who wrote it is asked who did it. */
 const SURE_TO_ASK = 0.85;
 function relationsOf(
-  text: string, sentences: Sentence[], context: MentionContext, { vectors, own = true, whole }: ReadingOptions,
+  text: string, sentences: Sentence[], context: MentionContext, { vectors, own = true, whole, apart }: ReadingOptions,
   /** Told of each clause with harm in it that does not say who did it, with the number of its sentence. */
   onUnsaid: (sentence: number, clause: string, unsaid: Unsaid) => void,
   answeredBy?: (clause: string) => Participant | undefined,
 ): SourceRelation[] {
   const read = sentences.slice(0, 90).flatMap((source, nth) => {
+    if (apart?.has(nth)) return [];
     // 이서연이 "박지훈이 저를 밀쳤어요. 너무 아파요"라고 했어요: each of the sentences it quotes by itself.
     const quoted = isChatLine(source.text, context) ? null : sayingsIn(source.text), sayings = quoted && (quoted.length === 1 || quoted.some(({ text: words }) => { const tokens = tokenize(words); return tellsOfHarm(toldOf(tokens, findMentions(words, tokens, context))); })) ? quoted : null;
     return (sayings ?? [undefined]).map((saying) => {

@@ -807,12 +807,12 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   /** Reads a record on this device. Whose words it is says whether what it leaves out is told of the user. */
   const inspected = useCallback(async (file: DeviceEvidence) => {
     const engine = await deviceEngine();
-    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file), answers: file.answers });
+    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file), answers: file.answers, ...(file.writer?.me && !file.writer.name ? {} : file.writer ? { self: file.writer.me ? file.writer.name : null } : {}) });
   }, [knownNames]);
   // Records are analysed on this device as soon as they have text. Each version is tried once.
   const attempted = useRef(new Set<string>());
   useEffect(() => {
-    const version = (f: DeviceEvidence) => [f.id, f.date, f.text.length, f.writer?.me, JSON.stringify(f.answers ?? [])].join(":");
+    const version = (f: DeviceEvidence) => [f.id, f.date, f.text.length, f.writer?.me, f.writer?.name, JSON.stringify(f.answers ?? [])].join(":");
     const pending = pendingAnalysis(item).filter((f) => !attempted.current.has(version(f)));
     if (!pending.length) return;
     let stopped = false;
@@ -825,7 +825,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           await commit((s) => {
             const owner = s.cases.find((c) => c.id === item.id);
             const target = owner?.evidence.find((v) => v.id === file.id);
-            if (!owner || owner.locked || !target || target.analysis || target.text !== file.text || version(target) !== version(file)) return;
+            if (!owner || owner.locked || !target || (target.analysis && !pendingAnalysis({ ...owner, evidence: [target] }).length) || target.text !== file.text || version(target) !== version(file)) return;
             target.analysis = analysis;
           });
         }
@@ -908,7 +908,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
     const file = current.current.evidence.find((v) => v.id === id);
     if (!file) return;
     try {
-      const told = { ...file, writer }, again = !!file.analysis && isOwnWords(current.current, told) !== isOwnWords(current.current, file);
+      const told = { ...file, writer }, again = !!file.analysis && (isOwnWords(current.current, told) !== isOwnWords(current.current, file) || (!!file.analysis.talk && (writer.me !== file.writer?.me || writer.name !== file.writer?.name)));
       const analysis = again ? await inspected(told) : file.analysis;
       await commit((s) => {
         const c = s.cases.find((c) => c.id === item.id)!, target = c.evidence.find((v) => v.id === id)!;
@@ -1436,7 +1436,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   />
                 )}
                 {e.text && !isChatRecord(item, e) && (
-                  <WriterChoice key={e.id} writer={e.writer} spoken={e.type.startsWith("audio/")} disabled={!!busy || item.locked} onChange={(writer) => void tellWriter(e.id, writer)} />
+                  <WriterChoice key={e.id} writer={e.writer} talk={e.analysis?.talk} spoken={e.type.startsWith("audio/")} disabled={!!busy || item.locked} onChange={(writer) => void tellWriter(e.id, writer)} />
                 )}
                 <details>
                   <summary>원문 확인·수정</summary>

@@ -42,8 +42,12 @@ export function caseKnownNames(item: Pick<DeviceCase, "evidence" | "conversation
 
 /** Records that have text but no analysis yet, in the order they were added. */
 export function pendingAnalysis(item: Pick<DeviceCase, "evidence" | "locked">): DeviceEvidence[] {
-  return item.locked ? [] : item.evidence.filter((e) => e.text.trim() && !e.analysis);
+  return item.locked ? [] : item.evidence.filter((e) => e.text.trim() && (!e.analysis || readBeforeTalks(e)));
 }
+/** [이름] [오후 3:15] …, 2026. 12. 7. 오후 3:15, 이름 : …: lines only a messenger writes. */
+const SAVED_TALK = /^\[[^\[\]\n]{1,40}\] \[(?:오전|오후) \d{1,2}:\d{2}\] |^\d{4}(?:년 \d{1,2}월 \d{1,2}일|\. \d{1,2}\. \d{1,2}\.) (?:오전|오후) \d{1,2}:\d{2}, .{1,40} : /m;
+/** A conversation analysed before conversations were read by who said what to whom: read once more. */
+const readBeforeTalks = (e: DeviceEvidence) => !!e.analysis && !e.analysis.talk && SAVED_TALK.test(e.text);
 
 /** Files that can back a statement up: everything except the chat's own text records. */
 export type CaseMaterial = { id: string; name: string; text: string; analysis?: Inspection };
@@ -105,14 +109,14 @@ export function eventSixW(item: Pick<DeviceCase, "evidence">, event: Pick<Device
 
 /** What cards and lists call the words of a record once the user has said whose they are. */
 export const writerLabel = (writer: Writer | undefined, spoken: boolean) =>
-  !writer ? "" : writer.me ? (spoken ? "내가 한 말" : "내가 쓴 글") : writer.name ? writer.name + (spoken ? "의 말" : "의 글") : "";
+  !writer ? "" : writer.me && writer.name ? "대화 속 나: " + writer.name : writer.me ? (spoken ? "내가 한 말" : "내가 쓴 글") : writer.name ? writer.name + (spoken ? "의 말" : "의 글") : "";
 
 /** What a record comes from: the conversation, another text or recording of the user's own words, or a file that backs it. */
 export function sourceTitle(item: Pick<DeviceCase, "evidence" | "conversation">, evidenceId: string) {
   const source = item.evidence.find((e) => e.id === evidenceId);
   if (!source) return "원본 확인 필요";
   if (isChatRecord(item, source)) return "글 기록";
-  return (source.writer?.me ? writerLabel(source.writer, source.type.startsWith("audio/")) : "근거") + " · " + source.name;
+  return (source.writer?.me && !source.writer.name ? writerLabel(source.writer, source.type.startsWith("audio/")) : "근거") + " · " + source.name;
 }
 
 /** One line on what a record rests on: its own source and the files linked to it. */

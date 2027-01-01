@@ -4118,6 +4118,8 @@ function speakerOf(line: ChatLine, context: MentionContext): (Found & { start: n
   const at = line.speaker.text.indexOf(read.surface);
   return at < 0 ? null : { ...read, start: line.speaker.start + at, named: !!named };
 }
+/** Who sent a line of a conversation, as the word before its colon or in its first brackets calls them; null where that is no one. */
+export const speakerIn = (line: ChatLine, context: MentionContext) => speakerOf(line, context);
 /** 내용: 저를 때렸습니다, 증거: 사진 세 장: what heads a line of a form, and no one who says it. */
 const HEADS_A_LINE = /^(?:내용|사유|제목|언제|장소|어디|시간|일시|날짜|기간|시기|증거|자료|경위|경과|상황|상태|증상|피해|피해내용|요청|요구|바람|희망|유형|종류|구분|관계|성함|이름|성명|나이|연령|성별|직업|직책|소속|부서|회사|학교|연락처|전화|주소|횟수|빈도|진단|치료|목격|신고|조치|대응|결과|결론|비고|참고|메모|기타|특이사항|계기|원인|이유|목적|질문|문의|답변)$/;
 /** Whether a line is of a conversation: saved by a messenger, or typed out by hand after the name of whoever says it. */

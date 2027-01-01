@@ -150,6 +150,8 @@ export interface LocalReference {
 export interface Inspection {
   schemaVersion?:number;
   relations?:SourceRelation[];
+  /** 메신저 대화일 때: 보낸 사람 칸에 적힌 이름들과, 그 가운데 대화를 보관한 사람(대화에 적혀 있거나 사용자가 골랐을 때). */
+  talk?: { speakers: string[]; me: string | null };
   detectedLanguages?: Array<{ text: string; language: string; score: number }>;
   text: string;
   tokens: Array<{ text: string; tag: string; start: number; length: number }>;
