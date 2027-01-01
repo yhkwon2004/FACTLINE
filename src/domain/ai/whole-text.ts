@@ -24,7 +24,7 @@ export type Opinion = { subject: Side; other: Side; kind: Record<string, number>
 export type Opinions = Map<string, Opinion>;
 
 /** The encoder the app carries (public/whole-text): which one it is, so that a browser drops an older one, and how much there is to fetch. */
-export const WHOLE_TEXT = { version: "1", bytes: 14_000_000, source: "monologg/koelectra-small-v3-discriminator", licence: "Apache-2.0" } as const;
+export const WHOLE_TEXT = { version: "1", bytes: 15_502_818, source: "monologg/koelectra-small-v3-discriminator", licence: "Apache-2.0" } as const;
 
 /** Whoever is no person the text names, in the order the encoder was taught them. */
 const FIXED = ["me", "thing", "unknown", "none", "office"] as const;
@@ -188,5 +188,12 @@ export function weighedWith(scores: number[], choices: ReadonlyArray<{ key: stri
   const top = Math.max(...said), total = said.reduce((sum, o) => sum + Math.exp(o - top), 0);
   return weighed(scores, said.map((o) => Math.exp(o - top) / total));
 }
-/** The scores of the kinds of act a clause may tell of, with the encoder's opinion weighed in. A kind that was ruled out stays so. */
-export const kindsWith = (scores: number[], kinds: readonly string[], opinion: Opinion | undefined): number[] => (opinion ? weighed(scores, kinds.map((kind) => Math.exp(opinion.kind[kind]))) : scores);
+/**
+ * The scores of the kinds of act a clause may tell of, with the encoder's opinion weighed in. A kind that was ruled out stays so, and what the
+ * reader takes for no harm is made none by it: it knows the words (낮잠을 때렸다), and the encoder what came of it.
+ */
+export function kindsWith(scores: number[], kinds: readonly string[], opinion: Opinion | undefined): number[] {
+  if (!opinion) return scores;
+  const both = weighed(scores, kinds.map((kind) => Math.exp(opinion.kind[kind]))), harm = (of: number[]) => { const top = Math.max(...of), share = (k: number) => Math.exp(of[k] - top); return kinds.reduce((sum, kind, k) => sum + (/^(?:violence|threat)$/.test(kind) ? share(k) : 0), 0) / of.reduce((sum, _, k) => sum + share(k), 0); };
+  return harm(scores) < 0.5 && harm(both) >= 0.5 ? scores : both;
+}

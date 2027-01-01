@@ -3773,7 +3773,7 @@ export function framesOf(tokens: Eojeol[], people: Participant[]): Frame[] {
     const cleft = before?.predicate.link === "but" && before.empty ? frames.find((f) => f.aside === "whose" && f.predicate.last < before.predicate.first && before.predicate.first - f.predicate.last <= 4 && f.people.some((p) => p.named)) : undefined;
     if (cleft) frame.notFrom = cleft.people.filter((p) => p.named && !p.speaker);
     // 동생 때리지 마라, 욕하지 마세요: told not to, and not done.
-    if (frame.predicate.quote === undefined && /지(?:는|도|를)? ?(?:마(?:라|세요|요|십시오|시오|시길|셔요?)?|말(?:자|아라|아요?|게|길)|맙시다)[^가-힣]*$/.test(frame.words.join(" "))) frame.empty = true;
+    if (frame.predicate.quote === undefined && /지(?:는|도|를)? ?(?:마(?:라|세요|요|십시오|시오|시길|셔요?)?|말(?:자|아라|아요?|게|길)|맙시다|(?:마시기|말기|말아 ?주시기|말아 ?주기|않기|않으시기)(?:를)? ?(?:바랍니다|바라요|바라며|부탁드립니다|부탁드려요))[^가-힣]*$/.test(frame.words.join(" "))) frame.empty = true;
     if (/^(?:알|모르|생각하)$/.test(frame.predicate.form.stem) && /^줄(?:은|로|도|로만)?$/.test(tokens[frame.predicate.first - 1]?.text ?? "")) frame.supposed = true;
     // 박지훈은 마이클이 저를 때리는 걸 봤어요: by whoever stands with 이 there, though no one was read, and not by who saw it. Not 남편이 화가 나서 때렸다고.
     if (/^(?:seen|heard)$/.test(frame.aside ?? "")) {

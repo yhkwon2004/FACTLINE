@@ -1247,14 +1247,17 @@ export function subjectChoices(frame: Frame, said: string[], discourse: Discours
 }
 /** Whoever the rules leave out for the subject or the other of a clause, and may be it all the same where an encoder that has read the whole text is sure of it. */
 function leftOut(frame: Frame, said: string[], discourse: Discourse, kept: Choice[], but?: string): Choice[] {
+  // 누가 뒤에서 밀었어요, 제가 컵을 던졌어요: not where the clause itself says who, or that no one knows.
+  if (frame.unknownDoer || kept.some(({ here }) => here && !frame.nested.has(here) && !frame.out.has(here) && (but === undefined ? /^(?:subject|topic)$/ : /^(?:object|dative|source)$/).test(here.part))) return [];
   const facts = hashed(said), told = standings(frame, discourse).filter((s) => s.person.key !== but), count = told.filter((s) => !s.person.speaker).length, have = new Set(kept.map((choice) => choice.key));
-  return told.filter((s) => !have.has(s.person.key)).map((s) => ({
-    key: s.person.key, kind: s.person.speaker ? "me" as const : s.person.office ? "office" as const : "person" as const, person: s.person, here: s.nested ? undefined : s.here[0],
+  // 막냇동생한테 두고 보자고 했어, 이모 우산을 꺾음: nor whoever the clause gives another part.
+  return told.filter((s) => !have.has(s.person.key) && !s.here.length).map((s) => ({
+    key: s.person.key, kind: s.person.speaker ? "me" as const : s.person.office ? "office" as const : "person" as const, person: s.person, here: undefined,
     ...weighed(statesOf(s, discourse, frame, count), facts, stoodAs(s.person, discourse)),
   }));
 }
-/** An act is no harm where an encoder that has read the whole text takes it for harm less than this, and is harm where it does so more than that. */
-const NO_HARM = 0.3, SURELY_HARM = 0.97;
+/** An act is no harm, whatever its verb, where an encoder that has read the whole text takes it for none sooner than for harm. */
+const NO_HARM = 0.5;
 /** How likely all of those the rules leave out are together: of the marked harms, one in twenty is by someone they leave out. */
 const LEFT_OUT = 0.1;
 /** The scores of the choices the rules keep, and of those they leave out. */
@@ -2095,11 +2098,9 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     if (kind.share < 0.9 && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index]) && sortOf(frame.predicate.form.stem, [...(frame.noun ? [frame.noun] : []), ...frame.objects]) === ACT_KINDS[kind.index]) kind = { index: kind.index, share: 0.9 };
     // 저를 병원에 못 가게 했어요: only keeping someone from something, unless the clause clearly tells more of it.
     if (kind.share < 0.5 && keepsFrom(frame.words)) kind = { index: ACT_KINDS.indexOf("other"), share: kind.share };
-    // 손이 미끄러져 찻잔을 깨뜨렸다, 승급 심사 연습이라 나를 넘어뜨렸다: a word for harm, and by all the text tells none at all. 걸어가서 주스를 부었다고: and
-    // the other way round.
+    // 설거지를 거들다가 찻잔을 깨뜨렸다, 호신술을 배우며 나를 넘어뜨렸다: a word for harm, and by all the text tells none at all.
     const seen = opinion && Math.exp(opinion.kind.violence) + Math.exp(opinion.kind.threat);
     if (seen !== undefined && isHarm_(kind.index) && seen < NO_HARM) kind = { index: ACT_KINDS.indexOf("other"), share: 1 - seen };
-    else if (seen !== undefined && !isHarm_(kind.index) && seen > SURELY_HARM) kind = { index: ACT_KINDS.indexOf(opinion!.kind.violence > opinion!.kind.threat ? "violence" : "threat"), share: seen };
     told.push({
       frame, predicate: frame.predicate, facts, edge: likeliest(pairs, sideBySideBefore(text, s, at, readings[0].discourse.cast.who)),
       kind: { label: ACT_KINDS[kind.index], sure: kind.share, ...(isHarm_(kind.index) ? { harm: Math.max(kind.share, kind.harm ?? 0) } : {}) },

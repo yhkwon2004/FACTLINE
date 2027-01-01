@@ -1108,6 +1108,10 @@ describe("what is told and is no harm", () => {
     for (const text of ["고모부가 의자를 고쳤어요.", "이모가 이불을 털었어요.", "간호사가 제 팔을 잡고 주사를 놓았어요.", "고모가 축하한다며 제 등을 쳤어요.", "차에 치일 뻔한 저를 고모부가 잡아당겼어요.", "이모가 놀라서 소리를 질렀어요."]) assert.deepEqual(harmBy(text), [], text);
     assert.deepEqual([harmBy("고모부가 제 이불을 찢었어요."), harmBy("고모부가 저한테 공을 던졌어요.")], [["고모부"], ["고모부"]]);
   });
+  it("is what one has among friends, and what a notice asks no one to do", () => {
+    for (const text of ["주말에 이모랑 피자 한 판 때렸어요.", "고모부가 낮잠을 세 시간이나 때렸어요.", "직원에게 욕설을 하지 말아 주시기 바랍니다.", "옆집 아저씨에게 소리를 지르지 않으시기를 부탁드립니다."]) assert.deepEqual(harmBy(text), [], text);
+    assert.deepEqual([harmBy("고모부가 저녁에 저를 때렸어요."), harmBy("고모부가 제 피자를 던졌어요.")], [["고모부"], ["고모부"]]);
+  });
   it("cannot have been, was dreamt, was taken back or is only asked", () => {
     for (const text of ["고모부가 저를 꼬집었을 리가 없어요.", "고모부가 저를 꼬집기는커녕 안아 줬어요.", "꿈에서 고모부가 저를 꼬집었어요.", "고모부가 저를 꼬집었어요. 꿈이었어요.", "고모부가 저를 꼬집었다고요? 아니에요.", "고모부가 저를 밀었어요. 아니, 제가 혼자 넘어졌어요."]) assert.deepEqual(harmBy(text), [], text);
     assert.equal(people("고모부가 저를 안 꼬집었을 리가 없어요.")[0], "고모부 → 저 reported");

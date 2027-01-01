@@ -41,7 +41,11 @@ function rowOf(t: MarkedText, names: Named[], unsure: string[]) {
       // As the act reader is taught: the story goes on by what the marks say, not by what was read of it.
       if (m === undefined) return void (apart || advance(discourse, frame, facts, ...(frame.aside ? asideParties(frame, discourse) : [discourse.subject, discourse.other] as const)));
       const { act } = read.marks[m], subjects = subjectChoices(frame, facts, discourse), subject = goldChoice(subjects, act.subj);
-      if (subject < 0) return void (apart || advance(discourse, frame, facts, null, null));
+      // Where no one agreed on who it was, or the rules leave them out, it still teaches what kind of act it is.
+      if (subject < 0) {
+        clauses.push({ at: standsAt.get(`${s}.${f}`), aside: frame.aside ?? "", kind: act.kind, looks: /^(?:violence|threat)$/.test(looksHarmful(frame) ?? ""), subject: { of: [], is: -1 }, other: { of: [], is: -1 } });
+        return void (apart || advance(discourse, frame, facts, null, null));
+      }
       const others = otherChoices(frame, facts, discourse, subjects[subject]), other = goldChoice(others, act.other);
       const side = (part: NetPart, choices: Choice[], of: string[], is: number) => ({ of: choices.map((c) => [c.key, c.kind, c.here ? 1 : 0]), is, ...(model ? { before: scoresOf(model, part, choices, of, frame.aside === "whose").map((v) => Number(v.toFixed(3))) } : {}) });
       clauses.push({ at: standsAt.get(`${s}.${f}`), aside: frame.aside ?? "", kind: act.kind, looks: /^(?:violence|threat)$/.test(looksHarmful(frame) ?? ""), subject: side("subject", subjects, [...facts, ...among], subject), other: side("other", others, [...factsWith(facts, subjects[subject], frame), ...among], other) });

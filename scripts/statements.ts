@@ -17,7 +17,7 @@ import type { Direction } from "../src/domain/ai/parties";
 
 export type MarkedAct = { say: string; subj: string; subjHere: boolean; other: string | null; otherHere: boolean; dir: Direction | null; neg: boolean; as: string; kind: string };
 export type MarkedTime = { say: string; act: number; role: string; date: string | null; clock: string | null };
-/** `names`: in ai/data/harm-stories.json, the names people go by in the text; its acts are only those whose verb looks harmful, harm or not. */
+/** `names`: in ai/data/harm-stories.json, the names people go by in the text; its acts are only those whose verb looks harmful, harm or not, and `*` marks a subject no two agreed on. */
 export type MarkedText = { by: string; text: string; event: string; acts: MarkedAct[]; asides?: MarkedAct[]; names?: string[]; times: MarkedTime[]; places: Array<{ say: string; act: number }> };
 type Line = { by: string; text: string; event: string; acts: string[]; asides?: string[]; names?: string[]; times: string[]; places: string[] };
 

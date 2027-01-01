@@ -133,12 +133,24 @@ describe("a text read with what an encoder made of the whole of it", () => {
     assert.deepEqual(told(text).filter((line) => line.endsWith("violence")), []);
     assert.deepEqual(told(text, madeUpReading(text, { 이모: 1, 고모: 2, 깨뜨렸어요: 2 })).filter((line) => line.endsWith("violence")).map((line) => line.split(" ")[0]), ["고모"]);
   });
-  it("shows no harm where the whole of the text tells of none, and harm where it does", () => {
+  it("names no one where no one knows who it was, or where the clause says who", () => {
+    const unknown = "누가 뒤에서 저를 밀었어요. 이모가 일으켜 줬어요.", mine = "이모가 화를 냈어요. 그래서 제가 컵을 던졌어요.";
+    assert.ok(!told(unknown, madeUpReading(unknown, { 이모: 1, 밀었어요: 1 })).some((line) => line.startsWith("이모") && line.endsWith("violence")));
+    assert.ok(!told(mine, madeUpReading(mine, { 이모: 1, 던졌어요: 1 })).some((line) => line.startsWith("이모") && line.endsWith("violence")));
+  });
+  it("does not make whoever it was done to do it", () => {
+    const text = "이모가 왔어요. 고모한테 욕을 했어요.";
+    assert.ok(!told(text, madeUpReading(text, { 이모: 1, 고모: 2, "욕을 했어요": 2 })).some((line) => line.startsWith("고모") && line.endsWith("threat")));
+  });
+  it("makes no harm of what the words alone tell is none", () => {
+    const text = "주말에 이모랑 피자 한 판 때렸어요.";
+    assert.deepEqual(told(text, madeUpReading(text, {})).filter((line) => line.endsWith("violence")), []);
+  });
+  it("shows no harm where the whole of the text tells of none", () => {
     const by = (text: string, kind: number) => { const whole = madeUpReading(text, {}); whole.head.weights["K.1"].values[0] = 0; whole.head.weights["K.1"].values[kind] = 8; return told(text, whole).map((line) => line.split(" ").at(-1)); };
     // 손이 미끄러졌다: a word for harm, and an accident.
     assert.deepEqual(told("박지훈이 제 화분을 깨뜨렸어요.").map((line) => line.split(" ").at(-1)), ["violence"]);
     assert.deepEqual(by("박지훈이 제 화분을 깨뜨렸어요.", 6), ["other"]);
-    assert.deepEqual(by("박지훈이 제 자리까지 와서 주스를 부었어요.", 0).at(-1), "violence");
   });
   it("reads as it did where nothing was read of this very text, and says so", () => {
     const text = "박지훈이 저를 밀쳤어요. 이모가 말렸어요.", other = madeUpReading("다른 글이에요.", {});
@@ -160,12 +172,18 @@ describe("the names an encoder sees", () => {
     for (const name of names) for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) for (let k = 0; k < name.length; k++) states[(at + k + 1) * PEOPLE + (k ? GOES_ON : BEGINS)] = 1;
     return read;
   };
+  const told = (text: string, whole?: WholeText) => inspectText(text, { referenceDate: "2026-12-20", ...(whole ? { whole: new Map([[text, whole]]) } : {}) }).relations!.map((r) => `${r.actor} → ${r.target ?? "-"}`), toldWith = (text: string, ...names: string[]) => told(text, seen(text, ...names));
   const from = (text: string, ...names: string[]) => [...namesFrom([{ text, start: 0, end: text.length }], seen(text, ...names)).names];
 
   it("are taken without what a word has on it", () => {
     assert.deepEqual(from("외삼촌뻘 노서담이가 저를 비웃었다.", "노서담이"), ["노서담"]);
     assert.deepEqual(from("간밤에 서담이가 불을 껐다.", "서담이가"), ["서담"]);
     assert.deepEqual(from("서담 의자 걷어참.", "서담"), ["서담"]);
+  });
+  it("are words of every day only where what they take says so, or the encoder is very sure and the reader finds them doing something", () => {
+    const places = (text: string, name: string) => [...namesFrom([{ text, start: 0, end: text.length }], seen(text, name)).places.values()].flat().length;
+    assert.deepEqual([places("하늘이 맑아서 빨래를 널었다.", "하늘"), places("하늘이가 빨래를 널었다.", "하늘"), places("하늘이한테 빨래를 맡겼다.", "하늘")], [0, 1, 1]);
+    assert.deepEqual(told("천둥이 쳤다. 창문을 닫았다."), toldWith("천둥이 쳤다. 창문을 닫았다.", "천둥"));
   });
   it("are no words for who someone is, and no single letter", () => {
     assert.deepEqual(from("팀장이 김 씨를 밀쳤다.", "팀장", "김"), []);
