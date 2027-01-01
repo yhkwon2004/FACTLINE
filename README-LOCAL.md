@@ -49,6 +49,26 @@ npm run ai:check-understanding
 
 처음 실행하면 문장 인코더(multilingual-e5-small 8비트 ONNX, 118MB)를 `ai/models/cache/understanding/`에 내려받고, 학습·평가 문장의 벡터를 같은 폴더에 저장합니다(Git에는 넣지 않음). 헤드는 `src/domain/ai/models/understanding.json`에, 기록은 `ai/training/understanding-run.json`에 씁니다. `understanding-eval.json`의 dev는 설정을 고르는 데 쓰고, test는 `--test`를 붙였을 때만 채점합니다. test는 평가 전용이니 평소에는 `--test`를 쓰지 말고, 틀린 문장에 맞춰 규칙이나 학습 자료를 고치지 마세요.
 
+이야기 읽기 모델(`public/whole-text`)은 Python 3.11 이상에서 따로 가르칩니다. GPU는 쓰지 않으며 CPU 코어 4개로 35분 안팎, 메모리 4GB가 듭니다. 처음에 공개 모델 57MB를 고정 리비전에서 내려받아 `ai/models/koelectra-small-v3/`에 둡니다(Git에는 넣지 않음).
+
+```powershell
+pip install -r ai/whole_text/requirements.txt
+```
+
+```powershell
+node --import tsx scripts/whole-text-rows.ts ai/whole_text/build/rows.jsonl
+```
+
+```powershell
+python ai/whole_text/train.py ai/whole_text/build/rows.jsonl ai/whole_text/build/model.safetensors --epochs=4
+```
+
+```powershell
+python ai/whole_text/export.py ai/whole_text/build/model.safetensors
+```
+
+`--hold=W78,W79`처럼 작성자를 빼고 가르치면 뺀 글에서 얼마나 맞는지 학습 도중에 보여 줍니다. 배포할 때는 `src/domain/ai/whole-text.ts`의 `WHOLE_TEXT.version`을 올리고 `node --import tsx scripts/record-whole-text.ts`로 잰 값을 남깁니다.
+
 대화 도우미의 언어 모델은 따로 학습합니다.
 
 ```powershell
