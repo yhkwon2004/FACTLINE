@@ -151,7 +151,9 @@ export interface Inspection {
   schemaVersion?:number;
   relations?:SourceRelation[];
   /** 메신저 대화일 때: 보낸 사람 칸에 적힌 이름들과, 그 가운데 대화를 보관한 사람(대화에 적혀 있거나 사용자가 골랐을 때). */
-  talk?: { speakers: string[]; me: string | null };
+  talk?: { speakers: string[]; me: string | null; /** 긴 대화는 모두 훑고 일부만 보인다: 메시지 수, 보이는 문장 수, 읽었지만 자리가 없어 빠진 문장 수. */ messages?: number; shown?: number; more?: number };
+  /** 한 번에 읽는 양을 넘어 읽지 않은 뒤쪽 문장 수. */
+  unread?: number;
   detectedLanguages?: Array<{ text: string; language: string; score: number }>;
   text: string;
   tokens: Array<{ text: string; tag: string; start: number; length: number }>;

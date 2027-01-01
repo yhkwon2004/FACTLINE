@@ -4,15 +4,17 @@
  * user's browser, so a record can be analysed without leaving the device.
  */
 import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
-import { chatLine } from "./chat";
+import { chatLine, DAY_LINE, isSavedTalk, MOST_KEPT, MOST_OF_TALK } from "./chat";
 import { classifyEvent } from "./classifiers";
 import { parseDate, type ParsedDate } from "./dates";
 import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
-import { findMentions, looksLikeName, namesInText } from "./mentions";
+import { findMentions, looksLikeName, namingText } from "./mentions";
 import { mainRelations, workedOut } from "./labels";
 import { namesFrom } from "./names-seen";
-import { extractRelations, type DoerState } from "./relations";
-import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
+import { extracting, MOST_SENTENCES, MOST_SHOWN, readingLongTalk, type DoerState } from "./relations";
+import { atOnce, inTurns, type Steps } from "./steps";
+import type { Talk } from "./talk";
+import { characterMix, sentenceLanguage, splitSentences, tokenize, type Sentence } from "./text";
 import type { SentenceVectors } from "./understanding";
 import type { WholeTexts } from "./whole-text";
 import { isVerbalWord } from "./vocabulary";
@@ -60,8 +62,8 @@ export type InspectOptions = {
 };
 export type DoerAnswer = { quote: string; doers: readonly string[] };
 
-const MAX_TEXT = 60000;
-const MAX_SENTENCES = 90;
+/** How many sentences of a text an encoder of sentences reads for the classifiers. */
+const MOST_ENCODED = 90;
 
 function audioRange(text: string, at: number, length: number, segments: AudioSegment[]) {
   let range: { start: number; end: number; approximate: boolean } | undefined;
@@ -97,19 +99,20 @@ function keywordStems(sentence: string) {
 }
 
 /** A text as it is inspected, by which what an encoder read of it is looked up in `whole`: anything beyond the most that is read is left out. */
-export const textToInspect = (source: string) => source.slice(0, MAX_TEXT);
+export const textToInspect = (source: string) => source.slice(0, source.length > MOST_KEPT && isSavedTalk(source) ? MOST_OF_TALK : MOST_KEPT);
+/** What of a record there is to sum up or to look laws up for: all of it, or of a long conversation the messages that were picked out. */
+export const mattersOf = ({ text, analysis }: { text: string; analysis?: Pick<Inspection, "candidates" | "talk"> | null }) => (analysis?.talk?.messages ? analysis.candidates.map((candidate) => candidate.quote).join("\n") : text);
 /** The part of it whose sentences are analysed, which is all of it an encoder has to read. */
 export function partToRead(text: string): string {
-  const last = splitSentences(text)[MAX_SENTENCES - 1];
+  const last = splitSentences(text)[MOST_SENTENCES - 1];
   return last ? text.slice(0, last.end) : text;
 }
 /** The sentences an inspection of `source` classifies, exactly as it will look them up in `vectors`. */
 export function sentencesToEncode(source: string): string[] {
-  return splitSentences(source.slice(0, MAX_TEXT)).slice(0, MAX_SENTENCES).map((sentence) => sentence.text);
+  const sentences = splitSentences(textToInspect(source));
+  // Which messages of a long conversation are read is not known before they are.
+  return sentences.length > MOST_SHOWN && isSavedTalk(source) ? [] : sentences.slice(0, MOST_ENCODED).map((sentence) => sentence.text);
 }
-
-/** --------------- 2026년 12월 7일 일요일 ---------------: the day a saved conversation goes on with. */
-const DAY_LINE = /^[-=─\s]*(\d{4}년\s*\d{1,2}월\s*\d{1,2}일)(?:\s*[월화수목금토일]요일)?[-=─\s]*$/;
 
 /**
  * When a line of a saved conversation was sent: its own stamp, or the day the conversation is on and the time on
@@ -124,23 +127,34 @@ function sentAt(text: string, day: string | null, reference: string | null | und
   return dated.datetime ? { ...dated, approximateTimeText: own.approximateTimeText ?? line.time.text } : own;
 }
 
-export function inspectText(source: string, options: InspectOptions = {}): Inspection {
+export const inspectText = (source: string, options: InspectOptions = {}): Inspection => atOnce(inspecting(source, options));
+/** The same, a little at a time: a conversation of thousands of messages takes a phone some seconds. */
+export const inspectInTurns = (source: string, options: InspectOptions = {}): Promise<Inspection> => inTurns(inspecting(source, options));
+function* inspecting(source: string, options: InspectOptions): Steps<Inspection> {
   if (!source.trim()) throw new Error("분석할 본문이 없습니다.");
   const text = textToInspect(source);
   const sentences = splitSentences(text);
-  const analysed = sentences.slice(0, MAX_SENTENCES);
+  const given = { knownNames: new Set(options.knownNames ?? []) }, long = sentences.length > MOST_SHOWN ? yield* readingLongTalk(text, sentences, given, { self: options.self, own: options.own }) : null;
+  const numbers = long?.shown ?? sentences.slice(0, MOST_SENTENCES).map((_, nth) => nth), analysed = numbers.map((nth) => sentences[nth]);
   // A name the text gives once with good reason (김도하가, 도하 씨가) is read wherever else it stands (도하는).
   const whole = options.whole?.get(text), seen = namesFrom(analysed, whole);
-  const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set([...(options.knownNames ?? []), ...seen.names]), seen: seen.places }), seen: seen.places };
+  const context = long?.context ?? { knownNames: yield* namingText(analysed.map((sentence) => sentence.text), { knownNames: new Set([...(options.knownNames ?? []), ...seen.names]), seen: seen.places }), seen: seen.places };
   // Harm told in a sentence that does not make clear whose it was: no one is named for it, and the sentence is listed as such.
   const open = new Set<string>(), doers = new Map<string, DoerState>(), answers = new Map((options.answers ?? []).flatMap(({ quote, doers: names }) => { const nth = analysed.findIndex((sentence) => sentence.text === quote); return nth >= 0 && names.length ? [[nth, names] as const] : []; }));
   let talk: Inspection["talk"], notices: ReadonlySet<number> = new Set();
-  const relations = extractRelations(text, analysed, context, { onTalk: (found) => { notices = new Set(found.notices); talk = { speakers: found.speakers.map(({ label }) => label), me: found.me?.label ?? null }; }, vectors: options.vectors, own: options.own, whole, answers, open, doers, self: options.self });
+  const onTalk = (found: Talk) => { notices = new Set(found.notices); talk = { speakers: found.speakers.map(({ label }) => label), me: found.me?.label ?? null, ...(long ? { messages: found.messages.length, shown: numbers.length, more: long.more } : {}) }; };
+  if (long) onTalk(long.talk);
+  const relations = long?.relations ?? (yield* extracting(text, analysed, context, { onTalk, vectors: options.vectors, own: options.own, whole, answers, open, doers, self: options.self }));
   const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
   let chatDay: string | null = null;
-  const candidates: Candidate[] = analysed.map((sentence, index) => {
+  let last = -1;
+  const candidateOf = (sentence: Sentence, k: number): Candidate => {
+    const index = numbers[k];
+    // The day a message was sent is on a line of its own before it, which may not be one of those shown.
+    for (let nth = last + 1; nth < index; nth++) chatDay = DAY_LINE.exec(sentences[nth].text)?.[1] ?? chatDay;
+    last = index;
     const parsed = sentAt(sentence.text, chatDay, options.referenceDate, contextYear) ?? parseDate(sentence.text, options.referenceDate, contextYear);
     if (parsed.dateSource === "explicit") contextYear = parsed.year ?? contextYear;
     chatDay = DAY_LINE.exec(sentence.text)?.[1] ?? chatDay;
@@ -167,10 +181,11 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
         ? audioRange(text, sentence.start, sentence.text.length, options.segments)
         : undefined,
     };
-  });
+  }, candidates: Candidate[] = [];
+  for (const [k, sentence] of analysed.entries()) { candidates.push(candidateOf(sentence, k)); yield; }
 
   // Keywords and pointwise mutual information between words that share a sentence.
-  const perSentence = sentences.map((s) => keywordStems(s.text));
+  const perSentence = analysed.map((s) => keywordStems(s.text));
   const counts = new Map<string, number>();
   for (const stems of perSentence) for (const stem of stems) counts.set(stem, (counts.get(stem) ?? 0) + 1);
   const sentenceCounts = new Map<string, number>();
@@ -184,7 +199,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
         pairs.set(key, (pairs.get(key) ?? 0) + 1);
       }
   }
-  const total = Math.max(1, sentences.length);
+  const total = Math.max(1, analysed.length);
   const associations = [...pairs]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 18)
@@ -214,7 +229,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     // 저장한 날짜, …님이 들어왔습니다: nothing anyone said or did, though the day counts for what follows it.
     candidates: notices.size ? candidates.filter((candidate) => !notices.has(Number(candidate.id))) : candidates,
     relations,
-    ...(talk ? { talk } : {}),
+    ...(talk ? { talk } : {}), ...(!long && sentences.length > analysed.length ? { unread: sentences.length - analysed.length } : {}),
     associations,
     references: options.references ?? [],
     model: engineModel(analysed.some((s) => options.vectors?.has(s.text)), !!whole),

@@ -1,6 +1,7 @@
 /** Trained classifiers of the engine, loaded once from the bundled weights. */
 import { featurize, featurizeInTalk, featurizeMessage, featurizeReply, MESSAGE_KINDS } from "./features";
 import { deserialize, predict, rank, type SerializedSoftmax, type SoftmaxModel } from "./softmax";
+import { atOnce, type Steps } from "./steps";
 import eventWeights from "./models/event.json";
 import intentWeights from "./models/intent.json";
 import messageWeights from "./models/message-acts.json";
@@ -38,11 +39,21 @@ export function classifyRelation(sentence: string, vector?: ArrayLike<number> | 
 export const classifyMessage = (message: string): Score[] => rank(model("message", messageWeights), featurizeMessage(message));
 
 /** What each message of a conversation seems to do by itself, and how likely it is a menace or an insult among the others (scripts/train-talk.ts). */
-export function classifyTalk(messages: ReadonlyArray<{ from: string; text: string }>): Array<{ seems: Record<(typeof MESSAGE_KINDS)[number], number>; harsh: number }> {
-  const one = model("message", messageWeights), among = model("talk", talkWeights), at = MESSAGE_KINDS.map((kind) => one.labels.indexOf(kind));
-  const seems = messages.map(({ text }) => { const p = predict(one, featurizeMessage(text)); return at.map((k) => p[k]); }), from = messages.map((m) => m.from), texts = messages.map((m) => m.text);
-  return seems.map((p, k) => ({ seems: Object.fromEntries(MESSAGE_KINDS.map((kind, i) => [kind, p[i]])) as Record<(typeof MESSAGE_KINDS)[number], number>, harsh: predict(among, featurizeInTalk(seems, from, texts, k))[among.labels.indexOf("harsh")] }));
+export type Judged = { seems: Record<(typeof MESSAGE_KINDS)[number], number>; harsh: number };
+/** How many messages before one and after it have a say in what it is: about a whole conversation of those it was learnt from. */
+const AROUND = 20;
+export function* classifyingTalk(messages: ReadonlyArray<{ from: string; text: string }>): Steps<Judged[]> {
+  const one = model("message", messageWeights), among = model("talk", talkWeights), at = MESSAGE_KINDS.map((kind) => one.labels.indexOf(kind)), harsh = among.labels.indexOf("harsh");
+  const seems: number[][] = [], from = messages.map((m) => m.from), texts = messages.map((m) => m.text), out: Judged[] = [];
+  for (const text of texts) { const p = predict(one, featurizeMessage(text)); seems.push(at.map((k) => p[k])); if (seems.length % 50 === 0) yield; }
+  for (let k = 0; k < seems.length; k++) {
+    const first = Math.max(0, k - AROUND), last = k + AROUND + 1;
+    out.push({ seems: Object.fromEntries(MESSAGE_KINDS.map((kind, i) => [kind, seems[k][i]])) as Judged["seems"], harsh: predict(among, featurizeInTalk(seems.slice(first, last), from.slice(first, last), texts.slice(first, last), k - first))[harsh] });
+    if (k % 50 === 49) yield;
+  }
+  return out;
 }
+export const classifyTalk = (messages: ReadonlyArray<{ from: string; text: string }>) => atOnce(classifyingTalk(messages));
 
 /** Conversation move of one message: 진술, 정정, 질문 or 자료 설명. */
 export function classifyIntent(message: string, vector?: ArrayLike<number> | null): Score[] {

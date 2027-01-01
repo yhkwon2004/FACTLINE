@@ -77,8 +77,9 @@ import { digest, engineStatus, privateStream, type EngineStatus, type Verificati
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { readingFor } from "../../infrastructure/ai/device-reading";
 import type { CaseBrief } from "../../domain/ai/brief";
+import { MOST_OF_TALK } from "../../domain/ai/chat";
 import { CaseConversation } from "./CaseConversation";
-import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis, sourceTitle, writerLabel } from "./case-ai";
+import { caseKnownNames, eventBacking, eventSixW, eventSupports, pendingAnalysis, readOf, sourceTitle, writerLabel } from "./case-ai";
 import { WriterChoice } from "./WriterChoice";
 import type { Writer } from "../../domain/services/RelationshipGraph";
 import { SixWList } from "./SixWList";
@@ -756,9 +757,9 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   current.current = item;
   const e = item.evidence.find((e) => e.id === selected) ?? item.evidence[0];
   const linked = useMemo(() => e?.analysis && confirmedSentences(turnEvents(item, e.id), e.analysis.candidates), [item, e]);
-  const redacted = e
-    ? anonymize(e.text, terms.split(/[\n,]/).filter(Boolean))
-    : null;
+  // Only a connected analysis PC is sent any text, and that with its names masked.
+  const outside = !!engines && engines.generation !== "builtin", source = e?.text;
+  const redacted = useMemo(() => (source !== undefined && outside ? anonymize(source, terms.split(/[\n,]/).filter(Boolean)) : null), [source, outside, terms]);
   const mediaIds = JSON.stringify(item.evidence.filter(f=>!f.type.startsWith("audio/") || f.id===e?.id).map(f=>[f.id,f.fileId ?? f.id]));
   useEffect(() => {
     let stopped = false;
@@ -793,12 +794,13 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   useEffect(() => {
     let stopped = false;
     setTerms("");
-    if (e?.text)
+    if (e?.text && outside)
       deviceEngine()
-        .then((engine) => { if (!stopped) setTerms(engine.suggestNames(e.text).join("\n")); })
+        .then((engine) => engine.suggestNamesInTurns(e.text))
+        .then((names) => { if (!stopped) setTerms(names.join("\n")); })
         .catch(() => { /* Masking suggestions are optional; the user can type them. */ });
     return () => { stopped = true; };
-  }, [e?.id, e?.text]);
+  }, [e?.id, e?.text, outside]);
   useEffect(() => {
     let stopped = false;
     engineStatus().then((value) => { if (!stopped) setEngines(value); }).catch(() => { /* The device engine needs no server. */ });
@@ -807,7 +809,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   /** Reads a record on this device. Whose words it is says whether what it leaves out is told of the user. */
   const inspected = useCallback(async (file: DeviceEvidence) => {
     const engine = await deviceEngine();
-    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file), answers: file.answers, ...(file.writer?.me && !file.writer.name ? {} : file.writer ? { self: file.writer.me ? file.writer.name : null } : {}) });
+    return engine.inspectInTurns(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file), answers: file.answers, ...(file.writer?.me && !file.writer.name ? {} : file.writer ? { self: file.writer.me ? file.writer.name : null } : {}) });
   }, [knownNames]);
   // Records are analysed on this device as soon as they have text. Each version is tried once.
   const attempted = useRef(new Set<string>());
@@ -840,7 +842,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       setReview(redacted.text);
       setApproved(false);
     }
-  }, [e?.text, terms]);
+  }, [redacted]);
   const writers = {
     of(id: string) {
       const file = item.evidence.find((v) => v.id === id);
@@ -1007,8 +1009,8 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           original.analysis = analysis;
         });
       } else if (task === "legal") {
-        const corpus = await engine.loadLegalCorpus();
-        setResult({ kind: "legal", engine: "builtin", value: { ...engine.reviewLegal(e.text, corpus), relatedReferences: await engine.searchLegal(e.text.slice(0, 4000)) } });
+        const corpus = await engine.loadLegalCorpus(), text = engine.mattersOf(e);
+        setResult({ kind: "legal", engine: "builtin", value: { ...engine.reviewLegal(text, corpus), relatedReferences: await engine.searchLegal(text.slice(0, 4000)) } });
       } else if (engine.isLegalQuestion(question)) {
         const checked = await engine.legalAnswer(question, e.text);
         setResult({ kind: "answer", engine: "builtin", answer: checked.answer, model: checked.model, quotes: [] });
@@ -1295,7 +1297,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                       <Input name="name" required maxLength={120} />
                     </Field>
                     <Field label="원문">
-                      <Textarea name="text" required maxLength={60000} />
+                      <Textarea name="text" required maxLength={MOST_OF_TALK} />
                     </Field>
                     <WriterChoice live writer={memoWriter} disabled={!!busy || item.locked} onChange={setMemoWriter} />
                     <Button disabled={!!busy || item.locked}>
@@ -1358,7 +1360,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   <span>{v.name}</span>
                   <small>
                     {v.analysis
-                      ? ["분석 완료", "문장 " + v.analysis.candidates.length, writerLabel(v.writer, v.type.startsWith("audio/"))].filter(Boolean).join(" · ")
+                      ? ["분석 완료", readOf(v.analysis), writerLabel(v.writer, v.type.startsWith("audio/"))].filter(Boolean).join(" · ")
                       : v.text
                         ? "기기에서 분석 중"
                         : "원문 읽기 필요"}
@@ -1438,6 +1440,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                 {e.text && !isChatRecord(item, e) && (
                   <WriterChoice key={e.id} writer={e.writer} talk={e.analysis?.talk} spoken={e.type.startsWith("audio/")} disabled={!!busy || item.locked} onChange={(writer) => void tellWriter(e.id, writer)} />
                 )}
+                {e.leftOut && <p className="device-help">{e.leftOut} 원본 파일은 그대로 보관했어요.</p>}
                 <details>
                   <summary>원문 확인·수정</summary>
                   <form
@@ -1491,7 +1494,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                           value: ev.target.value,
                         })
                       }
-                      maxLength={60000}
+                      maxLength={MOST_OF_TALK}
                       aria-label="기기에 저장한 원문"
                       required
                     />
@@ -1540,7 +1543,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                       <Cpu size={15} aria-hidden="true" />
                       <span>
                         {e.analysis
-                          ? `기기에서 분석 완료 · 문장 ${e.analysis.candidates.length}개 · 관계 ${e.analysis.relations?.length ?? 0}개`
+                          ? `기기에서 분석 완료 · ${readOf(e.analysis)} · 관계 ${e.analysis.relations?.length ?? 0}개`
                           : "기기에서 분석하는 중…"}
                       </span>
                       <button type="button" disabled={!!busy || item.locked} onClick={() => void onDevice("inspect")}>
@@ -1548,6 +1551,10 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                         다시 분석
                       </button>
                     </div>
+                    {!!e.analysis?.talk?.messages && <p className="device-help">
+                      긴 대화라 메시지를 모두 훑고, 겁주거나 욕하는 말과 따지고 인정하는 말을 앞뒤 말과 함께 골랐어요.
+                      {e.analysis.talk.more ? ` 비슷한 메시지가 ${e.analysis.talk.more.toLocaleString("ko-KR")}개 더 있어요.` : ""} 고르지 않은 메시지에도 중요한 말이 있을 수 있으니 원문도 확인해 주세요.
+                    </p>}
                     <p className="device-help">
                       이 자료는 기기 안에서만 분석해요. 어디에도 전송하지 않습니다.
                     </p>
@@ -1586,7 +1593,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                         ))}
                       </div>
                     </form>
-                    {engines && engines.generation !== "builtin" && (
+                    {outside && (
                       <details className="privacy-review">
                         <summary>
                           <Sparkles size={15} aria-hidden="true" />

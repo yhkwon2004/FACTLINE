@@ -5,18 +5,19 @@
  * plans come from grammar, and every reported span is a verbatim substring of
  * the sentence so the caller can verify it against the source.
  */
-import { STAND_INS, relationsOfTalk, talkIn, type Talk } from "./talk";
+import { atOnce, type Steps } from "./steps";
+import { STAND_INS, judgingTalk, readingTalk, shownOfTalk, talkIn, worthReading, type Talk } from "./talk";
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { INSULT } from "./promises";
 import { classifyRelation } from "./classifiers";
 import type { SentenceVectors } from "./understanding";
 import type { WholeText } from "./whole-text";
 import { decompose, finalOf } from "./hangul";
-import { findMentions, isChatLine, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
+import { findMentions, isChatLine, namingText, tellsWhichPlace, type Mention, type MentionContext } from "./mentions";
 import { conjugatesStem, isDictionaryWord, isVerbStem } from "./names";
 import { amountEnd, areTogether, CONJUNCTION, COUNTLESS, formOf, kindOfPredicate, namesDoing, nounWith, sortOf, standsApart, type Participant } from "./acts";
 import { toldWithForm } from "./form-lines";
-import { aboutAtLast, feltAbout, readActs, toldOf, type Act, type Party, type Told } from "./parties";
+import { aboutAtLast, feltAbout, readingActs, toldOf, type Act, type Party, type Told } from "./parties";
 import { didTogether, relatedIn, type Related } from "./related";
 import { putBack, sayingsIn } from "./sayings";
 import { keepsFrom, tellsBy } from "./telling";
@@ -1062,23 +1063,46 @@ export type ReadingOptions = {
 };
 export type DoerState = "unsaid" | "unknown";
 /** The relations of a text. */
-export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}, options: ReadingOptions = {}): SourceRelation[] {
+export const extractRelations = (text: string, sentences: Sentence[], context: MentionContext = {}, options: ReadingOptions = {}): SourceRelation[] => atOnce(extracting(text, sentences, context, options));
+/** How many sentences of a text are read: twenty minutes of talk, or some ten pages. */
+export const MOST_SENTENCES = 300;
+/** The same, a little at a time. */
+export function* extracting(text: string, sentences: Sentence[], context: MentionContext = {}, options: ReadingOptions = {}): Steps<SourceRelation[]> {
   // [박 팀장] [오후 3:15] 너 내일 안 나오면 죽는다: each message as said by whoever sent it to whoever it went to, and what the keeper wrote around them as any text.
-  const talk = talkIn(text, sentences.slice(0, 90), context, options.self);
-  if (!talk) return writtenRelations(text, sentences, context, options);
-  const read = (words: string, own: boolean) => relationsOf(words, splitSentences(words), { ...context, knownNames: new Set([...(context.knownNames ?? []), ...STAND_INS]) }, { own }, () => undefined);
-  const said = new Set([...talk.messages.map(({ nth }) => nth), ...talk.notices]), around = writtenRelations(text, sentences, context, { ...options, own: options.own || !!talk.me, apart: said });
+  const talk = talkIn(text, sentences.slice(0, MOST_SENTENCES), context, options.self);
+  if (!talk) return yield* writtenRelations(text, sentences, context, options);
+  const read = wordsReader(context);
+  const said = new Set([...talk.messages.map(({ nth }) => nth), ...talk.notices]), around = yield* writtenRelations(text, sentences, context, { ...options, own: options.own || !!talk.me, apart: said });
   options.onTalk?.(talk);
-  return [...around, ...relationsOfTalk(talk, sentences, context, read)].sort((a, b) => Number(a.candidateId) - Number(b.candidateId));
+  return [...around, ...(yield* readingTalk(talk, sentences, context, read, yield* judgingTalk(talk)))].sort((a, b) => Number(a.candidateId) - Number(b.candidateId));
 }
-function writtenRelations(text: string, sentences: Sentence[], context: MentionContext, options: ReadingOptions): SourceRelation[] {
+/** The reader of ordinary texts, for a message with whoever it is from and to put by name. */
+const wordsReader = (context: MentionContext) => { const known = { ...context, knownNames: new Set([...(context.knownNames ?? []), ...STAND_INS]) }; return (words: string, own: boolean) => atOnce(relationsOf(words, splitSentences(words), known, { own }, () => undefined)); };
+/** How many messages of a long conversation are read one by one, and how many of its sentences are shown: of one with no more than that, all. */
+const MOST_READ = 800;
+export const MOST_SHOWN = 90;
+export type LongTalk = { talk: Talk; relations: SourceRelation[]; /** Its sentences that are shown, by their number. */ shown: number[]; /** How many more something was read of. */ more: number; context: MentionContext };
+/**
+ * A conversation of more sentences than are shown of one. All of its messages are looked through by what they seem to do, and the ones that seem
+ * to matter are read: the end of a conversation of years, which is mostly what it was saved for, as much as its beginning.
+ */
+export function* readingLongTalk(text: string, sentences: Sentence[], context: MentionContext, options: Pick<ReadingOptions, "self" | "own">): Steps<LongTalk | null> {
+  const talk = talkIn(text, sentences, context, options.self);
+  if (!talk || talk.messages.length < sentences.length / 2) return null;
+  yield;
+  const judged = yield* judgingTalk(talk), worth = worthReading(judged, MOST_READ), known = { ...context, knownNames: yield* namingText(worth.map(({ words }) => words), context) }, said = new Set([...talk.messages.map(({ nth }) => nth), ...talk.notices]);
+  const around = said.size < sentences.length ? yield* writtenRelations(text, sentences, known, { ...options, own: options.own || !!talk.me, apart: said }) : [];
+  const relations = [...around, ...(yield* readingTalk(talk, sentences, known, wordsReader(known), judged, new Set(worth)))], { shown, more } = shownOfTalk(talk, relations, worth, MOST_SHOWN), in_ = new Set(shown);
+  return { talk, relations: relations.filter((relation) => in_.has(+relation.candidateId)).sort((a, b) => +a.candidateId - +b.candidateId), shown, more, context: known };
+}
+function* writtenRelations(text: string, sentences: Sentence[], context: MentionContext, options: ReadingOptions): Steps<SourceRelation[]> {
   const { answers, open, doers } = options;
   const gather = (nth: number, _clause: string, unsaid: Unsaid) => { if (unsaid.open) open?.add(String(nth)); if (unsaid.doer && doers?.get(String(nth)) !== "unsaid") doers?.set(String(nth), unsaid.doer); };
-  if (!answers?.size) return relationsOf(text, sentences, context, options, gather);
+  if (!answers?.size) return yield* relationsOf(text, sentences, context, options, gather);
   // First without the answers, for which clauses of those sentences it is that say no one; then with whoever it was.
   const unsaid = new Map<string, number>(), given = new Map([...answers].map(([nth, names]) => [nth, givenAs(names[0], context)]));
-  relationsOf(text, sentences, context, options, (nth, clause, { fills }) => { if (fills && given.get(nth)) unsaid.set(clause, nth); });
-  const relations = relationsOf(text, sentences, context, options, gather, (clause) => given.get(unsaid.get(clause)!));
+  yield* relationsOf(text, sentences, context, options, (nth, clause, { fills }) => { if (fills && given.get(nth)) unsaid.set(clause, nth); });
+  const relations = yield* relationsOf(text, sentences, context, options, gather, (clause) => given.get(unsaid.get(clause)!));
   // 최유나랑 박지훈이요: each of them.
   return relations.flatMap((relation) => {
     const names = relation.actorTold ? answers.get(+relation.candidateId)!.slice(1) : [];
@@ -1098,13 +1122,13 @@ const tellsOfAnother = (acts: Act[]) => acts.some((act) => act.frame.people.some
 const NEVER_WAS = /^(?:\S+ ){0,3}?\S*(?:까 ?봐|(?:적|일|사람|사람들|건|것|아이|애|분)(?:이|은|는|도)? (?:없|하나도 없|한 번도 없|있어서는 안|있으면 안)|지 ?(?:마|말)|고 ?싶(?!다고)|(?:면|서는) 안)/;
 /** How sure it has to be of harm that the verb by itself does not tell of, before the one who wrote it is asked who did it. */
 const SURE_TO_ASK = 0.85;
-function relationsOf(
+function* relationsOf(
   text: string, sentences: Sentence[], context: MentionContext, { vectors, own = true, whole, apart }: ReadingOptions,
   /** Told of each clause with harm in it that does not say who did it, with the number of its sentence. */
   onUnsaid: (sentence: number, clause: string, unsaid: Unsaid) => void,
   answeredBy?: (clause: string) => Participant | undefined,
-): SourceRelation[] {
-  const read = sentences.slice(0, 90).flatMap((source, nth) => {
+): Steps<SourceRelation[]> {
+  const wordsOf = (source: Sentence, nth: number) => {
     if (apart?.has(nth)) return [];
     // 이서연이 "박지훈이 저를 밀쳤어요. 너무 아파요"라고 했어요: each of the sentences it quotes by itself.
     const quoted = isChatLine(source.text, context) ? null : sayingsIn(source.text), sayings = quoted && (quoted.length === 1 || quoted.some(({ text: words }) => { const tokens = tokenize(words); return tellsOfHarm(toldOf(tokens, findMentions(words, tokens, context))); })) ? quoted : null;
@@ -1112,25 +1136,27 @@ function relationsOf(
       const words = saying?.text ?? source.text, tokens = tokenize(words);
       return { source, nth, saying, tokens, names: findMentions(words, tokens, context) };
     });
-  });
+  }, read: ReturnType<typeof wordsOf> = [];
+  for (const [nth, source] of sentences.slice(0, MOST_SENTENCES).entries()) { read.push(...wordsOf(source, nth)); yield; }
   // The acts of each sentence, with whoever a clause leaves out. A line of a saved conversation is left to its own words:
   // each has its own 저, and what someone wrote to someone is no account of what was done.
   let lately: "me" | "other" | null = null;
-  const told = read.map(({ source, saying, tokens, names }) => {
+  const tellOf = ({ source, saying, tokens, names }: (typeof read)[number]): Told => {
     const one = saying ? toldOf(tokens, names, lately) : toldWithForm(source.text, tokens, names, context, lately);
     if (!one.form && isChatLine(source.text, context)) return { tokens, frames: [] };
     if (saying) putBack(one, tokens, names, saying.at);
     lately = aboutAtLast(one) ?? lately;
     Object.assign(one, { start: source.start, names });
     return one;
-  });
+  }, told: Told[] = [];
+  for (const one of read) { told.push(tellOf(one)); yield; }
   const clausesOf = told.map(({ frames }) => frames);
   if (answeredBy) clausesOf.forEach((frames, index) => frames.forEach((frame, k) => { const one = answeredBy(`${index}.${k}`); if (one) frame.answered = one; }));
-  const acts = readActs(told, undefined, own, whole), asToldIn = told.map(({ tokens }) => tokens), ofForm = told.map(({ form }) => !!form);
+  const acts = yield* readingActs(told, undefined, own, whole), asToldIn = told.map(({ tokens }) => tokens), ofForm = told.map(({ form }) => !!form);
   const results: SourceRelation[] = [];
   // Of a text with no one else in it but one, it can hardly be anyone else.
   const crowded = new Set(acts.flat().flatMap((act) => act.frame.people.filter((p) => !p.speaker && !p.office && p.points === undefined && !/^(?:(?:한|두|세|네|몇|몇몇|여러|\d+) ?)?(?:명|분|사람|사람들|아무|아무도|누구|누구도|누군가|다들|모두)$/.test(p.text)).map((p) => p.text.split(" ").at(-1)!.replace(/님$/, "")))).size > 1;
-  read.forEach(({ source, nth, saying, tokens, names }, index) => {
+  const relate = ({ source, nth, saying, tokens, names }: (typeof read)[number], index: number) => {
     const sentence = source.text, only = !!saying && !saying.last;
     const whole = names.length && !only && !ofForm[index] ? readWhole(sentence, tokens, names, vectors?.get(sentence)) : null;
     const isMention = (party: Party, mention: Mention | undefined) => !!mention && (party.speaker ? mention.firstPerson : party.text === mention.text || party.name === mention.text);
@@ -1294,7 +1320,8 @@ function relationsOf(
     // Of what is said before the last of it, the harm alone is told: 그래서 전화했어요, 제가 봤어요 are of what they say.
     const kept = only ? found.filter((relation) => /^(?:violence|threat)$/.test(relation.kind)) : found, before = results.filter((r) => r.candidateId === String(nth)).length;
     kept.forEach((relation, k) => results.push({ ...relation, id: "r" + nth + (before + k ? "." + (before + k) : "") }));
-  });
+  };
+  for (const [index, one] of read.entries()) { relate(one, index); yield; }
   // `text` anchors the spans; a relation whose quote drifted from it is dropped.
   return results.filter((r) => text.slice(r.sourceSpan.start, r.sourceSpan.end) === r.quote);
 }

@@ -108,6 +108,11 @@ export function eventSixW(item: Pick<DeviceCase, "evidence">, event: Pick<Device
 }
 
 /** What cards and lists call the words of a record once the user has said whose they are. */
+/** How much of a record was read: of a long conversation, how many of its messages were picked out. */
+export const readOf = ({ candidates, talk, unread }: Inspection) => {
+  const many = (n: number) => n.toLocaleString("ko-KR");
+  return talk?.messages ? `메시지 ${many(talk.messages)}개 중 ${many(candidates.length)}개` : `문장 ${many(candidates.length)}개${unread ? ` (뒤 ${many(unread)}문장은 읽지 않음)` : ""}`;
+};
 export const writerLabel = (writer: Writer | undefined, spoken: boolean) =>
   !writer ? "" : writer.me && writer.name ? "대화 속 나: " + writer.name : writer.me ? (spoken ? "내가 한 말" : "내가 쓴 글") : writer.name ? writer.name + (spoken ? "의 말" : "의 글") : "";
 

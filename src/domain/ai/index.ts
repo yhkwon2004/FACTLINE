@@ -5,7 +5,7 @@
  * browser, in a server function and in tests. The entry points below are the
  * supported surface; everything else is an implementation detail.
  */
-export { inspectText, partToRead, sentencesToEncode, textToInspect, ENGINE_NAME, ENGINE_MODEL, type InspectOptions } from "./inspect";
+export { inspectText, inspectInTurns, mattersOf, partToRead, sentencesToEncode, textToInspect, ENGINE_NAME, ENGINE_MODEL, type InspectOptions } from "./inspect";
 export { ENCODER, similarity, type SentenceVectors } from "./understanding";
 export {
   interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, recordable, readDetail, INTENTS, CHIPS,
@@ -19,7 +19,7 @@ export { searchLegal, reviewLegal, legalAnswer, isLegalQuestion, loadLegalCorpus
 export { caseBrief, briefText, type CaseBrief, type BriefEvent } from "./brief";
 export { summarize, rankSentences } from "./textrank";
 export { guardAnswer, verifyGrounding, removeLegalConclusions, type GroundingReport } from "./grounding";
-export { suggestNames, findMentions } from "./mentions";
+export { suggestNames, suggestNamesInTurns, findMentions } from "./mentions";
 export { parseDate } from "./dates";
 export { splitSentences } from "./text";
 export { classifyEvent, classifyIntent, classifyRelation } from "./classifiers";

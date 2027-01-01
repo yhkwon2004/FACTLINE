@@ -23,6 +23,7 @@ import {
 } from "./names";
 import { DEPARTMENT, firmAt, namesFirm, personKind } from "./people";
 import { isGivenName, isListedNoun } from "./spacing-lattice";
+import { atOnce, inTurns, type Steps } from "./steps";
 import { isOneSyllableVerb, looksVerbal, quotedVerb, splitJosa, splitSentences, tokenize, type Eojeol, type Role } from "./text";
 import { THINGS, countedSpan, idiomApart, idiomJoined } from "./things";
 import { GIVEN_NAMES, WORD_LIKE_GIVEN_NAMES, isCommonWord, isVerbalWord } from "./vocabulary";
@@ -4626,10 +4627,14 @@ function givenPart(name: string) {
  * reason somewhere (김도하가, 도하 씨가, 도하한테), so that a bare 도하는 elsewhere is that person. A full name also
  * vouches for its given name alone. A name read only from how the word looks is not carried over.
  */
-export function namesInText(sentences: string[], context: MentionContext = {}): Set<string> {
+export const namesInText = (sentences: string[], context: MentionContext = {}): Set<string> => atOnce(namingText(sentences, context));
+/** The same, a sentence at a time. */
+export function* namingText(sentences: string[], context: MentionContext = {}): Steps<Set<string>> {
   const names = new Set<string>(context.knownNames ?? []);
-  for (const sentence of sentences)
+  for (const sentence of sentences) {
     for (const name of findNames(sentence, undefined, context)) if (!name.tentative) names.add(name.text);
+    yield;
+  }
   // 피해자: 저와 동료 바트: and those a form gives outright.
   for (const sentence of sentences) for (const name of namesGiven(sentence, context.unlistedNames)) names.add(name);
   for (const name of [...names]) {
@@ -4641,12 +4646,16 @@ export function namesInText(sentences: string[], context: MentionContext = {}): 
 }
 
 /** Names worth offering for masking before text leaves the device. */
-export function suggestNames(text: string, limit = 40, context: MentionContext = {}) {
+export const suggestNames = (text: string, limit = 40, context: MentionContext = {}): string[] => atOnce(suggestingNames(text, limit, context));
+/** The same, a little at a time. */
+export const suggestNamesInTurns = (text: string, limit = 40, context: MentionContext = {}): Promise<string[]> => inTurns(suggestingNames(text, limit, context));
+function* suggestingNames(text: string, limit: number, context: MentionContext): Steps<string[]> {
   // A sentence at a time, as the analysis reads: what a later sentence says is no reason to read a name in this one.
   const lines = splitSentences(text).map((sentence) => sentence.text);
-  const whole = { ...context, knownNames: namesInText(lines, context) };
+  const whole = { ...context, knownNames: yield* namingText(lines, context) };
   const names = new Set<string>();
   for (const line of lines) {
+    yield;
     for (const name of findNames(line, undefined, whole)) names.add(name.text);
     if (names.size >= limit) break;
   }

@@ -18,6 +18,7 @@ import type { FormRole } from "./form-labels";
 import { noHarmMeant, onlyActed } from "./play";
 import { bothWays, namedAsSaid, toldAsSaid } from "./quoted-words";
 import { isListedNoun } from "./spacing-lattice";
+import { atOnce, type Steps } from "./steps";
 import { Accounts, IN_TRUTH } from "./taken-back";
 import { keepsFrom, saidAs, tellsBy, type TellsBy } from "./telling";
 import weights from "./models/acts.json";
@@ -1984,7 +1985,9 @@ export function askedOf(text: Told[], cast: Cast, source: string): Asked {
   }
   return { people, clauses: text.flatMap(({ tokens, frames, start }, s) => (start === undefined ? [] : frames.map((f, k) => ({ id: `${s}.${k}`, start: start + tokens[f.nounAt ?? f.predicate.first].start, end: start + tokens[f.predicate.last].end })))) };
 }
-export function readActs(text: Told[], model: ActWeights = trained(), own = true, whole?: WholeText | null): Act[][] {
+export const readActs = (text: Told[], model: ActWeights = trained(), own = true, whole?: WholeText | null): Act[][] => atOnce(readingActs(text, model, own, whole));
+/** The same, a sentence at a time. */
+export function* readingActs(text: Told[], model: ActWeights = trained(), own = true, whole?: WholeText | null): Steps<Act[][]> {
   text.forEach(({ tokens, frames }, s) => { const by = s > 0 && frames.length ? blamedRightBefore(text[s - 1], frames[0], tokens) : undefined; if (by) frames[0].notFrom = by; });
   // 이서연이 다쳤어요. 딸이 그러는데 박지훈이 때렸대요: done to whoever was told to be hurt, and not to the child who tells of it.
   text.forEach(({ frames }, s) => frames.forEach((frame) => { const hurt = frame.byChild && s > 0 ? hurtBefore(text, s, frame.again!) : undefined; if (hurt) frame.again = hurt; }));
@@ -1992,7 +1995,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
   let readings: Reading[] = [{ discourse: freshDiscourse(text, own), share: 1, last: null }];
   const opinions = whole ? opinionsOf(whole, askedOf(text, readings[0].discourse.cast, whole.text)) : null;
   const told: Array<Omit<Act, "subject" | "thing" | "other" | "dir" | "sure"> & { facts: string[] }> = [];
-  text.forEach((sentence, s) => { const { tokens, frames } = sentence; for (const { discourse } of readings) takeNote(sentence, discourse); frames.forEach((frame, at) => {
+  for (const [s, sentence] of text.entries()) { const { tokens, frames } = sentence; for (const { discourse } of readings) takeNote(sentence, discourse); frames.forEach((frame, at) => {
     const ahead = aheadOf(text, s, at), before = inTurn(frames.slice(0, at)).at(-1) ?? null, pairs: Pairs = new Map(), whose = frame.aside === "whose", apart = standsApart(frame);
     // 저를 때린 건 김민수예요, 제가 때린 건 동생이에요: who that was is told outright.
     const named = whose ? frame.people.find((p) => p.named) : undefined;
@@ -2237,7 +2240,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
       if (!apart) advance(discourse, frame, facts, subject.person ? subject.key : null, other.person ? other.key : null, harm);
       return { discourse, share: share / total, last: { subject, other, sure, who: from.discourse.who, before: from.last } };
     });
-  }); });
+  }); yield; }
   // Back from the last clause of the likeliest way to its first.
   const steps: Step[] = [];
   for (let step = readings[0].last; step; step = step.before) steps.unshift(step);

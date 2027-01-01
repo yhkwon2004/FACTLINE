@@ -22,6 +22,32 @@ const TYPED = /^(\s*)([가-힣A-Za-z][가-힣A-Za-z0-9]{0,15})\s?:\s+(?=\S)/;
 /** 채율 (21:07): 왜 초대함?, 채율 [오후 9:07] : 그만해: typed out by hand with the time in brackets after the name. */
 const TYPED_TIMED = new RegExp(String.raw`^(\s*)([가-힣A-Za-z][가-힣A-Za-z0-9]{0,15})\s?[(\[](${CLOCK})[)\]]\s?:\s*(?=\S)`);
 
+/** --------------- 2026년 12월 7일 일요일 ---------------: the day a saved conversation goes on with. */
+export const DAY_LINE = /^[-=─\s]*(\d{4}년\s*\d{1,2}월\s*\d{1,2}일)(?:\s*[월화수목금토일]요일)?[-=─\s]*$/;
+/** As much of a text as a record keeps, in letters, and as much of a conversation: some ten thousand messages. */
+export const MOST_KEPT = 60_000, MOST_OF_TALK = 400_000;
+/** Whether a text is a conversation that a messenger saved, by most of the lines at its beginning, in its middle and at its end. */
+export function isSavedTalk(text: string): boolean {
+  const from = [0, Math.floor(text.length / 2), Math.max(0, text.length - 6000)], parts = text.length < 18_000 ? [text] : from.map((at) => text.slice(at, at + 6000).replace(at ? /^[^\n]*\n/ : /^$/, ""));
+  const lines = parts.flatMap((part) => part.split("\n")).filter((line) => line.trim() && !DAY_LINE.test(line));
+  return lines.length >= 5 && lines.filter((line) => chatLine(line)?.typed === false).length >= lines.length * 0.4;
+}
+/**
+ * What a record keeps of the text of a file: all of it, or its beginning. Of a conversation the lines on top, which say whose it is, and its end, from
+ * the beginning of a day on: what it was saved for is mostly there. `note` tells the user what was left out.
+ */
+export function keptOf(text: string): { text: string; note?: string } {
+  if (text.length <= MOST_KEPT) return { text };
+  if (!isSavedTalk(text)) return { text: text.slice(0, MOST_KEPT), note: `글이 길어 앞 ${MOST_KEPT.toLocaleString("ko-KR")}자까지만 담았어요. 뒷부분은 나눠서 따로 올려 주세요.` };
+  if (text.length <= MOST_OF_TALK) return { text };
+  const head = text.slice(0, 400).split("\n").slice(0, 3).filter((line) => line.trim() && !DAY_LINE.test(line) && !chatLine(line)).join("\n"), end = text.slice(text.length - (MOST_OF_TALK - head.length - 2)), lines = end.split("\n");
+  // From the first line of a day, where one comes within the first tenth of it, and else from the first whole line.
+  let at = 1, size = lines[0].length + 1;
+  for (let k = 1, read = size; k < lines.length && read < MOST_OF_TALK / 10; read += lines[k].length + 1, k++) if (DAY_LINE.test(lines[k])) { at = k; size = read; break; }
+  const day = DAY_LINE.exec(lines[at])?.[1] ?? new RegExp(DAY).exec(lines[at])?.[0];
+  return { text: (head ? head + "\n\n" : "") + end.slice(size), note: `대화가 길어 ${day ? `${day}부터의` : "최근"} 메시지만 담았어요. 그 앞은 기간을 나눠 따로 올려 주세요.` };
+}
+
 function part(line: string, start: number, text: string): ChatPart {
   return { text, start, end: start + text.length };
 }

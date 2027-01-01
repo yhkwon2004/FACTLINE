@@ -18,6 +18,8 @@ export type DeviceEvidence = {
   hash: string;
   size: number;
   text: string;
+  /** What of a long file the text leaves out, as the user is told. */
+  leftOut?: string;
   date: string;
   versions?: Array<{ text: string; analysis?: Inspection; createdAt: string }>;
   analysis?: Inspection;
@@ -140,7 +142,7 @@ const workspaceSchema = z.object({
     id, title: text, description: text, locked: z.boolean(), createdAt: date,
     evidence: z.array(z.object({
       id, fileId: id.optional(), name: text, type: text, size: z.number().int().nonnegative(),
-      hash: text, text, date: text, createdAt: date, analysis: analysis.optional(), origin: z.literal("chat").optional(),
+      hash: text, text, leftOut: text.max(200).optional(), date: text, createdAt: date, analysis: analysis.optional(), origin: z.literal("chat").optional(),
       writer: z.object({ me: z.boolean(), name: text.max(80).optional() }).optional(),
       answers: z.array(z.object({ quote: text.max(4000), doers: z.array(text.min(1).max(40)).min(1).max(4) })).max(100).optional(),
       versions: z.array(z.object({text, analysis: analysis.optional(), createdAt: date})).optional(),

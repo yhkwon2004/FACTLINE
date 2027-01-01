@@ -3,6 +3,7 @@ import { statSync } from "node:fs";
 import { describe, it } from "node:test";
 import { wholeTextReader } from "../../../scripts/whole-text-node";
 import { inspectText, partToRead } from "./inspect";
+import { MOST_SENTENCES } from "./relations";
 import { namesFrom } from "./names-seen";
 import { kindsWith, namesSeen, WHOLE_TEXT, opinionsOf, readHead, stretchesOf, stretchesToRead, weighedWith, type ReadStretch, type WholeText, type WholeTextHead } from "./whole-text";
 import { WordPieces } from "./wordpiece";
@@ -161,8 +162,8 @@ describe("a text read with what an encoder made of the whole of it", () => {
     assert.doesNotMatch(read(text).model, /이야기 읽기 모델/);
   });
   it("asks for no more than the sentences it goes through", () => {
-    const text = "이모가 왔어요. ".repeat(120);
-    assert.equal(partToRead(text).match(/왔어요/g)!.length, 90);
+    const text = "이모가 왔어요. ".repeat(MOST_SENTENCES + 30);
+    assert.equal(partToRead(text).match(/왔어요/g)!.length, MOST_SENTENCES);
     assert.equal(partToRead("이모가 왔어요."), "이모가 왔어요.");
   });
 });

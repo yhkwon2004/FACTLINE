@@ -6,7 +6,7 @@
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { coreOf, missingInformation, timeLabel, type AnswerDocument } from "./answer";
 import { SUPPORT_LABEL } from "./support";
-import { ENGINE_NAME } from "./inspect";
+import { ENGINE_NAME, mattersOf } from "./inspect";
 import { reviewLegal } from "./legal";
 import { summarize } from "./textrank";
 
@@ -37,7 +37,7 @@ export type CaseBrief = {
   notice: string;
 };
 
-type Analysed = AnswerDocument & { analysis?: Pick<Inspection, "candidates" | "relations"> | null };
+type Analysed = AnswerDocument & { analysis?: Pick<Inspection, "candidates" | "relations" | "talk"> | null };
 
 const POLARITY_NOTE = { reported: "", denied: "하지 않았다는 진술", uncertain: "전언·미확인", planned: "예정·요청" } as const;
 
@@ -97,7 +97,7 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
     ...missingInformation(rows).map((g) => `${g.label} — ${g.detail}: ‘${g.row.core}’`),
   ].slice(0, 8);
 
-  const allText = documents.map((d) => d.text).join("\n");
+  const allText = documents.map(mattersOf).join("\n");
   const highlights = summarize(allText, 3).map((s) => s.text);
   const legalChecks = reviewLegal(allText).issues.flatMap((issue) =>
     issue.checks.filter((c) => c.status === "missing").map((c) => ({ issue: issue.title, question: c.question })),

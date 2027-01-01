@@ -6,7 +6,7 @@
  * which tells a threat or an insult, and once with both put by name (이서연이 나 밀쳤잖아), which tells who did what before.
  */
 import { chatLine } from "./chat";
-import { classifyMessage, classifyTalk } from "./classifiers";
+import { classifyMessage, classifyingTalk, type Judged } from "./classifiers";
 import { headOfLine } from "./form-labels";
 import type { InTalk } from "./labels";
 import { FIRST_PERSON } from "./lexicon";
@@ -15,6 +15,7 @@ import { isThreatening } from "./promises";
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { splitSentences, tokenize, type Sentence } from "./text";
 import { isListedNoun } from "./spacing-lattice";
+import type { Steps } from "./steps";
 
 export type Speaker = { /** As the messenger wrote it: 박 팀장♥. */ label: string; /** The name or the word for someone in it. */ name: string; ambiguous: boolean; /** Whoever keeps the conversation. */ me: boolean };
 export type Message = { /** Which sentence of the text it is, or is a part of. */ nth: number; /** Where its words begin in that sentence, past who sent it and when. */ at: number; words: string; by: Speaker; to: Speaker | null; /** How it is known whom it went to. */ how: InTalk };
@@ -202,8 +203,10 @@ const BEFORE_OTHERS = /^\s*(?:사람들?|다들|애들|손님들?|직원들|남�
 const WAS_HIT = /(?:^|\s)(?:맞았|맞은|맞고|당했|당한|차였|밀렸|뺏겼|찍혔|긁혔)/;
 /** "찌질한 놈"이라고 한 거, 저보고 거지새끼라고 하셨잖아요: words that threaten or insult, told of again. */
 const SAID_SO = /(.{2,40}?)(?:이?라고|다고|냐고|자고)\s?(?:한|했|하셨|하신|그랬|그런|부른|불렀|부르셨)/;
-/** 쳤나 봐, 친 것 같아: only guessed at. 지금 욕하신 거예요?: asked of what was just said. */
-const ONLY_GUESSED = /(?:나 ?[봐보]|것 ?같|거 ?같|듯)[가-힣]*[\s.?!~ㅋㅎㅠㅜ]*$|(?:^|\s)지금 .*(?:거예요|거야|겁니까|건가요)\s*\?/;
+/** 쳤나 봐, 친 것 같아: only guessed at. 지금 욕하신 거예요?, 협박하시는 거예요 지금?: asked of what was just said. */
+const ONLY_GUESSED = /(?:나 ?[봐보]|것 ?같|거 ?같|듯)[가-힣]*[\s.?!~ㅋㅎㅠㅜ]*$|(?:^|\s)지금 .*(?:거예요|거야|겁니까|건가요)\s*\?|(?:거예요|거야|겁니까|건가요)\s*\??\s*지금[\s?!.~]*$/;
+/** 맞네 내가 잊어버렸다, 제 실수 맞습니다: what is so. What one got is told as done (맞았어요), and hardly ever so in a message. */
+const IS_RIGHT = /(^|\s)맞(?:네요?|아요?|습니다|죠|지요?|다)(?=[\s,.!?~ㅋㅎㅠㅜ]|$)/g;
 /** At most so much of a message stands by a line of the map: the last of its clauses, in its own words. */
 const SHOWN = 32;
 function pieceOf(words: string): { text: string; at: number } {
@@ -240,25 +243,60 @@ function known(actor: Party, target: Party | null, quote: string): Pick<SourceRe
   return { actorImplied: unwritten(actor), actorInTalk: actor.how, targetImplied: unwritten(target), targetInTalk: target?.how };
 }
 
-/** Who threatened, insulted or hurt whom, by the messages of a conversation. `read` is the reader of ordinary texts. */
-export function relationsOfTalk(talk: Talk, sentences: Sentence[], context: MentionContext, read: Read): SourceRelation[] {
+/** What each message with words in it seems to do, by itself and among those around it. */
+export function* judgingTalk(talk: Talk): Steps<Map<Message, Judged>> {
+  const worded = talk.messages.filter((message) => !NO_WORDS.test(message.words.trim())), judged = yield* classifyingTalk(worded.map(({ by, words }) => ({ from: by.label, text: words })));
+  return new Map(worded.map((message, k) => [message, judged[k]]));
+}
+
+/** 밀쳤, 던진, 부쉈, 미친놈: what a word of harm often has in it. Only to tell which of thousands of messages to read first. */
+const MAY_HURT = /때[리려렸린릴]|밀[치쳤친쳐]|던[지졌진져]|부[수숴쉈순]|밟|차[서고였]|찼|찢|꼬집|욕|맞[았은고아]|패|물어뜯|할[퀴퀸]|긁|뺏|빼앗|훔[치쳤친]|깨[뜨졌트진]|깼|깬|내리[치쳤친]|뿌[리렸린려]|쏟|잡[아았은]|조[르른]|졸[랐라]|찌[르른]|찔[렀러]|박살|망가|협박|죽|엎|넘어[뜨트]|밀었|[민친찬] (?:거|건|것)|쳤|쳐|소리 ?지|소릴/;
+/** How much a message of a long conversation is worth reading for what it tells: a menace or an insult first, then what someone is pressed for, owns up to or tells of as done. */
+function worthOf({ words }: Message, { harsh, seems }: Judged): number {
+  const told = WAS_DONE(words) || asSaid(words) !== words ? seems.press + seems.sorry + seems.tells / 2 : 0;
+  return Math.max(harsh, told > 0.15 ? told * 0.4 + (MAY_HURT.test(words) ? 0.5 : 0) : 0);
+}
+/** The messages of a long conversation that are read one by one for what they tell, the first of them by what each is worth. */
+export function worthReading(judged: Map<Message, Judged>, most: number): Message[] {
+  const worth = [...judged].map(([message, judge]) => ({ message, worth: worthOf(message, judge) })).filter((one) => one.worth >= 0.1);
+  return worth.sort((a, b) => b.worth - a.worth).slice(0, most).map((one) => one.message);
+}
+/** How many messages before and after one are shown along with it, and how many are shown of a conversation with little in it that is read. */
+const BESIDE = 2, AT_LEAST = 40;
+/**
+ * Which sentences of a long conversation are shown, by their number: those something was read of, the surest first, what was said right before and after,
+ * and then those most worth reading. And how many of the former there was no room for.
+ */
+export function shownOfTalk(talk: Talk, relations: readonly SourceRelation[], worth: readonly Message[], most: number): { shown: number[]; more: number } {
+  const told = new Map<number, number>(), place = new Map(talk.messages.map((message, k) => [message.nth, k])), shown = new Set<number>();
+  for (const { candidateId, score } of relations) told.set(+candidateId, Math.max(told.get(+candidateId) ?? 0, score));
+  const surest = [...told].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([nth]) => nth), first = surest.slice(0, Math.ceil(most * 0.7));
+  for (const nth of first) shown.add(nth);
+  for (let far = 1; far <= BESIDE; far++) for (const nth of first) for (const k of [place.get(nth)! - far, place.get(nth)! + far]) if (talk.messages[k] && shown.size < most) shown.add(talk.messages[k].nth);
+  for (const { nth } of worth) { if (shown.size >= AT_LEAST) break; shown.add(nth); }
+  return { shown: [...shown].sort((a, b) => a - b), more: surest.length - first.length };
+}
+
+/** Who threatened, insulted or hurt whom, by the messages of a conversation. `read` is the reader of ordinary texts, and `only` what is read of a long one. */
+export function* readingTalk(talk: Talk, sentences: Sentence[], context: MentionContext, read: Read, judged: Map<Message, Judged>, only?: ReadonlySet<Message>): Steps<SourceRelation[]> {
   const all = sentences.map((sentence) => sentence.text).join("\n"), free = STAND_INS.filter((name) => !all.includes(name) && !all.includes(name.slice(1))), [S, R] = free.length > 1 ? free : STAND_INS;
   const out: SourceRelation[] = [], named = (one: Speaker) => (one.me ? "나" : one.name);
-  const worded = talk.messages.filter((message) => !NO_WORDS.test(message.words.trim())), judged = classifyTalk(worded.map(({ by, words }) => ({ from: by.label, text: words })));
-  talk.messages.forEach((message, k) => {
-    const { nth, by, to, how } = message, judge = judged[worded.indexOf(message)];
-    if (!judge) return;
+  for (const [k, message] of talk.messages.entries()) {
+    const { nth, by, to, how } = message, judge = judged.get(message);
+    if (!judge || (only && !only.has(message))) continue;
     /** Which sentence of the message the menace or the insult is in, by what each seems to be. */
     const pieces = splitSentences(message.words), harshest = pieces.length < 2 ? 0 : pieces.map(({ text }) => classifyMessage(text).reduce((sum, { label, score }) => sum + (label === "menace" || label === "insult" ? score : 0), 0)).reduce((best, score, n, all) => (score > all[best] ? n : best), 0);
     const sentence = sentences[nth], found: SourceRelation[] = [];
-    const next = talk.messages.slice(k + 1).find((one) => one.by !== by);
+    let after = k + 1;
+    while (talk.messages[after]?.by === by) after++;
+    const next = talk.messages[after], before = k > 0 && talk.messages[k - 1].by !== by ? talk.messages[k - 1] : undefined;
     for (const [n, part] of pieces.entries()) {
       const words = apart(part.text.replace(/["“”]/g, "'")), at = message.at + part.start;
       if (NO_WORDS.test(words.trim())) continue;
       const shared = { candidateId: String(nth), quote: sentence.text, sourceSpan: { start: sentence.start, end: sentence.end } };
       // What it tells of, told by whoever sent it.
       // 실장님 어제 저한테 화분 던지신 거: whoever is called first is the one it is said to, and the rest is told of them.
-      const you = to ? R : null, said = part.text, call = to ? callAtHead(words, to) : 0, spoken = (call && call < words.length ? words.slice(call) : words).replace(BEFORE_OTHERS, "").replace(/^\s*(?:맞아요?|맞습니다|그쵸|그러게요?)[\s,.]+(?=\S)/, ""), [named_, ...rest_] = [byName(spoken, you)];
+      const you = to ? R : null, said = part.text, call = to ? callAtHead(words, to) : 0, spoken = (call && call < words.length ? words.slice(call) : words).replace(BEFORE_OTHERS, "").replace(/^\s*(?:맞아요?|맞습니다|맞네요?|그쵸|그러게요?)[\s,.]+(?=\S)/, "").replace(IS_RIGHT, "$1그래요"), [named_, ...rest_] = [byName(spoken, you)];
       // 선배가 저 밀치셨잖아요, 사장님이 저한테 욕하셨잖아요: the one it is said to, by what they are called.
       const faced = to && !rest_.length && named_ === spoken ? tokenize(spoken).find((token) => /^(?:이|가|께서|은|는)$/.test(token.josa) && CALLED.test(token.stem) && (to.label.includes(token.stem.replace(/님$/, "")) || (TO_THEIR_FACE.test(words) && !HAS_TITLE.test(to.label) && !talk.speakers.some((one) => one !== by && one !== to && one.label.includes(token.stem.replace(/님$/, "")))))) : undefined;
       // 형 왜 내 뒤통수 때렸어?: called so and no more.
@@ -266,7 +304,7 @@ export function relationsOfTalk(talk: Talk, sentences: Sentence[], context: Ment
       // 먼저 욕한 건 회원님이죠: so is whoever it was.
       const isThem = to && !faced ? /([가-힣]{1,4}님|선배|형|언니|오빠|누나)(?=(?:이죠|이지요|이잖아요?|이시죠|이시잖아요|이에요|예요|입니다)[.?!~\s]*$)/.exec(named_) : null;
       const plain = isThem && (to!.label.includes(isThem[1].replace(/님$/, "")) || !HAS_TITLE.test(to!.label)) ? named_.slice(0, isThem.index) + R + named_.slice(isThem.index + isThem[1].length) : calledSo ? named_.slice(calledSo) : faced ? spoken.slice(0, faced.start) + R + (/^(?:은|는)$/.test(faced.josa) ? "은" : "이") + spoken.slice(faced.end) : named_;
-      let told = plain;
+      let told = plain, alone = false;
       const owned = (SORRY.test(words) || OWNS_UP.test(words)) && !/\?/.test(words) ? OWNED_UP.exec(plain)?.[1] : undefined, mine = owned && endsInN(owned) ? owned.replace(/^(?:내가|제가|나|저)\s+/, "") : undefined;
       if (!writesWho(plain, { ...context, knownNames: new Set([...(context.knownNames ?? []), R]) })) {
         if (SORRY.test(words) || (OWNS_UP.test(words) && !/\?/.test(words))) told = `내가 ${plain}`;
@@ -277,7 +315,7 @@ export function relationsOfTalk(talk: Talk, sentences: Sentence[], context: Ment
         else if (you && WAS_HIT.test(words)) told = `내가 ${R}한테 ${plain}`;
         else if (you && WAS_DONE(words) && (OF_ME.test(plain) || /[가-힣](?:셨|신 ?(?:거|건|것))/.test(plain))) told = `${R}이 ${plain}`;
         // 그래서 다 밟아서 버렸어, 니 냄비 창밖으로 던졌음: told of oneself, where it is not asked and no one is written.
-        else if (DID_SO.test(finalsOf(plain)) && !/\?/.test(words)) told = `내가 ${plain}`;
+        else if (DID_SO.test(finalsOf(plain)) && !/\?/.test(words)) { told = `내가 ${plain}`; alone = true; }
       }
       const knownBy: InTalk = call || faced || isThem ? "called" : how;
       const party = (name: string | null): Party | null => {
@@ -295,13 +333,19 @@ export function relationsOfTalk(talk: Talk, sentences: Sentence[], context: Ment
       const confessed = mine ? [...(you && !mine.includes(R) ? [`내가 ${R}한테 ${mine} 건 사실이에요.`, `내가 ${R}을 ${mine} 건 사실이에요.`] : []), `내가 ${mine} 건 사실이에요.`].map((account) => harms(account, 0.35)).find((found) => found.length) : undefined;
       // 저보고 거지새끼라고 하셨잖아요, 너보고 찌질하다고 한 건 미안: by which of the two it says was called so, or owns up to it.
       const retold = SAID_SO.exec(words), beside = [talk.messages[k - 1], talk.messages[k + 1]].some((one) => one?.by === by && SORRY.test(one.words)), calls = retold && isThreatening(retold[1]) && to ? { ...BARE, score: 0.9, actor: mine || (beside && !OF_ME.test(` ${words}`)) || (!OF_ME.test(` ${words}`) && new RegExp(`${R}(?:한테|을)`).test(plain)) ? "나" : R, polarity: "reported" as const } : undefined;
-      const accounts = calls ? [{ ...calls, target: calls.actor === R ? "나" : R } as SourceRelation] : ONLY_GUESSED.test(words) || ASKED_AFTER.test(words) ? [] : confessed ?? (WAS_DONE(words) || asSaid(words) !== words ? harms(plainly(asSaid(told)), 0.75) : []);
+      // 밟은 건 미안, 찬 건 맞는데: of what the other one has just told them they did, whatever else the word may mean.
+      const owes = mine && !confessed && to && MAY_HURT.test(mine) ? out.slice(-4).find((one) => one.kind === "violence" && one.actor === named(by) && one.target === named(to) && nth - Number(one.candidateId) <= 8) : undefined;
+      const accounts = calls ? [{ ...calls, target: calls.actor === R ? "나" : R } as SourceRelation] : ONLY_GUESSED.test(words) || ASKED_AFTER.test(words) ? [] : owes ? [{ ...BARE, kind: "violence", typeLabel: owes.typeLabel, score: 0.8, actor: "나", target: R, polarity: "reported", action: "" } as unknown as SourceRelation] : confessed ?? (WAS_DONE(words) || asSaid(words) !== words ? harms(plainly(asSaid(told)), 0.75) : []);
       for (const one of accounts) {
         const actor = party(one.actorIs ?? one.actor);
         // 그건 내가 바닥에 내리쳤어: owned up to whoever it is said to.
         const target = party(one.targetIs ?? one.target) ?? ((one.kind === "violence" || confessed) && actor?.speaker === by && !/(?:^|\s)(?:저분|그분|이분|쟤|걔|얘|저 사람|그 사람|이 사람)(?:\s|[을를한의])/.test(words) && (confessed || /(?:^| )(?:내가|제가|나|저) /.test(`${told} `)) && to ? { name: named(to), speaker: to, how: knownBy } : null);
         // 얘가 뺏어서 버렸어: whoever that points at is not told.
         if (POINTS.test(one.actorIs ?? one.actor)) continue;
+        // 자리 잡아 놨어요, 약 쳐 놨어: of what one did, harm only where it is done to someone by its own words, or the other one has just pressed them.
+        if (alone && !one.target && !(before && (judged.get(before)?.seems.press ?? 0) >= 0.4)) continue;
+        // 때리지 말고 껐다 켜 봐: what is not to be done.
+        if (one.action && /^[가-힣]*지 ?(?:마|말)/.test(said.slice(said.indexOf(one.action)))) continue;
         // 너무 세게 쳤나 봐: no one is told to have been hurt.
         if (!actor || !target || actor.name === target.name) continue;
         const words_ = (one.action ?? "").trim(), where = words_ ? said.indexOf(words_) : -1, piece = where >= 0 ? { text: words_, at: where } : pieceOf(said);
@@ -309,7 +353,7 @@ export function relationsOfTalk(talk: Talk, sentences: Sentence[], context: Ment
           ...one, ...shared, actor: actor.name, target: target?.name ?? null, actorKind: "person", targetKind: target ? "person" : null, actorAmbiguous: actor.speaker ? actor.speaker.ambiguous : one.actorAmbiguous, targetAmbiguous: target?.speaker ? target.speaker.ambiguous : one.targetAmbiguous,
           action: piece.text, actionAt: at + piece.at, clause: undefined, actorIs: undefined, targetIs: undefined, ...known(actor, target, sentence.text),
           // Owned up to by whoever did it, or told by the one who keeps the conversation: as it is told. By anyone else, as they say.
-          polarity: actor.speaker === by ? "reported" : by.me && !/\?/.test(said) ? one.polarity : "uncertain",
+          directed: true, polarity: actor.speaker === by ? "reported" : by.me && !/\?/.test(said) ? one.polarity : "uncertain",
         } as SourceRelation);
       }
       // What it is to send it.
@@ -325,10 +369,12 @@ export function relationsOfTalk(talk: Talk, sentences: Sentence[], context: Ment
     // Of one line, one of each.
     const kept = found.filter((one, n) => found.findIndex((other) => other.actor === one.actor && other.target === one.target && other.kind === one.kind) === n);
     for (const one of kept) {
-      const count = out.filter((other) => other.candidateId === one.candidateId).length;
+      let count = 0;
+      while (out[out.length - 1 - count]?.candidateId === one.candidateId) count++;
       const people = [named(by), ...(to ? [named(to)] : []), one.actor, ...(one.target ? [one.target] : [])];
       out.push({ ...one, id: `r${nth}${count ? `.${count}` : ""}`, mentions: [...new Set(people)].map((text) => ({ text, kind: "person", ambiguous: talk.speakers.find((speaker) => named(speaker) === text)?.ambiguous ?? false })) });
     }
-  });
+    yield;
+  }
   return out;
 }
