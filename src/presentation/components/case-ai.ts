@@ -1,4 +1,5 @@
 import { relationLabel } from "../../domain/ai/labels";
+import { deniesAct, secondHand } from "../../domain/ai/relations";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
@@ -54,7 +55,13 @@ export function statementSummary(inspection: Pick<Inspection, "relations">, cand
   const who = relation.target ? `${relation.actor} → ${relation.target}` : relation.actor;
   const label = relationLabel(relation);
   // A threat is worded as a plan ("죽이겠다고") but is itself something that happened.
-  const tag = relation.kind === "threat" && relation.polarity === "planned" ? "" : (POLARITY[relation.polarity] ?? "");
+  // "Uncertain" also marks a sentence with two subjects; only second-hand or guessed wording is tagged as such.
+  // Likewise "denied" also marks what was simply not done (월급을 안 줬어요), which is no one's denial.
+  const tag =
+    (relation.kind === "threat" && relation.polarity === "planned") ||
+    (relation.polarity === "uncertain" && !secondHand(candidate.quote)) ||
+    (relation.polarity === "denied" && !deniesAct(candidate.quote, relation.actor))
+      ? "" : (POLARITY[relation.polarity] ?? "");
   return { title: [who, label, relation.amount].filter(Boolean).join(" · "), tag };
 }
 

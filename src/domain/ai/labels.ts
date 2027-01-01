@@ -258,7 +258,9 @@ export function relationLabel(relation: {
   const context = { polarity: relation.polarity, kind: relation.kind };
   const action = relation.action.trim();
   const at = relation.quote.indexOf(action);
-  if (at <= 0 || /\s/.test(action)) return actionLabel(action, context);
+  // A negated verb is still one verb: "월급을 안 줬어요" is 월급 안 줌, "돈을 갚지 않았어요" is 돈 갚지 않음.
+  const verb = action.replace(/^(?:안|못)\s+(?=\S+$)/, "").replace(/^(\S+지)\s+(?=(?:않|못)\S*$)/, "$1");
+  if (at <= 0 || /\s/.test(verb)) return actionLabel(action, context);
   const before = relation.quote.slice(0, at).trim().split(/\s+/);
   const object = before[before.length - 1] ?? "";
   // Only a plain object: not the person acted on, and not the amount, which cards show separately.

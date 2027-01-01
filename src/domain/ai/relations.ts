@@ -7,7 +7,7 @@
  */
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { classifyRelation } from "./classifiers";
-import { conceptCounts, type Concept } from "./lexicon";
+import { conceptCounts, FIRST_PERSON, type Concept } from "./lexicon";
 import { findMentions, isOwnerWord, isPersonWord, type Mention, type MentionContext } from "./mentions";
 import { looksVerbal, tokenize, type Eojeol, type Sentence } from "./text";
 import { isVerbalWord } from "./vocabulary";
@@ -40,6 +40,28 @@ const DENIED = /지\s*않|지\s*못|아니|(?:^|\s)안\s|없었다|부인(?:했|
 const HEARSAY = /전해\s*들|소문|전언|(?:[다라]고|(?:이야기|얘기|소식|말)(?:를|을)?)\s*들[었은으]|들은\s*바|(?:했|한)다더|(?:했|이)래요?(?:[\s.!?]|$)|[다라]던데/;
 const UNCERTAIN = /같다|같았다|같아요|같습니다|듯|의혹|추정|모르|몰라|확인되지|했는지|인가요|\?/;
 const PLANNED = /겠|예정|기로|달라|요청|부탁|할게|ㄹ게|을게|하려고|하자고/;
+/**
+ * "I will not leave you be": worded as a negation, but it is what the speaker vowed to do, not a
+ * denial that something happened (가만두지 않겠다고 했어요, 가만 안 둘 거라고, 용서하지 않겠다고).
+ */
+const VOW =
+  /가만히?\s*(?:두지|놔두지|있지)\s*않(?:겠|을|는다)|가만히?\s*안\s*(?:두겠|둘|둔다|놔두겠|놔둘|있겠|있을)|그냥\s*(?:두지|넘어가지)\s*않(?:겠|을)|그냥\s*안\s*(?:두겠|둘|넘어가겠|넘어갈)|용서(?:하지|치)\s*않(?:겠|을)|용서\s*(?:안|못)\s*(?:하겠|할|해)|살려\s*두지\s*않(?:겠|을)/;
+
+/**
+ * Is a negated sentence someone's denial ("때리지 않았다고 했어요", "저는 때리지 않았어요") rather
+ * than something that was not done ("사장이 월급을 안 줬어요")? Only the first is worded as a denial.
+ */
+export function deniesAct(sentence: string, actor?: string) {
+  return (
+    /(?:다고|라고|다며|다면서|다는)\s*(?:했|말|주장|우기|우겼|부인|잡아떼|잡아뗐|발뺌)|부인(?:했|하)|아니라고|적\s*(?:이|은|도)?\s*없/.test(sentence) ||
+    (!!actor && FIRST_PERSON.has(actor))
+  );
+}
+
+/** Is the sentence told second-hand or as a guess, as opposed to only having an unclear subject? */
+export function secondHand(sentence: string) {
+  return HEARSAY.test(sentence) || UNCERTAIN.test(sentence);
+}
 const SKIP_BEFORE_VERB = /^(?:다시|계속|직접|먼저|바로|이미|아직|또|다|잘|안|못|더|같이|함께|매우|너무|정말|진짜|그냥|갑자기|결국|자주|가끔|여러|몇|한|두|세|번|차례|세게|살짝|몰래|일부러|억지로|강제로|분명히|확실히|절대|전혀|별로)$/;
 
 function isPredicate(token: Eojeol) {
@@ -55,14 +77,22 @@ function isPredicate(token: Eojeol) {
 function actionStart(tokens: Eojeol[], boundary: number) {
   const after = tokens.filter((t) => t.start >= boundary);
   if (!after.length) return boundary;
-  const index = after.findIndex(isPredicate);
-  if (index < 0) return after[after.length - 1].start;
-  // "계약을 맺었다", "약속을 했다": keep the object of a light verb with it.
+  const found = after.findIndex(isPredicate);
+  // Without a word that reads as a predicate the action is the last word.
+  const index = found < 0 ? after.length - 1 : found;
   const verb = after[index];
   const before = after[index - 1];
-  if (before && /^(?:맺|체결|했|하였|한|해|합|나눴|주고받|내렸|걸었)/.test(verb.text) && before.role === "object")
-    return before.start;
-  return verb.start;
+  if (found >= 0 && before) {
+    // "계약을 맺었다", "약속을 했다": keep the object of a light verb with it.
+    if (/^(?:맺|체결|했|하였|한|해|합|나눴|주고받|내렸|걸었)/.test(verb.text) && before.role === "object") return before.start;
+    // "가만두지 않겠다고 했어요": a negating auxiliary keeps the verb it negates, also one the dictionary does not know.
+    if (!before.josa && /지$/.test(before.text) && /^(?:않|못[하했할한])/.test(verb.text)) return before.start;
+  }
+  // "안 줬어요", "못 받았어요": the negation belongs to its verb. "가만 안 두겠다", "그냥 안 넘어가겠다": so does the adverb of a vow.
+  let from = index;
+  while (from > 0 && /^(?:안|못)$/.test(after[from - 1].text)) from--;
+  if (from < index) while (from > 0 && /^(?:가만|가만히|그냥)$/.test(after[from - 1].text)) from--;
+  return after[from].start;
 }
 
 function pick(mentions: Mention[], ...roles: Mention["role"][]) {
@@ -416,7 +446,7 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const mutualContract =
       !!target && (target.role === "comitative" || ownContract) && /^(?:계약(?:을)?\s*)?(?:맺|체결)/.test(action);
 
-    let denied = DENIED.test(sentence);
+    let denied = DENIED.test(sentence) && !VOW.test(sentence);
     if (
       kind === "threat" &&
       /협박|위협/.test(action) &&

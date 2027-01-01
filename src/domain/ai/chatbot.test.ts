@@ -11,7 +11,9 @@ import { caseBrief } from "./brief";
 import { classifyEvent, classifyIntent, classifyRelation, classifyReply } from "./classifiers";
 import { corroborate } from "./corroborate";
 import { inspectText } from "./inspect";
-import { attachmentTurn, interviewTurn, readDetail, recordable, replyAct, type InterviewReply, type Pending } from "./interview";
+import {
+  appHelp, attachmentTurn, DATE_CHIP, interviewTurn, readDetail, recordable, recordedSummary, replyAct, type InterviewReply, type Pending,
+} from "./interview";
 import { actionLabel, relationLabel } from "./labels";
 import weights from "./models/generator.json";
 import { sentencesOf, createGenerator, realize, wellFormed, type SerializedGenerator } from "./nn/generator";
@@ -407,6 +409,176 @@ describe("record-keeping conversation", () => {
     const stored = attachmentTurn({ fileName: "사진.jpg", referenceDate: DATE });
     assert.ok(/보관/.test(stored.answer));
     assert.equal(stored.ask, undefined);
+  });
+});
+
+describe("requests, rests and corrections in the conversation", () => {
+  const NEW_YEAR = "2027-01-01";
+  const turn = (message: string, pending: Pending | null = null, extra: Partial<Parameters<typeof interviewTurn>[0]> = {}) =>
+    interviewTurn({ message, referenceDate: NEW_YEAR, turnId: "r" + message.length, pending, ...extra });
+  const statement = { turnId: "s1", text: "어제 회사 주차장에서 김민수가 저를 밀쳤어요." };
+  const asking = (topic: string): Pending => ({ type: "detail", topic, ...statement });
+  const records = [
+    { quote: "어제 회사 주차장에서 김민수가 저를 밀쳤어요.", datetime: "2026-12-31T00:00:00+09:00", textOnly: true, supports: [] },
+    { quote: "김민수가 저에게 30만 원을 빌려 갔어요.", datetime: null, textOnly: true, supports: [] },
+    { quote: "11월 12일에 김민수가 욕을 했어요.", datetime: "2026-11-12T00:00:00+09:00", textOnly: true, supports: [] },
+  ];
+
+  it("pauses at once when the user wants to rest and keeps the open question", async () => {
+    for (const message of ["잠시 쉬고 싶습니다.", "좀 쉴게요", "그만할게요", "오늘은 여기까지만 할게요", "그만"]) {
+      const reply = await turn(message, asking("시점"));
+      assert.deepEqual(reply.action, { type: "pause" }, message);
+      assert.deepEqual(reply.ask, asking("시점"), message);
+      assert.ok(reply.answer.includes("저장되어 있어요"), message);
+    }
+    // A statement about someone else who stopped is not a wish to rest.
+    assert.equal((await turn("김민수가 그만하라고 했는데도 박지훈이 저를 밀쳤어요.")).action, undefined);
+  });
+
+  it("answers a request for the result from filed records only and points to the result screens", async () => {
+    for (const message of ["지금까지의 일을 정리해 주세요", "결과 보여줘", "정리해줘", "타임라인 보여줘", "이거 어디서 봄?"]) {
+      const reply = await turn(message, null, { records, unrecorded: 2 });
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.inspection.candidates.length, 0, message);
+      assert.deepEqual(reply.links?.map((link) => link.view), ["timeline", "report"], message);
+      assert.ok(reply.answer.includes("타임라인에 기록한 3개"), message);
+      assert.ok(reply.answer.includes("아직 기록 전인 문장 2개는 넣지 않았어요"), message);
+    }
+    const summary = recordedSummary(records);
+    assert.ok(summary.indexOf("2026년 11월 12일") < summary.indexOf("2026년 12월 31일"), "in order of time");
+    assert.equal(summary.split("빌려 갔어요").length, 2, "each record once");
+    // With nothing filed it says so and offers no screen to open.
+    const none = await turn("결과 보여줘", null, { records: [] });
+    assert.ok(none.answer.includes("아직 타임라인에 기록한 내용이 없어요"));
+    assert.equal(none.links, undefined);
+    // The open question stays open, and a request is never stored as its answer.
+    const during = await turn("정리해줘", asking("장소"), { records });
+    assert.deepEqual(during.ask, asking("장소"));
+    assert.equal(during.action, undefined);
+    // Someone else's request is a statement.
+    const told = await turn("김민수가 서류를 정리해 달라고 했어요.");
+    assert.equal(told.links, undefined);
+  });
+
+  it("explains the app's own words by rule", async () => {
+    const timeline = await turn("타임라인이 무엇인지 알려 주십시오.");
+    assert.ok(timeline.answer.includes("날짜순"));
+    assert.deepEqual(timeline.links, [{ label: "타임라인 보기", view: "timeline" }]);
+    const password = await turn("암호를 잊어버리면 어떻게 됩니까?");
+    assert.ok(password.answer.includes("되찾을 방법이 없고"));
+    assert.equal(password.ask, undefined);
+    assert.equal(password.inspection.candidates.length, 0);
+    assert.equal(appHelp("김민수가 제 암호를 잊어버렸다고 했어요."), null);
+    assert.equal(appHelp("타임라인에 기록해 주세요"), null);
+  });
+
+  it("starts a new record for a new statement instead of taking it as the answer", async () => {
+    for (const [message, topic] of [
+      ["오늘은 박지훈이 제 가방을 던졌어요", "시점"], ["그리고 김민수가 저한테 욕했어요", "장소"], ["다음 날 김민수가 또 밀쳤어요", "알게 된 경위"],
+    ] as const) {
+      const reply = await turn(message, asking(topic));
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.ask?.type, "record", message);
+      assert.equal(reply.ask?.text, message, message);
+    }
+    // Answers that repeat the event, or tell how the speaker knows, stay answers.
+    const when = await turn("어제 김민수가 밀쳤을 때요", asking("시점"));
+    assert.deepEqual(when.action, { type: "detail", turnId: "s1", datetime: "2026-12-31T00:00:00+09:00", approximate: true });
+    assert.deepEqual((await turn("회사 주차장에서요", asking("장소"))).action, { type: "detail", turnId: "s1", location: "회사 주차장" });
+    assert.deepEqual((await turn("제가 직접 겪었어요", asking("알게 된 경위"))).action, { type: "detail", turnId: "s1", basis: "직접 경험" });
+    assert.deepEqual((await turn("저는 친구한테 들었어요", asking("알게 된 경위"))).action, { type: "detail", turnId: "s1", basis: "전해 들음" });
+    assert.deepEqual((await turn("김민수가 직접 말해 줬어요", asking("알게 된 경위"))).action, { type: "detail", turnId: "s1", basis: "전해 들음" });
+    // With no question open, how the speaker knows goes onto the record just filed and is not a record itself.
+    const late = await turn("제가 직접 겪었어요", null, { lastRecorded: statement });
+    assert.deepEqual(late.action, { type: "detail", turnId: "s1", basis: "직접 경험" });
+    assert.equal(late.ask, undefined);
+    assert.equal(late.inspection.candidates.length, 0);
+    assert.ok(late.answer.includes("‘어제 회사 주차장에서 김민수가 저를 밀쳤어요’ 기록에"), late.answer);
+    assert.deepEqual((await turn("친구한테 들었어요", null, { lastRecorded: statement })).action, { type: "detail", turnId: "s1", basis: "전해 들음" });
+    const alone = await turn("제가 직접 겪었어요");
+    assert.equal(alone.action, undefined);
+    assert.equal(alone.ask, undefined);
+    // An event told the same way is still an event.
+    for (const message of ["저도 직접 맞았어요", "김민수가 직접 말해 줬어요", "김민수가 저를 직접 밀쳤어요"]) {
+      const other = await turn(message, null, { lastRecorded: statement });
+      assert.notEqual(other.action?.type, "detail", message);
+    }
+    // A skip word moves on without writing anything.
+    for (const message of ["몰라", "패스", "기억 안 남"]) {
+      const skipped = await turn(message, asking("장소"));
+      assert.equal(skipped.action, undefined, message);
+      assert.equal(skipped.ask?.type === "detail" && skipped.ask.topic, "알게 된 경위", message);
+    }
+    assert.equal(readDetail("장소", "정리해줘", NEW_YEAR), null);
+    assert.equal(readDetail("장소", "알려줘", NEW_YEAR), null);
+  });
+
+  it("puts a corrected time on the record it corrects", async () => {
+    const evidence: Pending = { type: "evidence", ...statement };
+    const fixed = await turn("어제가 아니라 그저께였어요", evidence);
+    assert.deepEqual(fixed.action, { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true });
+    assert.deepEqual(fixed.ask, evidence, "the open question stays open");
+    const later = await turn("아, 어제가 아니라 그저께였어요", null, { lastRecorded: statement });
+    assert.deepEqual(later.action, { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true });
+    // Before filing, the correction is kept with the question and filed with the answer.
+    const dated = { turnId: "s2", text: "11월 12일에 김민수가 저한테 욕을 했어요." };
+    const unfiled = await turn("아니요, 12일이 아니라 13일이었어요", { type: "record", ...dated });
+    assert.equal(unfiled.action, undefined, "nothing is filed before the user agrees");
+    assert.deepEqual(unfiled.ask, { type: "record", ...dated, datetime: "2026-11-13T00:00:00+09:00", approximate: true });
+    const agreed = await turn("네, 기록해 주세요", unfiled.ask);
+    assert.deepEqual(agreed.action, { type: "record", turnId: "s2", datetime: "2026-11-13T00:00:00+09:00", approximate: true });
+    // A plain no still declines.
+    assert.equal(replyAct("아니요, 넘어갈게요"), "deny");
+    assert.equal(replyAct("아니요, 12일이 아니라 13일이었어요"), "other");
+  });
+
+  it("offers no example answers for when and where", async () => {
+    const filed = await turn("지금은 없어요", { type: "evidence", turnId: "s3", text: "김민수가 저를 밀쳤어요." });
+    assert.equal(filed.ask?.type === "detail" && filed.ask.topic, "시점");
+    assert.deepEqual(filed.suggestions, [DATE_CHIP, "정확한 날짜는 기억나지 않아요"]);
+    const place = await turn("2026년 12월 30일이었어요", filed.ask);
+    assert.equal(place.ask?.type === "detail" && place.ask.topic, "장소");
+    assert.deepEqual(place.suggestions, ["기억나지 않아요"]);
+  });
+
+  it("reads a date without a year as the most recent one, and keeps a month alone as wording", () => {
+    const when = (text: string) => inspectText(text, { referenceDate: NEW_YEAR }).candidates[0];
+    assert.equal(when("11월 12일에 김민수가 저한테 욕을 했어요.").datetime, "2026-11-12T00:00:00+09:00");
+    assert.equal(when("3월 2일에 김민수가 저를 밀쳤어요.").datetime, "2026-03-02T00:00:00+09:00");
+    assert.equal(when("1월 20일에 김민수와 만나기로 했어요.").datetime, "2027-01-20T00:00:00+09:00", "a near date stays ahead");
+    assert.equal(inspectText("11월 18일에 김민수가 저를 밀쳤어요.", { referenceDate: "2026-11-29" }).candidates[0].datetime, "2026-11-18T00:00:00+09:00");
+    const month = when("12월에 사장님이 월급을 안 줬어요.");
+    assert.equal(month.datetime, null);
+    assert.equal(month.approximateTimeText, "12월");
+    assert.equal(when("작년 11월쯤 김민수가 저를 밀쳤어요.").approximateTimeText, "작년 11월쯤");
+  });
+
+  it("words a vow as a threat, what was not done as an event, and two subjects without hearsay", async () => {
+    const vow = inspectText("오늘 아침에는 김민수 씨가 문자로 가만두지 않겠다고 했어요.", { referenceDate: NEW_YEAR }).relations![0];
+    assert.equal(vow.polarity, "planned");
+    assert.equal(vow.action, "가만두지 않겠다고 했어요");
+    assert.equal(actionLabel(vow.action, vow), "가만두지 않겠다 위협");
+    assert.equal(inspectText("김민수가 저한테 가만 안 두겠다고 했어요.", { referenceDate: NEW_YEAR }).relations![0].action, "가만 안 두겠다고 했어요");
+    // A negation stays with its verb and the label keeps what was not given; an adverb alone does not join the action.
+    const label = (text: string) => { const r = inspectText(text, { referenceDate: NEW_YEAR }).relations![0]; return [r.action, relationLabel(r)]; };
+    assert.deepEqual(label("사장이 월급을 안 줬어요."), ["안 줬어요", "월급 안 줌"]);
+    assert.deepEqual(label("김민수가 돈을 갚지 않았어요."), ["갚지 않았어요", "돈 갚지 않음"]);
+    assert.deepEqual(label("김민수가 제 전화를 안 받아요."), ["안 받아요", "전화 안 받음"]);
+    assert.deepEqual(label("박지훈이 저를 그냥 밀쳤어요."), ["밀쳤어요", "밀침"]);
+    // A denial of an act stays a denial.
+    assert.equal(inspectText("김민수는 저를 때리지 않았다고 했어요.", { referenceDate: NEW_YEAR }).relations![0].polarity, "denied");
+    const unpaid = await turn("사장이 월급을 안 줬어요.");
+    assert.ok(!unpaid.answer.includes("부인"), unpaid.answer);
+    const denied = await turn("김민수는 저를 때리지 않았다고 했어요.");
+    assert.ok(denied.answer.includes("부인"), denied.answer);
+    const two = await turn("김민수와 박지훈이 저를 밀쳤어요.");
+    assert.ok(!two.answer.includes("전해 들은"), two.answer);
+    const heard = await turn("김민수가 박지훈이 저를 밀쳤다고 들었어요.");
+    assert.ok(heard.answer.includes("전해 들은"), heard.answer);
+    // A short note-form statement is offered for the record; two events in a message are both counted.
+    assert.equal((await turn("알바사장이 월급안줌")).ask?.type, "record");
+    const several = await turn("어제 김민수가 저를 밀쳤어요. 오늘은 박지훈이 제 가방을 던졌어요.");
+    assert.ok(several.answer.includes("모두 2개"), several.answer);
   });
 });
 

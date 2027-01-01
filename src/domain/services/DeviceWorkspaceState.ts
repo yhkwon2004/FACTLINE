@@ -71,11 +71,17 @@ export type InterviewTurn = {
     /** Which engine worded the answer. Absent on records made before engines could differ. */
     engine?: string; note?: string; suggestions?: string[];
     /** What the assistant is waiting for; handed back to the dialogue manager with the next message. */
-    ask?: { type: string; turnId: string; text: string; topic?: string; evidenceId?: string; evidenceName?: string; quote?: string; status?: string; notes?: string[] };
+    ask?: {
+      type: string; turnId: string; text: string; topic?: string; evidenceId?: string; evidenceName?: string; quote?: string; status?: string; notes?: string[];
+      /** A corrected time to put on the record when the user agrees to file it. */
+      datetime?: string; approximate?: boolean;
+    };
     wording?: { model: number; total: number };
     evidenceQuotes?: Array<{ name: string; text: string }>;
     /** Knowledge passages a conversational reply quotes. */
     sources?: Array<{ id: string; title: string }>;
+    /** Result screens the reply points to. */
+    links?: Array<{ label: string; view: string }>;
     verification?: { grounded: boolean; score: number; checked: number; removedLegalConclusions: number; issues: Array<{ type: string; text: string }> };
   };
 };
@@ -145,10 +151,12 @@ const workspaceSchema = z.object({
         suggestions: z.array(text.max(80)).max(8).optional(),
         wording: z.object({model:z.number().int().nonnegative(), total:z.number().int().nonnegative()}).optional(),
         sources: z.array(z.object({id:text.max(60), title:text.max(80)})).max(4).optional(),
+        links: z.array(z.object({label:text.max(40), view:z.enum(["timeline","report","evidence","review"])})).max(4).optional(),
         ask: z.object({
           type: z.enum(["record","link","evidence","detail"]), turnId: id, text: text.max(1000), topic: text.max(40).optional(),
           evidenceId: id.optional(), evidenceName: text.max(300).optional(), quote: text.max(2000).optional(),
           status: z.enum(supportStatuses).optional(), notes: z.array(text.max(200)).max(12).optional(),
+          datetime: date.optional(), approximate: z.boolean().optional(),
         }).optional(),
       }).optional(),
     })).refine(uniqueIds).optional(),

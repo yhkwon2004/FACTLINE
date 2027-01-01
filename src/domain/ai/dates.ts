@@ -96,6 +96,11 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
   } else if (partial && (contextYear || ref)) {
     day = validDay(contextYear || ref!.year, +partial[1], +partial[2]);
     if (!day) return result;
+    // Without a year, a day well after the reference date was last year's: "11월 12일" told on 1 January.
+    if (!contextYear) {
+      const ahead = (Date.UTC(day.year, day.month - 1, day.day) - Date.UTC(ref!.year, ref!.month - 1, ref!.day)) / 86400000;
+      if (ahead > 31) day = validDay(day.year - 1, day.month, day.day) ?? day;
+    }
     source = contextYear ? "year-from-context" : "year-from-reference";
     raw = partial[0];
   } else if (ref) {
@@ -121,7 +126,12 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     }
     if (day) source = "relative-to-user-date";
   }
-  if (!day) return result;
+  if (!day) {
+    // A month or a year alone is kept as the user's wording; the day stays unknown.
+    const loose =
+      /(?<![\d.])(?:(?:재작년|작년|지난해|올해)\s*)?(?:1[0-2]|[1-9])월(?!\s*\d)(?:\s*(?:초|중순|말|쯤|경))?|지난달|저번\s*달|이번\s*달|재작년|작년|지난해/.exec(text);
+    return loose ? { ...result, approximateTimeText: [loose[0], result.approximateTimeText].filter(Boolean).join(" ") } : result;
+  }
 
   let hour = 0;
   let minute = 0;
