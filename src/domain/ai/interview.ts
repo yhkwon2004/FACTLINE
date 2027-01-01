@@ -17,7 +17,7 @@ import { answerQuestion, coreOf, timeLabel, type AnswerDocument, type EvidenceQu
 import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
-import { parseDate } from "./dates";
+import { calendarDay, parseDate } from "./dates";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { FIRST_PERSON, LOCATION_SUFFIX } from "./lexicon";
@@ -53,13 +53,43 @@ const SKIP = /^(?:몰라요?|모름|몰?겠어요?|패스|스킵|넘어가(?:요
  * "Show me what I have so far", as a request to the assistant. "서류를 정리해 달라고 했어요" is a
  * statement about someone else and must not match.
  */
-const SHOW_RESULT =
-  /(?:정리|요약)\s*(?:좀\s*)?(?:해\s*)?(?:줘요?|주세요|줄래요?|주실래요|해\s*봐요?|부탁)|(?:결과|타임라인|요약|보고서|정리본|기록한\s*(?:거|것|내용)|정리한\s*(?:거|것|내용)|지금까지\s*(?:한|적은|쓴|기록한)\s*(?:거|것|내용))(?:은|는|을|를|이|가)?\s*(?:좀\s*)?(?:보여|볼래|볼게|보고\s*싶|보기|확인|어디|어떻게\s*(?:봐|보))|어디(?:서|에서)?\s*(?:봐요?|보나요|봄|볼\s*수|확인)/;
+const SO_FAR = "(?:지금까지|여태(?:까지)?|그동안|이제까지)";
+const RESULT_NOUN =
+  `(?:결과|타임라인|요약|보고서|정리본|정리|기록|이거|이것|그거|${SO_FAR}(?:의)?\\s*(?:일|내용|기록|것|거|이야기|얘기)` +
+  `|(?:${SO_FAR}\\s*)?(?:(?:제가|내가)\\s*)?(?:적은|쓴|기록한|정리한|말한|한|남긴)\\s*(?:거|것|내용|기록|일|이야기|얘기))`;
+const SHOW_VERB =
+  "(?:보여\\s*(?:줘요?|주세요|줄래요?|주실래요|주시겠어요|주십시오)|볼래요?|볼게요?|보고\\s*싶(?:어요?|습니다)|보기|확인(?:할래요?|할게요?|하고\\s*싶(?:어요?|습니다)|해\\s*(?:줘요?|주세요))?" +
+  "|(?:정리|요약)\\s*(?:좀\\s*)?(?:해\\s*)?(?:줘요?|주세요|줄래요?|주실래요|주십시오|봐요?|부탁(?:해요?|드려요|드립니다|합니다)?))";
+const WHERE_VERB =
+  "(?:어디(?:서|에서|에)?|어떻게)\\s*(?:봐요?|보나요|보죠|봄|볼\\s*수\\s*있(?:어요|나요|죠|습니까)|확인(?:해요?|하나요|하죠|함|할\\s*수\\s*있(?:어요|나요|죠|습니까)))";
+/**
+ * "결과 보여줘", "지금까지의 일을 정리해 주세요", "타임라인은 어디서 봐요?". The request is the
+ * whole message: a statement that merely holds such words ("검사 결과를 보여주지 않았어요") is not one.
+ */
+const SHOW_RESULT = new RegExp(
+  `^(?:(?:그럼|그러면|이제|지금|여기서)\\s*)*(?:${RESULT_NOUN}(?:은|는|을|를|이|가|만|도)?\\s*)?(?:(?:좀|한번|한\\s*번|다시)\\s*)*(?:${SHOW_VERB}|${WHERE_VERB})[.!~?？\\s]*$`,
+);
 /** The start of a statement that goes on from the last one rather than answering a question about it. */
 const CONTINUES =
-  /^(?:그리고|그러고|그러다|그런데|근데|그\s*(?:뒤|후|다음)|다음\s*날|이튿날|이번에는?|오늘은|어제는|그저께는|그제는|며칠\s*(?:뒤|후))|(?:^|\s)(?:또|다시|또다시)\s/;
+  /^(?:그리고|그러고|그러다|그런데|근데|그\s*(?:뒤|후|다음)|다음\s*날|이튿날|이번에는?|오늘은|어제는|그저께는|그제는|며칠\s*(?:뒤|후))|(?:^|\s)(?:또|다시|또다시)\s|(?:[일날때]에|에서|어제|오늘|그저께|그제)도\s/;
+/**
+ * A place or a time with nothing told after it ("제가 일하는 편의점에서요", "어제 퇴근할 때요"), or
+ * a word for the act already asked about ("그때 그랬어요"): an answer, whatever its modifiers tell.
+ */
+const ANSWER_FORM =
+  /(?:(?:에서|(?<![거건게])에|때|쯤|경|무렵|즈음|부터|사이|동안|근처|앞|뒤|옆|안|밖|쪽|날|일|요일|주|달|월|년|시|분|아침|점심|저녁|밤|새벽|낮|오전|오후)(?:이?요|이?에요|예요|였어요|이었어요|입니다|였습니다|이었습니다)?|그랬(?:어요?|습니다|죠|네요|거든요))[.!~\s]*$/;
 /** "어제가 아니라 그저께였어요": what follows replaces what the record says. */
-const TIME_FIX = /(?:아니라|아니고|말고)[,\s]*(.+)$/;
+const DAY_WORD =
+  "(?:(?:(?:19|20)\\d{2}년\\s*)?\\d{1,2}월\\s*\\d{1,2}일|(?:19|20)\\d{2}[./-]\\s*\\d{1,2}[./-]\\s*\\d{1,2}일?|(?:재작년|작년|지난해|올해|금년)\\s*\\d{1,2}월\\s*\\d{1,2}일" +
+  "|(?:지난|저번|이번)\\s*달\\s*\\d{1,2}일|\\d{1,2}일|그끄저께|그저께|엊그제|그제|어제|오늘|(?:지지난|지난|저번|이번)\\s*주\\s*[월화수목금토일]요일|\\d{1,3}\\s*(?:일|주|주일)\\s*전)";
+const CLOCK_WORD =
+  "(?:\\s*(?:아침|점심|저녁|밤|새벽|낮|오전|오후))?(?:\\s*(?:\\d{1,2}|열\\s*한|열\\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?)?";
+const NO_WORD = "(?:아니요?|아뇨|아니에요)[,.!\\s]+";
+const TIME_FIX = new RegExp(
+  `^(?:(?:${NO_WORD}|(?:아|앗|참)[,\\s]+))*` +
+    `(?:(?:(${DAY_WORD})|그게|그건|그거|그날|그\\s*날|그때|그\\s*때|날짜|시점)(?:이|가|은|는)?\\s*(?:아니라|아니고|말고)[,\\s]*|(?<=${NO_WORD}))` +
+    `(${DAY_WORD}${CLOCK_WORD})\\s*(?:쯤|경|즈음)?\\s*(?:이?었(?:어요?|습니다|다)|였(?:어요?|습니다|다)|이에요|예요|입니다|이?요|이야|야)?[.!~\\s]*$`,
+);
 const YES = /^(?:네네?|넵|넹|예|응|웅|어|ㅇㅇ|ㅇㅋ|오케이|ok(?:ay)?|그래요?|그럼요?|좋아요?|좋습니다|맞아요?|물론이죠|당연하죠|부탁해요?|부탁드려요|부탁드립니다|그렇게\s*해\s*(?:요|주세요|줘요?)?|(?:네|예|응)[,\s]*.{0,14}(?:주세요|할게요|해요|줘요?)|(?:기록|연결|남겨|저장)해?\s*(?:주세요|줘요?))[.!~\s]*$/i;
 const NO = /^(?:아니요?|아뇨|아니에요|ㄴㄴ|됐어요|괜찮아요|싫어요|안\s*할래요|넘어갈게요|하지\s*마세요|(?:아니요?|아뇨)[,\s]*.{0,16})[.!~\s]*$/;
 const HAS_MATERIAL = /있어요|있습니다|있어$|첨부할게|올릴게|보낼게|찾았어/;
@@ -90,20 +120,26 @@ const UPLOAD_INTENT = /(?:자료|파일|캡처|녹음|녹취|사진|문서|영�
 export type ReplyLink = { label: string; view: "timeline" | "report" | "evidence" | "review" };
 
 export type Pending =
-  | { type: "record"; turnId: string; text: string; datetime?: string; approximate?: boolean }
+  | { type: "record"; turnId: string; text: string; datetime?: string; approximate?: boolean; replaces?: string }
   | { type: "link"; turnId: string; text: string; evidenceId: string; evidenceName: string; quote: string; status: SupportStatus; notes: string[] }
   | { type: "evidence"; turnId: string; text: string }
   | { type: "detail"; topic: string; turnId: string; text: string };
 
 /** What the caller should do to the stored case because of this turn. */
 export type TurnAction =
-  | { type: "record"; turnId: string; datetime?: string; approximate?: boolean }
+  | { type: "record"; turnId: string; datetime?: string; approximate?: boolean; replaces?: string }
   | { type: "link"; turnId: string; evidenceId: string; quote: string; status: SupportStatus; notes: string[] }
   | { type: "attach"; turnId?: string }
   | { type: "unrecord"; turnId: string }
+  /** The user turned down filing the statement: the chat stops counting it as waiting to be filed. */
+  | { type: "skip"; turnId: string }
   | { type: "text-only"; turnId: string }
   | { type: "pause" }
-  | { type: "detail"; turnId: string; datetime?: string; approximate?: boolean; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인" };
+  | {
+      type: "detail"; turnId: string; datetime?: string; approximate?: boolean; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인";
+      /** The day (YYYY-MM-DD) a correction takes back: only records of the turn on that day change. */
+      replaces?: string;
+    };
 
 export type InterviewHistory = { text: string; reply?: string };
 export type InterviewInput = {
@@ -116,7 +152,7 @@ export type InterviewInput = {
   /** The day the pending statement was made, when it differs from today: "yesterday" in it counts from then. */
   statementDate?: string;
   /** The statement most recently filed on the timeline, so "take that back" has something to refer to. */
-  lastRecorded?: { turnId: string; text: string } | null;
+  lastRecorded?: { turnId: string; text: string; date?: string } | null;
   /** Earlier turns of the same scene, oldest first. */
   history?: InterviewHistory[];
   /** Topics already asked about or already answered in this scene. */
@@ -215,7 +251,7 @@ export function replyAct(message: string): ReplyAct {
   if (YES.test(text)) return "affirm";
   if (NO_MATERIAL.test(text)) return "lack";
   // "아니요, 12일이 아니라 13일이었어요" corrects something; it does not decline.
-  if (/^(?:아니요?|아뇨)[,\s]+\S/.test(text) && /아니라|아니고|말고|\d/.test(text)) return "other";
+  if (TIME_FIX.test(text)) return "other";
   if (NO.test(text)) return "deny";
   if (LATER.test(text)) return "defer";
   if (HAS_MATERIAL.test(text)) return "have";
@@ -334,7 +370,11 @@ export function readDetail(topic: string, message: string, referenceDate: string
     // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word.
     // A request or a clause ("정리해줘", "회사에서 맞았어") is not itself a place.
     const verbal = /(?:줘요?|주세요|할래요?|할게요?|싶어요?|[했았었]어요?|[했았었]습니다|[했았었]다|해요|합니다|하자|봐요?|볼래요?|알려줘?)$/.test(bare);
-    const location = !verbal && bare.length >= 2 && bare.length <= 24 && bare.split(/\s+/).length <= 3 ? bare : (named ?? null);
+    const words = bare.split(/\s+/).length;
+    // An answer that ends in "…에서요" is a place by its form, also when it takes a few more words
+    // to say ("김민수가 다니는 학원 앞에서요"); one that sets a place right ("회사 말고 …") is not taken over as it stands.
+    const placed = /에서(?:요|였어요|였습니다)?[.!~\s]*$/.test(text) && words <= 6 && bare.length <= 30 && !/말고|아니라|아니고/.test(bare);
+    const location = !verbal && bare.length >= 2 && ((bare.length <= 24 && words <= 3) || placed) ? bare : (named ?? null);
     return location ? { location, label: location } : null;
   }
   if (topic === "알게 된 경위") {
@@ -375,23 +415,46 @@ const BARE_BASIS = new RegExp(
     `|^자료에서\\s*확인했[가-힣]*[.!~\\s]*$`,
 );
 
-/** The time a correction gives ("어제가 아니라 그저께", "12일이 아니라 13일"), read against what the statement said. */
-function fixedTime(message: string, statement: string | undefined, referenceDate: string) {
-  const fixed = TIME_FIX.exec(message)?.[1];
-  if (!fixed) return null;
-  const direct = parseDate(fixed, referenceDate);
-  if (direct.datetime) return direct;
-  // A day alone keeps the month and year of the statement.
-  const day = /^(\d{1,2})일/.exec(fixed.trim());
-  const original = statement ? parseDate(statement, referenceDate) : null;
-  const month = original?.datetime ? /^(\d{4})-(\d{2})-/.exec(original.datetime) : null;
-  if (!day || !month) return null;
-  const composed = parseDate(`${month[1]}년 ${+month[2]}월 ${day[1]}일`, referenceDate);
-  return composed.datetime ? composed : null;
+/**
+ * The time a correction gives ("어제가 아니라 그저께", "12일이 아니라 13일") and the day it takes
+ * back, read against the days the statement's records hold.
+ */
+function fixedTime(message: string, days: string[], referenceDate: string) {
+  const match = TIME_FIX.exec(message);
+  if (!match) return null;
+  const [, wrong, right] = match;
+  // The day taken back. A day alone ("12일이 아니라") is the record that falls on that day of a month.
+  const wrongDay = wrong && /^\d{1,2}일$/.test(wrong) ? +wrong.slice(0, -1) : null;
+  const onDay = wrongDay ? days.filter((d) => +d.slice(8, 10) === wrongDay) : [];
+  const replaces = wrongDay ? (onDay.length === 1 ? onDay[0] : null) : wrong ? calendarDay(parseDate(wrong, referenceDate).datetime) : null;
+  // What the user named, when no one record answers to it.
+  const named = replaces || onDay.length > 1 ? null : (wrong ?? null);
+  const direct = parseDate(right, referenceDate);
+  if (direct.datetime) return { ...direct, replaces, named };
+  // A day alone keeps the month and year of the day it replaces, or of the statement when its records share a month.
+  const alone = /^(\d{1,2})일(.*)$/.exec(right);
+  const months = [...new Set(days.map((d) => d.slice(0, 7)))];
+  const month = replaces?.slice(0, 7) ?? (months.length === 1 ? months[0] : null);
+  if (!alone || !month) return null;
+  const composed = parseDate(`${+month.slice(0, 4)}년 ${+month.slice(5, 7)}월 ${+alone[1]}일${alone[2]}`, referenceDate);
+  return composed.datetime ? { ...composed, replaces, named } : null;
 }
 
-const koreanDay = (iso: string) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+/**
+ * Which records of one message a corrected date belongs to. One message can hold several records
+ * with dates of their own: the correction changes the ones on the day it takes back, and nothing
+ * when that cannot be told. No `replaces` stands for "every record of the message".
+ */
+function correctionScope(days: Array<string | null>, fix: { replaces: string | null; named: string | null }): { replaces?: string } | null {
+  const dated = [...new Set(days.filter((d): d is string => !!d))];
+  if (!dated.length) return {};
+  if (fix.replaces) return dated.includes(fix.replaces) ? { replaces: fix.replaces } : null;
+  if (fix.named) return null;
+  return dated.length === 1 ? { replaces: dated[0] } : null;
+}
+
+const koreanDay = (datetime: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(calendarDay(datetime) ?? "");
   return m ? `${+m[1]}년 ${+m[2]}월 ${+m[3]}일` : "";
 };
 
@@ -401,7 +464,7 @@ export function recordedSummary(records: RecordStatus[], unrecorded = 0) {
   if (!records.length) {
     lines.push("아직 타임라인에 기록한 내용이 없어요. 있었던 일을 한 문장 적고 ‘네, 기록해 주세요’를 누르면 여기에 정리돼요.");
   } else {
-    const dated = records.filter((r) => r.datetime).sort((a, b) => a.datetime!.localeCompare(b.datetime!));
+    const dated = records.filter((r) => r.datetime).sort((a, b) => Date.parse(a.datetime!) - Date.parse(b.datetime!));
     const undated = records.filter((r) => !r.datetime);
     lines.push(`타임라인에 기록한 ${records.length}개를 정리했어요.`);
     dated.slice(0, 8).forEach((r, i) => lines.push(`${i + 1}. ${koreanDay(r.datetime!)} · ‘${coreOf(r.quote)}’`));
@@ -416,20 +479,32 @@ export function recordedSummary(records: RecordStatus[], unrecorded = 0) {
   return lines.join("\n");
 }
 
+const HELP_LEAD = "^(?:(?:그런데|근데|혹시|만약에?|그럼|그러면|여기서?|저기)[,\\s]*)*";
+/** The vault's own password, lost: not someone's account elsewhere ("제 인스타 비밀번호를 재설정해서"). */
+const PASSWORD_LOST = new RegExp(
+  `${HELP_LEAD}(?:(?:제|내|저의|나의|이|보관함|앱|여기|이음로그|잠금)\\s*)*(?:의\\s*)?(?:암호|비밀번호|비번|패스워드)(?:을|를|가|이|는|은|도)?\\s*` +
+    "(?:잊|까먹|분실|잃어|기억\\s*(?:이\\s*)?안|생각\\s*(?:이\\s*)?안|모르(?:면|겠)|(?:다시\\s*)?찾|재설정|초기화)",
+);
+/** "타임라인이 뭐예요?": the word opens the question. "어떤 관계도 아니라고" only holds the same letters. */
+const whatIs = (term: string) =>
+  new RegExp(`${HELP_LEAD}${term}(?:이|가|은|는|이란|란|(?:이)?라는\\s*(?:게|것이|건|거))?\\s*(?:뭐|무엇|뭔|무슨|어떤)`);
+const TIMELINE_WHAT = whatIs("타임라인");
+const DIAGRAM_WHAT = whatIs("관계도");
+
 /** What the app's own words mean and what happens to the password: fixed answers, never generated. */
 export function appHelp(message: string): { text: string; links?: ReplyLink[] } | null {
   const asks = /뭐|무엇|뭔|무슨|뜻|의미|어떤|어떻게|어떡|어디|되나|됩니까|돼요|되죠|수\s*있|[?？]/.test(message);
   if (!asks || message.length > 60) return null;
-  if (/(?:암호|비밀번호|비번|패스워드)/.test(message) && /잊|까먹|분실|잃어|기억\s*(?:이\s*)?안|생각\s*(?:이\s*)?안|모르(?:면|겠)|찾을|재설정|초기화/.test(message))
+  if (PASSWORD_LOST.test(message))
     return {
       text: "보관함 암호는 어디에도 보내거나 저장하지 않아요. 그래서 암호를 잊으면 되찾을 방법이 없고, 보관함을 다시 열 수 없어요. 암호를 안전한 곳에 적어 두세요. ‘보관 및 보안’에서 암호화 백업을 받아 둘 수 있지만, 백업 파일도 같은 암호로 잠겨 있어요.",
     };
-  if (/타임라인/.test(message) && /뭐|무엇|뭔|무슨|뜻|의미|어떤/.test(message))
+  if (TIMELINE_WHAT.test(message))
     return {
       text: "타임라인은 기록한 일을 날짜순으로 모아 보는 화면이에요. 대화에서 ‘네, 기록해 주세요’라고 답한 내용만 들어가요.",
       links: [{ label: "타임라인 보기", view: "timeline" }],
     };
-  if (/관계도/.test(message) && /뭐|무엇|뭔|무슨|뜻|의미|어떤/.test(message))
+  if (DIAGRAM_WHAT.test(message))
     return {
       text: "관계도는 기록에 나온 사람들과 그 사이에 있었던 일을 선으로 이어 보여 주는 그림이에요.",
       links: [{ label: "자료·관계도 보기", view: "evidence" }],
@@ -473,13 +548,22 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     if (pending?.type === "record") {
       // Nothing is filed yet: this is "don't record it".
       flow.say("SKIP_RECORD");
-      return finish({ intent: "정정", inspection: empty(analysis), suggestions: CHIPS.question });
+      return finish({ intent: "정정", inspection: empty(analysis), action: { type: "skip", turnId: pending.turnId }, suggestions: CHIPS.question });
     }
-    // The record under discussion, or else the one filed most recently.
-    const target = pending ? pending.turnId : input.lastRecorded?.turnId;
+    // "방금" is the record filed last, whichever way it was filed ("모두 기록" and a card file a statement
+    // the talk is not about). Otherwise it is the record under discussion, or else the one filed last.
+    const last = input.lastRecorded ?? null;
+    const target = (/방금/.test(message) ? last?.turnId : undefined) ?? pending?.turnId ?? last?.turnId;
     if (target) {
-      flow.say("UNRECORDED");
-      return finish({ intent: "정정", inspection: empty(analysis), action: { type: "unrecord", turnId: target }, suggestions: CHIPS.question });
+      // A question about another statement stays open, and the reply says which record went.
+      const open = pending && pending.turnId !== target ? pending : null;
+      if (open && last) flow.add(`‘${coreOf(last.text)}’ 기록을 타임라인에서 뺐어요. 말씀하신 내용은 대화에 남아 있어요.`);
+      else flow.say("UNRECORDED");
+      return finish({
+        intent: "정정", inspection: empty(analysis), action: { type: "unrecord", turnId: target },
+        suggestions: open ? (open.type === "detail" ? (DETAIL_CHIPS[open.topic] ?? []) : CHIPS[open.type]) : CHIPS.question,
+        ask: open ?? undefined,
+      });
     }
   }
 
@@ -487,6 +571,9 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const stillOpen = pending
     ? { ask: pending, suggestions: pending.type === "detail" ? (DETAIL_CHIPS[pending.topic] ?? []) : CHIPS[pending.type] }
     : null;
+
+  // Someone who may be in danger is answered by the crisis guidance below, never by a rule for requests.
+  const inCrisis = CRISIS.test(message);
 
   // --- A wish to rest is met at once, before anything is read into it --------
   if (guided && message.length <= 30 && REST.test(message)) {
@@ -498,7 +585,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   }
 
   // --- "Show me what I have": the filed records, and the way to the result screens
-  if (guided && message.length <= 40 && SHOW_RESULT.test(message) && !inspect(message).relations?.length) {
+  if (guided && !inCrisis && message.length <= 40 && SHOW_RESULT.test(message) && !inspect(message).relations?.length) {
     const records = input.records ?? [];
     flow.add(recordedSummary(records, input.unrecorded ?? 0));
     return finish({
@@ -509,24 +596,71 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   }
 
   // --- A corrected date goes onto the record it corrects ---------------------
-  if (guided && message.length <= 60 && !/[?？]/.test(message)) {
+  if (guided && !inCrisis && message.length <= 60 && !/[?？]/.test(message)) {
     // A filed record is corrected in place; for a statement still being confirmed the time is kept for filing.
     const target = pending && pending.type !== "record" ? pending : !pending && input.lastRecorded ? input.lastRecorded : null;
     const unfiled = pending?.type === "record" ? pending : null;
-    const parsed = target || unfiled ? fixedTime(message, (target ?? unfiled)!.text, input.referenceDate) : null;
-    if (unfiled && parsed?.datetime && !inspect(message).relations?.length) {
+    // Words like "어제" in a correction mean what they meant on the day the statement was written.
+    const written = (pending ? input.statementDate : input.lastRecorded?.date) ?? input.referenceDate;
+    const about = TIME_FIX.test(message) ? (target ?? unfiled) : null;
+    // The days of the records this message holds, to tell which of them the correction is about.
+    const held = !about ? []
+      : unfiled ? recordable(inspectText(unfiled.text, { referenceDate: written, knownNames: input.knownNames })).map((c) => calendarDay(c.datetime))
+      : (input.records ?? []).filter((r) => r.turnId === about.turnId).map((r) => calendarDay(r.datetime));
+    // A caller that does not say which records a turn holds is answered from the statement's own date.
+    const days = about && !held.length ? [calendarDay(parseDate(about.text, written).datetime)] : held;
+    const parsed = about ? fixedTime(message, days.filter((d): d is string => !!d), written) : null;
+    const corrects = !!parsed?.datetime;
+    const scope = corrects ? correctionScope(days, parsed!) : null;
+    // The statement under discussion does not hold the day taken back and the record filed last does:
+    // the correction is about that one. Only a day named as wrong can point away from the talk.
+    const last = corrects && !scope && pending && input.lastRecorded && input.lastRecorded.turnId !== pending.turnId ? input.lastRecorded : null;
+    if (last) {
+      const lastDays = (input.records ?? []).filter((r) => r.turnId === last.turnId).map((r) => calendarDay(r.datetime)).filter((d): d is string => !!d);
+      const fix = fixedTime(message, lastDays, last.date ?? input.referenceDate);
+      if (fix?.datetime && fix.replaces && lastDays.includes(fix.replaces)) {
+        flow.add(`‘${coreOf(last.text)}’ 기록의 날짜를 고쳤어요.`);
+        flow.say("DETAIL_WHEN", { D: timeLabel(fix) });
+        return finish({
+          intent: "정정", inspection: empty(inspect(message)),
+          action: { type: "detail", turnId: last.turnId, datetime: fix.datetime, approximate: fix.isApproximateTime, replaces: fix.replaces },
+          suggestions: stillOpen?.suggestions ?? CHIPS.question, ask: stillOpen?.ask,
+        });
+      }
+    }
+    if (corrects && !scope) {
+      // Nothing is changed on a guess.
+      const wrong = parsed!.replaces ? koreanDay(parsed!.replaces) : parsed!.named;
+      const holds = [...new Set(days.filter((d): d is string => !!d))].map(koreanDay).join(", ");
+      flow.add(
+        wrong
+          ? `‘${coreOf(about!.text)}’의 기록 가운데 ${wrong}로 적힌 것이 없어서 고치지 않았어요. 지금 적혀 있는 날짜는 ${holds}이에요. 틀린 날짜와 맞는 날짜를 함께 적어 주세요.`
+          : `‘${coreOf(about!.text)}’에는 날짜가 다른 기록이 여러 개 있어서 어느 기록을 고칠지 알 수 없어요. 틀린 날짜와 맞는 날짜를 함께 적어 주세요.`,
+      );
+      return finish({
+        intent: "정정", inspection: empty(inspect(message)), model: "상담 진행 안내",
+        suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
+      });
+    }
+    if (unfiled && parsed && scope) {
+      // One correction is held until the statement is filed; a second one for another record waits for that.
+      if (unfiled.replaces && scope.replaces && unfiled.replaces !== scope.replaces) {
+        flow.add("앞에서 고친 날짜부터 기록에 남길게요. 이 날짜는 기록한 뒤에 다시 말씀해 주세요.");
+        flow.say("ASK_RECORD");
+        return finish({ intent: "정정", inspection: empty(inspect(message)), suggestions: CHIPS.record, ask: unfiled });
+      }
       // Not on the timeline yet: the corrected time is kept with the question and filed with the answer.
       flow.add(`시점을 고쳐 적을게요: ${timeLabel(parsed)}.`);
       flow.say("ASK_RECORD");
       return finish({
         intent: "정정", inspection: empty(inspect(message)), suggestions: CHIPS.record,
-        ask: { ...unfiled, datetime: parsed.datetime, approximate: parsed.isApproximateTime },
+        ask: { ...unfiled, datetime: parsed.datetime!, approximate: parsed.isApproximateTime, ...scope },
       });
     }
-    if (target && parsed?.datetime && !inspect(message).relations?.length) {
+    if (target && parsed && scope) {
       flow.add("말씀하신 대로 고쳤어요.");
       flow.say("DETAIL_WHEN", { D: timeLabel(parsed) });
-      const action: TurnAction = { type: "detail", turnId: target.turnId, datetime: parsed.datetime, approximate: parsed.isApproximateTime };
+      const action: TurnAction = { type: "detail", turnId: target.turnId, datetime: parsed.datetime!, approximate: parsed.isApproximateTime, ...scope };
       // The open question was about the time itself: it is answered, and the next one follows.
       if (pending?.type === "detail" && pending.topic === "시점") {
         const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames });
@@ -551,10 +685,12 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       }
       if (act !== "affirm") {
         flow.say("SKIP_RECORD");
-        return finish({ intent: "진술", inspection: empty(about), suggestions: CHIPS.question });
+        return finish({ intent: "진술", inspection: empty(about), action: { type: "skip", turnId: pending.turnId }, suggestions: CHIPS.question });
       }
       flow.say("RECORDED");
-      const corrected = pending.datetime ? { datetime: pending.datetime, approximate: pending.approximate } : {};
+      const corrected = pending.datetime
+        ? { datetime: pending.datetime, approximate: pending.approximate, ...(pending.replaces ? { replaces: pending.replaces } : {}) }
+        : {};
       // Look through stored material for something that backs the statement up.
       const matches = recordable(about).flatMap((candidate) =>
         corroborate({ candidate, relation: about.relations?.find((r) => r.candidateId === candidate.id) }, input.materials ?? [], inspect),
@@ -611,16 +747,18 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     if (pending.type === "detail" && !/[?？]/.test(message)) {
       // A new statement is not an answer; it starts its own record below. It is one when it tells
       // of something another person did or of another kind of act than the statement being asked
-      // about, when it goes on from it ("그리고", "또"), or when it holds no answer at all.
+      // about, when it goes on from it ("그리고", "또"), when it is long, or when it holds no answer
+      // at all. What the speaker did in passing ("제가 퇴근할 때") and a bare place or time tell
+      // when and where, not a new event.
       const said = inspect(message).relations ?? [];
       const known = about.relations ?? [];
       const eventful = said.filter(
         (r) => r.kind !== "other" && !(pending.topic === "알게 된 경위" && (r.kind === "communication" || FIRST_PERSON.has(r.actor))),
       );
       const holdsAnswer = !aside(message) && !!readDetail(pending.topic, message, input.referenceDate);
+      const differs = eventful.some((r) => !FIRST_PERSON.has(r.actor) && !known.some((k) => k.kind === r.kind && k.actor === r.actor));
       const another =
-        eventful.some((r) => !known.some((k) => k.kind === r.kind && k.actor === r.actor)) ||
-        (eventful.length > 0 && (!holdsAnswer || CONTINUES.test(message)));
+        eventful.length > 0 && !ANSWER_FORM.test(message) && (differs || !short || !holdsAnswer || CONTINUES.test(message));
       const answersOnly = !another && !aside(message);
       if (DECLINE.test(message) || (short && !aside(message) && ["unsure", "deny", "defer"].includes(act))) {
         flow.say("PAUSE");
@@ -634,8 +772,9 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "detail", turnId: pending.turnId, ...patch } });
       }
-      // An answer that cannot be put on the record is not thrown away or guessed at.
-      if (answersOnly && !said.length) {
+      // An answer that cannot be put on the record is not thrown away or guessed at, and one that is
+      // an answer by its form ("박지훈이 퇴근할 때쯤이었어요") is not offered as a record of its own.
+      if (answersOnly && (!said.length || ANSWER_FORM.test(message))) {
         flow.say("DETAIL_KEPT");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
         return finish({ intent: "진술", inspection: empty(about), ...next });
@@ -654,7 +793,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   // A question or a greeting in the middle of a record leaves what was being asked open.
   const open = stillOpen;
   // What the app's own words mean, and what happens to the password, is answered by rule.
-  const help = appHelp(message);
+  const help = inCrisis ? null : appHelp(message);
   if (help) {
     flow.add(help.text);
     return finish({ intent: "질문", inspection: empty(analysis), model: "앱 안내", links: help.links, suggestions: open?.suggestions ?? CHIPS.question, ask: open?.ask });

@@ -4,9 +4,12 @@
 .file {display:inline-flex; align-items:center; gap:7px; font-weight:600;}
 .record {margin-top:12px; padding:14px 16px; border:1px solid #d6e0ee; border-radius:14px; background:#fff; display:grid; gap:10px;}
 .record[data-state="filed"] {border-color:#b9d8c4; background:#fbfefc;}
-.record h3 {display:flex; align-items:center; gap:7px; font-size:14px; font-weight:650; color:#24549a;}
+.record h3 {display:flex; flex-wrap:wrap; align-items:center; gap:4px 7px; font-size:14px; font-weight:650; color:#24549a;}
 .record[data-state="filed"] h3 {color:#1e6b3a;}
-.record h3 span {margin-left:auto; padding:2px 10px; border-radius:999px; background:#eef2f8; color:#435b7d; font-size:12px; font-weight:500;}
+.record[data-state="partial"] {border-color:#ecd9b0;}
+.record[data-state="partial"] h3 {color:#8a5300;}
+.record em[data-unfiled] {background:#eef2f8; color:#435b7d;}
+.record h3 span {margin-left:auto; padding:2px 10px; border-radius:999px; background:#eef2f8; color:#435b7d; font-size:12px; font-weight:500; white-space:nowrap;}
 .record ul {list-style:none; padding:0; margin:0; display:grid; gap:8px;}
 .record li {display:block;}
 .record b {font-weight:650; line-height:1.6; word-break:keep-all; overflow-wrap:anywhere;}
@@ -96,6 +99,7 @@
 .dateChip {display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px;}
 .dateChip label {display:inline-flex; align-items:center; gap:8px; min-height:44px; margin:0; padding:4px 6px 4px 14px; border:1px solid #c7d7ee; border-radius:22px; background:#fff; color:#0b57d0; font-size:15px;}
 .dateChip input {min-height:36px; border:0; background:transparent; color:#253549; font:inherit;}
+.dateChip small {flex-basis:100%; color:#a23b2d; font-size:14px;}
 .rest {display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:8px 14px; border:1px solid #dbe3ed; border-radius:12px; background:#fff; color:#435b7d; font-size:14px;}
 .rest:hover {background:#f3f6fa;}
 .actions>button[type="submit"] {margin-left:auto;}
@@ -119,6 +123,8 @@
   .record h3 {font-size:15px;}
   .record h3 span,.record em,.facts>span {font-size:14px;}
   .day {font-size:13px;}
+  .undo,.confirm,.confirm button {font-size:14px;}
+  .composer>small,.dateChip small {font-size:14px;}
   .chat select {min-height:44px; font-size:15px;}
   .support,.sources,.results,.extra,.assistant blockquote {font-size:14px;}
   .support small,.sources small {font-size:13px;}

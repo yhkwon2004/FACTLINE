@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUp, BookOpen, CalendarDays, Check, Coffee, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
-  caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
+  caseScenes, declineTurn, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
 import type { Pending } from "../../domain/ai/interview";
@@ -12,7 +12,8 @@ import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
-  caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, recordableCandidates, statementSummary, textRecordName,
+  caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, lastFiledTurn, recordableCandidates, statementSummary, textRecordName,
+  unfiledSentences, waitingTurns,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
 import { Button, Field, Input, Textarea } from "./UI";
@@ -29,8 +30,8 @@ const STEPS = [
 ];
 /** The dialogue manager's quick reply that is shown as a date picker instead of being sent as words. */
 const DATE_CHIP = "날짜 고르기";
-/** The start of an answer that turned an offer to record down, so the chat does not keep reminding about it. */
-const DECLINED = /^(?:아니|아뇨|ㄴㄴ|됐어요|괜찮아요|싫어요|안\s*할래요|넘어갈게요|하지\s*마세요)/;
+/** The earliest day the date picker takes. */
+const FIRST_DAY = "1900-01-01";
 const pickedDay = (iso: string) => {
   const [year, month, day] = iso.split("-").map(Number);
   return `${year}년 ${month}월 ${day}일이었어요`;
@@ -51,7 +52,8 @@ const NO_ANALYSIS: Reply["inspection"] = {
 function toPending(ask: Reply["ask"]): Pending | null {
   if (!ask) return null;
   const base = { turnId: ask.turnId, text: ask.text };
-  if (ask.type === "record") return { type: "record", ...base, ...(ask.datetime ? { datetime: ask.datetime, approximate: ask.approximate } : {}) };
+  if (ask.type === "record")
+    return { type: "record", ...base, ...(ask.datetime ? { datetime: ask.datetime, approximate: ask.approximate, ...(ask.replaces ? { replaces: ask.replaces } : {}) } : {}) };
   if (ask.type === "evidence") return { type: "evidence", ...base };
   if (ask.type === "detail" && ask.topic) return { type: "detail", topic: ask.topic, ...base };
   if (ask.type === "link" && ask.evidenceId && ask.evidenceName && ask.quote && (ask.status === "supports" || ask.status === "partial" || ask.status === "conflict"))
@@ -80,6 +82,8 @@ export function CaseConversation({ item, vault, commit }: {
   const end = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const attachButton = useRef<HTMLButtonElement>(null);
+  const resume = useRef<HTMLDivElement>(null);
+  const wasPaused = useRef(false);
   /** The statement the next picked file belongs to. */
   const target = useRef<string | null>(null);
   const turns = useMemo(() => item.conversation ?? [], [item.conversation]);
@@ -97,22 +101,17 @@ export function CaseConversation({ item, vault, commit }: {
     if (ask.type !== "record" && !item.events.some((e) => e.evidenceId === ask.turnId)) return null;
     return ask;
   }, [last, turns, item.events]);
-  /** The statement most recently filed, so "방금 기록 취소해 주세요" has something to refer to. */
+  /** The statement filed last, whichever way it was filed, so "방금 기록 취소해 주세요" and a corrected time have something to refer to. */
   const lastRecorded = useMemo(() => {
-    const turn = [...turns].reverse().find((t) => !t.attachment && item.events.some((e) => e.evidenceId === t.id));
-    return turn ? { turnId: turn.id, text: turn.text } : null;
-  }, [turns, item.events]);
+    const turn = lastFiledTurn(item);
+    return turn ? { turnId: turn.id, text: turn.text, date: turn.date } : null;
+  }, [item]);
   /** Statements the assistant offered to file that are still off the timeline and were not turned down. */
-  const waiting = useMemo(() => turns.filter((t, at) => {
-    const reply = t.reply;
-    if (!reply || t.attachment || (t.reviewedIntent ?? reply.intent) === "질문") return false;
-    if (!recordableCandidates(reply.inspection).length || item.events.some((e) => e.evidenceId === t.id)) return false;
-    return !DECLINED.test(turns[at + 1]?.text.trim() ?? "");
-  }), [turns, item.events]);
+  const waiting = useMemo(() => waitingTurns(item), [item]);
   /** Of those, the ones the assistant is not asking about right now: they are easy to forget. */
   const reminders = waiting.filter((t) => !(pending?.type === "record" && pending.turnId === t.id));
   /** How many sentences a list of turns would put on the timeline. */
-  const sentences = (list: InterviewTurn[]) => list.reduce((n, t) => n + recordableCandidates(t.reply!.inspection).length, 0);
+  const sentences = (list: InterviewTurn[]) => list.reduce((n, t) => n + unfiledSentences(item, t).length, 0);
   /** A file attached now is linked to the record under discussion, if there is one. */
   const attachTo = pending && turnEvents(item, pending.turnId).length ? pending.turnId : null;
 
@@ -124,6 +123,15 @@ export function CaseConversation({ item, vault, commit }: {
     box.style.height = "auto";
     box.style.height = Math.min(box.scrollHeight + 2, 176) + "px";
   }, [draft, paused]);
+
+  // A rest takes the message box off the page and its end takes the resume button off: keyboard focus
+  // follows, so that Enter or Tab goes on from where the user is. A touch keyboard is not opened for it.
+  useEffect(() => {
+    if (paused === wasPaused.current) return;
+    wasPaused.current = paused;
+    if (paused) resume.current?.querySelector("button")?.focus();
+    else if (!window.matchMedia("(pointer: coarse)").matches) input.current?.focus();
+  }, [paused]);
 
   function change(edit: (c: DeviceCase) => void) {
     return commit((state) => {
@@ -148,10 +156,11 @@ export function CaseConversation({ item, vault, commit }: {
 
   /** One turn of the conversation: the assistant answers, and what it decided is carried out with it. */
   function submit(text: string) {
-    const value = text.trim().slice(0, 1000);
+    const value = text.trim();
     if (!value || item.locked || running.current) return;
+    if (value.length > 1000) return setError("한 번에 1,000자까지 보낼 수 있어요. 나눠서 보내 주세요.");
     // The box empties as the message goes out, and whatever is typed meanwhile stays. A message that fails comes back.
-    const typed = draft.trim().slice(0, 1000) === value;
+    const typed = draft.trim() === value;
     if (typed) setDraft("");
     void run("기기에서 정리하고 있어요…", async () => {
       const id = crypto.randomUUID();
@@ -185,19 +194,21 @@ export function CaseConversation({ item, vault, commit }: {
         if (action?.type === "record") {
           const statement = c.conversation.find((t) => t.id === action.turnId);
           if (!statement?.reply || !file) throw Error("원문을 다시 확인해 주세요.");
+          // A time the user corrected before agreeing is put on the record as it is filed.
           recordTurn(c, action.turnId, file, recordableCandidates(statement.reply.inspection).map((v) => v.id));
-          // A time the user corrected before agreeing goes onto the record with it.
-          if (action.datetime) detailTurn(c, action.turnId, { datetime: action.datetime, approximate: action.approximate });
         } else if (action?.type === "link") {
           linkSupport(c, action.turnId, { evidenceId: action.evidenceId, quote: action.quote, status: action.status, notes: action.notes });
         } else if (action?.type === "detail") detailTurn(c, action.turnId, action);
         else if (action?.type === "unrecord") unrecordTurn(c, action.turnId);
+        else if (action?.type === "skip") declineTurn(c, action.turnId);
       });
       if (action?.type === "unrecord") await vault.removeFile(action.turnId).catch(() => { /* The record is already off the timeline. */ });
       setScene(sceneId);
+      // A day chosen for one question is not left in the picker for the next.
+      setPicked("");
       if (action?.type === "attach") { setNudge(true); attachButton.current?.focus(); }
       if (action?.type === "pause") setPaused(true);
-    }, "답변을 만들지 못했어요.", () => { if (typed) setDraft((now) => now || value); });
+    }, "답변을 만들지 못했어요.", () => { if (typed) setDraft((now) => (now.trim() ? value + "\n" + now : value)); });
   }
 
   /** How a material compares with a recorded statement, and the assistant's turn about it. */
@@ -331,6 +342,8 @@ export function CaseConversation({ item, vault, commit }: {
     picker.current?.click();
   }
 
+  /** A day that can have been: written out in full, and not after the day the conversation counts as today. */
+  const pickable = /^\d{4}-\d{2}-\d{2}$/.test(picked) && picked >= FIRST_DAY && picked <= date;
   // Quick replies to a question that has lapsed would answer nothing.
   const lapsed = !!last?.reply?.ask && !pending;
   const chips = busy || lapsed ? [] : last?.reply?.suggestions?.length ? last.reply.suggestions : !turns.length ? START_CHIPS : [];
@@ -358,9 +371,14 @@ export function CaseConversation({ item, vault, commit }: {
       const kind = t.reviewedIntent ?? reply?.intent;
       const candidates = reply && !t.attachment && kind !== "질문" ? recordableCandidates(reply.inspection) : [];
       const filed = turnEvents(item, t.id);
+      const on = (id: string) => filed.find((e) => e.candidateId === id);
+      // The card lists what the assistant offered to file, and any other sentence of the message that was filed.
+      const lines = candidates.length ? reply!.inspection.candidates.filter((v) => candidates.some((c) => c.id === v.id) || on(v.id)) : [];
+      const left = candidates.filter((v) => !on(v.id));
+      const state = !filed.length ? "draft" : left.length ? "partial" : "filed";
       const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
       const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
-      const extra = candidates.length ? reply!.inspection.candidates.filter((v) => !candidates.some((c) => c.id === v.id) && !filed.some((e) => e.candidateId === v.id)) : [];
+      const extra = candidates.length ? reply!.inspection.candidates.filter((v) => !candidates.some((c) => c.id === v.id) && !on(v.id)) : [];
       return <li key={t.id} id={"turn-" + t.id}>
         {t.date !== turns[at - 1]?.date && <p className={styles.day}><span>{dayLabel(t.date)}</span></p>}
         <div className={styles.user}><small>나</small>
@@ -375,25 +393,27 @@ export function CaseConversation({ item, vault, commit }: {
           {reply.note && <small>{reply.note}</small>}
           {!!reply.evidenceQuotes?.length && <details><summary>근거 문장 {reply.evidenceQuotes.length}개</summary>
             {reply.evidenceQuotes.map((q, i) => <blockquote key={i}>{q.text}<small>{q.name}</small></blockquote>)}</details>}
-          {candidates.length > 0 && <section className={styles.record} data-state={filed.length ? "filed" : "draft"} aria-label="기록 카드">
-            <h3><FileText size={15} aria-hidden />{filed.length ? "타임라인에 기록됨" : "기록할 내용"}
-              <span>{!filed.length ? "아직 기록 전" : supports.length ? `자료 ${supports.length}개 연결` : "자료 아직 없음"}</span></h3>
-            <ul>{candidates.map((v) => {
+          {candidates.length > 0 && <section className={styles.record} data-state={state} aria-label="기록 카드">
+            <h3><FileText size={15} aria-hidden />{state === "filed" ? "타임라인에 기록됨" : state === "partial" ? "일부만 기록됨" : "기록할 내용"}
+              <span>{state === "draft" ? (t.declined ? "기록하지 않음" : "아직 기록 전")
+                : state === "partial" ? `기록 전 문장 ${left.length}개` : supports.length ? `자료 ${supports.length}개 연결` : "자료 아직 없음"}</span></h3>
+            <ul>{lines.map((v) => {
               const summary = statementSummary(reply.inspection, v);
-              const event = filed.find((e) => e.candidateId === v.id);
+              const event = on(v.id);
               const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
               const where = (event ? event.location : v.location) ?? "";
-              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}
+              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}{state === "partial" && !event && <em data-unfiled>아직 기록 전</em>}
                 <span className={styles.facts}>
                   <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
                   <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
-                  {!!filed.length && <span data-empty={!event?.basis || undefined}><Eye size={13} aria-hidden />{event?.basis ?? "알게 된 경위 미확인"}</span>}
+                  {event && <span data-empty={!event.basis || undefined}><Eye size={13} aria-hidden />{event.basis ?? "알게 된 경위 미확인"}</span>}
                 </span></li>;
             })}</ul>
             {supports.map((s) => <p className={styles.support} data-status={s.status} key={s.evidenceId}>
               <Link2 size={14} aria-hidden /><span>{s.name} · {s.label}{s.notes.length > 0 && <small>{s.notes.join(" · ")}</small>}</span></p>)}
             <div className={styles.cardActions}>
-              {!filed.length ? <Button disabled={!!busy || item.locked} onClick={() => recordNow(t)}><Check size={15} />타임라인에 기록</Button> : <>
+              {left.length > 0 && <Button disabled={!!busy || item.locked} onClick={() => recordNow(t)}><Check size={15} />{state === "partial" ? "나머지 문장 기록" : "타임라인에 기록"}</Button>}
+              {filed.length > 0 && <>
                 <Button variant="outline" disabled={!!busy || item.locked} onClick={() => pick(t.id)}><Paperclip size={15} />자료 첨부</Button>
                 {unlinked.length > 0 && <select aria-label="보관한 자료 연결" value="" disabled={!!busy || item.locked}
                   onChange={(e) => { if (e.target.value) linkStored(t, e.target.value); }}>
@@ -431,13 +451,17 @@ export function CaseConversation({ item, vault, commit }: {
     <input ref={picker} type="file" hidden accept={ACCEPT} aria-label="대화에 첨부할 자료"
       onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) addFile(file); }} />
     {results}
-    {paused ? <div className={styles.composer}><p role="status">쉬는 중이에요. 지금까지 적은 내용은 이 기기에 저장되어 있어요. 편할 때 이어 가세요.</p>
+    {paused ? <div className={styles.composer} ref={resume}><p role="status">쉬는 중이에요. 지금까지 적은 내용은 이 기기에 저장되어 있어요. 편할 때 이어 가세요.</p>
       <Button variant="outline" onClick={() => setPaused(false)}>이어서 이야기하기</Button></div> : <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
       {chips.length > 0 && <div className={styles.chips} aria-label="바로 보낼 수 있는 답">{chips.map((text) => text === DATE_CHIP
         ? <span className={styles.dateChip} key={text}>
           <label><CalendarDays size={16} aria-hidden /><span>날짜 고르기</span>
-            <input type="date" value={picked} max={date} disabled={!!busy || item.locked} onChange={(e) => setPicked(e.target.value)} /></label>
-          <button type="button" disabled={!picked || !!busy || item.locked} onClick={() => { submit(pickedDay(picked)); setPicked(""); }}>이 날짜였어요</button></span>
+            <input type="date" value={picked} min={FIRST_DAY} max={date} disabled={!!busy || item.locked} aria-invalid={(!!picked && !pickable) || undefined}
+              onChange={(e) => setPicked(e.target.value)}
+              // Enter in the date field sends the day, not whatever is in the message box.
+              onKeyDown={(e) => { if (e.key !== "Enter") return; e.preventDefault(); if (pickable && !busy && !item.locked) submit(pickedDay(picked)); }} /></label>
+          <button type="button" disabled={!pickable || !!busy || item.locked} onClick={() => submit(pickedDay(picked))}>이 날짜였어요</button>
+          {!!picked && !pickable && <small role="status">{picked > date ? "기준 날짜보다 뒤의 날짜는 고를 수 없어요." : "1900년 이후의 날짜를 골라 주세요."}</small>}</span>
         : <button type="button" key={text} disabled={!!busy || item.locked} onClick={() => (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text))}>
           {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
         {!turns.length && <button type="button" disabled={!!busy || item.locked} onClick={useExample}><PenLine size={14} aria-hidden />예시 문장으로 시작하기</button>}</div>}

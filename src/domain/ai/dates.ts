@@ -25,8 +25,8 @@ const HOURS: Record<string, number> = {
   한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 열한: 11, 열두: 12,
 };
 const CLOCK =
-  /(?:(오전|오후)\s*|(?<![가-힣0-9])|(?<!\d)(?=\d))(\d{1,2}|열\s*한|열\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?::\s*(\d{2})|시(?!간|작)(?:\s*(?:(\d{1,2})\s*분|(반)))?)/;
-const FULL = /(20\d{2})[년./-]\s*(\d{1,2})[월./-]\s*(\d{1,2})일?/;
+  /(?:(오전|오후|아침|낮|점심|저녁|밤|새벽)\s*|(?<![가-힣0-9])|(?<!\d)(?=\d))(\d{1,2}|열\s*한|열\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?::\s*(\d{2})|시(?!간|작)(?:\s*(?:(\d{1,2})\s*분|(반)))?)/;
+const FULL = /((?:19|20)\d{2})[년./-]\s*(\d{1,2})[월./-]\s*(\d{1,2})일?/;
 const PARTIAL = /(?<!\d)(\d{1,2})월\s*(\d{1,2})일/;
 const YEAR_WORD = /(재작년|작년|지난해|올해|금년|내년)\s*(\d{1,2})월\s*(\d{1,2})일/;
 const MONTH_WORD = /(지난|저번|이번|다음)\s*달\s*(\d{1,2})일/;
@@ -42,6 +42,36 @@ const WEEK_OFFSETS: Record<string, number> = { 지지난: -14, 지난: -7, 저�
 const MONTH_OFFSETS: Record<string, number> = { 지난: -1, 저번: -1, 이번: 0, 다음: 1 };
 
 type Day = { year: number; month: number; day: number };
+
+const seoulDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" });
+/** The calendar day in Korea of a stored time, however it was written ("…+09:00" or "…Z"). */
+export function calendarDay(datetime: string | null | undefined): string | null {
+  if (!datetime) return null;
+  const at = new Date(datetime);
+  return Number.isNaN(at.getTime()) ? null : seoulDay.format(at);
+}
+
+/**
+ * Does the wording around a date without a year look ahead to it: a deadline ("3월 10일까지"), a day
+ * something is set for ("다음 재판은 4월 2일로", "3월 10일에 기일이 잡혔어요"), something someone
+ * said they would do that day ("12월 24일에 찾아오겠다고", "3월 10일에 갚을 거라고")?
+ */
+function looksAhead(before: string, rest: string) {
+  // "다음 재판은 4월 2일로", "오는 3월 10일에": not "그 다음 날인 3월 10일에", which tells on.
+  if (/(?:(?<!그\s?)다음(?!\s*날|에|부터)[^.!?]{0,10}|(?<![가-힣])(?:돌아)?오는\s+)$/.test(before)) return true;
+  if (/^\s*(?:까지|이전|전까지|안에|안으로|내로)/.test(rest)) return true;
+  // A day something was set for or moved to.
+  if (/^\s*(?:으로|로)\s*(?:잡혔|잡혀|정해졌|정해져|미뤄|연기|변경|바뀌|옮겨)/.test(rest)) return true;
+  if (/(?:기일|일정|약속|재판|조사|상담|면담|조정|심리|변론|예약)(?:이|가|은|는|도)?\s*(?:잡혔|잡혀|정해졌|정해져|있어요|있습니다|있대요)/.test(rest)) return true;
+  if (/기일|기한|마감|만기|예정/.test(rest)) return true;
+  // What someone said they would do: "찾아오겠다고", "만나기로", and a verb in ㄹ before 거 or 게
+  // ("갚을 거라고", "갈게요"). With its own subject between ("3월 10일에 김민수가 …겠다고 했어요")
+  // the day is when it was said, and that is told of the past.
+  const vow = /겠다(?:고|며|면서|는)|겠대|겠답|기로\s/.exec(rest);
+  const will = /([가-힣])\s*(?:(?:거|것)(?:라고|래요?|예요|에요|이에요|입니다)|게요?(?=[\s.!?~,]|$))/.exec(rest);
+  const said = vow ?? (will && (will[1].charCodeAt(0) - 0xac00) % 28 === 8 ? will : null);
+  return !!said && !/(?<![가-힣])(?!제가|내가|저희가|우리가)[가-힣A-Za-z]{2,10}(?:이|가|께서)\s/.test(rest.slice(0, said.index));
+}
 
 function validDay(year: number, month: number, day: number): Day | null {
   const value = new Date(Date.UTC(year, month - 1, day));
@@ -96,10 +126,13 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
   } else if (partial && (contextYear || ref)) {
     day = validDay(contextYear || ref!.year, +partial[1], +partial[2]);
     if (!day) return result;
-    // Without a year, a day well after the reference date was last year's: "11월 12일" told on 1 January.
+    // Without a year, a day well after the reference date was last year's ("11월 12일" told on
+    // 1 January), unless the sentence looks ahead to it: a deadline, a hearing, a threat to come.
     if (!contextYear) {
       const ahead = (Date.UTC(day.year, day.month - 1, day.day) - Date.UTC(ref!.year, ref!.month - 1, ref!.day)) / 86400000;
-      if (ahead > 31) day = validDay(day.year - 1, day.month, day.day) ?? day;
+      const before = text.slice(0, partial.index).split(/[.!?\n]/).pop() ?? "";
+      const rest = text.slice(partial.index + partial[0].length).split(/[.!?\n]/)[0];
+      if (ahead > 31 && !looksAhead(before, rest)) day = validDay(day.year - 1, day.month, day.day) ?? day;
     }
     source = contextYear ? "year-from-context" : "year-from-reference";
     raw = partial[0];
@@ -140,9 +173,15 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     const word = clock[2].replace(/\s+/g, "");
     hour = /^\d+$/.test(word) ? +word : HOURS[word];
     minute = clock[5] ? 30 : +(clock[3] || clock[4] || 0);
-    if (clock[1] && !(hour >= 1 && hour <= 12)) return result;
-    if (clock[1] === "오후" && hour < 12) hour += 12;
-    if (clock[1] === "오전" && hour === 12) hour = 0;
+    const half = clock[1];
+    if ((half === "오전" || half === "오후") && !(hour >= 1 && hour <= 12)) return result;
+    // "저녁 7시" is 19:00 and "밤 10시" 22:00; "밤 1시" and "새벽 2시" are the small hours.
+    if ((half === "오후" || half === "저녁") && hour < 12) hour += 12;
+    if (half === "밤" && hour >= 6 && hour < 12) hour += 12;
+    if ((half === "낮" && hour >= 1 && hour <= 6) || (half === "점심" && hour >= 1 && hour <= 3)) hour += 12;
+    if ((half === "오전" || half === "새벽") && hour === 12) hour = 0;
+    // Midnight closes the night it is told with: the last minute of that day, not its noon.
+    if ((half === "밤" || half === "저녁") && hour === 12) [hour, minute] = [23, 59];
     if (hour > 23 || minute > 59) return result;
     precise = Boolean(clock[3] || clock[4] || clock[5]);
   }

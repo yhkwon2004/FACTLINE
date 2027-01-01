@@ -35,6 +35,8 @@ export type GroundedAnswer = {
 export type RecordStatus = {
   quote: string;
   datetime: string | null;
+  /** The conversation turn a text record was filed from. */
+  turnId?: string;
   /** True when the record was written in the chat rather than taken from a file. */
   textOnly: boolean;
   supports: Array<{ name: string; label: string }>;

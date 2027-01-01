@@ -1180,22 +1180,25 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .case-title-form input{flex:1 1 220px;min-width:0}
 .case-title-form .notice{flex-basis:100%;margin:0}
 .case-tabs a{padding:10px 14px;font-size:14px;min-height:40px;display:inline-flex;align-items:center}
+/* On the workbench the tabs wrap onto a second row, so none is hidden in a narrow window or under larger text. */
+.case-tabs{flex-wrap:wrap;overflow-x:visible;row-gap:4px}
 .phone-main .case-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;overflow:visible;margin:0 0 22px;padding-bottom:12px}
 .phone-main .case-tabs a{justify-content:center;min-height:48px;padding:6px 4px;border-radius:12px;background:#f3f6fb;color:#45546b;font-size:14px;line-height:1.25;text-align:center;word-break:keep-all}
 .phone-main .case-tabs a[aria-current=page]{background:#e8f0fe;color:#0b57d0;font-weight:650}
-.phone-main .device-status{font-size:13px}
+.phone-main .device-status{font-size:14px}
 .phone-main .device-status button{min-height:44px}
 .phone-main .device-unlock p,.phone-main .device-help,.phone-main .device-unlock details{font-size:14px;line-height:1.75}
 .phone-main .device-unlock summary{display:flex;align-items:center;min-height:44px}
 .phone-main .phone-record small,.phone-main .phone-case-menu small{font-size:14px}
 .phone-main .phone-date{font-size:14px}
 .phone-main .phone-case-menu a{min-height:56px}
-.phone-dock a{min-height:56px;font-size:13px}
+.phone-dock a{min-height:56px;font-size:14px}
 .phone-main .device-engines span{font-size:13px}
 .phone-main .page-heading p{font-size:14px}
 /* On a phone every control is at least 44px tall and text that carries meaning is 14px or more. */
-.phone-top>a{display:inline-flex;align-items:center;min-height:44px}
-.phone-top .surface-choice{font-size:13px}
+.phone-top>a{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap;flex:none}
+.phone-top .surface-choice{font-size:14px;white-space:nowrap}
+.phone-main .primary-link{font-size:14px}
 .phone-main .device-status a{display:inline-flex;align-items:center;min-height:44px;padding-inline:8px}
 .phone-main .profile-link{width:44px;height:44px;flex:none}
 .phone-main details>summary{padding-block:12px;font-size:14px}
@@ -1220,9 +1223,9 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .phone-main .section-heading a{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
 .phone-main .case-row p{font-size:13px}
 .phone-main p.muted{font-size:14px}
-.phone-main .diagram-header-actions>button{min-height:44px;font-size:13px}
+.phone-main .diagram-header-actions>button{min-height:44px;font-size:14px}
 .phone-main .diagram-camera button{width:44px;height:44px}
-.phone-main .diagram-camera button.diagram-overview{width:auto;font-size:13px}
+.phone-main .diagram-camera button.diagram-overview{width:auto;font-size:14px}
 .phone-main .diagram-camera span{font-size:12px}
 .phone-main .relation-reader label,.phone-main .relation-kind{font-size:14px}
 .phone-main .relation-reader select,.phone-main .relation-reader button{font-size:14px}
@@ -1233,13 +1236,23 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .phone-main .section-heading a{min-width:44px;justify-content:center}
 .phone-main .device-case small.block{font-size:14px}
 /* Text size: the whole workspace is drawn larger, so text, controls and spacing grow together. */
-.phone-top-actions{display:flex;align-items:center;gap:14px}
-.text-choice{font-weight:600;color:#0b57d0}
+/* On a narrow phone with larger text the two buttons go onto two lines whole, and the name stays on one. */
+.phone-top-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0 14px}
+.text-choice{font-weight:600;color:#0b57d0;font-size:14px}
+/* At the largest size the two top buttons keep to one line on a 360px phone; they are drawn at 16px there. */
+.phone-frame[data-text=xlarge] .phone-top .surface-choice{font-size:13px}
 .phone-frame[data-text=large],.app-frame[data-text=large]{zoom:1.12}
 .phone-frame[data-text=xlarge],.app-frame[data-text=xlarge]{zoom:1.25}
 /* The relation diagram follows the pointer in screen pixels and has its own zoom buttons: it keeps its scale. */
 [data-text=large] .diagram-stage{zoom:calc(1/1.12)}
 [data-text=xlarge] .diagram-stage{zoom:.8}
+/* A dialog is sized to the window, not to the enlarged page, so its close button stays on the screen. */
+[data-text=large] .device-modal{width:calc(100vw/1.12);height:calc(100dvh/1.12)}
+[data-text=xlarge] .device-modal{width:80vw;height:80dvh}
+[data-text=large] .device-modal>section{max-height:calc(90dvh/1.12)}
+[data-text=xlarge] .device-modal>section{max-height:72dvh}
+/* The workbench's side menu scrolls when it is taller than the window, so the buttons at its foot can be reached. */
+.app-sidebar{overflow-y:auto;overscroll-behavior:contain}
 /* Paper keeps the normal size whatever the screen shows. */
 @media print{.phone-frame[data-text],.app-frame[data-text]{zoom:1}[data-text] .diagram-stage{zoom:1}}
 .phone-main .device-status{flex-wrap:wrap;gap:6px 8px;margin-bottom:14px}

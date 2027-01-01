@@ -1,3 +1,4 @@
+import { calendarDay } from "../ai/dates";
 import { z } from "zod";
 import { diagramSchema,emptyDiagram, type DiagramSnapshot } from "./DiagramDocument";
 import { IncidentEvent } from "../entities/IncidentEvent";
@@ -64,6 +65,8 @@ export type DeviceCase = {
 export type InterviewTurn = {
   id: string; text: string; date: string; createdAt: string; sceneId?: string;
   sourceId?: string; reviewedIntent?: string; hiddenTerms?: string[];
+  /** The user turned down filing this statement, or took its record back: it no longer counts as waiting to be filed. */
+  declined?: boolean;
   /** Set when the turn is a file handed over in the chat instead of typed words. */
   attachment?: { evidenceId: string; name: string; forTurnId?: string };
   reply?: {
@@ -73,8 +76,8 @@ export type InterviewTurn = {
     /** What the assistant is waiting for; handed back to the dialogue manager with the next message. */
     ask?: {
       type: string; turnId: string; text: string; topic?: string; evidenceId?: string; evidenceName?: string; quote?: string; status?: string; notes?: string[];
-      /** A corrected time to put on the record when the user agrees to file it. */
-      datetime?: string; approximate?: boolean;
+      /** A corrected time to put on the record when the user agrees to file it, and the day it takes back. */
+      datetime?: string; approximate?: boolean; replaces?: string;
     };
     wording?: { model: number; total: number };
     evidenceQuotes?: Array<{ name: string; text: string }>;
@@ -143,7 +146,7 @@ const workspaceSchema = z.object({
     })).refine(uniqueIds),
     conversation: z.array(z.object({
       id, text: text.min(1).max(1000), date: z.iso.date(), createdAt: date, sceneId:id.optional(),
-      sourceId: id.optional(), reviewedIntent: text.optional(), hiddenTerms: z.array(text).optional(),
+      sourceId: id.optional(), reviewedIntent: text.optional(), hiddenTerms: z.array(text).optional(), declined: z.boolean().optional(),
       attachment: z.object({evidenceId:id, name:text.max(300), forTurnId:id.optional()}).optional(),
       reply: z.object({answer:text, intent:text, model:text, topic:text.optional(), inspection:analysis.extend({
         classification:z.array(z.object({label:text,score:z.number()}))
@@ -156,7 +159,7 @@ const workspaceSchema = z.object({
           type: z.enum(["record","link","evidence","detail"]), turnId: id, text: text.max(1000), topic: text.max(40).optional(),
           evidenceId: id.optional(), evidenceName: text.max(300).optional(), quote: text.max(2000).optional(),
           status: z.enum(supportStatuses).optional(), notes: z.array(text.max(200)).max(12).optional(),
-          datetime: date.optional(), approximate: z.boolean().optional(),
+          datetime: date.optional(), approximate: z.boolean().optional(), replaces: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         }).optional(),
       }).optional(),
     })).refine(uniqueIds).optional(),
@@ -231,12 +234,38 @@ export function recordTurn(
     c.evidence.push(evidence);
   }
   if (evidence.text !== turn.text) throw Error("자료 화면에서 원문이 수정되었어요. 수정된 자료를 검토해 주세요.");
+  const before = new Set(turnEvents(c, turnId).map((e) => e.id));
   for (const candidateId of candidateIds) {
     const candidate = evidence.analysis?.candidates.find((v) => v.id === candidateId);
     if (!candidate) throw Error("원문을 다시 확인해 주세요.");
     confirmCandidate(c, evidence.id, candidate);
   }
+  // A time the user corrected before filing goes onto the records it was about, whichever way
+  // they are filed: by the answer "네", from the card, or with the others at once.
+  const time = settledTime(c, turnId);
+  if (time)
+    for (const event of turnEvents(c, turnId)) {
+      if (before.has(event.id) || (time.replaces && calendarDay(event.datetime) !== time.replaces)) continue;
+      event.datetime = time.datetime;
+      event.approximate = time.approximate !== false;
+    }
   return turnEvents(c, turnId);
+}
+
+/** The time the user corrected for a statement before it was filed, as the conversation last left it. */
+function settledTime(c: DeviceCase, turnId: string) {
+  const ask = (c.conversation ?? []).map((t) => t.reply?.ask).filter((a) => a?.type === "record" && a.turnId === turnId).at(-1);
+  return ask?.datetime ? { datetime: ask.datetime, approximate: ask.approximate, replaces: ask.replaces } : null;
+}
+
+/**
+ * The user turned down filing a statement. Its words stay in the conversation and it can still be
+ * filed from its card; it is only left out of what is counted, and filed together, as waiting.
+ */
+export function declineTurn(c: DeviceCase, turnId: string) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  const turn = c.conversation?.find((t) => t.id === turnId);
+  if (turn) turn.declined = true;
 }
 
 /**
@@ -251,6 +280,9 @@ export function unrecordTurn(c: DeviceCase, turnId: string) {
   const removed = turnEvents(c, turnId).length;
   c.events = c.events.filter((e) => e.evidenceId !== turnId);
   c.evidence = c.evidence.filter((e) => e.id !== turnId);
+  // What the user took back is not offered again with the statements that were never answered.
+  const turn = c.conversation?.find((t) => t.id === turnId);
+  if (turn) turn.declined = true;
   return removed;
 }
 
@@ -287,12 +319,13 @@ export function setEventSupport(c: DeviceCase, eventId: string, link: Omit<Suppo
 export function detailTurn(
   c: DeviceCase,
   turnId: string,
-  detail: { datetime?: string; approximate?: boolean; location?: string; basis?: typeof knowledgeSources[number] },
+  detail: { datetime?: string; approximate?: boolean; location?: string; basis?: typeof knowledgeSources[number]; replaces?: string },
 ) {
   if (c.locked) throw Error("잠긴 사건입니다.");
   const events = turnEvents(c, turnId);
   for (const event of events) {
-    if (detail.datetime) {
+    // A correction that names the day it takes back leaves the turn's other records as they are.
+    if (detail.datetime && (!detail.replaces || calendarDay(event.datetime) === detail.replaces)) {
       event.datetime = detail.datetime;
       event.approximate = detail.approximate !== false;
     }

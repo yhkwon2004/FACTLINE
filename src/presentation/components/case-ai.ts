@@ -48,6 +48,30 @@ export function recordableCandidates(inspection: Pick<Inspection, "candidates" |
   return withRelation.length ? withRelation : inspection.candidates.slice(0, 1);
 }
 
+/** The sentences of a statement the assistant offered to file that are not on the timeline. */
+export function unfiledSentences(item: Pick<DeviceCase, "events">, turn: InterviewTurn) {
+  if (!turn.reply) return [];
+  return recordableCandidates(turn.reply.inspection).filter((v) => !item.events.some((e) => e.evidenceId === turn.id && e.candidateId === v.id));
+}
+
+/** Statements with such sentences that the user has neither filed nor turned down: what the chat counts as "아직 기록 전". */
+export function waitingTurns(item: Pick<DeviceCase, "events" | "conversation">) {
+  return (item.conversation ?? []).filter(
+    (t) => !!t.reply && !t.attachment && !t.declined && (t.reviewedIntent ?? t.reply.intent) !== "질문" && unfiledSentences(item, t).length > 0,
+  );
+}
+
+/** The statement filed last, whichever way it was filed: by an answer, from its card, or with the others at once. */
+export function lastFiledTurn(item: Pick<DeviceCase, "events" | "conversation">) {
+  let latest: InterviewTurn | null = null, at = -Infinity;
+  for (const t of item.conversation ?? []) {
+    if (t.attachment) continue;
+    const filed = Math.max(...item.events.filter((e) => e.evidenceId === t.id).map((e) => Date.parse(e.createdAt)));
+    if (filed >= at) [latest, at] = [t, filed];
+  }
+  return at > -Infinity ? latest : null;
+}
+
 /** "김민수 → 이서연 · 송금 · 7만 원": a statement in the short form used on cards. */
 export function statementSummary(inspection: Pick<Inspection, "relations">, candidate: { id: string; quote: string }) {
   const relation = inspection.relations?.find((r) => r.candidateId === candidate.id);
@@ -111,6 +135,7 @@ export function caseRecordStatuses(item: Pick<DeviceCase, "evidence" | "events" 
     return {
       quote: event.quote,
       datetime: event.datetime,
+      turnId: source && isChatRecord(item, source) ? source.id : undefined,
       textOnly: !source || isChatRecord(item, source),
       supports: eventSupports(item, event).map((s) => ({ name: s.name, label: s.label })),
     };

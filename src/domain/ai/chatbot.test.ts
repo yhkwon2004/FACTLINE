@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  detailTurn, linkSupport, newCase, recordTurn, setEventSupport, turnEvents, unrecordTurn, validateState, isChatRecord,
+  declineTurn, detailTurn, linkSupport, newCase, recordTurn, setEventSupport, turnEvents, unrecordTurn, validateState, isChatRecord,
   type DeviceCase, type InterviewTurn,
 } from "../services/DeviceWorkspaceState";
 import { relationshipGraph } from "../services/RelationshipGraph";
+import { lastFiledTurn, statementSummary, unfiledSentences, waitingTurns } from "../../presentation/components/case-ai";
 import { answerQuestion } from "./answer";
 import { caseBrief } from "./brief";
 import { classifyEvent, classifyIntent, classifyRelation, classifyReply } from "./classifiers";
 import { corroborate } from "./corroborate";
+import { calendarDay } from "./dates";
 import { inspectText } from "./inspect";
 import {
   appHelp, attachmentTurn, DATE_CHIP, interviewTurn, readDetail, recordable, recordedSummary, replyAct, type InterviewReply, type Pending,
@@ -296,8 +298,11 @@ describe("record-keeping conversation", () => {
   it("does not file what the user declines", async () => {
     const first = await turn("어제 김민수가 이서연에게 30만 원을 송금했어요.");
     const declined = await turn("아니요, 넘어갈게요", first.ask);
-    assert.equal(declined.action, undefined);
+    assert.deepEqual(declined.action, { type: "skip", turnId: first.ask!.turnId }, "nothing is filed, and the chat is told it was turned down");
     assert.equal(declined.ask, undefined);
+    // However it is worded, a refusal is the dialogue manager's to read, not the screen's.
+    for (const message of ["기록하지 마세요", "패스", "건너뛰기", "나중에 할게요", "아니요, 2개 다 적지 마세요"])
+      assert.deepEqual((await turn(message, first.ask)).action, { type: "skip", turnId: first.ask!.turnId }, message);
   });
   it("writes answers about when, where and how onto the record", async () => {
     const pending = (topic: string): Pending => ({ type: "detail", topic, turnId: "s1", text: "김민수가 저를 밀쳤어요." });
@@ -385,10 +390,23 @@ describe("record-keeping conversation", () => {
       assert.deepEqual((await turn(request, null, { lastRecorded })).action, { type: "unrecord", turnId: "s1" }, request);
     // While a detail of a record is being asked, it is that record that is taken back.
     const asking: Pending = { type: "detail", topic: "장소", turnId: "s2", text: "박지훈이 저한테 전화했어요." };
-    assert.deepEqual((await turn("방금 기록 취소해 주세요", asking, { lastRecorded })).action, { type: "unrecord", turnId: "s2" });
+    for (const request of ["이 기록 취소해 주세요", "그 기록 삭제해 줘", "기록 취소"]) {
+      const discussed = await turn(request, asking, { lastRecorded });
+      assert.deepEqual(discussed.action, { type: "unrecord", turnId: "s2" }, request);
+      assert.equal(discussed.ask, undefined, request);
+    }
+    assert.deepEqual((await turn("방금 기록 취소해 주세요", asking, { lastRecorded: { turnId: "s2", text: asking.text } })).action, { type: "unrecord", turnId: "s2" });
+    // "방금" is the record filed last, also when another statement was filed since by its card or with
+    // the others at once. The reply says which record went, and the open question stays open.
+    for (const request of ["방금 기록 취소해 주세요", "방금 거 지워 주세요"]) {
+      const recent = await turn(request, asking, { lastRecorded });
+      assert.deepEqual(recent.action, { type: "unrecord", turnId: "s1" }, request);
+      assert.deepEqual(recent.ask, asking, request);
+      assert.ok(recent.answer.includes("‘김민수가 저를 밀쳤어요’ 기록을 타임라인에서 뺐어요"), recent.answer);
+    }
     // Before anything is filed, it only means "don't record this".
     const proposed = await turn("기록 취소해 주세요", { type: "record", turnId: "s3", text: "박지훈이 저한테 전화했어요." }, { lastRecorded });
-    assert.equal(proposed.action, undefined);
+    assert.deepEqual(proposed.action, { type: "skip", turnId: "s3" });
     assert.equal(proposed.ask, undefined);
   });
   it("asks for the file when the user only describes it", async () => {
@@ -516,20 +534,181 @@ describe("requests, rests and corrections in the conversation", () => {
   it("puts a corrected time on the record it corrects", async () => {
     const evidence: Pending = { type: "evidence", ...statement };
     const fixed = await turn("어제가 아니라 그저께였어요", evidence);
-    assert.deepEqual(fixed.action, { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true });
+    // The day taken back goes with the new one, so only the record on that day changes.
+    const moved = { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true, replaces: "2026-12-31" };
+    assert.deepEqual(fixed.action, moved);
     assert.deepEqual(fixed.ask, evidence, "the open question stays open");
     const later = await turn("아, 어제가 아니라 그저께였어요", null, { lastRecorded: statement });
-    assert.deepEqual(later.action, { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true });
+    assert.deepEqual(later.action, moved);
     // Before filing, the correction is kept with the question and filed with the answer.
     const dated = { turnId: "s2", text: "11월 12일에 김민수가 저한테 욕을 했어요." };
     const unfiled = await turn("아니요, 12일이 아니라 13일이었어요", { type: "record", ...dated });
     assert.equal(unfiled.action, undefined, "nothing is filed before the user agrees");
-    assert.deepEqual(unfiled.ask, { type: "record", ...dated, datetime: "2026-11-13T00:00:00+09:00", approximate: true });
+    assert.deepEqual(unfiled.ask, { type: "record", ...dated, datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });
     const agreed = await turn("네, 기록해 주세요", unfiled.ask);
-    assert.deepEqual(agreed.action, { type: "record", turnId: "s2", datetime: "2026-11-13T00:00:00+09:00", approximate: true });
+    assert.deepEqual(agreed.action, { type: "record", turnId: "s2", datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });
+    // "No" followed by the day it was is a correction too; "no" followed by anything else declines.
+    const plainNo = await turn("아니요, 13일이었어요", { type: "record", ...dated });
+    assert.deepEqual(plainNo.ask, unfiled.ask);
     // A plain no still declines.
     assert.equal(replyAct("아니요, 넘어갈게요"), "deny");
     assert.equal(replyAct("아니요, 12일이 아니라 13일이었어요"), "other");
+    // A day alone is read against the date the record holds now, not only against the statement's words.
+    const undated = { turnId: "s4", text: "김민수가 저를 밀쳤어요." };
+    const held = [{ quote: undated.text, datetime: "2026-12-12T00:00:00+09:00", turnId: "s4", textOnly: true, supports: [] }];
+    const again = await turn("12일이 아니라 13일이었어요", null, { lastRecorded: undated, records: held });
+    assert.deepEqual(again.action, { type: "detail", turnId: "s4", datetime: "2026-12-13T00:00:00+09:00", approximate: true, replaces: "2026-12-12" });
+    // A day the record does not hold is not changed on a guess, also when the message holds one record.
+    const filedOnce = [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }];
+    const other = await turn("12일이 아니라 13일이었어요", null, { lastRecorded: statement, records: filedOnce });
+    assert.equal(other.action, undefined);
+    assert.ok(other.answer.includes("고치지 않았어요") && other.answer.includes("2026년 12월 31일"), other.answer);
+    // A lone day is read in the month of the record, and "어제" as the day before the statement was written.
+    const made = { turnId: "o1", text: "오늘 김민수가 저를 밀쳤어요." };
+    const written = [{ quote: made.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "o1", textOnly: true, supports: [] }];
+    const dayAfter = await turn("31일이 아니라 30일이었어요", null, { lastRecorded: { ...made, date: "2026-12-31" }, records: written });
+    assert.deepEqual(dayAfter.action, { type: "detail", turnId: "o1", datetime: "2026-12-30T00:00:00+09:00", approximate: true, replaces: "2026-12-31" });
+    const hour = await turn("그날 말고 12월 3일 저녁 7시였어요", null, { lastRecorded: statement, records: filedOnce });
+    assert.equal(hour.action?.type === "detail" && hour.action.datetime, "2026-12-03T19:00:00+09:00");
+  });
+
+  it("corrects the record filed last when it holds the day taken back and the statement under discussion does not", async () => {
+    const umbrella = { turnId: "s2", text: "오늘은 이서연이 제 우산을 부러뜨렸어요." };
+    const extra = {
+      statementDate: "2027-01-01", referenceDate: "2027-01-01",
+      lastRecorded: { turnId: "s1", text: "어제 김민수가 저를 밀쳤어요.", date: "2027-01-01" },
+      records: [
+        { quote: "어제 김민수가 저를 밀쳤어요.", datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] },
+        { quote: umbrella.text, datetime: "2027-01-01T00:00:00+09:00", turnId: "s2", textOnly: true, supports: [] },
+      ],
+    };
+    const open: Pending = { type: "detail", topic: "알게 된 경위", ...umbrella };
+    const moved = await turn("어제가 아니라 그저께였어요", open, extra);
+    assert.deepEqual(moved.action, { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true, replaces: "2026-12-31" });
+    assert.deepEqual(moved.ask, open, "the open question stays open");
+    assert.ok(moved.answer.includes("‘어제 김민수가 저를 밀쳤어요’ 기록의 날짜를 고쳤어요"), moved.answer);
+    // The same while a statement that is not filed yet is being confirmed.
+    const offered: Pending = { type: "record", turnId: "s3", text: "오늘은 박지훈이 제 가방을 던졌어요." };
+    const aside = await turn("어제가 아니라 그저께였어요", offered, extra);
+    assert.deepEqual(aside.action, { type: "detail", turnId: "s1", datetime: "2026-12-30T00:00:00+09:00", approximate: true, replaces: "2026-12-31" });
+    assert.deepEqual(aside.ask, offered);
+    // A correction that names no wrong day, or one neither statement holds, changes nothing elsewhere.
+    for (const message of ["아니요, 그저께였어요", "12월 20일이 아니라 12월 21일이었어요"]) {
+      const kept = await turn(message, open, extra);
+      assert.ok(!(kept.action?.type === "detail" && kept.action.turnId === "s1"), message + " → " + JSON.stringify(kept.action));
+    }
+    const refused = await turn("12월 20일이 아니라 12월 21일이었어요", open, extra);
+    assert.equal(refused.action, undefined);
+    assert.ok(refused.answer.includes("‘오늘은 이서연이 제 우산을 부러뜨렸어요’의 기록 가운데") && refused.answer.includes("2027년 1월 1일"), refused.answer);
+    // A caller that does not say which records the last statement holds gets nothing changed there.
+    const blind = await turn("어제가 아니라 그저께였어요", open, { ...extra, records: extra.records.slice(1) });
+    assert.equal(blind.action, undefined);
+  });
+
+  it("takes only a message worded as a correction as one", async () => {
+    const filedOnce = [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }];
+    // What goes on from the statement, or sets something other than a day right, is a statement of its own.
+    for (const message of [
+      "그뿐만 아니라 오늘도 집 앞에 서 있었어요.", "신고하지 말고 내일까지 돈을 보내라고 했어요.", "하루가 아니라 3일 동안 연락이 없었어요", "한 번이 아니라 어제도 찾아왔어요.",
+    ]) {
+      const reply = await turn(message, null, { lastRecorded: statement, records: filedOnce });
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.ask?.type, "record", message);
+      assert.equal(reply.ask?.text, message, message);
+    }
+    // A place set right is not a time: nothing is written on a guess.
+    assert.equal((await turn("회사 말고 어제 갔던 카페 앞에서요", asking("장소"), { records: filedOnce })).action, undefined);
+  });
+
+  it("answers someone who may be in danger before any rule for requests or corrections", async () => {
+    const filedOnce = [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }];
+    for (const message of [
+      "힘든 정도가 아니라 오늘 당장 죽고 싶어요", "검사 결과를 확인하고 나니 죽고 싶어요", "비밀번호를 까먹었어요 어떻게 해요 그냥 죽고 싶어요",
+    ]) {
+      const reply = await turn(message, null, { lastRecorded: statement, records: filedOnce });
+      assert.ok(reply.answer.includes("109") && reply.answer.includes("112"), message + " → " + reply.answer);
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.links, undefined, message);
+    }
+  });
+
+  it("takes a request for the result or for help only when the whole message is one", async () => {
+    const filedOnce = [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }];
+    // Statements and questions that only hold the words.
+    for (const message of [
+      "병원에서 검사 결과를 보여주지 않았어요.", "경찰서에서 수사 결과를 확인하고 왔어요.", "전 남자친구가 제 인스타 비밀번호를 재설정해서 들어갈 수 있게 해놨어요.",
+      "저랑 어떤 관계도 없는 사람이 계속 연락해요.", "진단서는 어디서 확인하나요?",
+    ]) {
+      const reply = await turn(message, null, { lastRecorded: statement, records: filedOnce });
+      assert.equal(reply.links, undefined, message);
+      assert.ok(!reply.answer.includes("정리했어요") && reply.model !== "앱 안내", message + " → " + reply.answer);
+    }
+    // "네, 정리해 주세요" to the question whether to file is a yes.
+    const yes = await turn("네, 정리해 주세요", { type: "record", turnId: "s9", text: "12월 12일에 김민수가 저를 밀쳤어요." }, { records: filedOnce });
+    assert.deepEqual(yes.action, { type: "record", turnId: "s9" });
+    for (const message of ["타임라인은 어디서 봐요?", "지금까지 적은 거 보여주세요"])
+      assert.deepEqual((await turn(message, null, { records: filedOnce })).links?.map((link) => link.view), ["timeline", "report"], message);
+    assert.equal((await turn("관계도가 뭐예요?")).model, "앱 안내");
+    assert.ok((await turn("비번 까먹으면 어떡해요?")).answer.includes("되찾을 방법이 없고"));
+    // A record the timeline screen stored in UTC is listed on its day in Korea.
+    assert.equal(calendarDay("2026-12-30T15:00:00.000Z"), "2026-12-31");
+    assert.equal(calendarDay(null), null);
+    assert.ok(recordedSummary([{ quote: "김민수가 저를 밀쳤어요.", datetime: "2026-12-30T15:00:00.000Z", textOnly: true, supports: [] }]).includes("2026년 12월 31일"));
+  });
+
+  it("tells an answer from a new statement by what it says, not by the speaker being named", async () => {
+    const filedOnce = [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }];
+    // The speaker's own doing in passing tells where and when.
+    const where = await turn("제가 일하는 편의점에서요", asking("장소"), { records: filedOnce });
+    assert.deepEqual(where.action, { type: "detail", turnId: "s1", location: "제가 일하는 편의점" });
+    const when = await turn("제가 어제 퇴근할 때요", asking("시점"), { records: filedOnce });
+    assert.deepEqual(when.action, { type: "detail", turnId: "s1", datetime: "2026-12-31T00:00:00+09:00", approximate: true });
+    // So does what someone else does there or then: the form of the answer settles it.
+    assert.deepEqual((await turn("사장님이 일하는 편의점에서요", asking("장소"), { records: filedOnce })).action, { type: "detail", turnId: "s1", location: "사장님이 일하는 편의점" });
+    assert.deepEqual((await turn("김민수가 다니는 학원 앞에서요", asking("장소"), { records: filedOnce })).action, { type: "detail", turnId: "s1", location: "김민수가 다니는 학원 앞" });
+    // An answer that cannot be read is kept in the conversation, not offered as a record of its own.
+    const vague = await turn("박지훈이 퇴근할 때쯤이었어요", asking("시점"), { records: filedOnce });
+    assert.equal(vague.action, undefined);
+    assert.equal(vague.ask?.type === "detail" && vague.ask.topic, "알게 된 경위", "the next open question follows");
+    assert.equal(vague.inspection.candidates.length, 0);
+    // Another day's event, and a long account, are records of their own even when they hold a date or a place.
+    for (const [message, topic] of [
+      ["12월 20일에도 김민수가 제 뺨을 때렸어요", "시점"],
+      ["김민수가 학교 운동장에서도 저를 넘어뜨리고 발로 여러 번 걷어찼는데 아무도 말리지 않았어요.", "장소"],
+    ] as const) {
+      const reply = await turn(message, asking(topic), { records: filedOnce });
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.ask?.type, "record", message);
+      assert.equal(reply.ask?.text, message, message);
+    }
+  });
+
+  it("changes only the record a correction names when one message holds several", async () => {
+    const two = { turnId: "s3", text: "어제 김민수가 저를 밀쳤어요. 11월 12일에는 박지훈이 저한테 욕을 했어요." };
+    const filed = [
+      { quote: "어제 김민수가 저를 밀쳤어요.", datetime: "2026-12-31T00:00:00+09:00", turnId: "s3", textOnly: true, supports: [] },
+      { quote: "11월 12일에는 박지훈이 저한테 욕을 했어요.", datetime: "2026-11-12T00:00:00+09:00", turnId: "s3", textOnly: true, supports: [] },
+    ];
+    const named = await turn("어제가 아니라 그저께였어요", null, { lastRecorded: two, records: filed });
+    assert.deepEqual(named.action, { type: "detail", turnId: "s3", datetime: "2026-12-30T00:00:00+09:00", approximate: true, replaces: "2026-12-31" });
+    const byDay = await turn("12일이 아니라 13일이었어요", null, { lastRecorded: two, records: filed });
+    assert.deepEqual(byDay.action, { type: "detail", turnId: "s3", datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });
+    // Which record a bare new date belongs to cannot be told: nothing changes.
+    const bare = await turn("그게 아니라 12월 20일이었어요", null, { lastRecorded: two, records: filed });
+    assert.equal(bare.action, undefined);
+    assert.ok(bare.answer.includes("어느 기록을 고칠지 알 수 없어요"), bare.answer);
+    const absent = await turn("12월 1일이 아니라 12월 2일이었어요", null, { lastRecorded: two, records: filed });
+    assert.equal(absent.action, undefined);
+    assert.ok(absent.answer.includes("2026년 12월 1일"), absent.answer);
+    // Before filing, the day taken back is kept with the question and filed with the answer.
+    const unfiled = await turn("아니요, 12일이 아니라 13일이었어요", { type: "record", ...two });
+    assert.deepEqual(unfiled.ask, { type: "record", ...two, datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });
+    const agreed = await turn("네, 기록해 주세요", unfiled.ask);
+    assert.deepEqual(agreed.action, { type: "record", turnId: "s3", datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });
+    // A second correction for the other record waits until the first is filed.
+    const second = await turn("어제가 아니라 그저께였어요", unfiled.ask);
+    assert.deepEqual(second.ask, unfiled.ask);
+    assert.ok(second.answer.includes("기록한 뒤에 다시"), second.answer);
   });
 
   it("offers no example answers for when and where", async () => {
@@ -547,6 +726,25 @@ describe("requests, rests and corrections in the conversation", () => {
     assert.equal(when("3월 2일에 김민수가 저를 밀쳤어요.").datetime, "2026-03-02T00:00:00+09:00");
     assert.equal(when("1월 20일에 김민수와 만나기로 했어요.").datetime, "2027-01-20T00:00:00+09:00", "a near date stays ahead");
     assert.equal(inspectText("11월 18일에 김민수가 저를 밀쳤어요.", { referenceDate: "2026-11-29" }).candidates[0].datetime, "2026-11-18T00:00:00+09:00");
+    // A day the sentence looks ahead to stays ahead: a deadline, a day set for something, what someone said they would do.
+    for (const [text, day] of [
+      ["3월 10일에 조정 기일이 잡혔어요.", "2027-03-10"], ["3월 15일까지 갚겠다고 했어요.", "2027-03-15"], ["다음 재판은 4월 2일로 정해졌어요.", "2027-04-02"],
+      ["3월 10일에 갚을 거라고 했어요.", "2027-03-10"], ["3월 10일에 집으로 찾아오겠다고 협박했어요.", "2027-03-10"],
+      // Told of the past, with the day as the day it happened.
+      ["그 다음 날인 3월 10일에 김민수가 또 저를 밀쳤어요.", "2026-03-10"], ["3월 10일에 김민수가 죽이겠다고 협박했어요.", "2026-03-10"],
+      ["3월 10일에 김민수한테 머리채를 잡혔어요.", "2026-03-10"], ["김민수가 집에 찾아오는 일이 잦았는데 3월 10일에는 문을 부쉈어요.", "2026-03-10"],
+    ] as const)
+      assert.equal(when(text).datetime, day + "T00:00:00+09:00", text);
+    assert.equal(inspectText("12월 24일에 찾아오겠다고 협박했어요.", { referenceDate: "2026-11-20" }).candidates[0].datetime, "2026-12-24T00:00:00+09:00");
+    // The part of the day tells which half an hour is in.
+    for (const [text, time] of [
+      ["어제 저녁 7시에 김민수가 저를 밀쳤어요.", "19:00"], ["어제 밤 10시 30분에 김민수가 저를 밀쳤어요.", "22:30"], ["어제 새벽 2시에 김민수가 저를 밀쳤어요.", "02:00"],
+      ["어제 낮 1시에 김민수가 저를 밀쳤어요.", "13:00"], ["어제 밤 12시에 김민수가 저를 밀쳤어요.", "23:59"], ["어제 아침 8시에 김민수가 저를 밀쳤어요.", "08:00"],
+      ["어제 오후 3시에 김민수가 저를 밀쳤어요.", "15:00"], ["어제 19시에 김민수가 저를 밀쳤어요.", "19:00"],
+    ] as const)
+      assert.equal(when(text).datetime, `2026-12-31T${time}:00+09:00`, text);
+    // A year of the last century is the year that was written.
+    assert.equal(when("1999년 12월 30일에 김민수가 저한테 300만 원을 빌려 갔어요.").datetime, "1999-12-30T00:00:00+09:00");
     const month = when("12월에 사장님이 월급을 안 줬어요.");
     assert.equal(month.datetime, null);
     assert.equal(month.approximateTimeText, "12월");
@@ -575,6 +773,17 @@ describe("requests, rests and corrections in the conversation", () => {
     assert.ok(!two.answer.includes("전해 들은"), two.answer);
     const heard = await turn("김민수가 박지훈이 저를 밀쳤다고 들었어요.");
     assert.ok(heard.answer.includes("전해 들은"), heard.answer);
+    // On the card, a denial someone made or passed on is marked; something that was not done is not.
+    const tag = (text: string) => { const a = inspectText(text, { referenceDate: NEW_YEAR }); return statementSummary(a, a.candidates[0]).tag; };
+    for (const text of [
+      "김민수는 저한테 가만두지 않겠다고 한 적 없어요.", "김민수는 저를 때리지 않았대요.", "김민수는 저를 때리지 않았다고 합니다.",
+      "김민수는 저를 때리지 않았다더라고요.", "저는 김민수를 때리지 않았어요.",
+    ])
+      assert.equal(tag(text), "부인", text);
+    for (const text of ["사장이 월급을 안 줬어요.", "김민수가 침대를 안 치웠어요.", "김민수가 저한테 가만두지 않겠다고 했어요.", "김민수가 저를 때렸고 박지훈이 말렸어요."])
+      assert.equal(tag(text), "", text);
+    // Words passed on stay marked as such when the one who said them is named after them.
+    assert.equal(tag("김민수가 저를 때렸다고 박지훈이 말했어요."), "전언·미확인");
     // A short note-form statement is offered for the record; two events in a message are both counted.
     assert.equal((await turn("알바사장이 월급안줌")).ask?.type, "record");
     const several = await turn("어제 김민수가 저를 밀쳤어요. 오늘은 박지훈이 제 가방을 던졌어요.");
@@ -653,6 +862,139 @@ describe("stored records", () => {
     validateState({ version: 1, cases: [c] });
     c.conversation![0].reply!.ask = { type: "delete-everything", turnId: "turn-1", text: TURN };
     assert.throws(() => validateState({ version: 1, cases: [c] }), /보관함 구조/);
+  });
+  it("changes only the records on the day a correction takes back", () => {
+    const TWO = "어제 김민수가 저를 밀쳤어요. 11월 12일에는 박지훈이 저한테 욕을 했어요.";
+    const c: DeviceCase = newCase("테스트");
+    const reply = { answer: "…", intent: "진술", model: "m", inspection: inspect(TWO) } satisfies NonNullable<InterviewTurn["reply"]>;
+    c.conversation = [{ id: "turn-1", sceneId: "turn-1", text: TWO, date: DATE, createdAt: new Date().toISOString(), reply }];
+    const [first, second] = recordTurn(c, "turn-1", file, recordable(reply.inspection).map((v) => v.id));
+    assert.ok(first.datetime && second.datetime && first.datetime !== second.datetime);
+    const kept = second.datetime;
+    detailTurn(c, "turn-1", { datetime: "2026-11-28T00:00:00+09:00", approximate: true, replaces: first.datetime!.slice(0, 10) });
+    assert.deepEqual([first.datetime, second.datetime], ["2026-11-28T00:00:00+09:00", kept]);
+    c.conversation[0].reply!.ask = { type: "record", turnId: "turn-1", text: TWO, datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" };
+    validateState({ version: 1, cases: [c] });
+    c.conversation[0].reply!.ask = { type: "record", turnId: "turn-1", text: TWO, replaces: "어제" };
+    assert.throws(() => validateState({ version: 1, cases: [c] }), /보관함 구조/);
+  });
+  it("puts a time corrected before filing on the record whichever way it is filed", () => {
+    const TWO = "어제 김민수가 저를 밀쳤어요. 11월 12일에는 박지훈이 저한테 욕을 했어요.";
+    const c: DeviceCase = newCase("테스트");
+    const reply = { answer: "…", intent: "진술", model: "m", inspection: inspect(TWO) } satisfies NonNullable<InterviewTurn["reply"]>;
+    const [shove, swear] = recordable(reply.inspection);
+    // The user set the first sentence's day right, then went on to something else without answering.
+    c.conversation = [
+      { id: "turn-1", sceneId: "turn-1", text: TWO, date: DATE, createdAt: new Date().toISOString(), reply: { ...reply, ask: { type: "record", turnId: "turn-1", text: TWO } } },
+      {
+        id: "turn-2", text: "어제가 아니라 그저께였어요", date: DATE, createdAt: new Date().toISOString(),
+        reply: {
+          answer: "…", intent: "정정", model: "m", inspection: { ...inspect("어제가 아니라 그저께였어요"), candidates: [], relations: [] },
+          ask: { type: "record", turnId: "turn-1", text: TWO, datetime: "2026-11-28T00:00:00+09:00", approximate: true, replaces: shove.datetime!.slice(0, 10) },
+        },
+      },
+      { id: "turn-3", text: "오늘은 이서연이 제 우산을 부러뜨렸어요.", date: DATE, createdAt: new Date().toISOString(), reply: { answer: "…", intent: "진술", model: "m", inspection: inspect("오늘은 이서연이 제 우산을 부러뜨렸어요.") } },
+    ];
+    validateState({ version: 1, cases: [c] });
+    // Filed from its card, one sentence at a time: the corrected day goes on the sentence it was about only.
+    const [second] = recordTurn(c, "turn-1", file, [swear.id]);
+    assert.equal(second.datetime, swear.datetime, "the other sentence keeps its own day");
+    const first = recordTurn(c, "turn-1", file, [shove.id]).find((e) => e.candidateId === shove.id)!;
+    assert.equal(first.datetime, "2026-11-28T00:00:00+09:00");
+    // A correction that names no day ("아니요, 그저께였어요" about a statement without one) is the whole message's.
+    const PLAIN = "김민수가 저를 밀쳤어요. 그날 밤에는 잠을 한숨도 못 잤어요.";
+    const plain = inspect(PLAIN);
+    const [main] = recordable(plain);
+    const aside = plain.candidates.find((v) => v.id !== main.id)!;
+    c.conversation.push(
+      { id: "turn-4", sceneId: "turn-4", text: PLAIN, date: DATE, createdAt: new Date().toISOString(), reply: { answer: "…", intent: "진술", model: "m", inspection: plain } },
+      {
+        id: "turn-5", text: "아니요, 그저께였어요", date: DATE, createdAt: new Date().toISOString(),
+        reply: { answer: "…", intent: "정정", model: "m", inspection: { ...plain, candidates: [], relations: [] }, ask: { type: "record", turnId: "turn-4", text: PLAIN, datetime: "2026-11-28T00:00:00+09:00", approximate: true } },
+      },
+    );
+    const [pushed] = recordTurn(c, "turn-4", file, [main.id]);
+    assert.equal(pushed.datetime, "2026-11-28T00:00:00+09:00");
+    // The record is then given another time; filing the message's other sentence afterwards leaves it alone.
+    detailTurn(c, "turn-4", { datetime: "2026-11-26T00:00:00+09:00", approximate: true });
+    const sleepless = recordTurn(c, "turn-4", file, [aside.id]).find((e) => e.candidateId === aside.id)!;
+    assert.deepEqual([pushed.datetime, sleepless.datetime], ["2026-11-26T00:00:00+09:00", "2026-11-28T00:00:00+09:00"]);
+    // What was changed on a record since is not set back when another sentence of the message is filed.
+    detailTurn(c, "turn-1", { datetime: "2026-11-27T00:00:00+09:00", approximate: true, replaces: "2026-11-28" });
+    recordTurn(c, "turn-1", file, [shove.id, swear.id]);
+    assert.deepEqual([first.datetime, second.datetime], ["2026-11-27T00:00:00+09:00", swear.datetime]);
+    // A record the timeline screen stored in UTC is matched by its day in Korea.
+    second.datetime = "2026-11-11T15:00:00.000Z";
+    detailTurn(c, "turn-1", { datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });
+    assert.deepEqual([first.datetime, second.datetime], ["2026-11-27T00:00:00+09:00", "2026-11-13T00:00:00+09:00"]);
+  });
+  it("remembers that a statement was turned down or taken back", () => {
+    const { c, candidateIds } = caseWithTurn();
+    assert.equal(c.conversation![0].declined, undefined);
+    declineTurn(c, "turn-1");
+    assert.equal(c.conversation![0].declined, true);
+    assert.equal(validateState(JSON.parse(JSON.stringify({ version: 1, cases: [c] }))).cases[0].conversation![0].declined, true);
+    // It can still be filed from its card, and taking the record back turns it down again.
+    delete c.conversation![0].declined;
+    recordTurn(c, "turn-1", file, candidateIds);
+    assert.equal(c.conversation![0].declined, undefined);
+    unrecordTurn(c, "turn-1");
+    assert.equal(c.conversation![0].declined, true);
+    // What is counted as waiting to be filed follows it: not the wording of the next message.
+    const LATER = "아니 근데 오늘은 이서연이 제 우산을 부러뜨렸어요.";
+    const TWO = "김민수가 저를 밀쳤어요. 그날 밤에는 잠을 한숨도 못 잤어요.";
+    const say = (id: string, text: string): InterviewTurn => ({ id, sceneId: id, text, date: DATE, createdAt: new Date().toISOString(), reply: { answer: "…", intent: "진술", model: "m", inspection: inspect(text) } });
+    const w: DeviceCase = newCase("테스트");
+    w.conversation = [say("a", TURN), say("b", LATER), say("c", TWO)];
+    assert.deepEqual(waitingTurns(w).map((t) => t.id), ["a", "b", "c"], "a statement that begins with ‘아니’ turns nothing down");
+    declineTurn(w, "a");
+    assert.deepEqual(waitingTurns(w).map((t) => t.id), ["b", "c"]);
+    // A sentence the assistant did not offer, filed on its own, leaves the offered one waiting.
+    const two = w.conversation[2].reply!.inspection;
+    const [offered] = recordable(two);
+    recordTurn(w, "c", file, [two.candidates.find((v) => v.id !== offered.id)!.id]);
+    assert.deepEqual(unfiledSentences(w, w.conversation[2]).map((v) => v.id), [offered.id]);
+    assert.deepEqual(waitingTurns(w).map((t) => t.id), ["b", "c"]);
+    // Two sentences the assistant offered: filing one leaves the other waiting, filing both leaves none.
+    const p: DeviceCase = newCase("테스트");
+    p.conversation = [say("d", "어제 김민수가 저를 밀쳤어요. 그저께는 박지훈이 제 가방을 던졌어요.")];
+    const both = recordable(p.conversation[0].reply!.inspection);
+    assert.equal(both.length, 2);
+    recordTurn(p, "d", file, [both[0].id]);
+    assert.deepEqual(unfiledSentences(p, p.conversation[0]).map((v) => v.id), [both[1].id]);
+    assert.deepEqual(waitingTurns(p).map((t) => t.id), ["d"]);
+    recordTurn(p, "d", file, [both[1].id]);
+    assert.deepEqual(unfiledSentences(p, p.conversation[0]), []);
+    assert.deepEqual(waitingTurns(p), []);
+    // "The one just filed" is the statement filed last, not the last statement that is filed.
+    recordTurn(w, "b", file, recordable(w.conversation[1].reply!.inspection).map((v) => v.id));
+    turnEvents(w, "b")[0].createdAt = "2026-11-30T01:00:00.000Z";
+    turnEvents(w, "c")[0].createdAt = "2026-11-30T00:30:00.000Z";
+    assert.equal(lastFiledTurn(w)?.id, "b");
+    recordTurn(w, "a", file, recordable(w.conversation[0].reply!.inspection).map((v) => v.id));
+    turnEvents(w, "a")[0].createdAt = "2026-11-30T02:00:00.000Z";
+    assert.equal(lastFiledTurn(w)?.id, "a");
+    assert.equal(lastFiledTurn(newCase("빈 사건")), null);
+    // Taking a record back does not put it among the waiting ones again.
+    unrecordTurn(w, "b");
+    assert.deepEqual(waitingTurns(w).map((t) => t.id), ["c"]);
+    c.conversation![0].declined = "네" as unknown as boolean;
+    assert.throws(() => validateState({ version: 1, cases: [c] }), /보관함 구조/);
+    c.conversation![0].declined = true;
+    c.locked = true;
+    assert.throws(() => declineTurn(c, "turn-1"), /잠긴 사건/);
+  });
+  it("does not list a time or a place the record already holds among what to settle", () => {
+    const SHOVE = "김민수가 저를 밀쳤어요.";
+    const documents = [{ id: "turn-1", name: "글 기록", text: SHOVE, date: DATE, analysis: inspect(SHOVE) }];
+    const open = caseBrief({ title: "테스트", events: [{ quote: SHOVE, datetime: null, approximate: true, textOnly: true, supports: [] }], documents });
+    assert.ok(open.gaps.some((g) => g.startsWith("시점")) && open.gaps.some((g) => g.startsWith("장소")), open.gaps.join(" / "));
+    const answered = caseBrief({
+      title: "테스트",
+      events: [{ quote: SHOVE, datetime: "2026-11-29T00:00:00+09:00", approximate: true, location: "회사 주차장", textOnly: true, supports: [] }],
+      documents,
+    });
+    assert.ok(!answered.gaps.some((g) => g.startsWith("시점") || g.startsWith("장소")), answered.gaps.join(" / "));
   });
   it("puts unbacked text records first among what to settle before a consultation", () => {
     const analysis = inspect(TURN);

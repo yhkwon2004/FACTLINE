@@ -53,14 +53,22 @@ const VOW =
  */
 export function deniesAct(sentence: string, actor?: string) {
   return (
-    /(?:다고|라고|다며|다면서|다는)\s*(?:했|말|주장|우기|우겼|부인|잡아떼|잡아뗐|발뺌)|부인(?:했|하)|아니라고|적\s*(?:이|은|도)?\s*없/.test(sentence) ||
+    RELAYED.test(sentence) ||
+    relayedPast(sentence) ||
+    /부인(?:했|하)|아니라고|적\s*(?:이|은|도)?\s*없/.test(sentence) ||
     (!!actor && FIRST_PERSON.has(actor))
   );
 }
+/** Someone's words passed on: "…다고 했어요", "…다고 합니다", "…없대요", "…않았다네요". */
+const RELAYED =
+  /(?:다고|라고|다며|다면서|다는)\s*(?:[가-힣]{1,8}(?:이|가|은|는|께서|도)\s+)?(?:했|해요|합니다|한다|하네|하더|하던|하는데|말|주장|우기|우겼|부인|잡아떼|잡아뗐|발뺌|그랬|그러)|(?:없|않는|아니)대요?(?=[\s.!?~,]|$)|아니래요?(?=[\s.!?~,]|$)|다(?:네요?|더라(?:고요?|구요?)?|더군요?)(?=[\s.!?~,]|$)/;
+/** "때리지 않았대요", "안 줬대": a past form (ㅆ) before 대. */
+const relayedPast = (sentence: string) =>
+  [...sentence.matchAll(/([가-힣])대요?(?=[\s.!?~,]|$)/g)].some((m) => (m[1].charCodeAt(0) - 0xac00) % 28 === 20);
 
 /** Is the sentence told second-hand or as a guess, as opposed to only having an unclear subject? */
 export function secondHand(sentence: string) {
-  return HEARSAY.test(sentence) || UNCERTAIN.test(sentence);
+  return HEARSAY.test(sentence) || UNCERTAIN.test(sentence) || RELAYED.test(sentence) || relayedPast(sentence);
 }
 const SKIP_BEFORE_VERB = /^(?:다시|계속|직접|먼저|바로|이미|아직|또|다|잘|안|못|더|같이|함께|매우|너무|정말|진짜|그냥|갑자기|결국|자주|가끔|여러|몇|한|두|세|번|차례|세게|살짝|몰래|일부러|억지로|강제로|분명히|확실히|절대|전혀|별로)$/;
 
@@ -446,7 +454,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     const mutualContract =
       !!target && (target.role === "comitative" || ownContract) && /^(?:계약(?:을)?\s*)?(?:맺|체결)/.test(action);
 
-    let denied = DENIED.test(sentence) && !VOW.test(sentence);
+    // A vow is worded as a negation without denying anything; the rest of the sentence still can ("…라고 한 적 없어요").
+    let denied = DENIED.test(sentence.replace(new RegExp(VOW.source, "g"), " "));
     if (
       kind === "threat" &&
       /협박|위협/.test(action) &&

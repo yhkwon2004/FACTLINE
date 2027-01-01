@@ -191,9 +191,10 @@ export function DeviceVaultProvider({
       void navigator.storage?.persist?.();
     } catch (e) {
       const message = e instanceof Error ? e.message : "보관함을 열지 못했습니다.";
-      // The vault's own wording for a wrong password reads like the two fields of a new vault.
-      setError(existingVault !== false && message === "암호가 일치하지 않습니다."
-        ? "암호가 맞지 않아요. ‘암호 보기’를 켜고 입력한 글자를 확인해 보세요." : message);
+      // The vault cannot tell a wrong password from a damaged file; for a vault that exists the password is what to check first.
+      setError(existingVault !== false && message.startsWith("보관함을 열지 못했습니다")
+        ? "보관함을 열지 못했어요. ‘암호 보기’를 켜고 입력한 글자가 맞는지 확인해 보세요. 암호가 맞는데도 열리지 않으면 보관함 파일이 손상되었을 수 있어요."
+        : message);
     } finally {
       setBusy(false);
     }

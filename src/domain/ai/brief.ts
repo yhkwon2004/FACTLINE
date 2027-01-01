@@ -73,13 +73,21 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
         counts.set(name, (counts.get(name) ?? 0) + 1);
   const people = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, mentions]) => ({ name, mentions }));
 
+  // A time or a place the user gave for a confirmed record is on the record, not in the analysis of
+  // its sentence: it is no longer something to ask about.
+  const confirmed = new Map(events.map((e) => [e.quote, e]));
   const rows = documents.flatMap((document) =>
-    (document.analysis?.candidates ?? []).map((candidate) => ({
-      document,
-      candidate,
-      relation: document.analysis?.relations?.find((r) => r.candidateId === candidate.id),
-      core: coreOf(candidate.quote),
-    })),
+    (document.analysis?.candidates ?? []).map((candidate) => {
+      const event = confirmed.get(candidate.quote);
+      return {
+        document,
+        candidate: event
+          ? { ...candidate, datetime: candidate.datetime ?? event.datetime, location: candidate.location ?? event.location ?? null }
+          : candidate,
+        relation: document.analysis?.relations?.find((r) => r.candidateId === candidate.id),
+        core: coreOf(candidate.quote),
+      };
+    }),
   );
   // A record that rests on words alone is the first thing to settle before a consultation.
   const unbacked = ordered.filter((e) => e.textOnly && !e.supports?.length);
