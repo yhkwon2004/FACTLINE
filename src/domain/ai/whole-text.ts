@@ -24,7 +24,7 @@ export type Opinion = { subject: Side; other: Side; kind: Record<string, number>
 export type Opinions = Map<string, Opinion>;
 
 /** The encoder the app carries (public/whole-text): which one it is, so that a browser drops an older one, and how much there is to fetch. */
-export const WHOLE_TEXT = { version: "1", bytes: 15_502_818, source: "monologg/koelectra-small-v3-discriminator", licence: "Apache-2.0" } as const;
+export const WHOLE_TEXT = { version: "1", bytes: 15_502_817, source: "monologg/koelectra-small-v3-discriminator", licence: "Apache-2.0" } as const;
 
 /** Whoever is no person the text names, in the order the encoder was taught them. */
 const FIXED = ["me", "thing", "unknown", "none", "office"] as const;

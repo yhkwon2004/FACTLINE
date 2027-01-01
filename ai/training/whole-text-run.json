@@ -1,0 +1,58 @@
+{
+ "model": "eum-whole-text",
+ "encoder": {
+  "version": "1",
+  "source": "monologg/koelectra-small-v3-discriminator",
+  "licence": "Apache-2.0",
+  "bytes": 15502817,
+  "sha256": {
+   "public/whole-text/encoder.onnx": "720970a88fbb0b0c5258fda8c45144558917e95f28417363b4cf9c5b1d2b8c71",
+   "public/whole-text/head.json": "dba2607a454801a38e98d4f809bbc827337e5e8f2f27d291cd8247cc44febe77",
+   "public/whole-text/vocab.txt": "9f50b0a44b0272dcf78bfd7a52a0815588f69918bb87ec60b21ca235c5aa0eb4"
+  }
+ },
+ "data": {
+  "texts": 7855
+ },
+ "harms": {
+  "texts": 648,
+  "without": {
+   "wrongTexts": 51,
+   "right": 346,
+   "shown": 401,
+   "found": 362,
+   "wanted": 568
+  },
+  "with": {
+   "wrongTexts": 40,
+   "right": 387,
+   "shown": 429,
+   "found": 433,
+   "wanted": 568
+  }
+ },
+ "names": {
+  "dev": {
+   "of": 96,
+   "without": 86,
+   "with": 90,
+   "wrongWithout": 0,
+   "wrongWith": 1
+  },
+  "whole": {
+   "of": 84,
+   "without": 76,
+   "with": 79,
+   "wrongWithout": 2,
+   "wrongWith": 3
+  },
+  "klue": {
+   "of": 3656,
+   "without": 1026,
+   "with": 1706,
+   "precisionWithout": 91.4,
+   "precisionWith": 88.6
+  }
+ },
+ "limitation": "모두 합성 글과 공개 말뭉치로 잰 값이며, 실제 상담 기록에서의 정확도는 재지 않았습니다."
+}

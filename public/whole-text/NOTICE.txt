@@ -1,0 +1,11 @@
+이음로그 · 이야기 읽기 모델
+encoder.onnx, head.json, vocab.txt
+
+encoder.onnx is derived from KoELECTRA-Small-v3 (monologg/koelectra-small-v3-discriminator, revision
+7488f8db0f208beff4a1f3f9bb3ed04650a89ed7) by Jangwon Park, licensed under the Apache License, Version 2.0 (LICENSE.txt).
+https://github.com/monologg/KoELECTRA
+
+Changes made: every weight but those of the word embeddings was trained further on this project's synthetic statements
+(ai/data/statement-supervision.json, ai/data/harm-stories.json), the whole was written as an ONNX graph, and its weights were reduced to eight bits.
+vocab.txt is the vocabulary of the original, unchanged. head.json was trained in this project.
+The code that does all of this is in ai/whole_text/ of the repository.

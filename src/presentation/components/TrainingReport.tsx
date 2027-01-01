@@ -6,12 +6,14 @@ import {Card} from "./UI";
 import {EngineReport} from "./EngineReport";
 import {LlmReport} from "./LlmReport";
 import {UnderstandingReport} from "./UnderstandingReport";
+import {WholeTextReport} from "./WholeTextReport";
 import {ModelChat} from "./ModelChat";
 const names:Record<string,string>={communication:"대화",family:"가족",other:"기타",payment:"금전",threat:"협박",violence:"신체",work:"업무"};
 const stages:Record<string,string>={dataset_ready:"데이터 준비",training_started:"학습 시작",model_fitted:"분류기 학습 완료",evaluation_completed:"평가 완료"};
 export function TrainingReport({allowServer=false}:{allowServer?:boolean}={}){const m=run.metrics;return <div className="space-y-5" id="training-report">
  <ModelChat allowServer={allowServer}/>
  <LlmReport/>
+ <WholeTextReport/>
  <UnderstandingReport/>
  <EngineReport/>
  <Card>

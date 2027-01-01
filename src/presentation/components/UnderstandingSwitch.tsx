@@ -53,13 +53,13 @@ function ModelSwitch({ model, name, icon: Icon, does, offer }: { model: DeviceMo
 
 export const WholeTextSwitch = () => (
   <ModelSwitch model={wholeTextModel} name="이야기 읽기 모델" icon={BookOpenText}
-    does="글 전체를 함께 읽어 ‘누가 누구에게’를 더 잘 찾아요."
-    offer={`글 전체를 함께 읽어, 이름을 적지 않은 문장도 누구 이야기인지 더 잘 찾아요. ${WHOLE_TEXT_SIZE}를 한 번 받아 이 기기에서 실행해요.`} />
+    does="글 전체를 함께 읽어 누구 이야기인지, 처음 보는 이름인지 더 잘 찾아요."
+    offer={`글 전체를 함께 읽어, 누가 했는지 적지 않은 문장과 처음 보는 이름을 더 잘 찾아요. ${WHOLE_TEXT_SIZE}를 한 번 받아 이 기기에서 실행해요. 적은 글은 밖으로 나가지 않아요.`} />
 );
 export const PreciseSwitch = () => (
   <ModelSwitch model={understandingModel} name="정밀 이해 모델" icon={BrainCircuit}
     does="문장의 뜻을 읽어 분류를 더 정확하게 해요."
     offer={`문장의 뜻을 읽어 분류를 더 정확하게 해요. 오픈소스 문장 모델 ${UNDERSTANDING_SIZE}를 한 번 받아 이 기기에서 실행해요. 적은 문장은 밖으로 나가지 않아요.`} />
 );
-/** What the user may turn on. The model that reads whole texts is offered once its weights are in public/whole-text. */
-export const UnderstandingSwitch = PreciseSwitch;
+/** Both, the light one first. */
+export const UnderstandingSwitch = () => <div className={styles.both}><WholeTextSwitch /><PreciseSwitch /></div>;

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { describe, it } from "node:test";
+import { wholeTextReader } from "../../../scripts/whole-text-node";
 import { inspectText, partToRead } from "./inspect";
 import { namesFrom } from "./names-seen";
-import { kindsWith, namesSeen, opinionsOf, readHead, stretchesOf, stretchesToRead, weighedWith, type ReadStretch, type WholeText, type WholeTextHead } from "./whole-text";
+import { kindsWith, namesSeen, WHOLE_TEXT, opinionsOf, readHead, stretchesOf, stretchesToRead, weighedWith, type ReadStretch, type WholeText, type WholeTextHead } from "./whole-text";
 import { WordPieces } from "./wordpiece";
 
 const VOCABULARY = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "박지", "##훈", "##이", "저", "##를", "밀", "##쳤", "##어요", ".", "이모", "##가", "“", "”"].join("\n");
@@ -204,5 +206,20 @@ describe("the head as it is kept", () => {
     const values = [1, -0.5, 0.25, 0], scale = 1 / 32767, bytes = new Uint8Array(Int16Array.from(values, (v) => Math.round(v / scale)).buffer);
     const { weights } = readHead({ width: 2, inner: 2, weights: { "S.v": { shape: [2, 2], scale, data: btoa(String.fromCharCode(...bytes)) } } });
     values.forEach((v, k) => assert.ok(Math.abs(weights["S.v"].values[k] - v) < 1e-4));
+  });
+});
+
+describe("the files the app ships", () => {
+  it("are of one piece: a text is cut, read and judged by them", async () => {
+    const text = "유진호가 제 우산을 꺾어 버렸어요. 지나가던 서지가 비를 막아 줬어요.", whole = (await (await wholeTextReader())([text])).get(text)!;
+    assert.equal(whole.stretches.length, 1);
+    assert.equal(whole.stretches[0].states.length, (whole.stretches[0].offsets.length / 2) * whole.head.width);
+    assert.ok(whole.stretches[0].states.every(Number.isFinite));
+    assert.deepEqual(namesSeen(whole).map(({ start, end }) => text.slice(start, end)), ["유진호", "서지"]);
+    const { kind, subject } = opinionsOf(whole, { people: new Map([["유진호", [[0, 3]]], ["서지", [[24, 26]]]]), clauses: [{ id: "0.0", start: text.indexOf("꺾어"), end: text.indexOf("꺾어") + 7 }] }).get("0.0")!;
+    assert.ok(kind.violence > kind.other && subject.people.get("유진호")! > subject.people.get("서지")!);
+  });
+  it("are as large and of the version the app says they are", () => {
+    assert.equal(["encoder.onnx", "head.json", "vocab.txt"].reduce((sum, name) => sum + statSync(`public/whole-text/${name}`).size, 0), WHOLE_TEXT.bytes);
   });
 });
