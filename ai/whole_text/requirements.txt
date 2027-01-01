@@ -1,0 +1,8 @@
+# Python 3.11 or later, on a CPU. Used by ai/whole_text only; the analyser in ai/ needs none of these.
+jax==0.12.2
+optax==0.2.9
+numpy==2.6.0
+safetensors==0.8.0
+tokenizers==0.22.2
+onnx==1.24.0
+onnxruntime==1.32.0

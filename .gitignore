@@ -35,7 +35,8 @@ ai/models/korean-pairs/*
 !ai/models/corpus_embeddings.npy
 !ai/models/metrics.json
 !ai/models/training-run.json
-ai/__pycache__/
+__pycache__/
+ai/whole_text/build/
 
 public/device-speech.js
 public/device-understanding.js

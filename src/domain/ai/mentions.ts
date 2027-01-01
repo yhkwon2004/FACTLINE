@@ -45,6 +45,8 @@ export type Mention = {
 };
 
 export type MentionContext = {
+  /** Where an encoder that has read the whole text saw names (names-seen.ts), by the sentence: whoever stands there is someone, though nothing else says so. */
+  seen?: ReadonlyMap<string, ReadonlyArray<{ start: number; end: number }>>;
   /**
    * Names this case or this text already gave (namesInText); they need no further evidence, unless the name is
    * also an everyday word, which still needs someone to do or receive something (names.ts).
@@ -4366,6 +4368,11 @@ function mentionsIn(sentence: string, tokens: Eojeol[], context: MentionContext)
   // Not 이모네 가게에서, 언니네 집에: whose place it is.
   const names = (at: number) => NAMED_BY.test(spoken[at]?.josa ?? "") && !!spoken[at].role && !(spoken[at].josa === "네" && !!spoken[at + 1] && spoken[at + 1].start - spoken[at].end <= 1);
   found = [...found, ...namesLeftBare(spoken, found, context)];
+  for (const { start, end } of context.seen?.get(sentence) ?? []) if (!found.some((mention) => mention.start < end && start < mention.end)) {
+    const at = spoken.findIndex((token) => token.start <= start && start < token.end), token = spoken[at];
+    // 규민 의자를 걷어찼다, 민재 익명 계정으로: whose it is, where it stands bare before a thing. 정희야 내 말 좀 들어 봐: and only spoken to.
+    if (token && !/^(?:이?야|아)[^가-힣]*$/.test(token.text.slice(end - token.start))) found.push({ at, text: sentence.slice(start, end), start, end, particle: end < token.start + token.text.length ? token.josa : "", role: token.role ?? (spoken[at + 1] && !isVerbalWord(spoken[at + 1].text) ? "genitive" : "subject"), kind: "person", ambiguous: false, firstPerson: false });
+  }
   return [...found, ...namedForAct(sentence, spoken, found, context)]
     .sort((a, b) => a.start - b.start)
     .map(({ at, settled: _settled, ...mention }) => {

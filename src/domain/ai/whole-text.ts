@@ -144,6 +144,34 @@ export function opinionsOf({ head, stretches }: Pick<WholeText, "head" | "stretc
   return out;
 }
 
+/** What the encoder takes for a name of someone's own (구본해, 규민), where it stands in the text, and how sure it is of it. */
+export type NameSeen = { start: number; end: number; sure: number };
+/** How sure the encoder has to be that a name begins. */
+const NAME_SURE = 0.9;
+/** The names of a text by the encoder: a piece it takes for the start of one, with those that go on from it. */
+export function namesSeen({ head, stretches }: Pick<WholeText, "head" | "stretches">, least = NAME_SURE): NameSeen[] {
+  const { width, weights } = head, rows = weights["N.0"]?.values, more = weights["N.1"]?.values, found = new Map<number, NameSeen & { room: number }>();
+  if (!rows) return [];
+  stretches.forEach(({ states, offsets }, s) => {
+    const pieces = offsets.length / 2;
+    /** The shares of no name, the start of one and what goes on from it. */
+    const shares = (k: number) => {
+      const y = [0, 1, 2].map((c) => { let sum = more[c]; for (let d = 0; d < width; d++) sum += states[k * width + d] * rows[d * 3 + c]; return sum; }), top = Math.max(...y), all = y.reduce((sum, v) => sum + Math.exp(v - top), 0);
+      return y.map((v) => Math.exp(v - top) / all);
+    };
+    for (let k = 1; k < pieces - 1; k++) {
+      const [, begins] = shares(k);
+      if (begins < least) continue;
+      let last = k;
+      while (last + 1 < pieces - 1 && offsets[2 * last + 2] === offsets[2 * last + 1] && shares(last + 1)[2] > 0.5) last++;
+      // In a text read in stretches a name is taken from the one that has more around it.
+      const start = offsets[2 * k], end = offsets[2 * last + 1], room = Math.min(s ? k : Infinity, s < stretches.length - 1 ? pieces - last : Infinity), before = found.get(start);
+      if (!before || before.room < room) found.set(start, { start, end, sure: begins, room });
+      k = last;
+    }
+  });
+  return [...found.values()].sort((a, b) => a.start - b.start).map(({ start, end, sure }) => ({ start, end, sure }));
+}
 /** The shares of some choices by their scores, and by how likely the encoder takes each to be, weighed together as logarithms. */
 function weighed(scores: number[], opinions: number[]): number[] {
   const most = Math.max(...scores), all = scores.reduce((sum, s) => sum + Math.exp(s - most), 0);

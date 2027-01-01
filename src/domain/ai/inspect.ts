@@ -10,6 +10,7 @@ import { parseDate, type ParsedDate } from "./dates";
 import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName, namesInText } from "./mentions";
 import { mainRelations } from "./labels";
+import { namesFrom } from "./names-seen";
 import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import type { SentenceVectors } from "./understanding";
@@ -118,9 +119,10 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const sentences = splitSentences(text);
   const analysed = sentences.slice(0, MAX_SENTENCES);
   // A name the text gives once with good reason (김도하가, 도하 씨가) is read wherever else it stands (도하는).
-  const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set(options.knownNames ?? []) }) };
+  const whole = options.whole?.get(text), seen = namesFrom(analysed, whole);
+  const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set([...(options.knownNames ?? []), ...seen.names]), seen: seen.places }), seen: seen.places };
   // Harm told in a sentence that does not make clear whose it was: no one is named for it, and the sentence is listed as such.
-  const open = new Set<string>(), relations = extractRelations(text, analysed, context, options.vectors, options.own, open, options.whole?.get(text));
+  const open = new Set<string>(), relations = extractRelations(text, analysed, context, options.vectors, options.own, open, whole);
   const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
@@ -200,7 +202,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
     relations,
     associations,
     references: options.references ?? [],
-    model: engineModel(analysed.some((s) => options.vectors?.has(s.text)), !!options.whole?.has(text)),
+    model: engineModel(analysed.some((s) => options.vectors?.has(s.text)), !!whole),
     notice: ENGINE_NOTICE,
   };
 }

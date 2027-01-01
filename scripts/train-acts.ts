@@ -244,11 +244,11 @@ function tellings(t: Tally) {
   console.log(`   말한 방식 ${percent(t, "as.right", "kind")}: ${TELLINGS.map((k) => of("as", k)).join(" · ")} | 부정 ${percent(t, "neg+", "neg~")}/${percent(t, "neg+", "neg=")}`);
 }
 
-const reads = texts.map(readText);
+const reads = texts.map((t) => readText(t));
 // --on=FILE: learned from the statements above, scored on those of another file, by writer.
 const on = option("on", "");
 if (on) {
-  const { model } = learn(reads), others = readStatements(on).map(readText), total: Tally = {}, shown: string[] = [];
+  const { model } = learn(reads), others = readStatements(on).map((t) => readText(t)), total: Tally = {}, shown: string[] = [];
   if (option("save", "")) writeFileSync(option("save", ""), JSON.stringify(model) + "\n");
   for (const by of [...new Set(others.map((r) => r.by))]) {
     const tally: Tally = {};

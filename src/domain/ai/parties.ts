@@ -1253,6 +1253,8 @@ function leftOut(frame: Frame, said: string[], discourse: Discourse, kept: Choic
     ...weighed(statesOf(s, discourse, frame, count), facts, stoodAs(s.person, discourse)),
   }));
 }
+/** An act is no harm where an encoder that has read the whole text takes it for harm less than this, and is harm where it does so more than that. */
+const NO_HARM = 0.3, SURELY_HARM = 0.97;
 /** How likely all of those the rules leave out are together: of the marked harms, one in twenty is by someone they leave out. */
 const LEFT_OUT = 0.1;
 /** The scores of the choices the rules keep, and of those they leave out. */
@@ -1764,6 +1766,8 @@ const HURTS_BY_HAND = /억지로|강제로|세게|찧|눌[렀러]|부딪|멍[이
 const HURT = /^(?:까지|삐|삐끗하|접질리|다치|멍들|부러지|찢어지|붓|긁히|데이|넘어지|자빠지|쓰러지|구르|나뒹굴|주저앉|기절하)$/, HURT_AT = /^(?:멍|코피|피|혹|상처|금)$/;
 /** 때리다, 걷어차다; 비웃다, 소리를 지르다: harm of the hand and of the mouth. */
 const BY_HAND = /^(?:때리|차|걷어차|밀치|밀쳐내|꼬집|할퀴|깨물|물어뜯|후려치|내리치|후려갈기|두들겨패|패|짓밟|밟|넘어뜨리|밀어넘어뜨리|내동댕이치|찌르|찢|부수|깨뜨리|부러뜨리|집어던지|내던지)$/, BY_MOUTH = /^(?:화내|욕하|비웃|비아냥거리|비꼬|조롱하|놀리|협박하|위협하|윽박지르|소리지르|소리치|고함치|고함지르|호통치|악쓰|폭언하|막말하)$/, ALOUD = /(?:^| )(?:화|짜증|신경질|욕|쌍욕|욕설|폭언|막말|험한말|소리|고함|호통|악)(?: |$)/;
+/** What harm the verb of a clause is a word for, whatever came of it: 넘어뜨리다, though it was by accident. */
+export const looksHarmful = ({ noun, objects, predicate: { form: { stem } } }: Frame): string | null => sortOf(stem, [...(noun ? [noun] : []), ...objects]) ?? (BY_HAND.test(stem) ? "violence" : BY_MOUTH.test(stem) ? "threat" : null);
 /** 민원인 황OO 방문, 고객 환불 요구: whom a note begins with; 직원 전소민 응대, 담당자 설명: and who sees to them. */
 const AS_NOTED = "(?:함|하심|했음|하셨음|드림|드렸음|해 ?드림|합니다|했습니다|하였음)?";
 const TURNS_UP = /^(?:방문|요구|항의|민원|입장|대기|주문|탑승|내원|입실|난입|소란|행패|난동|등장|문의|입점|투숙|승차|재방문)$/, SEES_TO = new RegExp(`^(?:응대|안내|설명|제지|중재|면담|사과|상담|접수|확인|조치|출동|도착|호출|신고|보고|인계|분리|진정|수습|대응|동행|합류)${AS_NOTED}$`);
@@ -1971,7 +1975,7 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     // "가만 안 둔다"라며 전화를 끊었어요, "이 미친놈아"라며 웃었어요, "사진 뿌린다"라며 돈을 요구했어요: by what is said, whatever is done along with it.
     if (/^(?:communication|other)$/.test(ACT_KINDS[kind.index]) && !frame.passesOn && !frame.carries && !frame.aside && saysInThreat(tokens, frame)) kind = { index: THREAT, share: 0.9 };
     // "나 형한테 맞았어"라며 울었어요: what was done, as whoever it was done to tells it.
-    const ofVerb = sortOf(frame.predicate.form.stem, [...(frame.noun ? [frame.noun] : []), ...frame.objects]) ?? (BY_HAND.test(frame.predicate.form.stem) ? "violence" : BY_MOUTH.test(frame.predicate.form.stem) ? "threat" : null);
+    const ofVerb = looksHarmful(frame);
     if (frame.teller && frame.aside && (ofVerb === "violence" || ofVerb === "threat")) kind = { index: ACT_KINDS.indexOf(ofVerb), share: 0.9 };
     // 죽고 싶다고 했어요, 힘들어 죽겠다고 했어요: said of oneself, and no threat to whoever hears it. Not 죽고 싶냐고.
     if (isHarm_(kind.index) && said?.how !== "asks" && (/(?:^| )죽고 ?싶(?!냐|니|은 ?거|으면)/.test(frame.words.join(" ")) || (/^죽겠/.test(frame.words[0]) && /[아어여해파퍼워와려]$/.test(tokens[frame.predicate.first - 1]?.text ?? "")))) kind = { index: ACT_KINDS.indexOf("communication"), share: 0.9 };
@@ -2091,6 +2095,11 @@ export function readActs(text: Told[], model: ActWeights = trained(), own = true
     if (kind.share < 0.9 && /^(?:violence|threat)$/.test(ACT_KINDS[kind.index]) && sortOf(frame.predicate.form.stem, [...(frame.noun ? [frame.noun] : []), ...frame.objects]) === ACT_KINDS[kind.index]) kind = { index: kind.index, share: 0.9 };
     // 저를 병원에 못 가게 했어요: only keeping someone from something, unless the clause clearly tells more of it.
     if (kind.share < 0.5 && keepsFrom(frame.words)) kind = { index: ACT_KINDS.indexOf("other"), share: kind.share };
+    // 손이 미끄러져 찻잔을 깨뜨렸다, 승급 심사 연습이라 나를 넘어뜨렸다: a word for harm, and by all the text tells none at all. 걸어가서 주스를 부었다고: and
+    // the other way round.
+    const seen = opinion && Math.exp(opinion.kind.violence) + Math.exp(opinion.kind.threat);
+    if (seen !== undefined && isHarm_(kind.index) && seen < NO_HARM) kind = { index: ACT_KINDS.indexOf("other"), share: 1 - seen };
+    else if (seen !== undefined && !isHarm_(kind.index) && seen > SURELY_HARM) kind = { index: ACT_KINDS.indexOf(opinion!.kind.violence > opinion!.kind.threat ? "violence" : "threat"), share: seen };
     told.push({
       frame, predicate: frame.predicate, facts, edge: likeliest(pairs, sideBySideBefore(text, s, at, readings[0].discourse.cast.who)),
       kind: { label: ACT_KINDS[kind.index], sure: kind.share, ...(isHarm_(kind.index) ? { harm: Math.max(kind.share, kind.harm ?? 0) } : {}) },

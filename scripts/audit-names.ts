@@ -7,6 +7,7 @@
  *   node --import tsx scripts/audit-names.ts <sentences.jsonl> --wrong 40   also the most frequent wrong readings
  *   node --import tsx scripts/audit-names.ts <sentences.jsonl> --wrong 40 --only "act "   those of one evidence or word class
  *   node --import tsx scripts/audit-names.ts <sentences.jsonl> --totals     totals only
+ *   … --totals --encoder[=0.9] [--every=4]                                  with the names the encoder of whole texts sees, over every fourth sentence
  *
  * Each line of the file is {"text": "...", "entities": [{"start": 0, "end": 3, "type": "PS"}]}; only entities of
  * type PS (a person) are used. The file is not part of the repository: ai/prepare_name_audit.py makes it from
@@ -16,7 +17,9 @@
 import { readFileSync } from "node:fs";
 import { findMentions, findNames } from "../src/domain/ai/mentions";
 import { decideGivenName, givenNameEvidence } from "../src/domain/ai/names";
+import { namesFrom } from "../src/domain/ai/names-seen";
 import { tokenize } from "../src/domain/ai/text";
+import { wholeTextReader } from "./whole-text-node";
 
 type Entity = { start: number; end: number; type: string };
 type Row = { text: string; entities: Entity[] };
@@ -26,7 +29,9 @@ if (!file) throw new Error("usage: audit-names.ts <sentences.jsonl> [--wrong n] 
 const flag = (name: string) => process.argv.includes(name);
 const wrongCount = flag("--wrong") ? Number(process.argv[process.argv.indexOf("--wrong") + 1] ?? 40) : 0;
 const only = flag("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
-const rows: Row[] = readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const every = Number(process.argv.find((a) => a.startsWith("--every="))?.slice(8) ?? 1), encoder = process.argv.find((a) => a.startsWith("--encoder"));
+const rows: Row[] = readFileSync(file, "utf8").split("\n").filter(Boolean).filter((_, k) => k % every === 0).map((line) => JSON.parse(line));
+const whole = encoder ? await (await wholeTextReader(process.argv.find((a) => a.startsWith("--from="))?.slice(7)))(rows.map((row) => row.text)) : null, least = Number(encoder?.split("=")[1] ?? 0.9);
 
 const cells = new Map<string, { right: number; wrong: number }>();
 const wrongNames = new Map<string, { count: number; text: string }>();
@@ -35,8 +40,9 @@ for (const row of rows) {
   const gold = row.entities.filter((entity) => entity.type === "PS");
   const touches = (start: number, end: number) => gold.some((person) => start < person.end && person.start < end);
   const tokens = tokenize(row.text);
-  const mentions = findMentions(row.text, tokens);
-  const names = findNames(row.text, tokens);
+  const seen = namesFrom([{ text: row.text, start: 0, end: row.text.length }], whole?.get(row.text), least), context = whole ? { knownNames: seen.names, seen: seen.places } : {};
+  const mentions = findMentions(row.text, tokens, context);
+  const names = findNames(row.text, tokens, context);
   for (const name of names) {
     readings++;
     const ok = touches(name.start, name.end);

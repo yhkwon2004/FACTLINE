@@ -20,9 +20,10 @@ export function sameOne(a: string, b: string) {
   return short.length >= 2 ? long.includes(short) : long.endsWith(short) || long.startsWith(short);
 }
 export type Read = { by: string; text: string; sentences: Array<{ start: number; text: string } & Told>; marks: Array<{ act: MarkedAct; start: number; end: number; aside: boolean }>; asides: boolean };
-export function readText(t: MarkedText): Read {
+/** `known`: names the text is known to give, as when an encoder has found them in it. */
+export function readText(t: MarkedText, known: Iterable<string> = []): Read {
   const sentences = splitSentences(t.text);
-  const context = { knownNames: namesInText(sentences.map((s) => s.text)) };
+  const context = { knownNames: namesInText(sentences.map((s) => s.text), { knownNames: new Set(known) }) };
   const placed = (acts: MarkedAct[], aside: boolean) => {
     let from = 0;
     return acts.map((act) => {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspectText, partToRead } from "./inspect";
-import { kindsWith, opinionsOf, readHead, stretchesOf, stretchesToRead, weighedWith, type ReadStretch, type WholeText, type WholeTextHead } from "./whole-text";
+import { namesFrom } from "./names-seen";
+import { kindsWith, namesSeen, opinionsOf, readHead, stretchesOf, stretchesToRead, weighedWith, type ReadStretch, type WholeText, type WholeTextHead } from "./whole-text";
 import { WordPieces } from "./wordpiece";
 
 const VOCABULARY = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "박지", "##훈", "##이", "저", "##를", "밀", "##쳤", "##어요", ".", "이모", "##가", "“", "”"].join("\n");
@@ -41,8 +42,8 @@ describe("the stretches a long text is read in", () => {
   });
 });
 
-/** An encoder made up for these tests: each piece is of one of eight people, and a clause goes with whoever its act is marked as. */
-const PEOPLE = 8, INNER = 256;
+/** An encoder made up for these tests: each piece is of one of six people, begins a name or goes on with it, and a clause goes with whoever its act is marked as. */
+const PEOPLE = 8, INNER = 256, BEGINS = 6, GOES_ON = 7;
 function madeUpHead(): WholeTextHead {
   const zeros = (...shape: number[]) => ({ shape, values: new Float32Array(shape.reduce((a, b) => a * b, 1)) }), weights: WholeTextHead["weights"] = {};
   for (const part of ["S", "O"]) {
@@ -53,7 +54,11 @@ function madeUpHead(): WholeTextHead {
     }
     Object.assign(weights, { [`${part}.fix`]: zeros(5, INNER), [`${part}.fb`]: zeros(2 * PEOPLE, 5), [`${part}.out.0`]: zeros(3 * INNER, INNER), [`${part}.out.1`]: zeros(INNER), [`${part}.v`]: zeros(INNER, 1), [`${part}.dist`]: zeros(16), [`${part}.here`]: zeros(2) });
   }
-  return { width: PEOPLE, inner: INNER, weights: { ...weights, "K.0": zeros(2 * PEOPLE, 7), "K.1": zeros(7) } };
+  const names = zeros(PEOPLE, 3), none = zeros(3), kinds = zeros(7);
+  // Of the kinds of act, violence is likely where nothing says otherwise.
+  kinds.values[0] = 3;
+  names.values[BEGINS * 3 + 1] = 20; names.values[GOES_ON * 3 + 2] = 20; none.values[0] = 8;
+  return { width: PEOPLE, inner: INNER, weights: { ...weights, "K.0": zeros(2 * PEOPLE, 7), "K.1": kinds, "N.0": names, "N.1": none } };
 }
 /** Reads a text a letter at a time: `of` says whose each stretch of it is. */
 function madeUpReading(text: string, of: Record<string, number>): WholeText {
@@ -128,6 +133,13 @@ describe("a text read with what an encoder made of the whole of it", () => {
     assert.deepEqual(told(text).filter((line) => line.endsWith("violence")), []);
     assert.deepEqual(told(text, madeUpReading(text, { 이모: 1, 고모: 2, 깨뜨렸어요: 2 })).filter((line) => line.endsWith("violence")).map((line) => line.split(" ")[0]), ["고모"]);
   });
+  it("shows no harm where the whole of the text tells of none, and harm where it does", () => {
+    const by = (text: string, kind: number) => { const whole = madeUpReading(text, {}); whole.head.weights["K.1"].values[0] = 0; whole.head.weights["K.1"].values[kind] = 8; return told(text, whole).map((line) => line.split(" ").at(-1)); };
+    // 손이 미끄러졌다: a word for harm, and an accident.
+    assert.deepEqual(told("박지훈이 제 화분을 깨뜨렸어요.").map((line) => line.split(" ").at(-1)), ["violence"]);
+    assert.deepEqual(by("박지훈이 제 화분을 깨뜨렸어요.", 6), ["other"]);
+    assert.deepEqual(by("박지훈이 제 자리까지 와서 주스를 부었어요.", 0).at(-1), "violence");
+  });
   it("reads as it did where nothing was read of this very text, and says so", () => {
     const text = "박지훈이 저를 밀쳤어요. 이모가 말렸어요.", other = madeUpReading("다른 글이에요.", {});
     assert.deepEqual(inspectText(text, { whole: new Map([[other.text, other]]) }), inspectText(text));
@@ -138,6 +150,34 @@ describe("a text read with what an encoder made of the whole of it", () => {
     const text = "이모가 왔어요. ".repeat(120);
     assert.equal(partToRead(text).match(/왔어요/g)!.length, 90);
     assert.equal(partToRead("이모가 왔어요."), "이모가 왔어요.");
+  });
+});
+
+describe("the names an encoder sees", () => {
+  /** A text whose names are marked by their first letter and the rest. */
+  const seen = (text: string, ...names: string[]) => {
+    const read = madeUpReading(text, {}), [{ states }] = read.stretches;
+    for (const name of names) for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) for (let k = 0; k < name.length; k++) states[(at + k + 1) * PEOPLE + (k ? GOES_ON : BEGINS)] = 1;
+    return read;
+  };
+  const from = (text: string, ...names: string[]) => [...namesFrom([{ text, start: 0, end: text.length }], seen(text, ...names)).names];
+
+  it("are taken without what a word has on it", () => {
+    assert.deepEqual(from("외삼촌뻘 노서담이가 저를 비웃었다.", "노서담이"), ["노서담"]);
+    assert.deepEqual(from("간밤에 서담이가 불을 껐다.", "서담이가"), ["서담"]);
+    assert.deepEqual(from("서담 의자 걷어참.", "서담"), ["서담"]);
+  });
+  it("are no words for who someone is, and no single letter", () => {
+    assert.deepEqual(from("팀장이 김 씨를 밀쳤다.", "팀장", "김"), []);
+  });
+  it("lead the reader to whoever it took for no one", () => {
+    const text = "아침에 서지가 불을 끄라며 제 공책을 덮어 버렸다.", by = (whole?: WholeText) => inspectText(text, { referenceDate: "2026-12-20", ...(whole ? { whole: new Map([[text, whole]]) } : {}) }).relations!.map((r) => r.actor);
+    assert.ok(!by().includes("서지"));
+    assert.ok(by(seen(text, "서지")).includes("서지"));
+  });
+  it("are taken once from a text read in stretches", () => {
+    const text = "서담이 왔다. 서담이 갔다.", { head, stretches: [{ states, offsets }] } = seen(text, "서담"), part = (a: number, b: number): ReadStretch => ({ states: states.slice(a * PEOPLE, b * PEOPLE), offsets: offsets.slice(2 * a, 2 * b) });
+    assert.deepEqual(namesSeen({ head, stretches: [part(0, 12), part(6, offsets.length / 2)] }).map(({ start, end }) => text.slice(start, end)), ["서담", "서담"]);
   });
 });
 

@@ -8,6 +8,7 @@
  *   node --import tsx scripts/check-names.ts --record   also write the totals to ai/training/names-run.json
  *   node --import tsx scripts/check-names.ts --listed   let the engine use its learned lists as shipped
  *   node --import tsx scripts/check-names.ts --whole    surnames with names no list has (ai/data/whole-name-eval.json), the engine as it ships
+ *   … --encoder[=0.9]                                   with the names the encoder of whole texts sees (public/whole-text)
  *
  * A name counts as read when a person mention that is not a pronoun or a role noun covers one of the places it stands,
  * or when the name is offered for masking. It counts as read with a role when the mention is the person of that name
@@ -25,6 +26,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPOUND_SURNAMES, HONORIFICS, SURNAMES } from "../src/domain/ai/lexicon";
 import { findMentions, suggestNames, type Mention, type MentionContext } from "../src/domain/ai/mentions";
+import { namesFrom } from "../src/domain/ai/names-seen";
+import { wholeTextReader } from "./whole-text-node";
 
 type Row = { text: string; people: string[]; kind: string };
 type Reading = { read: string[]; asParticipant: string[]; wrong: string[] };
@@ -70,12 +73,12 @@ export function readNames(row: Row, context: MentionContext = unlisted): Reading
   return { read, asParticipant, wrong };
 }
 
-export function score(rows: Row[], context: MentionContext = unlisted) {
+export function score(rows: Row[], context: MentionContext | ((row: Row) => MentionContext) = unlisted) {
   const kinds: Record<string, { names: number; read: number; asParticipant: number }> = {};
   let names = 0, read = 0, asParticipant = 0, wrongReadings = 0, wordSentences = 0, wordSentencesWrong = 0;
   const missed: string[] = [], mistaken: string[] = [];
   for (const row of rows) {
-    const reading = readNames(row, context);
+    const reading = readNames(row, typeof context === "function" ? context(row) : context);
     const kind = (kinds[row.kind] ??= { names: 0, read: 0, asParticipant: 0 });
     kind.names += row.people.length; kind.read += reading.read.length; kind.asParticipant += reading.asParticipant.length;
     names += row.people.length; read += reading.read.length; asParticipant += reading.asParticipant.length;
@@ -99,7 +102,9 @@ const main = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(
 if (main) {
   const name = process.argv.includes("--test") ? "test" : "dev";
   const listed = process.argv.includes("--listed");
-  const result = score(data[name] as Row[], listed ? {} : unlisted);
+  const encoder = process.argv.find((a) => a.startsWith("--encoder")), rows = data[name] as Row[], base = listed ? {} : unlisted;
+  const read = encoder ? await (await wholeTextReader(process.argv.find((a) => a.startsWith("--from="))?.slice(7)))(rows.map((row) => row.text)) : null, least = Number(encoder?.split("=")[1] ?? 0.9);
+  const result = score(rows, read ? (row) => { const seen = namesFrom([{ text: row.text, start: 0, end: row.text.length }], read.get(row.text), least); return { ...base, knownNames: seen.names, seen: seen.places }; } : base);
   const percent = (value: number | null) => (value === null ? "—" : (value * 100).toFixed(1) + "%");
   const t = result.totals;
   console.log(`${name} · ${t.sentences} sentences · ${listed || whole ? "with the learned lists as shipped" : "evaluation names withheld from the learned lists"}`);

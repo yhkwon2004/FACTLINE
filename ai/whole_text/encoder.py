@@ -1,4 +1,4 @@
-"""The small Korean encoder that reads a whole text, and the head that says who each clause is about and whom it is done to.
+"""The small Korean encoder that reads a whole text, and the head that says who each clause is about, whom it is done to and what is a name.
 
 The encoder is KoELECTRA-small v3 (Apache-2.0, ai/MODEL-NOTICES.md), taught further by train.py. Everything runs on a CPU; what is
 downloaded is the public model at a pinned revision, and no text goes anywhere.
@@ -14,6 +14,8 @@ WIDTH, HEADS, LAYERS, EMBEDDED, INNER = 256, 4, 12, 128, 128
 # Whoever is no person the text names, and the kinds of act; src/domain/ai/whole-text.ts has them in the same order.
 FIXED = ['me', 'thing', 'unknown', 'none', 'office']
 KINDS = ['violence', 'threat', 'payment', 'work', 'family', 'communication', 'other']
+# What a piece of a word is of a name of someone's own.
+NAMED = ['none', 'begins', 'goes on']
 
 
 def fetch():
@@ -63,7 +65,7 @@ def pretrained():
 def fresh_head(seed):
     r = np.random.default_rng(seed); n = lambda *shape: r.normal(0, 0.02, shape).astype(np.float32); z = lambda *shape: np.zeros(shape, np.float32)
     side = lambda: {'f': (n(2 * WIDTH, INNER), z(INNER)), 'c': (n(WIDTH, INNER), z(INNER)), 'fix': n(len(FIXED), INNER), 'out': (n(3 * INNER, INNER), z(INNER)), 'v': n(INNER, 1), 'fb': n(2 * WIDTH, len(FIXED)), 'dist': z(16), 'here': z(2)}
-    return {'S': side(), 'O': side(), 'K': (n(2 * WIDTH, len(KINDS)), z(len(KINDS)))}
+    return {'S': side(), 'O': side(), 'K': (n(2 * WIDTH, len(KINDS)), z(len(KINDS))), 'N': (n(WIDTH, len(NAMED)), z(len(NAMED)))}
 
 
 def normed(x, wb):
