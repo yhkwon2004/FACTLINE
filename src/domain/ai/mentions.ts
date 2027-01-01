@@ -60,8 +60,17 @@ const WITHIN = new RegExp(
     "건물|단지|구역|시설|부서|조직|업계|가정|집단|그룹|학급|단체|직장|공간|현장|" +
     "교실|강의실|복도|운동장|급식실|화장실|체육관|도서관|기숙사|숙소|가게|매장|상가|백화점|아파트|빌라|오피스텔|빌딩|" +
     "주차장|엘리베이터|버스|지하철|열차|기차|택시|차량|비행기|병실|병동|교내|사내|관내|구내|원내|" +
-    "단톡방|단체방|대화방|채팅방|게시판|커뮤니티)$",
+    "단톡방|단체방|대화방|채팅방|게시판|커뮤니티|" +
+    "부대|분대|소대|중대|내무반|생활관|동아리|동호회|모임|학과|학부|학년|연구실|실험실)$",
 );
+/** Short nouns of the same kind, as whole words so that 절반 and 초반 are not among them: 같은 반 내, 3반 내, 차 내. */
+const WITHIN_WHOLE = /^(?:\d*반|\d*조|차)$/;
+/**
+ * What one gives off or musters with 내다. 내 right after it is that verb (화를 내 박시후를
+ * 울렸어요, 용기를 내 말했어요), not the speaker. Things one pays are left out: 돈을 내 계좌로
+ * 보냈어요 is the speaker's account.
+ */
+const EMITTED = /^(?:화|용기|짜증|성질|신경질|소리|큰소리|고함|시간|짬|틈|힘|기운|역정|욕심|심술|속도|결론|사고|소문|티|생색|엄두|흉내|사표|사직서)$/;
 /**
  * Numerals that count time. 달 and 해 take the native ones (한 달, 여섯 달, 몇 해): 이 달 is this
  * month. 년 takes the Sino-Korean ones (삼 년, 몇 년): a year of four digits is a date (2024년).
@@ -110,9 +119,9 @@ const SEPARATE_HONORIFIC = new Set(["씨", "님", "군", "양"]);
  * (돼버렸어요, 하겠다고, 되더라고요), at the cost of "돈을 내게 함부로 던졌어요". Elsewhere only
  * whole forms do, so 내게 before 함부로, 함께, 되게, 됨됨이 or 돼지 stays "to me".
  */
-const MAKE_STEM = /^(?:하|한|할|함|해|했|합|되|된|될|됨|돼|됐|됩|만들|만드)/;
+const MAKE_STEM = /^(?:하|한|할|함|해|했|합|되|된|될|됨|돼|됐|됩|만들|만드|시키|시킨|시킬|시켜|시켰)/;
 const MAKE_VERB =
-  /^(?:하(?:[고기는니며면여지]|였)|한(?:다|대|데|$)|할(?:게|래|까|거|$)|함$|했|해(?:서|요|야|도|라|$)|합니|되(?:[고기는니며면어었지]|$)|됐|돼(?:서|요|야|도|라|$)|된(?:다|대|$)|될(?:게|까|거|$)|됨$|됩니|만들|만드)/;
+  /^(?:하(?:[고기는니며면여지]|였)|한(?:다|대|데|$)|할(?:게|래|까|거|$)|함$|했|해(?:서|요|야|도|라|$)|합니|되(?:[고기는니며면어었지]|$)|됐|돼(?:서|요|야|도|라|$)|된(?:다|대|$)|될(?:게|까|거|$)|됨$|됩니|만들|만드|시키|시킨|시킬|시켜|시켰)/;
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; titled?: boolean };
 
@@ -164,14 +173,17 @@ export function isOwnerWord(tokens: Eojeol[], index: number) {
   const token = tokens[index];
   if (!token || token.josa || !OWNER_WORDS.has(token.text)) return false;
   const previous = tokens[index - 1];
-  // 회사 내 괴롭힘, 교실 내, 일주일 내: "within" after a place, group or span of time.
+  // 회사 내 괴롭힘, 교실 내, 같은 반 내, 일주일 내: "within" after a place, group or span of time.
   if (
     token.text === "내" && previous && !previous.josa &&
-    (ORGANIZATION_SUFFIX.test(previous.text) || WITHIN.test(previous.text) || isPeriod(tokens, index - 1))
+    (ORGANIZATION_SUFFIX.test(previous.text) || WITHIN.test(previous.text) || WITHIN_WHOLE.test(previous.text) ||
+      isPeriod(tokens, index - 1))
   )
     return false;
-  // 제 3자, 제 2회: an ordinal prefix.
-  return !(token.text === "제" && /^\d/.test(tokens[index + 1]?.text ?? ""));
+  // 화를 내, 용기를 내: the verb 내다 after what one gives off.
+  if (token.text === "내" && previous?.role === "object" && EMITTED.test(previous.stem)) return false;
+  // 제 3자, 제 삼자, 제 2회: an ordinal prefix.
+  return !(token.text === "제" && /^(?:\d|삼자)/.test(tokens[index + 1]?.text ?? ""));
 }
 
 /** A bare word that names or points at a person: 친구, 아이, 그분, 김민수. */
@@ -336,10 +348,16 @@ export function findMentions(
       ) {
         // "제 동생이", "저희 아이의", "저의 친구가": someone the speaker is close to.
         joinPrevious(true);
-      } else if (ROLE_NOUNS.has(token.stem) && ((lead.length === 1 && SURNAMES.has(lead)) || COMPOUND_SURNAMES.has(lead))) {
+      } else if (
+        ROLE_NOUNS.has(token.stem) &&
+        ((lead.length === 1 && SURNAMES.has(lead)) || (COMPOUND_SURNAMES.has(lead) && !GIVEN_NAMES.has(lead)))
+      ) {
         // "김 팀장이", "남궁 과장이": a surname with a title.
         joinPrevious(true);
-      } else if ((ROLE_NOUNS.has(token.stem) || previous.josa === "의") && isNameToken(previous, context)) {
+      } else if (
+        (ROLE_NOUNS.has(token.stem) || (previous.josa === "의" && !NOT_AFTER_OWNER.has(token.stem))) &&
+        isNameToken(previous, context)
+      ) {
         // "박서준 대리가", "지훈이 엄마가", "민수의 누나가", "민수의 아이가": the role belongs to the named person.
         joinPrevious(false);
       }
@@ -353,10 +371,20 @@ export function findMentions(
         // Drops a mention read from the misleading end ("김지" of 김지은) along the way.
         joinPrevious(true);
         if (named.surface) entity = { ...named, titled: true };
+        // "김 모 씨", "남궁 모 씨": the surname written apart belongs to the label.
+        const surname = tokens[i - 2];
+        if (
+          token.stem === "씨" && previous.text === "모" && surname && !surname.josa &&
+          ((surname.text.length === 1 && SURNAMES.has(surname.text)) || COMPOUND_SURNAMES.has(surname.text))
+        ) {
+          start = surname.start;
+          entity = { surface: sentence.slice(start, token.start + token.stem.length), kind: "person", ambiguous: true };
+        }
       }
     } else if (
       entity?.kind === "person" && !entity.ambiguous && entity.surface === token.stem && token.role !== "subject" &&
-      ((isOwnerWord(tokens, i - 1) && (previous.text === "제" || previous.text === "내")) ||
+      ((isOwnerWord(tokens, i - 1) &&
+        (previous.text === "제" || (previous.text === "내" && (token.stem.length === 2 || !tokens[i - 2] || !!tokens[i - 2].josa)))) ||
         (previous?.role === "genitive" && token.stem.length === 2 &&
           (isCommonWord(previous.text) || isPersonWord(previous.stem, context) || OTHER_PEOPLE.has(previous.stem) ||
             found.some((m) => m.kind === "person" && m.start < previous.end && m.end > previous.start)))) &&
@@ -366,8 +394,9 @@ export function findMentions(
       // by its syllables. 우리 and 저희 often go before a child's name ("우리 시후를") and a group
       // before a member's ("같은 반의 지오에게"), so only 제, 내 and a person's 의 count (also 남의,
       // 다른 사람의), besides a noun that only ends like 의. A subject stays a person ("옆 반의
-      // 하율이 …"), and so does a longer name after 의. Everyday things such as 안경 and 우산 are
-      // in the common-word list and never names.
+      // 하율이 …"), and so does a longer name after 의 or after 내 that follows a bare word, where
+      // 내 may be "within" (이번 주 내 박시후를). Everyday things such as 안경 and 우산 are in the
+      // common-word list and never names.
       entity = null;
     } else if (entity && stripHonorific(token.stem)?.title === "씨" && plantedSeed(tokens, i, stripHonorific(token.stem)!.base, context)) {
       // "봉선화씨를 심었어요", "박씨를 뿌렸어요": a seed.

@@ -87,7 +87,9 @@ function scanQuotes(text: string, from: number, to: number, state: QuoteState, s
   for (let i = from; i < to; i++) {
     const c = text[i];
     if ((c === "'" || c === "’" || c === "‘") && apostrophe(text, i)) continue;
-    if (c === '"') next.double = !next.double;
+    // A straight mark may close a curly quote: “제 차를 빼"라고.
+    if (c === '"' && next.paired > 0 && !next.double) next.paired--;
+    else if (c === '"') next.double = !next.double;
     else if (c === "'") next.single = !next.single;
     else if ("“‘「『".includes(c)) next.paired++;
     else if ("”’」』".includes(c) && next.paired > 0) next.paired--;
@@ -114,6 +116,11 @@ function quoted(text: string, at: number) {
 
 /** Places beside an owner. What stands there is not the owner's: 제 옆 사람, 제 앞 차, 제 집 앞 가게. */
 const POSITION = /^(?:옆|앞|뒤|위|아래|밑|안|밖|근처|주변|쪽|건너편|맞은편)$/;
+/**
+ * Words after an owner that end the noun phrase: what follows is not the owner's (제 대신 매를
+ * 맞았어요, 제 퇴근 후 문을 잠갔어요, 제 외출 중 창문을 깼어요).
+ */
+const NOT_OWNED = /^(?:대신|후|전|중|때|시|동안|사이|이후|이전|직후|직전|도중|다음|때문|덕분|탓|몰래|없이)$/;
 /** Where money goes to: 제 계좌로, 박지훈의 통장에. A card (제 카드로) is what paid, not where it went. */
 const ACCOUNT = /^(?:계좌|통장|은행계좌)$/;
 /**
@@ -130,12 +137,25 @@ const SAID = /^(?:했|해요|합니|하고|하며|하면서|하는|하던|한다
  * Verbs of suffering an act, in forms that tell it as a fact: 김민수의 폭행을 당했어요, 협박을
  * 받았어요, 받지 않았어요, 폭언을 듣고, 괴롭힘에 시달렸어요. Not 받을 or 당할, which may not happen.
  */
-const SUFFER = /^(?:당[했하한해]|받[았아고은는지]|들었|들은|들어야|듣[고지]|겪[었어고은지]|시달)/;
+const SUFFER = /^(?:당[했하한해]|받(?!아[치쳤쳐])[았아고은는지]|들었|들은|들어야|듣[고지]|겪[었어고은지]|시달)/;
 /**
- * Suffering a thing that is not an act noun: 사기를 당했어요, 주먹을 맞았어요, 매를 얻어맞고. Whole
- * forms, so 맞은편, 당해 연도 and 생일을 맞아 are not among them.
+ * Suffering a thing that is not an act noun, in any form of 당하다 or (얻어)맞다: 사기를 당했어요,
+ * 주먹을 맞았어요, 매를 맞아서, 당해 왔어요, 맞지 않았어요. Whole forms, so 맞은편, 맞추다,
+ * 맞아떨어지다, 맞고소 and 당시 are not among them; 당해 연도 is told apart by the next word.
  */
-const SUFFERED_THING = /^(?:당(?:했|하[고지며면는던다]|하였|한$|해(?:서|요|도|야)$|할$)|(?:얻어)?맞(?:았|고(?:서|는|도)?$|은$|을$))/;
+const SUFFERED_THING =
+  /^(?:당(?:했|하[고곤기게니다던며면셨여였지는]|한(?:다|대)?$|할|함$|합니|해(?:서|요|도|야|라|버\S*|왔\S*|봤\S*)?$)|(?:얻어)?맞(?:았|고(?:서|는|도|요)?$|곤$|은$|을|아(?:서|도|야|요)?$|으(?:며|면|니|려)|지(?:는|도|만|요)?$|는(?:다|데|지)?\S*$|다(?:가|고|는)?$|던$|습니다$|기(?:도|만|는|가|를)?$))/;
+/** Forms of those verbs that do not tell it as a fact: 당할 뻔했어요, 맞을까 봐, 맞았을 거예요, 맞기 싫어서, 맞는 게. */
+const NOT_SUFFERED =
+  /^(?:당(?:할|하면|하기|하게|하려|한다면|했(?:을|으면|더라면|다면))|(?:얻어)?맞(?:을|으면|으려|기|는(?!다|데)|았(?:을|으면|더라면|다면)))/;
+/** What one is hit with. 맞다 also greets and receives (생일을 맞았어요, 주사를 맞았어요), which is no one's act on the subject. */
+const HIT_WITH = /^(?:주먹|매|손바닥|따귀|싸대기|귀싸대기|꿀밤|딱밤|펀치|킥|발차기|발길|몽둥이|회초리|채찍|방망이|죽도|각목|돌|칼|총|총알)$/;
+/** 받다 on a vehicle or a body part may be ramming it: 뒤에서 제 차를 받았어요, 머리로 제 얼굴을 받았어요. */
+const RAMMED = /^(?:차|차량|자동차|승용차|택시|버스|트럭|오토바이|자전거|킥보드|범퍼|얼굴|머리|코|턱|이마|가슴|배|등|허리|다리|몸)$/;
+/** A dream is neither received nor acted on: 김민수의 꿈을 꿨어요, 폭행을 당하는 악몽을 꿨어요. */
+const DREAMT = /^(?:꿈|악몽)$/;
+/** Nouns for the one a clause is about: 제 욕을 하는 사람을, 제 지갑을 훔친 도둑을. */
+const PERSON_HEAD = /^(?:사람|사람들|분들|녀석|자|애들|아이들|어른|도둑|범인|가해자|피해자|목격자|상대|상대방|일당|무리|이들)$/;
 /** Borrowed or collected from someone: 빌렸어요, 꿨어요, 수령했어요. */
 const TAKEN_FROM = /^(?:빌렸|빌린|빌려서|빌릴|꿨|꾸었|꾼|수령)/;
 /**
@@ -152,7 +172,8 @@ const SENT_NOUN = /^(?:송금|이체|입금)$/;
 const DO_VERB = /^(?:했|해|하[고기니며면여였자지]|한(?:다|대|$)|할|함|됐|돼|되[고어었]|된|될)/;
 /** 주다 as a whole word: 줬어요, 줘요, 준다; not 줘팼어요. */
 const GIVE = /^(?:줬|주었|주겠|주려|주고|주면|준다|준대|줄게|줄래|줄|줍니|줘(?:요|서|도|야|라|$))/;
-const RECEIVE = /^(?:송금|이체|입금|넘겨|건네|돌려|빌려|떼어)?받/;
+/** 받다 and its compounds; not 받치다 (받쳤어요), 받아치다 or 받들다. */
+const RECEIVE = /^(?:송금|이체|입금|넘겨|건네|돌려|빌려|떼어)?받(?![치쳤쳐들]|아[치쳤쳐])/;
 
 /**
  * Does the verb at `index` hand something over ("out": 보냈어요, 송금했어요, 안 줬어요) or take it
@@ -177,12 +198,35 @@ function transfer(tokens: Eojeol[], index: number): "out" | "in" | null {
   return null;
 }
 
+/** Is the word at `index` a form of 당하다 or (얻어)맞다? 당해 before 연도 or 학기 is "that year". */
+function suffersThing(tokens: Eojeol[], index: number) {
+  const text = tokens[index]?.text ?? "";
+  if (text === "당해" && /^(?:연도|년도|학년도|학기|분기|사업|회계)/.test(tokens[index + 1]?.text ?? "")) return false;
+  return SUFFERED_THING.test(text);
+}
+
 /** The first predicate at or after `from`: the verb that governs the noun before it. */
 function governingVerb(tokens: Eojeol[], from: number) {
   for (let i = from; i < tokens.length; i++) {
-    if (transfer(tokens, i) || SUFFER.test(tokens[i].text) || SUFFERED_THING.test(tokens[i].text) || isPredicate(tokens[i])) return i;
+    if (transfer(tokens, i) || SUFFER.test(tokens[i].text) || suffersThing(tokens, i) || isPredicate(tokens[i])) return i;
   }
   return -1;
+}
+
+/**
+ * Does the verb at `verb` describe the noun after it rather than tell what the subject did:
+ * "제 욕을 하는 사람을 말렸어요", "제 지갑을 훔친 도둑을 잡았어요", "폭행을 당하는 악몽을
+ * 꿨어요"? That noun, a person or a dream, is then who did it or where it happened. Endings
+ * that only end like a modifier (던지면, 때렸지만, 하거든) are not one.
+ */
+function describesOther(tokens: Eojeol[], verb: number, context: MentionContext) {
+  const word = tokens[verb]?.text ?? "";
+  const head = tokens[verb + 1];
+  if (!head || /(?:면|지만|다만|거든|든|건|군)$/.test(word)) return false;
+  const last = word.charCodeAt(word.length - 1);
+  const final = (last - 0xac00) % 28;
+  if (last < 0xac00 || last > 0xd7a3 || (final !== 4 && final !== 8)) return false;
+  return PERSON_HEAD.test(head.stem) || DREAMT.test(head.stem) || isPersonWord(head.stem, context);
 }
 
 /**
@@ -212,7 +256,7 @@ const ACT_CONCEPTS: Record<string, Concept[]> = {
   work: ["work", "contract"],
 };
 
-type Owner = { mention: Mention; giver: boolean; verb: number };
+type Owner = { mention: Mention; giver: boolean; verb: number; thing: number };
 
 /**
  * The owner of what the act was done to: 제 in "제 팔을 잡았어요", 박지훈 in "박지훈의 새
@@ -245,7 +289,11 @@ function owner(
         const sufferedIn = token.role === "locative" && ACT_NOUN.test(token.stem);
         return token.role === "object" || destination || sufferedIn ? i : -1;
       }
-      if (POSITION.test(token.text) || ACT_NOUN.test(token.text) || isVerbalWord(token.text) || isPersonWord(token.text, context)) return -1;
+      if (
+        POSITION.test(token.text) || NOT_OWNED.test(token.text) || ACT_NOUN.test(token.text) || isVerbalWord(token.text) ||
+        isPersonWord(token.text, context)
+      )
+        return -1;
     }
     return -1;
   };
@@ -269,6 +317,8 @@ function owner(
     const noun = tokens[thing];
     const verb = governingVerb(tokens, thing + 1);
     const verbText = verb >= 0 ? tokens[verb].text : "";
+    // The act is told of someone else, or was only dreamt: no one the subject acted on.
+    if ((verb >= 0 && describesOther(tokens, verb, context)) || DREAMT.test(noun.stem)) continue;
     const direction = verb >= 0 ? transfer(tokens, verb) : null;
     const out = direction === "out";
     // Got from the owner, with nothing else done after it: 받았어요, not 받고 돈을 보냈어요.
@@ -280,9 +330,13 @@ function owner(
       // 폭행을 당했어요", "협박을 받았어요", "욕을 먹었어요" (not "협박을 받고 돈을 보냈어요", whose
       // act is the subject's). Anything else (신고했어요, 무시했어요, 피했어요) names no one the
       // subject acted on.
-      const next = tokens.slice(thing + 1).find((t) => !SKIP_BEFORE_VERB.test(t.text));
+      const said = tokens.findIndex((t, j) => j > thing && !SKIP_BEFORE_VERB.test(t.text));
+      const next = tokens[said];
       const talk = noun.stem === "욕" || GOSSIP.test(noun.stem);
-      if (talk && noun.role === "object" && next && SAID.test(next.text)) candidates.push(base);
+      // Said by the subject, not by whoever a clause describes ("제 욕을 하는 사람을 말렸어요").
+      if (talk && noun.role === "object" && next && SAID.test(next.text)) {
+        if (!describesOther(tokens, said, context)) candidates.push(base);
+      }
       else if (actor && final && !GOSSIP.test(noun.stem) && (SUFFER.test(verbText) || (noun.stem === "욕" && /^먹[었은고]/.test(verbText))))
         candidates.push({ ...base, giver: true });
       continue;
@@ -294,11 +348,17 @@ function owner(
     }
     // Suffered, whatever the noun: "김민수의 사기를 당했어요", "주먹을 맞았어요". It was the owner's
     // doing, never the subject's act on the owner, so it names the owner only as the last thing
-    // told and as a fact (not 당할 뻔했어요, not 맞고 쓰러졌어요).
-    if (SUFFERED_THING.test(verbText)) {
-      if (actor && final && !/^(?:당할|맞을|얻어맞을)/.test(verbText)) candidates.push({ ...base, giver: true });
+    // told and as a fact (not 당할 뻔했어요, not 맞고 쓰러졌어요, not 맞아서 다쳤어요), and for 맞다
+    // only with something one is hit with (not 생일을 맞았어요).
+    if (verb >= 0 && suffersThing(tokens, verb)) {
+      const hit = /^당/.test(verbText) || HIT_WITH.test(noun.stem);
+      if (actor && final && hit && !NOT_SUFFERED.test(verbText)) candidates.push({ ...base, giver: true });
       continue;
     }
+    // Heard, and then something else happened: "박지훈의 말을 듣지 않아서 맞았어요" tells no act on its owner.
+    if (/^(?:듣|들[었은어])/.test(verbText) && !final) continue;
+    // 받다 on a car or a face may have hit it, and the wording does not tell.
+    if (direction === "in" && /^받/.test(verbText) && RAMMED.test(noun.stem)) continue;
     // Received or borrowed from its owner: "김민수의 전화를 받았어요", "김민수가 제 돈을 넘겨받았어요",
     // "김민수가 제 돈을 빌렸어요".
     const got = direction === "in" || (verb >= 0 && TAKEN_FROM.test(tokens[verb].text));
@@ -317,7 +377,7 @@ function owner(
   });
   const pool = acted.length ? acted : left;
   const chosen = pool.filter((c) => c.destination).at(-1) ?? pool.at(-1);
-  return chosen && { mention: chosen.mention, giver: chosen.giver, verb: chosen.verb };
+  return chosen && { mention: chosen.mention, giver: chosen.giver, verb: chosen.verb, thing: chosen.thing };
 }
 
 export function extractRelations(text: string, sentences: Sentence[], context: MentionContext = {}): SourceRelation[] {
@@ -351,8 +411,10 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     if (got && got.start >= boundary) start = Math.min(start, got.start);
     const action = sentence.slice(start).replace(/^[\s.!?]+|[\s.!?…"'”’」』]+$/g, "").slice(0, 60) || RELATION_LABELS[kind] + " 언급";
     // A contract made with someone has no direction, whether written with 와 or as theirs (제 집 전세 계약).
+    // Another thing of theirs used for it (제 이름을 써서, 제 집을 담보로) is not their contract.
+    const ownContract = !!possessor && /계약$/.test(tokens[possessor.thing]?.stem ?? "");
     const mutualContract =
-      !!target && (target.role === "comitative" || !!possessor) && /^(?:계약(?:을)?\s*)?(?:맺|체결)/.test(action);
+      !!target && (target.role === "comitative" || ownContract) && /^(?:계약(?:을)?\s*)?(?:맺|체결)/.test(action);
 
     let denied = DENIED.test(sentence);
     if (

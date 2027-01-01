@@ -187,6 +187,8 @@ describe("participants", () => {
     assert.deepEqual(names("남궁민이 황보람에게 문자를 보냈다."), ["남궁민/subject", "황보람/dative"]);
     assert.deepEqual(names("제갈윤 씨가 남궁 과장을 불렀다."), ["제갈윤/subject", "남궁 과장/object*"]);
     assert.equal(looksLikeName("독고준"), true);
+    // 선우 is also a given name: before a role noun it names whose mother it is, like 민수 엄마.
+    assert.deepEqual(names("선우 엄마가 저를 밀쳤어요."), ["선우 엄마/subject", "저/object*"]);
     assert.deepEqual(featurize("회사 주차장에서 남궁민이 저를 밀쳤어요."), featurize("회사 주차장에서 김민수가 저를 밀쳤어요."));
   });
   it("reads possessors, the speaker's people and contracted datives", () => {
@@ -510,6 +512,55 @@ describe("analysis", () => {
     assert.deepEqual(targets("저는 김민수의 개에게 물렸어요."), [["저", null, false]]);
     assert.deepEqual(targets("김민수가 제 강아지에게 돌을 던졌어요."), [["김민수", null, false]]);
   });
+  it("names no one where the wording does not tell who did it", () => {
+    // 맞다 and 당하다 with something else after them, or not told as a fact.
+    for (const text of [
+      "저는 김민수의 주먹을 맞아서 코뼈가 부러졌어요.", "저는 김민수의 주먹을 얻어맞아서 병원에 갔어요.", "저는 김민수의 주먹을 맞아 쓰러졌어요.",
+      "저는 김민수의 매를 맞으며 자랐어요.", "저는 김민수의 사기를 당해 돈을 잃었어요.", "저는 김민수의 주먹을 맞을까 봐 무서웠어요.",
+      "저는 김민수의 주먹을 맞는 게 무서웠어요.", "저는 김민수의 주먹을 맞았을 거예요.",
+      // 맞다 that receives, a dream, 받아치다, and a clause about someone else.
+      "저는 병원에서 김민수의 주사를 맞았어요.", "저는 김민수의 꿈을 꿨어요.", "저는 박지훈의 폭행을 당하는 악몽을 꿨어요.",
+      "저는 김민수의 공격을 받아쳤어요.", "저는 박지훈의 돈을 받은 사람을 알아요.",
+    ])
+      assert.deepEqual(targets(text), [["저", null, false]], text);
+    assert.deepEqual(targets("저희는 식당에서 김민수의 생일을 맞았어요."), [["저희", null, false]]);
+    // Told as a fact through an auxiliary, the owner still did it.
+    for (const text of ["저는 김민수의 주먹을 맞아 왔어요.", "저는 김민수의 사기를 당해버렸어요.", "저는 김민수의 주먹을 한 번도 맞지 않았어요."])
+      assert.deepEqual(targets(text), [["김민수", "저", true]], text);
+    // 대신 and words of time end the owner's noun phrase; 받다 on a car or a face may be ramming
+    // it; a clause may describe the one who did it; a straight mark may close a curly quote.
+    for (const text of [
+      "박지훈이 제 대신 매를 맞았어요.", "박지훈이 제 퇴근 후 문을 잠갔어요.", "박지훈이 제 외출 중 창문을 깼어요.",
+      "박지훈이 뒤에서 제 차를 받았어요.", "박지훈이 머리로 제 얼굴을 받았어요.", "박지훈이 제 욕을 하는 사람을 말렸어요.",
+      "박지훈이 제 지갑을 훔친 도둑을 잡았어요.", '박지훈이 “제 차를 빼"라고 했어요.', "박지훈이 제 삼자를 데려왔어요.",
+    ])
+      assert.deepEqual(targets(text), [["박지훈", null, false]], text);
+    assert.deepEqual(targets("한도윤이 저희 대신 욕을 먹었어요."), [["한도윤", null, false]]);
+    // The subject's own act on the owner's thing stays.
+    for (const text of [
+      "박지훈이 제 허리를 받쳤어요.", "박지훈이 제 차를 들이받았어요.", "박지훈이 제 가방을 던진 뒤 도망갔어요.",
+      "박지훈이 제 머리를 때린 적이 있어요.", "박지훈이 제 이름을 써서 계약을 체결했어요.",
+    ])
+      assert.deepEqual(targets(text), [["박지훈", "제", true]], text);
+  });
+  it("does not read 내 as the speaker after what one gives off or inside a group", () => {
+    // 화를 내, 용기를 내: the verb 내다. A name after it stays a person.
+    assert.deepEqual(targets("김민수가 화를 내 박시후를 울렸어요."), [["김민수", "박시후", true]]);
+    assert.deepEqual(targets("저는 용기를 내 박시후에게 말했어요."), [["저", "박시후", true]]);
+    assert.deepEqual(targets("김민수가 화를 내 컵을 던졌어요."), [["김민수", null, false]]);
+    // Something paid is not given off: the account is the speaker's.
+    assert.deepEqual(targets("김민수가 300만 원을 내 계좌로 보냈어."), [["김민수", "내", true]]);
+    // Within a group or a week.
+    assert.deepEqual(targets("김민수가 부대 내 박시후를 때렸어요."), [["김민수", "박시후", true]]);
+    assert.deepEqual(targets("김민수가 이번 주 내 박시후를 해고하겠다고 했어요."), [["김민수", "박시후", true]]);
+    assert.deepEqual(targets("김민수가 부대 내 물건을 훔쳤어요."), [["김민수", null, false]]);
+    assert.deepEqual(targets("박지훈이 차 내 블랙박스를 떼어 갔어요."), [["박지훈", null, false]]);
+    assert.deepEqual(targets("부대 내 선임이 저를 때렸어요."), [["선임", "저", true]]);
+    // 내게 before 시키다 is 내다, 분 after a name's 의 is anger, and a masked surname keeps its label.
+    assert.deepEqual(targets("김민수가 박지훈을 협박해서 돈을 내게 시켰어요."), [["김민수", "박지훈", true]]);
+    assert.deepEqual(targets("김민수의 분이 풀릴 때까지 저는 맞았어요."), [["저", null, false]]);
+    assert.deepEqual(targets("김 모 씨가 이 모 씨를 때렸어요."), [["김 모 씨", "이 모 씨", true]]);
+  });
   it("takes whoever was talked about as the target of the talk", () => {
     assert.deepEqual(targets("김민수가 단톡방에서 제 욕을 했어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 박지훈의 험담을 했어요."), [["김민수", "박지훈", true]]);
@@ -542,6 +593,8 @@ describe("analysis", () => {
   it("leaves a contract undirected, also with its owner", () => {
     assert.deepEqual(targets("김민수가 제 집 전세 계약을 맺었어요."), [["김민수", "제", false]]);
     assert.deepEqual(targets("김민수가 저와 전세 계약을 맺었어요."), [["김민수", "저", false]]);
+    // Another thing of theirs used for the contract is not a contract with them.
+    assert.deepEqual(targets("김민수가 제 집을 담보로 계약을 맺었어요."), [["김민수", "제", true]]);
   });
   it("marks hearsay, plans and uncertainty", () => {
     const result = inspectText("한수빈은 이서연이 돈을 돌려줬다는 이야기를 들었다. 이서연은 김민수에게 내일 자료를 보내겠다고 말했다.");
