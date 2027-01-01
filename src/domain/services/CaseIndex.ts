@@ -237,14 +237,15 @@ export function indexCase(item: {
           );
     const missing: string[] = [];
     if (!datetime) missing.push("시점");
-    if (!matches(actor) && !relations.length) missing.push("행위자");
+    // 저 어제 맞았어요: it tells whom it was done to, and not who did it.
+    if ((!matches(actor) && !relations.length) || candidate?.doer) missing.push("행위자");
     // In the user's own words "저" is the user, and whoever a sentence leaves out is marked as worked out.
     const unknownTo = (label: string | null, kind: "person" | "organization" | null | undefined, ambiguous: boolean | undefined, implied: boolean | undefined) =>
       !!label && !!ambiguous && !implied && !cardOf(label, kind ?? "person", writer, true, known).self;
     if (relations.some((r) => unknownTo(r.actor, r.actorKind, r.actorAmbiguous, r.actorImplied) || unknownTo(r.target, r.targetKind, r.targetAmbiguous, r.targetImplied)))
       missing.push("인물 식별");
     if (
-      relations.some(
+      !candidate?.doer && relations.some(
         (r) =>
           !r.target &&
           ["payment", "threat", "violence", "communication", "family"].includes(

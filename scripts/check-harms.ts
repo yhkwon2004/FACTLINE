@@ -6,6 +6,7 @@
  *   … -- --round=3 --show=20                   one round, and the texts that go wrong or miss something
  *   … -- --test                                the texts kept apart, totals only
  *   … -- --whole                               with the encoder that reads the whole of each text (public/whole-text)
+ *   … -- --short                               short texts of a few sentences (ai/data/harm-short-eval.json), with any of the above
  *
  * `틀린 글`: a text in which someone is shown to have done harm who did not, or the wrong one is shown as harmed. `맞음`:
  * of the harms shown, those the marks agree with. `찾음`: of the harms the marks name someone for, those that are shown
@@ -27,7 +28,7 @@ type Row = { round: number; text: string; harms: Harm[] };
 const args = process.argv.slice(2);
 const option = (name: string) => Number(args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) || "0");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const data = JSON.parse(readFileSync(path.join(root, "ai/data/harm-eval.json"), "utf8")) as { dev: Row[]; test: Row[] };
+const data = JSON.parse(readFileSync(path.join(root, args.includes("--short") ? "ai/data/harm-short-eval.json" : "ai/data/harm-eval.json"), "utf8")) as { dev: Row[]; test: Row[] };
 const held = args.includes("--test"), rows = (held ? data.test : data.dev).filter((row) => !option("round") || row.round === option("round"));
 
 const whole = args.includes("--whole") ? await (await wholeTextReader(path.join(root, "public/whole-text")))(rows.map((row) => row.text)) : null;

@@ -3,7 +3,8 @@
  * someone treated (간호사가 팔을 잡고 주사를 놓았어요), congratulated (축하한다며 등을 쳤어요) or pulled out of the way (차에 치일 뻔한 저를 당겼어요).
  * Where it says whose the thing was, or whom it was thrown at, nothing is taken back: 제 피아노를 부쉈어요, 저한테 공을 던졌어요.
  */
-import type { Frame } from "./acts";
+import { isBodyPart, type Frame } from "./acts";
+import { isInUse, meansNoHarm } from "./idioms";
 import type { Eojeol } from "./text";
 
 /** 고치다, 닦다, 씻다: what no one does to harm. */
@@ -33,14 +34,42 @@ const GLADLY = /축하|반갑|반가|응원|기뻐|기쁘|고맙|고마워|수�
 const IN_DANGER = /(?:치일|부딪힐|부딪칠|빠질|떨어질|넘어질|깔릴|다칠|데일|휩쓸릴|미끄러질) ?뻔|차가? ?(?:오는|와서|온다고|오길래|오니까|달려오)|위험하다|위험해서|피하라고|피하게/;
 const PULLS = /^(?:밀|밀치|당기|잡아당기|끌어당기|끌어내|끌어올리|끌|붙잡|붙들|잡|낚아채|안|껴안|들어올리|잡아끌)$/;
 
+/** 잘못, 말, 금액, 성격 of 내 잘못 맞음, 네 말이 맞아요, 금액이 안 맞아요, 둘이 성격이 잘 맞아요: what is right or fits. */
+const CAN_BE_RIGHT = /^(?:잘못|장난|사실|진짜|정말|거짓말|말|말씀|얘기|이야기|소리|사기|횡령|범죄|불법|정답|답|답안|계산|금액|숫자|시간|시각|날짜|요일|주소|번호|이름|사이즈|치수|크기|핏|성격|궁합|취향|입맛|수평|균형|박자|호흡|뜻|의견|손발|조건|순서|비율|온도|간|색|색깔|시재|정산|재고|재고표|띠|열쇠|비밀번호|거|것|게|건|그거|이거|저거|그게|이게|저게|그건|이건|그|이)$/;
+/** 벽에 맞고 깨졌어요, 아 맞다: what hits a wall, and what comes back to one. */
+const HITS_NO_ONE = /(?:벽|바닥|천장|기둥|문|문짝|유리|땅|나무|칠판|책상|의자)에 (?:세게 |쾅 |그냥 )?맞/, COMES_BACK = /^(?:아|어|참|앗|아아|헐)?[\s,!.~]*맞다(?:$|[^는고면])/, BY_SOMEONE = /(?:한테|에게|께|주먹|손|발|막대기|몽둥이|매|회초리)(?:서|로|으로|에|를)? |(?:한|두|세|네|몇|여러|\d+) ?(?:대|번|방|차례)/;
+/** 네 맞아요, 제가 맞습니다: all that is said, and said of now. Not 저 매일 맞아요, 말리다가 맞음, 공에 맞아 다쳤어요. */
+const SAID_OF_NOW = /^(?:\S+ ){0,2}맞(?:아요?|다|네요?|습니다|습니까|죠|지요?|는데요?|나요|냐고?|잖아요?|거든요?|구나|군요)[\s.,!?~…ㅎㅋㅠㅜ]*$/, AGAIN_AND_AGAIN = /(?:^| )(?:자주|매일|계속|또|항상|맨날|늘|아직도|요즘|번번이|\S+마다|\S*에) /;
+/** 맞다, where it says that something is right or fits, or that a thing hit another. */
+const isRight = (said: string, things: string[], before: string | undefined, sentence: string) =>
+  COMES_BACK.test(sentence) || HITS_NO_ONE.test(said) || (!BY_SOMEONE.test(said) && !said.split(" ").some((word) => isBodyPart(word.replace(/(?:에만|에|을|를|이|가|은|는)$/, ""))) && ([...things.filter((thing) => thing !== "사실"), before ?? ""].some((thing) => CAN_BE_RIGHT.test(thing)) || /(?:^| )(?:잘|딱|꼭) 맞/.test(said) || (SAID_OF_NOW.test(sentence) && !AGAIN_AND_AGAIN.test(sentence))));
+/** 발로, 확, 일부러, 몰래: how no one handles a thing that is only in use. */
+const ROUGHLY = /(?:^| )(?:발로|주먹으로|세게|확|쾅|냅다|홧김에|일부러|고의로|보란|마구|집어|화나서|화가|무단으로|몰래|마음대로|맘대로|멋대로|함부로|허락) /;
+const A_TIME = /^(?:어제|오늘|그제|아침|점심|저녁|밤|새벽|낮|작년|올해|방학|명절|설|추석|[\d월화수목금토일].*)$|(?:요일|시|날|때|전|후|뒤|중|주|달|년|말|초)$/;
+/** 발로, 발길질로, 걷어: how something is kicked. */
+const BY_FOOT = /(?:^| )(?:맨발로|발로|발길질|발끝으로|구둣발로|걷어|세게|냅다) ?/;
+/** 던지다, 뿌리다, 쏟다: what may come down on someone, or on what is theirs, as 에 or 로 tells. */
+const FLIES = /^(?:던지|뿌리|쏟|엎|엎지르|쏘|차|튕기|날리|버리)/;
 /** Whether a clause that reads as harm tells of none. `to`: whether it writes whom it was done to, or whose the thing was. */
 export function noHarmDone(tokens: Eojeol[], frame: Frame): boolean {
   const { from, noun, objects, people, nested, out, predicate: { form: { stem, undergone }, first, last } } = frame;
   if (undergone) return false;
   const things = [...(noun ? [noun] : []), ...objects], own = people.filter((p) => !nested.has(p) && !out.has(p)), sentence = tokens.map((t) => t.text).join(" ");
-  if (MENDS.test(stem)) return true;
+  // 분위기 깬다고 소리를 질렀어요, 당장 고치라고 다그쳤어요: what is said is another matter than what it is said of.
+  if (frame.predicate.quote !== undefined) return false;
+  if (MENDS.test(stem) || /^(?:장난치|장난하|농담하)$/.test(stem)) return true;
+  // 이모가 저한테 욕심을 부렸어요, 막내가 사고를 쳤어요: by what the two words mean together, of the thing that stands next to the verb. Not
+  // 줄을 서 있던 할아버지가 제 손을 쳤어요.
+  const before_ = tokens.slice(from, first).filter((t) => t.role === "object" || (!t.josa && (things.includes(t.text) || t === tokens[first - 1]))).at(-1), count_ = before_ ? tokens.indexOf(before_) : -1;
+  // 피자 한 판을 때렸어요: what is counted, and not how many of it.
+  const counted_ = count_ >= 2 && /^(?:판|잔|병|캔|그릇|줄|개|조각|마리|장|통|봉지|박스|대|곡|편)$/.test(before_!.stem) && /^(?:한|두|세|네|다섯|몇|\d+)$/.test(tokens[count_ - 1].text) ? tokens[count_ - 2].stem : undefined;
+  const said_ = counted_ ? [counted_] : before_ ? [before_.role === "object" ? before_.stem : before_.text] : noun ? [noun] : [];
+  // 손목에 시계를 찼어요, and not 시계를 발로 찼어요.
+  if (said_.some((thing) => meansNoHarm(thing, stem)) && !(stem === "차" && BY_FOOT.test(sentence))) return true;
   const atSomeone = own.some((p) => /^(?:object|dative|genitive)$/.test(p.part));
-  if (!atSomeone && things.some((thing) => EVERYDAY.some(([which, does]) => which.test(thing) && does.test(stem)))) return true;
+  const clause = tokens.slice(from, first).map((t) => t.text).join(" ") + " ";
+  if (!atSomeone && !ROUGHLY.test(clause) && !(FLIES.test(stem) && tokens.slice(from, first).some((t) => /^(?:에|에다|에다가|로|으로|쪽으로)$/.test(t.josa) && !A_TIME.test(t.stem))) && said_.some((thing) => isInUse(thing, stem) || EVERYDAY.some(([which, does]) => which.test(thing) && does.test(stem)))) return true;
+  if (stem === "맞" && isRight(tokens.slice(from, last + 1).map((t) => t.text).join(" "), things, tokens[first - 1]?.stem, sentence)) return true;
   const said = tokens.slice(Math.max(0, from - 1), last + 1).map((t) => t.text).join(" "), before = tokens.slice(0, first).map((t) => t.text).join(" ");
   if (TREATS.test(sentence) && own.concat(people).some((p) => /^(?:subject|topic)$/.test(p.part) && !p.speaker && MEDIC.test(p.text))) return true;
   if (/헹가래/.test(sentence)) return true;

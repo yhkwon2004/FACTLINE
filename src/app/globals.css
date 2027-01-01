@@ -1214,8 +1214,10 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .diagram-offmap>p{padding:0 16px 8px;font-size:12px;line-height:1.7;color:#475569}
 .diagram-offmap>ul{max-height:216px;overflow-y:auto;margin:0 0 10px;border-top:1px solid #eef1ee}
 .diagram-offmap li+li{border-top:1px solid #eef1ee}
-.diagram-offmap button{display:block;width:100%;min-height:40px;padding:9px 16px;text-align:left;line-height:1.6;overflow-wrap:anywhere}
-.diagram-offmap button:hover{background:#f1f5fc}
+.diagram-offmap-quote{display:block;width:100%;min-height:40px;padding:9px 16px;text-align:left;line-height:1.6;overflow-wrap:anywhere}
+.diagram-offmap-quote:hover{background:#f1f5fc}
+.diagram-doer{padding:8px 0;font-size:12px;line-height:1.7;color:#475569}
+.diagram-doer>div,.diagram-doer>form{padding-inline:0}
 .diagram-files{position:relative}
 .diagram-files>summary{display:flex;align-items:center;gap:5px;min-height:40px;padding:10px 12px;border-radius:20px;font-size:12px;color:#334155;list-style:none;cursor:pointer;white-space:nowrap}
 .diagram-files>summary::-webkit-details-marker{display:none}

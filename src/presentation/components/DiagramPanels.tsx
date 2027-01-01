@@ -9,6 +9,7 @@ import { noteRoles, personRoles, relationInfo, roleInfo, silhouetteLabels } from
 import type { Route } from "../../domain/services/DiagramRouting";
 import type { Writer } from "../../domain/services/RelationshipGraph";
 import { AudioTranscript } from "./AudioTranscript";
+import { WhoDidIt } from "./WhoDidIt";
 import { NumberField, TextField } from "./DiagramFields";
 import { WriterChoice } from "./WriterChoice";
 import { Silhouette } from "./DiagramSilhouette";
@@ -135,6 +136,9 @@ export type LineActions = {
   onStretch: (index: number, axis: "x" | "y", to: number) => void;
   onLoosen: () => void;
   onAccept: () => void;
+  /** Who did it, where the sentence of the line does not say: whom the user may name, and what becomes of the answer. */
+  people?: string[];
+  onDoers?: (doers: string[]) => void;
 };
 /** What can be changed of a line, and the record it goes back to. */
 export function LineFields({ desk, edge, waiting, dirty, legalHref, recording, act }: { desk: Desk; edge: BoardEdge; waiting: boolean; dirty: boolean; legalHref: string; recording: string; act: LineActions }) {
@@ -159,6 +163,9 @@ export function LineFields({ desk, edge, waiting, dirty, legalHref, recording, a
     </div></details>
     <div className="diagram-source"><strong>{edge.manual ? "직접 작성 · 근거 미연결" : TOLD_AS[edge.polarity] + " · " + (edge.confirmed ? "사용자 확인" : "자동 추출")}</strong>
       {edge.quote ? <><blockquote>{edge.quote}</blockquote><p>문구와 색을 바꿔도 원문과 확인 상태는 그대로예요.</p></> : <p>직접 그은 선은 원문에서 확인한 사실로 다루지 않아요.</p>}
+      {act.onDoers && <div className="diagram-doer"><p>{edge.sourceTold ? "누가 했는지는 문장에 없고, 내가 알려 준 사람이에요." : "누가 했는지는 문장에 없어서 앞뒤 말로 이었어요(추정)."}</p>
+        <WhoDidIt key={edge.id} quote={edge.quote} people={act.people ?? []} prompt={edge.sourceTold ? "다른 사람으로" : "다른 사람이면"} disabled={waiting} onAnswer={act.onDoers} />
+        {edge.sourceTold && <button type="button" className="diagram-loosen" disabled={waiting} onClick={() => act.onDoers!([])}><Undo2 size={14} />알려 준 내용 지우기</button>}</div>}
       {edge.evidenceId && <button type="button" className="diagram-source-open" onClick={() => desk.onSource(edge.evidenceId!)}>근거 원문 보기 <ArrowUpRight size={13} /></button>}
       {edge.evidenceId && edge.candidateId && !edge.confirmed && <><Button disabled={waiting || dirty} onClick={act.onAccept}>원문 확인·반영</Button>{dirty && <p>관계도 편집을 저장하면 누를 수 있어요.</p>}</>}
       {edge.audioRange && edge.evidenceId && <AudioTranscript src={recording} segments={[{ ...edge.audioRange, text: "근거 녹음 재생" }]} />}

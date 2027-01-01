@@ -15,8 +15,9 @@ const percent = (value: number | null | undefined) => (value === null || value =
 
 /** Measured results of the in-house engine's classifiers, read from the training run. */
 export function EngineReport() {
-  const selection = generatorRun.selection;
-  const baseline = selection.compared.find((setting) => setting.name === "base");
+  // Wordings added since the settings were last compared are learned with the basic one, and there is no comparison to show.
+  const selection = generatorRun.selection as { selected: { validation: number }; compared: Array<{ name: string; bestValidation: number; bestEpoch: number; finalValidation: number }> } | null;
+  const baseline = selection?.compared.find((setting) => setting.name === "base");
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -74,8 +75,9 @@ export function EngineReport() {
       <div className="mt-6 rounded-2xl bg-stone-50 p-4" id="generator">
         <p className="text-xs text-slate-500">대화 도우미의 언어 모델 · 직접 구현한 트랜스포머</p>
         <p className="mt-2 text-2xl font-bold tracking-tight text-blue-950">
-          검증 손실 {baseline ? baseline.bestValidation.toFixed(2) + " → " : ""}{selection.selected.validation.toFixed(2)}
-          <span className="ml-2 text-sm font-normal text-slate-600">nats/글자 · 학습에서 빼 둔 문장 기준 · 설정 {selection.compared.length}가지 비교</span>
+          {selection ? <>검증 손실 {baseline ? baseline.bestValidation.toFixed(2) + " → " : ""}{selection.selected.validation.toFixed(2)}
+            <span className="ml-2 text-sm font-normal text-slate-600">nats/글자 · 학습에서 빼 둔 문장 기준 · 설정 {selection.compared.length}가지 비교</span></>
+            : <>학습 손실 {generatorRun.trainingCrossEntropy.toFixed(2)}<span className="ml-2 text-sm font-normal text-slate-600">nats/글자 · 배운 문장 기준</span></>}
         </p>
         <p className="mt-2 text-xs leading-6 text-slate-600">
           {generatorRun.config.layers}층 · {generatorRun.config.heads}헤드 · 폭 {generatorRun.config.width} · 파라미터 {generatorRun.parameters.toLocaleString()}개 ·

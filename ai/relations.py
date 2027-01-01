@@ -3,7 +3,7 @@ import json,pickle,re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 _head=None
-LABELS={'payment':'금전','violence':'신체접촉','threat':'위협','communication':'연락·대화','family':'가족','work':'소속·업무','other':'기타'}
+LABELS={'payment':'금전','violence':'신체·물건 피해','threat':'위협','communication':'연락·대화','family':'가족','work':'소속·업무','other':'기타'}
 SUBJECT={'은','는','이','가','께서'}
 TARGET={'에게','한테','께','을','를','와','과','에','의'}
 ORG=re.compile(r'(?:회사|학교|센터|법인|팀|기관|은행|병원)$')

@@ -58,9 +58,27 @@ const BLAMED_FOR = /(?:대사|장면|연기|동선|역할?)(?:을|를|이|가|�
 const TOY = /(?:장난감|풍선) ?(?:칼|총|검|망치|막대)(?:로|으로)(?= |$)|(?:^|\s)물총(?:으로(?= |$)|을 (?:[가-힣]+ ){0,2}(?:쏘|쏴|쐈))/, HIGH_FIVE = /하이파이브/;
 /** 뒤통수를 쳤어, 말하자면 그렇다는 거지: only a way of speaking. */
 const SO_TO_SPEAK = /말하자면|비유하자면|비유적으로|말이 그렇다는|그런 셈이/;
+/** 어제 본 영화에서, 드라마 주인공이, 꿈속에서: told of what is only in it. Not 영화를 보다가. */
+const IN_A_STORY = /(?:^|\s)(?:영화|드라마|웹툰|만화|애니|애니메이션|소설|뮤지컬|연극|동화|미드|사극|꿈)(?: ?속)?(?:에서|에서는|에선|속에서|속에선)(?= )|(?:^|\s)(?:영화|드라마|웹툰|만화|애니|소설|뮤지컬|동화|게임)(?:에|속)? ?(?:나오는|나온|주인공|등장인물|악당|빌런|캐릭터)/;
+/** 게임에서 저를 죽였어요: what one does to another in a game on a screen. Not 게임에서 졌다고 저를 때렸어요, 게임에서 저한테 욕했어요. */
+const ON_SCREEN = /(?:^|\s)(?:게임|롤|배그|오버워치|서든|메이플|마크)(?: ?안| ?속)?(?:에서|에서는|에선) (?!졌|져|진|지[고는자]|이[겼긴기]|만[났난나]|알게|탈퇴|강퇴)/, KILLS = /^(?:죽이|죽|때리|패|쏘|공격하|베|찌르|잡|털|밀|따)$/;
+/** 부수래서, 때리랬어요, 밀라길래: what one was told to do, by the verb of harm itself. Not 그랬어요, 조합장이라던데. */
+const toldToDo = ({ predicate: { form: { stem } } }: Frame, word: string) => word.startsWith(stem) && /^으?(?:래서|랬어|랬는데|랬다|랬음|래요|라길래|라던데|라고요)/.test(word.slice(stem.length)) && !/^(?:그러|이러|저러|아니|이|알|놀|살)$/.test(stem);
+/** 가만 안 둔다고 농담했어요, 혼난다고 장난쳤어요: said in jest. Not 장난이라며 때렸어요, 가만 안 둔다고 했어요. */
+const IN_JEST = /^(?:농담|장난)(?:하|했|한|할|해|치|쳤|친|칠|쳐|이었|이에|예|처럼|조로|삼아|으로)/;
+const MENACE = /가만|혼[나내난낸날낼]|죽|각오|두고 ?보|쫓아|[자잘][르라른릴를]|때[리린려릴]|맞[는을]|묻어|끝장/;
 /** Whether what is done is only acted, played at with a toy or said as a way of speaking. */
 export function onlyActed(text: Told[], s: number, frame: Frame): boolean {
-  const said = wordsOf(text[s]), before = wordsOf(text[s - 1]);
+  const said = wordsOf(text[s]), before = wordsOf(text[s - 1]), { predicate } = frame, { tokens } = text[s];
+  // 또 늦으면 혼난다고 이모가 장난쳤어요: what it was is said by the verb itself. 그 집 떡볶이가 사람을 죽여요: as one says of what is good, of a thing.
+  if (/^(?:장난치|장난하|농담하)$/.test(predicate.form.stem)) return true;
+  if (/^(?:죽이|잡)$/.test(predicate.form.stem) && tokens.some((t, k) => k < predicate.first && /^사람(?:을|도)?$/.test(t.text)) && tokens.some((t, k) => k < predicate.first && t.role === "subject" && !frame.people.some((p) => p.mention && p.from <= k && k <= p.at))) return true;
+  // 저를 욕하는 소설을 썼어요, 드라마에서 저를 놀렸어요: and not where it is done to the one who writes.
+  const upTo = `${tokens.slice(0, predicate.first).map((t) => t.text).join(" ")} `;
+  if (IN_A_STORY.test(upTo) && !frame.people.some((p) => p.speaker && !/^(?:subject|topic)$/.test(p.part))) return true;
+  if (ON_SCREEN.test(upTo) && KILLS.test(predicate.form.stem) && predicate.quote === undefined) return true;
+  if (predicate.quote === undefined && !frame.hearsay && toldToDo(frame, tokens[predicate.last].text)) return true;
+  if (predicate.quote !== undefined && MENACE.test(tokens.slice(Math.max(0, predicate.first - 3), predicate.quote + 1).map((t) => t.text).join(" ")) && (tokens.slice(predicate.quote + 1, predicate.last + 1).some((t) => IN_JEST.test(t.text)) || IN_JEST.test(tokens[predicate.last].text))) return true;
   if (TOY.test(text[s].tokens.slice(0, frame.predicate.last + 1).map((t) => t.text).join(" ")) || SO_TO_SPEAK.test(said) || HIGH_FIVE.test(said)) return true;
   if (RECORDED.test(said) || BLAMED_FOR.test(said)) return false;
   const after = text[s].tokens[frame.predicate.last + 1]?.text ?? "", modifies = /[는던]$/.test(text[s].tokens[frame.predicate.last].text);
@@ -91,7 +109,13 @@ const peopleOf = ({ frames }: Told): Participant[] => [...new Set(frames.flatMap
 const saidOf = (told: Told, at: number): Participant | undefined =>
   peopleOf(told).filter((p) => p.at < at && !p.onlyOf && (/^(?:subject|topic)$/.test(p.part) || (p.part === "loose" && !p.particle))).sort((a, b) => b.at - a.at)[0];
 const isUndergone = ({ predicate: { form }, noun, objects }: Frame) => { const does = kindOfPredicate(form.stem, noun ?? nounWith(form.stem, objects)); return !!form.undergone || (!!does?.includes("hasB") && !does.includes("onlyA")); };
+/** 화분을 옮기다가 깨뜨렸어요, 설거지하다 깼어요: a thing that breaks in the handling. Not 싸우다가 깼어요. */
+const HANDLING = /(?:^| )(?:옮기|나르|들|들고 가|꺼내|닦|씻|설거지하|청소하|정리하|치우|요리하|따르|건네|받|빼|끼우|조립하|고치|놀|뛰|뛰어놀|걷|걸어가|지나가|서두르|졸|춤추|구경하|만지|연습하)다가?(?= )/, BREAKS = /^(?:깨|깨뜨리|깨트리|깨먹|부수|부러뜨리|부러트리|엎|엎지르|쏟|떨어뜨리|떨어트리|찢|찢어먹|망가뜨리|망가트리|긁)$/;
+/** 넘어지면서 저를 밀었어요, 비틀거리다가 쳤어요: what one does in falling. */
+const FALLING = /(?:^| )(?:뒤로 |앞으로 |옆으로 )?(?:넘어지|미끄러지|휘청거리|휘청하|비틀거리|쓰러지|주저앉)(?:면서|며|다가|다) /, ON_PURPOSE = /일부러|고의|홧김|화나|화가|화를|보란|싸우|다투|욕하|술/;
 function byAccident(text: Told[], s: number, frame: Frame, isDoer: (p: Participant) => boolean): boolean {
+  const led = `${text[s].tokens.slice(0, frame.predicate.first).map((t) => t.text).join(" ")} `, { stem } = frame.predicate.form;
+  if (!ON_PURPOSE.test(wordsOf(text[s])) && ((BREAKS.test(stem) && HANDLING.test(led)) || (FALLING.test(led) && /^(?:밀|밀치|치|부딪치|잡|붙잡|잡아당기|밟|깔|덮치|누르|차)$/.test(stem)))) return true;
   const here = text[s], next = text[s + 1], said = wordsOf(here), after = wordsOf(next);
   // 저를 밀쳤어요. 구해 주신 것이었습니다. Not 이모가 구해 주셨어요, someone else, or 원룸을 구해 줬어요.
   for (const told of [here, next]) if (told) for (const at of placesOf(told, RESCUED)) { const of = saidOf(told, at); if ((!of || isDoer(of)) && !/^(?:아무도|누구도)$/.test(told.tokens[0].text) && !(told.tokens[at - 1]?.role === "object" && !peopleOf(told).some((p) => p.at === at - 1))) return true; }

@@ -1610,6 +1610,15 @@ describe("words a name can also be, and forms that set out who was who", () => {
     ])
       assert.deepEqual(given(text), [], text);
   });
+  it("reads whoever does a favour, is met, is spoken to, or has a surname before a name that ends like a particle", () => {
+    for (const [text, names] of [
+      ["나래가 자리를 맡아 줬어요.", ["나래?"]], ["나래가 저를 역까지 태워다 줬어요.", ["나래"]], ["급식실에서 해봄이랑 마주쳤어요.", ["해봄?"]],
+      ["내가 단비한테 꺼지라고 욕했어.", ["단비?"]], ["정이든 씨 가방이 찢어졌어요.", ["정이든"]],
+    ] as const)
+      assert.deepEqual(given(text), names, text);
+    for (const text of ["비가 와 줬어요.", "약이 도와줬어요.", "앱이 알려 줬어요.", "고양이랑 마주쳤어요.", "강아지한테 화냈어요.", "거울한테 말했어요.", "누구든 씨앗을 심어요."])
+      assert.deepEqual(given(text), [], text);
+  });
   it("reads a name pointed back at bare, an order said in one word, the one meant instead, the matter of someone and a romance", () => {
     for (const [text, names] of [
       ["로하 그 애 알아요?", ["로하"]], ["해솔 그 인간 또 지각함", ["해솔"]], ["로하가 헤어지자니까 죽어버린대요.", ["로하?"]], ["로하가 그만하재요.", ["로하?"]],

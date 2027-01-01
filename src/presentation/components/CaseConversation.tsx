@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUp, BookOpen, CalendarDays, Check, Cpu, Eye, FileText, Link2, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
-  caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
+  answerDoers, caseScenes, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
 import { confirmedSentences } from "../../domain/services/Sentences";
@@ -166,6 +166,9 @@ export function CaseConversation({ item, vault, commit }: {
       });
       const action = result.action;
       const file = action?.type === "record" && about ? await textFile(about) : null;
+      // Who did it, which the statement does not say, is read into what is known of it, and its words stay as they are.
+      const told = action?.type === "detail" && action.answers ? item.evidence.find((e) => e.id === action.turnId) : undefined;
+      const answered = told && action?.type === "detail" && action.answers ? { answers: action.answers, analysis: engine.inspectText(told.text, { referenceDate: told.date, knownNames, ...reading, answers: [...(told.answers ?? []), ...action.answers] }) } : null;
       const turn: InterviewTurn = {
         id, sceneId, text: value, date, createdAt: new Date().toISOString(),
         reply: {
@@ -184,7 +187,10 @@ export function CaseConversation({ item, vault, commit }: {
           recordTurn(c, action.turnId, file, recordableCandidates(statement.reply.inspection).map((v) => v.id));
         } else if (action?.type === "link") {
           linkSupport(c, action.turnId, { evidenceId: action.evidenceId, quote: action.quote, status: action.status, notes: action.notes });
-        } else if (action?.type === "detail") detailTurn(c, action.turnId, action);
+        } else if (action?.type === "detail") {
+          detailTurn(c, action.turnId, action);
+          if (answered) answerDoers(c, action.turnId, answered.answers, answered.analysis);
+        }
         else if (action?.type === "unrecord") unrecordTurn(c, action.turnId);
       });
       if (action?.type === "unrecord") await vault.removeFile(action.turnId).catch(() => { /* The record is already off the timeline. */ });

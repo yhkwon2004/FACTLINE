@@ -1,0 +1,7 @@
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 16px 10px; font-size: 12px; color: #475569; }
+.who label { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 220px; }
+.who label span { flex: none; font-weight: 600; }
+.who select, .who input { flex: 1 1 auto; min-width: 0; max-width: 260px; min-height: 36px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; font-size: 13px; color: #1f2f46; }
+.who button { flex: none; min-height: 36px; padding: 6px 12px; border-radius: 10px; background: #eef3fb; font-weight: 600; color: #174ea6; }
+.who button:disabled { opacity: .5; }
+@media (max-width: 640px) { .who select, .who input { min-height: 44px; font-size: 16px; } .who button { min-height: 44px; } }

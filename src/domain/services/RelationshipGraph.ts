@@ -13,6 +13,7 @@ import { finalOf } from "../ai/hangul";
 import { sentenceNames } from "./Sentences";
 export type SourceRelation={id:string;candidateId:string;actor:string;target:string|null;actorKind:"person"|"organization";targetKind?:"person"|"organization"|null;actorAmbiguous?:boolean;targetAmbiguous?:boolean;
  /** Not written in the sentence: worked out from the clauses around the act (때려서 신고했어요: who hit is the one told of before, who was hit the writer). */actorImplied?:boolean;targetImplied?:boolean;
+ /** With `actorImplied`: not worked out, but given by the one who wrote the record when asked who it was. */actorTold?:true;
  /** Whom the word of the sentence points at among the people the record told of before it (걔 → 채율, 오빠 → 둘째 오빠): worked out, too. */actorIs?:string;targetIs?:string;
  /** Where `action` stands in `quote`, and the clauses of the quote that tell it. An analysis made before several acts of a sentence were read has neither. */actionAt?:number;clause?:{start:number;end:number};
  /** The sentence has whom it was done to for its subject (남편한테 맞았어요, 민수가 저한테 빌려 갔어요). */turned?:boolean;
@@ -25,12 +26,12 @@ export type RelationshipNode={id:string;label:string;kind:"person"|"organization
  /** Read as a name only as a guess, in every sentence that gives it. */tentative?:boolean;
  /** Ids this card had before: a person's from when the case did not give one name for them (김도하 대리, 도하), an act's from when statements were numbered. A saved map is taken over from them (DiagramAdopt). */aliases?:string[]};
 export type RelationshipEdge={/** The record and the words of its sentence, so that what the user sets on a statement stays with it when the record is edited. */id:string;/** The id it had when statements were numbered. */alias?:string;source:string;target:string;action:string;/** Short display form of `action`; the verbatim wording stays in `action` and `quote`. */label?:string;kind:string;amount:string|null;when?:string;polarity:SourceRelation["polarity"];directed:boolean;confirmed:boolean;
- /** Its sentence does not say who, or points at them with a word such as 걔: worked out from what is told around it. */sourceImplied?:boolean;targetImplied?:boolean;
+ /** Its sentence does not say who, or points at them with a word such as 걔: worked out from what is told around it. */sourceImplied?:boolean;targetImplied?:boolean;/** Nor does it say who, but the one who wrote it did when asked. */sourceTold?:true;
  quote:string;evidenceId:string|null;candidateId:string|null;score:number;audioRange?:{start:number;end:number}};
 /** A sentence of a record that the map has no line for. */
-export type OffMap={evidenceId:string;candidateId:string;quote:string};
+export type OffMap={evidenceId:string;candidateId:string;quote:string;/** It tells of harm and not of who did it, which the user may say. */asks?:true};
 export type RelationshipMap={nodes:RelationshipNode[];edges:RelationshipEdge[];totalRelations:number;shownRelations:number;/** What the records tell besides. */offMap?:OffMap[]};
-type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;leftOpen?:true;audioRange?:{start:number;end:number}};
+type GraphCandidate={id:string;quote:string;actor?:string|null;datetime?:string|null;dateSource?:string;approximateTimeText?:string|null;isApproximateTime?:boolean;reviewedTime?:string;leftOpen?:true;doer?:string;audioRange?:{start:number;end:number}};
 type Input=Source&{name:string;analysis?:{relations?:SourceRelation[];candidates?:GraphCandidate[]} |null};
 /** Where a word for a person stands: whose words the record is says who its "저" and "나" are. */
 type Source={id:string;name?:string;/** The user's own account, such as a text record from the conversation. */own?:boolean;writer?:Writer;/** A recording: its words were said, not written. */spoken?:boolean};
@@ -56,8 +57,8 @@ function statementTime(candidate?: GraphCandidate) {
  * and a relation left without an actor is dropped. A name that is also a word is read again from its sentence: where
  * the engine now reads it only as a guess, its mention says so. The relation itself is returned when nothing changes.
  */
-export function repairRelation<T extends Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"mentions"|"actorImplied"|"targetImplied"|"clause">>>(relation:T,vouched?:ReadonlySet<string>):T|null {
- const actor=relation.actorImplied?leftOut(relation.actor,vouched):settle(relation.quote,relation.actor,relation.actorKind,vouched,!!relation.clause);
+export function repairRelation<T extends Pick<SourceRelation,"actor"|"target"|"actorKind"|"targetKind"|"quote">&Partial<Pick<SourceRelation,"mentions"|"actorImplied"|"actorTold"|"targetImplied"|"clause">>>(relation:T,vouched?:ReadonlySet<string>):T|null {
+ const actor:Settled=relation.actorTold?{name:relation.actor}:relation.actorImplied?leftOut(relation.actor,vouched):settle(relation.quote,relation.actor,relation.actorKind,vouched,!!relation.clause);
  if(!actor.name || (!relation.actorImplied && !FIRST_PERSON.test(actor.name) && !relation.quote.includes(actor.name)))return null;
  const target=!relation.target?{name:null}:relation.targetImplied?leftOut(relation.target,vouched):settle(relation.quote,relation.target,relation.targetKind??"person",vouched,!!relation.clause);
  // A target that is not in the quote is left as it is: the reader rejects the whole relation for it.
@@ -106,11 +107,12 @@ function leftOut(label:string,vouched?:ReadonlySet<string>):Settled{
 }
 /**
  * Whether its record gives what a relation says: the act in its sentence, and whoever did it and had it done in the
- * sentence or, where that leaves them out, elsewhere in the record. The one who writes is in all of it.
+ * sentence or, where that leaves them out, elsewhere in the record. The one who writes is in all of it, and so is whoever
+ * they named when asked.
  */
-export function isGrounded(relation:Pick<SourceRelation,"actor"|"target"|"action"|"quote"|"actorImplied"|"targetImplied">,record:string){
+export function isGrounded(relation:Pick<SourceRelation,"actor"|"target"|"action"|"quote"|"actorImplied"|"actorTold"|"targetImplied">,record:string){
  const given=(name:string,implied?:boolean)=>FIRST_PERSON.test(name)||(implied?record:relation.quote).includes(name);
- return !!relation.actor&&!!relation.action&&relation.quote.includes(relation.action)&&given(relation.actor,relation.actorImplied)&&(!relation.target||given(relation.target,relation.targetImplied));
+ return !!relation.actor&&!!relation.action&&relation.quote.includes(relation.action)&&(!!relation.actorTold||given(relation.actor,relation.actorImplied))&&(!relation.target||given(relation.target,relation.targetImplied));
 }
 /** A name that is also a word of the dictionary or of every day (wordClass in names.ts). */
 const wordToo=(name:string)=>isCommonWord(name)||(name.length===2&&["wordlike","everyday","dictionary","shared"].includes(wordClass(name)));
@@ -166,8 +168,8 @@ export function casePeople(relations:Iterable<PersonRelation>,named:Iterable<str
  * Whether the relation read `label` only as a guess: 노아는 못 봤다고 했어요. A sentence that leaves someone out says
  * nothing of how their name was read.
  */
-export const guessed=(relation:Partial<Pick<SourceRelation,"mentions"|"actor"|"target"|"actorImplied"|"targetImplied">>,label:string):boolean|undefined=>
- (relation.actorImplied&&label===relation.actor)||(relation.targetImplied&&label===relation.target)?undefined
+export const guessed=(relation:Partial<Pick<SourceRelation,"mentions"|"actor"|"target"|"actorImplied"|"actorTold"|"targetImplied">>,label:string):boolean|undefined=>
+ relation.actorTold&&label===relation.actor?false:(relation.actorImplied&&label===relation.actor)||(relation.targetImplied&&label===relation.target)?undefined
  :!!relation.mentions?.some(m=>m.kind==="person"&&m.tentative&&m.text===label)&&!relation.mentions.some(m=>m.kind==="person"&&!m.tentative&&m.text===label);
 export const participantId=(label:string,kind:"person"|"organization",fileId:string,ambiguous=false)=>
  kind+":"+label.normalize("NFC").trim()+(ambiguous?":"+fileId:"");
@@ -297,7 +299,7 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
   if(!relation.target)nodes.set(target,{id:target,label,kind:"action",evidenceIds:[file.id],quote:relation.quote,aliases:["action:"+file.id+":"+relation.id]});
   if(source===target)continue;
   const candidate=file.analysis?.candidates?.find(x=>x.id===relation.candidateId && x.quote===relation.quote);
-  const workedOut={...(relation.actorImplied||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(relation.targetImplied||relation.targetIs)?{targetImplied:true}:{})};
+  const workedOut={...(relation.actorTold?{sourceTold:true as const}:relation.actorImplied||relation.actorIs?{sourceImplied:true}:{}),...(relation.target&&(relation.targetImplied||relation.targetIs)?{targetImplied:true}:{})};
   edges.push({id:file.id+":"+name,alias:file.id+":"+relation.id,source,target,action:relation.action,label,kind:relation.kind,amount:relation.amount,when:statementTime(candidate),polarity:relation.polarity,directed:relation.target?relation.directed:true,confirmed,...workedOut,quote:relation.quote,evidenceId:file.id,candidateId:relation.candidateId,score:relation.score,audioRange:candidate?.audioRange});
   for(const fact of sure(relation,file))settled.add(fact);
  }
@@ -312,6 +314,6 @@ export function relationshipGraph(files:Input[],facts:Fact[],people:CasePeople=c
  for(const fact of loose.slice(room))for(const id of fact.evidenceIds)read.add(keyOf(id,fact.rawStatement));
  const offMap:OffMap[]=[];
  // A sentence with harm in it that no one is named for stays listed, whatever else of it is drawn.
- for(const file of files)for(const {id,quote,leftOpen} of file.analysis?.candidates??[])if((leftOpen||!read.has(keyOf(file.id,quote)))&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote});
+ for(const file of files)for(const {id,quote,leftOpen,doer} of file.analysis?.candidates??[])if((leftOpen||!read.has(keyOf(file.id,quote)))&&tellsSomething(quote))offMap.push({evidenceId:file.id,candidateId:id,quote,...(doer?{asks:true as const}:{})});
  return {nodes:[...nodes.values()],edges,totalRelations:edges.length+cut+Math.max(0,loose.length-room),shownRelations:edges.length,...(offMap.length?{offMap}:{})};
 }

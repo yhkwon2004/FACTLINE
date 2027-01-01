@@ -4,6 +4,7 @@ import { IncidentEvent } from "../entities/IncidentEvent";
 import { TimelineService } from "./TimelineService";
 import { confirmedSentences } from "./Sentences";
 import type { Writer } from "./RelationshipGraph";
+import type { DoerAnswer } from "../ai/inspect";
 import type {
   Inspection,
   Candidate,
@@ -25,6 +26,8 @@ export type DeviceEvidence = {
   origin?: "chat";
   /** Whose words the text is, as the user says; not there until they do. */
   writer?: Writer;
+  /** Who did the harm a sentence of the text tells of without saying, as the user said when asked. Beside the text, never in it. */
+  answers?: DoerAnswer[];
   createdAt: string;
 };
 export const supportStatuses = ["supports", "partial", "conflict", "attached"] as const;
@@ -139,6 +142,7 @@ const workspaceSchema = z.object({
       id, fileId: id.optional(), name: text, type: text, size: z.number().int().nonnegative(),
       hash: text, text, date: text, createdAt: date, analysis: analysis.optional(), origin: z.literal("chat").optional(),
       writer: z.object({ me: z.boolean(), name: text.max(80).optional() }).optional(),
+      answers: z.array(z.object({ quote: text.max(4000), doers: z.array(text.min(1).max(40)).min(1).max(4) })).max(100).optional(),
       versions: z.array(z.object({text, analysis: analysis.optional(), createdAt: date})).optional(),
       segments: z.array(z.object({start:z.number().nonnegative(),end:z.number().nonnegative(),text})).optional(),
     })).refine(uniqueIds),
@@ -279,6 +283,21 @@ export function setEventSupport(c: DeviceCase, eventId: string, link: Omit<Suppo
   }
   if (link.evidenceId === event.evidenceId || !c.evidence.some((e) => e.id === link.evidenceId)) throw Error("연결할 자료를 찾지 못했어요.");
   linkEventSupport(event, link);
+}
+
+/**
+ * Keep whom the user named for harm that a record tells of without saying who did it. The words of the record stay as they are: the answer
+ * stands beside them, and `analysis` is the record read again with it. Without one the record is read anew (pendingAnalysis). No one
+ * named for a sentence takes back what was said of it.
+ */
+export function answerDoers(c: DeviceCase, evidenceId: string, answers: readonly DoerAnswer[], analysis?: Inspection) {
+  if (c.locked) throw Error("잠긴 사건입니다.");
+  const e = c.evidence.find((v) => v.id === evidenceId);
+  if (!e || answers.some(({ quote }) => !e.text.includes(quote))) throw Error("근거 원문을 확인할 수 없습니다.");
+  const kept = [...(e.answers ?? []).filter((one) => !answers.some(({ quote }) => quote === one.quote)), ...answers.filter(({ doers }) => doers.length).map(({ quote, doers }) => ({ quote, doers: doers.slice(0, 4).map((name) => name.trim().slice(0, 40)) }))];
+  if (kept.length > 100) throw Error("한 자료에 적을 수 있는 답은 100개까지예요.");
+  if (kept.length) e.answers = kept; else delete e.answers;
+  if (analysis) e.analysis = analysis; else delete e.analysis;
 }
 
 /** Write what the user said about when, where or how they know onto a turn's records. */

@@ -149,12 +149,14 @@ export function relationLabel(relation: Worded): string {
 /** How a sentence tells of an act, in the words every view uses. Not whether it is so. */
 export const TOLD_AS = { reported: "원문 진술", denied: "하지 않았다는 진술", uncertain: "전해 들음·불확실", planned: "앞일을 두고 한 말" } as const;
 
-type Between = { actor: string; target: string | null; directed: boolean; actorImplied?: boolean; targetImplied?: boolean; actorIs?: string; targetIs?: string };
-/** Who did it to whom, and what of it the sentence does not say itself: 남편 → 나 (추정), 걔 (채율 추정) → 저. */
-export function relationPeople({ actor, target, directed, actorImplied, targetImplied, actorIs, targetIs }: Between): string {
+/** What marks whoever did it where no sentence says so, but the one who wrote the record did when asked. */
+export const TOLD_BY_WRITER = "작성자가 알려 줌";
+type Between = { actor: string; target: string | null; directed: boolean; actorImplied?: boolean; actorTold?: boolean; targetImplied?: boolean; actorIs?: string; targetIs?: string };
+/** Who did it to whom, and what of it the sentence does not say itself: 남편 → 나 (추정), 걔 (채율 추정) → 저, 최유나 (작성자가 알려 줌) → 저. */
+export function relationPeople({ actor, target, directed, actorImplied, actorTold, targetImplied, actorIs, targetIs }: Between): string {
   // 제가, 내 가방: 제 or 내 by itself would say whose something is.
-  const named = (name: string, implied?: boolean, is?: string) => (name === "제" ? "저" : name === "내" ? "나" : name) + (is ? ` (${is} 추정)` : implied ? " (추정)" : "");
-  return named(actor, actorImplied, actorIs) + (target ? (directed ? " → " : " ↔ ") + named(target, targetImplied, targetIs) : "");
+  const named = (name: string, implied?: boolean, is?: string, told?: boolean) => (name === "제" ? "저" : name === "내" ? "나" : name) + (told ? ` (${TOLD_BY_WRITER})` : is ? ` (${is} 추정)` : implied ? " (추정)" : "");
+  return named(actor, actorImplied, actorIs, actorTold) + (target ? (directed ? " → " : " ↔ ") + named(target, targetImplied, targetIs) : "");
 }
 /**
  * 때리지 않았다고 했어요, 저는 안 때렸어요: someone says they did not do what they may be blamed for. Not 생활비를 안

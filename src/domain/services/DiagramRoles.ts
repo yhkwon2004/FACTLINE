@@ -41,7 +41,7 @@ export const silhouetteLabels: Record<DiagramSilhouette, string> = {
 
 export const relationInfo: Record<DiagramRelation, { label: string; color: DiagramColor }> = {
   payment: { label: "금전", color: "amber" },
-  violence: { label: "신체·폭력", color: "rose" },
+  violence: { label: "신체·물건 피해", color: "rose" },
   threat: { label: "위협·폭언", color: "orange" },
   communication: { label: "연락·전달", color: "blue" },
   family: { label: "가족·친분", color: "violet" },

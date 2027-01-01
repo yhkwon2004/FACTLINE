@@ -164,12 +164,14 @@ export function missingInformation(rows: Row[]) {
   };
   for (const row of rows) {
     const { candidate, relations: [relation] } = row;
+    // 저 어제 맞았어요, 누가 제 우산을 꺾었어요: harm, and not by whom.
+    if (candidate.doer) add("행위자", candidate.doer === "unknown" ? "누군지 모른다고 적은 일 — 본 사람이나 CCTV처럼 확인할 방법이 있는지" : "누가 그랬는지", row);
     if (!relation) continue;
     if (!candidate.datetime) add("시점", "언제 있었던 일인지", row);
     if (relation.polarity === "uncertain") add("알게 된 경위", "누구에게서 어떻게 들었는지, 직접 확인할 자료가 있는지", row);
     if (isDenial(relation)) add("서로 다른 진술", "부인하는 내용과 맞서는 다른 자료나 진술이 있는지", row);
     if (relation.polarity === "planned") add("약속의 이행", "그 뒤 실제로 이행되었는지", row);
-    if (!relation.target && relation.polarity !== "uncertain" && ["payment", "violence", "threat", "communication"].includes(relation.kind))
+    if (!relation.target && !candidate.doer && relation.polarity !== "uncertain" && ["payment", "violence", "threat", "communication"].includes(relation.kind))
       add("상대방", "누구에게 한 행동인지", row);
     if (relation.kind === "payment" && !row.relations.some((r) => r.amount)) add("금액", "얼마였는지", row);
     if (relation.kind === "payment" && relation.amount && !/계좌|이체|입금|송금|영수증|내역/.test(candidate.quote))

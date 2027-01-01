@@ -1,15 +1,15 @@
 /** Text on the relationship map: how wide it is, where its lines break and what it adds to a statement. */
-import { TOLD_AS } from "../ai/labels";
+import { TOLD_AS, TOLD_BY_WRITER } from "../ai/labels";
 import type { RelationshipEdge } from "./RelationshipGraph";
 
 /** What a caption adds when a sentence does not simply report the act. What was said of the days ahead says so itself (갚겠다고 했어요). */
 export const statementNotes: Record<RelationshipEdge["polarity"], string> = { reported: "", denied: TOLD_AS.denied, uncertain: TOLD_AS.uncertain, planned: "" };
 /** What a caption adds to a line drawn by hand, and to a statement whose words were changed by hand. */
 export const DRAWN_NOTE = "직접 작성", REWORDED_NOTE = "문구 고침";
-/** What the app adds to the words of a line: that the user drew or reworded it, and how the record tells it. */
-export const marksOf = (edge: { manual: boolean; reworded?: unknown; polarity: RelationshipEdge["polarity"] }) => [edge.manual ? DRAWN_NOTE : edge.reworded ? REWORDED_NOTE : "", statementNotes[edge.polarity]].filter(Boolean);
+/** What the app adds to the words of a line: that the user drew or reworded it, that who did it was asked of the user, and how the record tells it. */
+export const marksOf = (edge: { manual: boolean; reworded?: unknown; sourceTold?: boolean; polarity: RelationshipEdge["polarity"] }) => [edge.manual ? DRAWN_NOTE : edge.reworded ? REWORDED_NOTE : "", edge.sourceTold ? TOLD_BY_WRITER : "", statementNotes[edge.polarity]].filter(Boolean);
 /** Every such note, and what earlier files called them. */
-const NOTES = [...Object.values(TOLD_AS), DRAWN_NOTE, REWORDED_NOTE, "부인 진술", "전언·불확실", "예정·가정"];
+const NOTES = [...Object.values(TOLD_AS), DRAWN_NOTE, REWORDED_NOTE, TOLD_BY_WRITER, "부인 진술", "전언·불확실", "예정·가정"];
 /** A line of a caption read back from a file, without the notes the map put after the user's own words. */
 export function withoutNotes(line: string) {
   let kept = line.trim();

@@ -20,7 +20,7 @@ import type { SentenceVectors } from "./understanding";
 import type { WholeTexts } from "./whole-text";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { parseDate, tellsWhen } from "./dates";
-import { ENGINE_NAME, inspectText } from "./inspect";
+import { ENGINE_NAME, inspectText, type DoerAnswer } from "./inspect";
 import { isDenial } from "./labels";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { decompose, finalOf, hasTenseFinal } from "./hangul";
@@ -31,12 +31,16 @@ import { tokenize, type Eojeol } from "./text";
 import { personKind } from "./people";
 import { isCommonWord, isVerbalWord } from "./vocabulary";
 import { isVerbStem } from "./names";
+import { POINTS, readDoers } from "./who-did-it";
 
 export const INTENTS = ["진술", "정정", "질문", "자료 설명"] as const;
 export type Intent = (typeof INTENTS)[number];
 
+/** The topic of who did the harm that a statement tells of without saying. */
+export const WHO = "한 사람";
 /** Questions the assistant may ask about a statement, by topic. */
 export const TOPIC_ACTS: Record<string, Act> = {
+  [WHO]: "ASK_WHO",
   시점: "ASK_WHEN",
   장소: "ASK_WHERE",
   "알게 된 경위": "ASK_SOURCE",
@@ -45,8 +49,9 @@ export const TOPIC_ACTS: Record<string, Act> = {
   "상담 목표": "ASK_GOAL",
 };
 
+/** 그만할래요, 건너뛸게요, 이건 넘어갈게요, 패스, 대답 안 할래요: a question put off or left. */
 const DECLINE =
-  /^(?:(?:지금은?|오늘은)\s*)?(?:그만(?:할래요?|할게요)?|건너뛰(?:기|고\s*싶어요|어\s*주세요)|쉬고\s*싶어요|말하(?:기\s*싫어요|고\s*싶지\s*않아요)|잘\s*모르겠어요|모르겠어요|글쎄요?|(?:정확한\s*날짜는\s*)?기억(?:이)?\s*(?:안\s*나요|나지\s*않아요))[.!\s]*$/;
+  /^(?:(?:지금은?|오늘은|이건|그건|이\s*질문은)\s*)?(?:그만(?:할래요?|할게요)?|건너뛰(?:기|고\s*싶어요|어\s*주세요|죠)|(?:건너뛸|넘어갈|패스할|스킵할)(?:게|께|래)요?|넘어가\s*(?:요|죠|주세요)|패스요?|스킵요?|(?:대?답|말)?\s*안\s*할(?:게|께|래)요?|쉬고\s*싶어요|(?:말|대?답)하(?:기\s*싫어요|고\s*싶지\s*않아요)|잘\s*모르겠어요|모르겠어요|글쎄요?|(?:정확한\s*날짜는\s*)?기억(?:이)?\s*(?:안\s*나요|나지\s*않아요))[.!\s]*$/;
 /** A word of yes, repeated or not: 네, 네네, 넵넵, 응응, 예, 넹, 웅, 옙. */
 const YES_WORD = "(?:네|예|응|넵|넹|웅|옙|엡)+";
 const YES = new RegExp(
@@ -178,7 +183,7 @@ export type TurnAction =
   | { type: "attach"; turnId?: string }
   | { type: "unrecord"; turnId: string }
   | { type: "text-only"; turnId: string }
-  | { type: "detail"; turnId: string; datetime?: string; approximate?: boolean; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인" };
+  | { type: "detail"; turnId: string; datetime?: string; approximate?: boolean; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인"; /** Who did the harm these sentences of the statement tell of, which they do not say. */ answers?: DoerAnswer[] };
 
 export type InterviewHistory = { text: string; reply?: string };
 export type InterviewInput = {
@@ -244,6 +249,7 @@ export const CHIPS = {
   question: ["지금까지의 일을 정리해 주세요", "근거 자료가 부족한 기록이 있나요?"],
 };
 const DETAIL_CHIPS: Record<string, string[]> = {
+  [WHO]: ["누군지 몰라요"],
   시점: ["어제였어요", "지난주였어요", "정확한 날짜는 기억나지 않아요"],
   장소: ["온라인에서 있었던 일이에요", "기억나지 않아요"],
   "알게 된 경위": ["직접 겪었어요", "다른 사람에게 들었어요", "자료에서 확인했어요"],
@@ -779,6 +785,8 @@ export function followUpOptions(analysis: Inspection, covered: Iterable<string>,
   const unexplained = [...people].some((name) => !FIRST_PERSON.has(name) && personKind(name.split(" ").at(-1)!) === null);
   // What is most useful to learn next depends on what the statement left open.
   const priority = [
+    // Harm that no one is named for is the first thing anyone who reads the record will ask about.
+    analysis.candidates.some((c) => c.doer === "unsaid") ? WHO : null,
     hearsay ? "알게 된 경위" : null,
     "시점",
     "장소",
@@ -825,9 +833,13 @@ export function recordable<T extends Pick<Inspection, "candidates" | "relations"
   return withRelation.length ? withRelation : analysis.candidates.slice(0, 1);
 }
 
+/** 욕 먹었어요, 누가 밀었어: harm, in however few words and by no one who is named. */
+const tellsOfHarm = (analysis: Pick<Inspection, "candidates">) => analysis.candidates.some((c) => c.doer);
+/** 맞으면 어디에 신고해요, 협박당했을 때 어떻게 하는지: asks what to do about it. */
+const ASKS_ABOUT_IT = /어떻게|어디|무엇|뭐|뭘|방법|처벌|(?:나|까|ㄹ까|을까|는지|은지|던가|가)(?:요)?[\s.!~]*$/;
 function worthRecording(analysis: Inspection, message: string, intent: Intent, afterDetailQuestion: boolean) {
   if (intent === "질문" || !analysis.candidates.length) return false;
-  if (namedIn(analysis).length) return true;
+  if (namedIn(analysis).length || tellsOfHarm(analysis)) return true;
   if (afterDetailQuestion) return false;
   if (intent === "진술" && analysis.relations?.length) return true;
   return message.length >= 15 || analysis.candidates.some((c) => c.datetime);
@@ -1012,7 +1024,8 @@ export function readDetail(topic: string, message: string, referenceDate: string
     const head = parts.length > 1 ? tokenize(parts[parts.length - 1])[0] : undefined;
     const notPlace = !!head && (namesMaterial(head) || WHAT_WAS_DONE.test(head.stem));
     // A short answer that ends in a verb ("문자로 왔어요", "알겠어요") is no place.
-    const endsInVerb = isVerbalWord(parts[parts.length - 1]) && !ENDS_IN_PLACE.test(bare);
+    // Nor is what one will do ("건너뛸게요", "나중에 말할게요").
+    const last = parts[parts.length - 1], endsInVerb = (isVerbalWord(last) && !ENDS_IN_PLACE.test(bare)) || (/[게께]$/.test(last) && last.length > 1 && finalOf(last.at(-2)!) === "ㄹ");
     const whole =
       (bare.length >= 2 || ONE_SYLLABLE_PLACE.test(bare)) && bare.length <= 24 && (parts.length <= 3 || (parts.length <= 5 && ENDS_IN_PLACE.test(bare))) &&
       (!told || ENDS_IN_PLACE.test(bare)) &&
@@ -1067,20 +1080,26 @@ const CHANNEL =
   /^((?:(?:인스타(?:그램)?|페북|페이스북|카카오|트위터|텔레그램|틱톡|유튜브|게임|학교|학급|반|회사)\s?)?(?:카톡|카카오톡|디엠|DM|인스타|인스타그램|페북|페이스북|문자|메시지|메일|이메일|전화|통화|영상\s*통화|단톡|단톡방|톡|라인|텔레그램|트위터|틱톡|유튜브|게임|채팅|댓글))(?:으로|로)(?:\s+(?:왔|보냈|받았|연락|했|들었)[가-힣]*)?$/i;
 
 /** Details that end up on the record itself; the guided flow asks only for these. */
-const RECORD_DETAILS = new Set(["시점", "장소", "알게 된 경위"]);
+const RECORD_DETAILS = new Set([WHO, "시점", "장소", "알게 된 경위"]);
 
-/** After the evidence stage: ask the next open detail of the statement, or wind down. */
-function continueWithDetail(flow: Flow, statement: { turnId: string; text: string }, analysis: Inspection, covered: Iterable<string>) {
+/** Everyone an analysis names, besides the one who writes. */
+const othersIn = (analysis: Pick<Inspection, "relations">) => [...new Set((analysis.relations ?? []).flatMap((r) => [
+  r.actorImplied ? null : r.actorIs ?? r.actor, r.targetImplied ? null : r.targetIs ?? r.target, ...(r.mentions ?? []).filter((m) => m.kind === "person" && !m.tentative).map((m) => m.text),
+]).filter((name): name is string => !!name && !FIRST_PERSON.has(name) && !POINTS.test(name)))];
+const withSubject = (name: string) => name + (finalOf(name.at(-1)!) ? "이" : "가");
+
+/** After the evidence stage: ask the next open detail of the statement, or wind down. `around` is whom the scene has told of, for the chips that answer who it was. */
+function continueWithDetail(flow: Flow, statement: { turnId: string; text: string }, analysis: Inspection, covered: Iterable<string>, around: () => string[]) {
   const topic = followUpOptions(analysis, covered, statement.text).find((t) => RECORD_DETAILS.has(t));
   if (!topic) {
     flow.say("NO_MORE");
     return { suggestions: CHIPS.question };
   }
-  flow.say(TOPIC_ACTS[topic]);
+  flow.say(TOPIC_ACTS[topic], topic === WHO ? { Q: coreOf(analysis.candidates.find((c) => c.doer === "unsaid")!.quote) } : {});
   return {
     topic,
     ask: { type: "detail", topic, turnId: statement.turnId, text: statement.text } as Pending,
-    suggestions: DETAIL_CHIPS[topic] ?? [],
+    suggestions: [...(topic === WHO ? around().slice(0, 3).map((name) => `${withSubject(name)} 그랬어요`) : []), ...(DETAIL_CHIPS[topic] ?? [])],
   };
 }
 
@@ -1139,6 +1158,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const about = inspectText(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, whole: input.whole });
     const read = replyAct(message, input.vectors?.get(message.trim()));
     const said = inspect(message);
+    // Those of the statement first, then whoever was told of before it, the last of them first.
+    const around = () => [...new Set([...othersIn(about), ...[...(input.history ?? [])].reverse().filter((turn) => turn.text !== pending.text).flatMap((turn) => othersIn(inspect(turn.text)))])];
     // A sentence about what someone else did is not an answer; it starts its own record below.
     const act: ReplyAct = ownStatement(message, read, said, pending.type) ? "other" : read;
     if (pending.type === "record" && act !== "other") {
@@ -1179,7 +1200,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       }
       if (act === "affirm") {
         flow.say("LINKED", { F: pending.evidenceName });
-        const next = continueWithDetail(flow, statement, about, input.covered ?? []);
+        const next = continueWithDetail(flow, statement, about, input.covered ?? [], around);
         return finish({
           intent: "진술", inspection: empty(about), ...next,
           action: { type: "link", turnId: pending.turnId, evidenceId: pending.evidenceId, quote: pending.quote, status: pending.status, notes: pending.notes },
@@ -1191,12 +1212,12 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     if (pending.type === "evidence" && act !== "other") {
       if (act === "lack" || act === "deny") {
         flow.say("TEXT_ONLY");
-        const next = continueWithDetail(flow, statement, about, input.covered ?? []);
+        const next = continueWithDetail(flow, statement, about, input.covered ?? [], around);
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "text-only", turnId: pending.turnId } });
       }
       if (act === "defer" || act === "unsure" || STILL_SEEKING.test(message)) {
         flow.say("LATER");
-        const next = continueWithDetail(flow, statement, about, input.covered ?? []);
+        const next = continueWithDetail(flow, statement, about, input.covered ?? [], around);
         return finish({ intent: "진술", inspection: empty(about), ...next });
       }
       flow.say("ASK_ATTACH");
@@ -1211,31 +1232,43 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       // Put off in the past, it tells when or how ("나중에 들었어요", "나중에 알았어요"), not that it comes later.
       const last = tokenize(message).at(-1);
       const putOff = act === "defer" && !(last && inPast(last.text));
+      if (pending.topic === WHO && !aside(message)) {
+        const who = readDoers(message, around(), { knownNames: new Set(input.knownNames ?? []) }), rest = [...(input.covered ?? []), pending.topic];
+        if (who) {
+          const doers = typeof who === "object" ? who.doers : null;
+          // What they only suppose stays in the conversation, and is not put on the record.
+          flow.say(doers ? "DETAIL_WHO" : who === "unknown" ? "PAUSE" : "DETAIL_KEPT", doers ? { D: doers.join(", ") } : {});
+          const next = continueWithDetail(flow, statement, about, rest, around);
+          const answers = doers ? about.candidates.filter((c) => c.doer === "unsaid").map((c) => ({ quote: c.quote, doers })) : [];
+          return finish({ intent: "진술", inspection: empty(about), ...next, ...(answers.length ? { action: { type: "detail", turnId: pending.turnId, answers } } : {}) });
+        }
+      }
       if (DECLINE.test(message) || (short && !aside(message) && (act === "unsure" || act === "deny" || putOff))) {
         flow.say("PAUSE");
-        const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
+        const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic], around);
         return finish({ intent: "진술", inspection: empty(about), ...next, model: "상담 진행 안내" });
       }
       const detail = answersOnly ? readDetail(pending.topic, message, input.referenceDate, tellsOfSomeone(said)) : null;
       if (detail) {
         const { label, ...patch } = detail;
         flow.say(pending.topic === "시점" ? "DETAIL_WHEN" : pending.topic === "장소" ? "DETAIL_WHERE" : "DETAIL_SOURCE", { D: label });
-        const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
+        const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic], around);
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "detail", turnId: pending.turnId, ...patch } });
       }
       // An answer that cannot be put on the record is not thrown away or guessed at, nor filed as a statement when
       // whoever is in it only stands in a clause about something else ("언니가 찍은 영상은 없어요", "준서가 때린 날이요").
       if (answersOnly && !namedIn(said).some((relation) => !inDescribingClause(relation))) {
         flow.say("DETAIL_KEPT");
-        const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
+        const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic], around);
         return finish({ intent: "진술", inspection: empty(about), ...next });
       }
     }
   }
 
   // --- A new turn --------------------------------------------------------------
-  const intent = detectIntent(message, input.vectors?.get(message.trim()));
-  const analysis = inspect(message);
+  const analysis = inspect(message), asked = detectIntent(message, input.vectors?.get(message.trim()));
+  // 협박 당했어: told, though it is as short as a question.
+  const intent = asked === "질문" && tellsOfHarm(analysis) && !/[?？]/.test(message) && !ASKS_ABOUT_IT.test(message) ? "진술" : asked;
   if (DECLINE.test(message)) {
     flow.say("PAUSE");
     return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: ["다른 장면을 이야기할게요", CHIPS.question[0]] });
@@ -1392,7 +1425,7 @@ export function attachmentTurn(input: {
   flow.say(input.unread ? "ATTACHED_UNREAD" : !outcome ? "ATTACHED_PLAIN" : outcome.status === "conflict" ? "ATTACHED_CONFLICT" : "ATTACHED_MATCH", { F: input.fileName });
   if (outcome && !input.unread) flow.add(`\n‘${coreOf(outcome.quote)}’${outcome.notes.length ? " · " + outcome.notes.join(" · ") : ""}\n`);
   const about = inspectText(input.statement.text, { referenceDate: input.referenceDate, knownNames: input.knownNames, vectors: input.vectors, whole: input.whole });
-  const next = continueWithDetail(flow, input.statement, about, input.covered ?? []);
+  const next = continueWithDetail(flow, input.statement, about, input.covered ?? [], () => othersIn(about));
   return { answer: flow.text(), ...next, wording: flow.wording, model: INTERVIEW_MODEL };
 }
 

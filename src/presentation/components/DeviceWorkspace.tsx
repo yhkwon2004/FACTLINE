@@ -43,6 +43,7 @@ import {
   newCase,
   fictionalCase,
   validateState,
+  answerDoers,
   confirmCandidate,
   knowledgeSources,
   caseScenes,
@@ -806,12 +807,12 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
   /** Reads a record on this device. Whose words it is says whether what it leaves out is told of the user. */
   const inspected = useCallback(async (file: DeviceEvidence) => {
     const engine = await deviceEngine();
-    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file) });
+    return engine.inspectText(file.text, { referenceDate: file.date, segments: file.segments, knownNames, ...(await readingFor([file.text])), own: isOwnWords(current.current, file), answers: file.answers });
   }, [knownNames]);
   // Records are analysed on this device as soon as they have text. Each version is tried once.
   const attempted = useRef(new Set<string>());
   useEffect(() => {
-    const version = (f: DeviceEvidence) => [f.id, f.date, f.text.length, f.writer?.me].join(":");
+    const version = (f: DeviceEvidence) => [f.id, f.date, f.text.length, f.writer?.me, JSON.stringify(f.answers ?? [])].join(":");
     const pending = pendingAnalysis(item).filter((f) => !attempted.current.has(version(f)));
     if (!pending.length) return;
     let stopped = false;
@@ -918,6 +919,22 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "누가 쓴 글인지 저장하지 못했어요.");
+    }
+  }
+  /** Keep whom the user names for harm that a sentence tells of without saying who did it, and read its record again with the answer. */
+  async function tellDoers(id: string, quote: string, doers: string[]) {
+    setError("");
+    const file = current.current.evidence.find((v) => v.id === id);
+    if (!file) return;
+    try {
+      const analysis = await inspected({ ...file, answers: [...(file.answers ?? []).filter((one) => one.quote !== quote), ...(doers.length ? [{ quote, doers }] : [])] });
+      await commit((s) => {
+        const c = s.cases.find((c) => c.id === item.id)!, target = c.evidence.find((v) => v.id === id)!;
+        if (target.text !== file.text || target.date !== file.date) throw Error("그사이 원문이나 기준일이 바뀌었어요. 다시 골라 주세요.");
+        answerDoers(c, id, [{ quote, doers }], analysis);
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "누가 그랬는지 저장하지 못했어요.");
     }
   }
   async function add(file: File, { archiveOnly = false, writer }: { archiveOnly?: boolean; writer?: Writer } = {}) {
@@ -1325,6 +1342,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                   .filter((e) => !isChatRecord(item, e))
                   .map((e) => ({ id: e.id, name: e.name }))}
                 writers={writers}
+                onDoers={(id, quote, doers) => void tellDoers(id, quote, doers)}
               /></div>
             </>
           )}

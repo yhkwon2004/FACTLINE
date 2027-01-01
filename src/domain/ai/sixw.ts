@@ -29,7 +29,7 @@ export type SixW = {
   /** 왜: the reason, when the sentence gives one. */
   why: string | null;
   /** Who did it, and whom it was done to, where the sentence leaves them out: worked out from what is told around it, never written in. */
-  implied?: { who?: string; whom?: string };
+  implied?: { who?: string; whom?: string; /** Who did it was not worked out, but told by the one who wrote the sentence when asked. */ told?: true };
 };
 /** The parts of a sentence that are laid out one by one. */
 export type SixWPart = Exclude<keyof SixW, "implied">;
@@ -51,7 +51,7 @@ const SKIP_BEFORE_OBJECT = /^(?:다시|계속|직접|먼저|바로|이미|아직
 type Relation = {
   actor: string; target: string | null; action: string;
   /** Where the act stands in the sentence and the clauses that tell it, and who of its people the sentence leaves out (relations.ts). */
-  actionAt?: number; clause?: { start: number; end: number }; actorImplied?: boolean; targetImplied?: boolean;
+  actionAt?: number; clause?: { start: number; end: number }; actorImplied?: boolean; actorTold?: boolean; targetImplied?: boolean;
 };
 type Span = { start: number; end: number };
 
@@ -224,7 +224,7 @@ function ofActs(sentence: string, tokens: Eojeol[], mentions: Mention[], acts: r
   const first = tokens.findIndex((token) => token.start === act.actionAt), thing = first > 0 ? tokens[first - 1] : undefined;
   // "로하 가방 던짐", "해솔 돈 안 갚음": the bare thing right before the act, its 을/를 left out as people write in a chat.
   if (thing && !thing.josa && THINGS.has(thing.text) && !mentions.some((m) => m.start >= thing.start && m.end <= thing.end) && !what.includes(thing.text)) what.push(thing.text);
-  const implied = { ...(act.actorImplied ? { who: act.actor } : {}), ...(act.target && act.targetImplied ? { whom: act.target } : {}) };
+  const implied = { ...(act.actorImplied ? { who: act.actor } : {}), ...(act.actorTold ? { told: true as const } : {}), ...(act.target && act.targetImplied ? { whom: act.target } : {}) };
   return {
     who: act.actorImplied ? null : asWritten(tokens, has(act.actor)),
     whom: act.targetImplied ? null : has(act.target),

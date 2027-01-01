@@ -25,6 +25,7 @@ import { TitleField, TypingContext, type Typing } from "./DiagramFields";
 import { anonymous, DiagramFileMenu, DiagramLegend, embedPhotos, holdWidths, legendMarkup, lineWidth, pictureOf, pngOf, saveFile, squarePhoto } from "./DiagramFiles";
 import { Arrowheads, CaptionBox, LineGrips, LinkHandles, LinkPreview, RouteLine } from "./DiagramLines";
 import { CardFields, FrameFields, LineFields, PartsList, ReadingPanel, SeveralFields, Starter, type Desk, type Selection } from "./DiagramPanels";
+import { WhoDidIt } from "./WhoDidIt";
 import { Button } from "./UI";
 
 type Tool = "select" | "hand" | "person" | "note" | "connect" | "group";
@@ -93,8 +94,10 @@ type Props = {
   materials?: Array<{ id: string; name: string }>;
   /** Records whose writer the user can name, and what is known of each. */
   writers?: { of: (evidenceId: string) => { spoken: boolean; writer?: Writer } | null; tell: (evidenceId: string, writer: Writer) => void };
+  /** Keeps whom the user names for harm that a sentence of a record tells of without saying who did it; no one takes it back. */
+  onDoers?: (evidenceId: string, quote: string, doers: string[]) => void;
 };
-export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncError, busy, imageEvidence = [], materials = [], writers, transport, drafts, mediaUrl, legalHref, browseFirst = false, mobile = false }: Props) {
+export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncError, busy, imageEvidence = [], materials = [], writers, onDoers, transport, drafts, mediaUrl, legalHref, browseFirst = false, mobile = false }: Props) {
   const [stored, setStored] = useState<DiagramDocument>(emptyDiagram), [revision, setRevision] = useState(0), [saved, setSaved] = useState(""), [loaded, setLoaded] = useState(false), [readOnly, setReadOnly] = useState(false);
   const [saving, setSaving] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<Notice | null>(null), [remote, setRemote] = useState(false), [historyTick, setHistoryTick] = useState(0);
   const [tool, setTool] = useState<Tool>("select"), [chosen, setSelection] = useState<Selection>(null), [connectFrom, setConnectFrom] = useState<string | null>(null), [browsing, setBrowsing] = useState(browseFirst);
@@ -143,6 +146,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
   const nodeNames = useMemo(() => new Map(board.nodes.map((node) => [node.id, node.label])), [board]);
   const actionIds = useMemo(() => new Set(graph.nodes.filter((node) => node.kind === "action").map((node) => node.id)), [graph]);
   const legend = useMemo(() => legendOf(board.nodes, routes, document), [board, routes, document]);
+  const whoMay = useMemo(() => [...new Set(graph.nodes.filter((node) => node.kind !== "action" && node.writes === undefined).map((node) => node.label))], [graph]);
   const offMap = graph.offMap ?? [], told = board.edges.filter((edge) => !edge.manual).length;
   const shownText = told < graph.totalRelations ? "진술 " + graph.totalRelations + "개 중 " + told + "개 표시" : "카드 " + board.nodes.length + "장 · 연결 " + board.edges.length + "개";
   const hiddenCards = graph.nodes.filter((node) => document.nodes[node.id]?.hidden).length, hiddenTold = hiddenStatements(graph, board.edges);
@@ -1201,7 +1205,8 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
         {(hiddenCards > 0 || hiddenTold > 0) && <p className="diagram-hidden"><span>숨긴 {[hiddenCards ? "카드 " + hiddenCards + "장" : "", hiddenTold ? "진술 " + hiddenTold + "개" : ""].filter(Boolean).join(" · ")}</span>{editable && <button type="button" onClick={showHidden}>다시 표시</button>}</p>}
         {offMap.length > 0 && <details className="diagram-offmap"><summary>관계도에 없는 문장 {offMap.length}개</summary>
           <p>선으로 그리지 않은 내용이 있는 문장이에요. 누가 한 일인지 분명하지 않거나 사람 사이의 일이 아닌 문장이 들어 있어요. 누르면 원문이 열려요.</p>
-          <ul>{offMap.map((one) => <li key={one.evidenceId + one.candidateId}><button type="button" onClick={() => openSource(one.evidenceId)}>{one.quote}</button></li>)}</ul></details>}
+          <ul>{offMap.map((one) => <li key={one.evidenceId + one.candidateId}><button type="button" className="diagram-offmap-quote" onClick={() => openSource(one.evidenceId)}>{one.quote}</button>
+            {one.asks && onDoers && !readOnly && <WhoDidIt quote={one.quote} people={whoMay} disabled={busy} onAnswer={(doers) => onDoers(one.evidenceId, one.quote, doers)} />}</li>)}</ul></details>}
         <footer className="diagram-stage-footer"><span>{toolHint}</span><span>{shownText}</span></footer>
       </div>
       {browsing ? <ReadingPanel desk={desk} edge={displayedEdge} node={selectedNode} group={selectedGroup} onZoom={(edge) => {
@@ -1231,6 +1236,7 @@ export function RelationshipCanvas({ graph, caseId, onSelect, onAccept, syncErro
           onStretch: (index, axis, to) => { const route = routeOf.get(selectedEdge.id)!, { a, b } = route.segments[index]; apply(bend(clone(docRef.current), route, { index, corner: false }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, [axis]: to }), "stretch:" + route.id); },
           onLoosen: () => { const { id } = routeOf.get(selectedEdge.id)!, next = clone(docRef.current); next.edges[id] = loosened(next.edges[id]); apply(next); },
           onAccept: () => onAccept(selectedEdge.evidenceId!, selectedEdge.candidateId!),
+          ...(onDoers && !readOnly && selectedEdge.evidenceId && (selectedEdge.sourceTold || selectedEdge.sourceImplied) && /^(?:violence|threat)$/.test(selectedEdge.kind) ? { people: whoMay, onDoers: (doers: string[]) => onDoers(selectedEdge.evidenceId!, selectedEdge.quote, doers) } : {}),
         }} />
         : selectedGroup ? <FrameFields key={selectedGroup.id} desk={desk} group={selectedGroup} onPatch={(patch, run) => patchGroup(selectedGroup.id, patch, run && "frame-" + run)} onPlace={(key, to) => placeFrame(selectedGroup.id, key, to)} />
         : selection ? <SeveralFields count={cards.length} disabled={!editable} onGroup={makeGroup} onAlign={(axis) => arrangeChosen(aligned, axis)} onSpread={(axis) => arrangeChosen(evenly, axis)} />

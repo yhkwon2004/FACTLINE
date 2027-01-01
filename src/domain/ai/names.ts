@@ -507,6 +507,10 @@ const HUMAN_VERB = (
   "전학가 전학갔 전학오 전학왔 등교하 하교하 출근하 퇴근하 고자질하 이간질하 뒷담하 뒷담화하 험담하 거짓말하 삐지 삐졌 토라지 토라졌 " +
   "째려보 째려봤 노려보 노려봤 짜증내 짜증냈 화내 화냈 질투하 집착하 잔소리하 참견하 사귀 사겼 꼬시 꼬셨 반말하"
 ).split(" ");
+/** 자리를 맡아 줬어요, 저를 태워다 줬어요, 대신 갚아 주셨어요: a favour done for someone. Not 비가 와 줬어요, 약이 도와줬어요, 앱이 알려 줬어요. */
+const FAVOUR = "맡아 빌려 챙겨 데려다 데려가 태워 태워다 바꿔 사다 말려 일으켜 안아 달래 갚아 대신해 들어다 업어 끓여 골라 돌봐 가르쳐 알아봐 읽어 설명해 감싸 막아 거들어 건네 연락해 확인해 위로해 응원해 축하해 찾아다 씻겨 먹여 재워 부축해 대신내".split(" ");
+const GAVE = /^(?:주(?:었|셨|시|고|는|면|기|지|려|길|더)|줘|줬|줌|준|줄|드렸|드려|드린|드림)/;
+const favourAt = (tokens: Eojeol[], index: number) => (FAVOUR.includes(tokens[index].text) && GAVE.test(tokens[index + 1]?.text ?? "")) || FAVOUR.some((done) => tokens[index].text.startsWith(done) && GAVE.test(tokens[index].text.slice(done.length)));
 /**
  * 보람 오늘 지각, 슬기 또 결석: of those, the noun that ends a chat message or a line of a record with its 하다 left out.
  * Not 결혼 or 이혼, which a noun before them makes a kind of (연애 결혼, 협의 이혼).
@@ -1173,7 +1177,7 @@ function sentenceFacts(tokens: Eojeol[]): Facts {
     ordered: ordered(tokens, index),
     moved: MOTION.test(token.text) || CAME_OVER.test(token.text) || askedComing(tokens, index) || whereabouts(tokens, index),
     human:
-      HUMAN_VERB.some((stem) => matchVerb(token.text, stem)) || idiomBefore(tokens, index) || idiomJoined(token.text) || commentedAt(tokens, index, true) ||
+      HUMAN_VERB.some((stem) => matchVerb(token.text, stem)) || favourAt(tokens, index) || idiomBefore(tokens, index) || idiomJoined(token.text) || commentedAt(tokens, index, true) ||
       handedInPaper(tokens, index) || ongoingAt(tokens, index) ||
       // 이레가 나 따라 하는 영상, 도하가 쓰레기를 갖다 버렸어요, 이레가 빌려 간 돈: mimicking the speaker, carrying off what
       // one throws out, borrowing and taking off, which no thing and no weather does.
@@ -1858,6 +1862,8 @@ const FROM_SOMEONE = /^(?:한테서|에게서|한테선|에게선)(?:는|도|만
 const CONTACT = /^(?:연락|전화|부재중|카톡|톡|문자|메시지|메세지|디엠|DM|dm|답장|쪽지|편지|선물|메일|이메일|협박|욕)/;
 /** 보냈는데, 돈빌려준지, 갚았어요: money or a message handed over. 한테, not the written 에게: said of a person. */
 const HANDED = /(?:보내|보냈|보냄|빌려|빌렸|갚았|갚아|송금|입금|건네|건넸)/;
+/** 욕했어, 말했는데, 물어봤어, 사과했어요: what is said to someone, and 맞았어, 혼났어: what one gets from them. */
+const SAID_TO = /^(?:욕했|욕하|욕함|욕한|말했|말함|얘기했|얘기함|물어봤|물어봄|물었|따졌|따짐|사과했|사과함|부탁했|부탁함|소리쳤|소리질|화냈|화냄|짜증냈|짜증냄|톡했|톡함|문자했|문자함|카톡했|카톡함|전화했|전화함|연락했|연락함|고백했|고백함|맞았|맞음|혼났|혼남|차였|차임|뺏겼|뺏김)/;
 /**
  * 단비한테서 온 카톡, 선율에게서 마지막 연락이, 바다한테 돈빌려준지: a call or a message from the word, or money
  * handed to it, a few words on. A country or a firm takes 에게 in a report (정부에게 요구했다), not 한테서 with a call.
@@ -1870,7 +1876,7 @@ function contacted(tokens: Eojeol[], at: number): boolean {
   for (let index = at + 1; index < Math.min(tokens.length, at + 5); index++) {
     const word = tokens[index];
     if (from && CONTACT.test(word.stem)) return true;
-    if (to && HANDED.test(word.text)) return true;
+    if (to && (HANDED.test(word.text) || SAID_TO.test(word.text))) return true;
   }
   return false;
 }
@@ -2125,9 +2131,11 @@ export function decideGivenName(e: NameEvidence): GivenName | null {
   // 남편이 이레랑 바람났어요, 소망이랑 사귄대요: the other side of a romance, as a guess. Not 모기랑 싸웠어요 or 회사랑 계약했어요:
   // a fight or a deal is had with a thing or a firm too. Nor 연하랑 결혼했어요 or 장남과 결혼했어요: who the other side was.
   if (kind === "dictionary" && !e.verbal && e.romance && shape >= T.act && !WHO.has(e.name) && !PERSON_NOUN.has(e.name) && !AGE_SIDE.has(e.name)) return weak("together");
+  // 해봄이랑 마주쳤어: with someone, as a guess for a word of the dictionary that looks very much like a name. Not 고양이랑 놀았어.
+  if (kind === "dictionary" && !e.verbal && e.together && shape >= T.dictionaryEvidence && !/^(?:연하|연상|동갑|또래|초면|남남)$/.test(name) && !ANIMAL.has(name) && !WHO.has(name) && !PERSON_NOUN.has(name)) return weak("together");
   // 바다한테서 부재중 전화가 와 있었음, 단비한테서 온 카톡: a call or a message from it, or money handed to it, as a guess.
   // 새봄께서 또 지각하셔서: the honorific subject.
-  if (kind === "dictionary" && !e.verbal && (e.contacted || e.honored) && shape >= T.evidence) return weak("particle");
+  if (kind === "dictionary" && !e.verbal && (e.contacted || e.honored) && shape >= T.evidence && !ANIMAL.has(name)) return weak("particle");
   // 보배가 "그 돈 원래 내 거였잖아"라고 하더라고요: who says what is quoted, as a guess.
   if (kind === "dictionary" && !e.verbal && e.quotes && shape >= T.evidence) return weak("act");
   // 도하가 학원 끝나고 놀이터로 나오라고 했어요: who orders or suggests what is said, as a guess, for a word of the dictionary

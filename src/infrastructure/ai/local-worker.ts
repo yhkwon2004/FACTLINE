@@ -134,6 +134,8 @@ export interface Candidate {
   damage: string | null;
   /** 해를 입혔다는 말이 있지만 누가 누구에게 한 일인지 분명하지 않아, 관계로 적지 않은 일이 있는 문장. */
   leftOpen?: true;
+  /** 해를 입힌 일이 있지만 누가 그랬는지 적지 않은 문장. unsaid: 물어볼 만하다(저 어제 맞았어요). unknown: 누군지 모른다고 적었다(누가 밀었어요). */
+  doer?: "unsaid" | "unknown";
 }
 export interface LocalReference {
   id: string;

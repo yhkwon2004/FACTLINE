@@ -11,7 +11,7 @@ import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName, namesInText } from "./mentions";
 import { mainRelations } from "./labels";
 import { namesFrom } from "./names-seen";
-import { extractRelations } from "./relations";
+import { extractRelations, type DoerState } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import type { SentenceVectors } from "./understanding";
 import type { WholeTexts } from "./whole-text";
@@ -47,7 +47,13 @@ export type InspectOptions = {
    * someone else's record: unless it says 저 or 나 somewhere, no one is read as "me" in it.
    */
   own?: boolean;
+  /**
+   * Who did the harm that a sentence tells of without saying whose it was, as the one who wrote it said when asked. Each is for
+   * the sentence of exactly these words, and for what it leaves out: nothing it says is changed.
+   */
+  answers?: readonly DoerAnswer[];
 };
+export type DoerAnswer = { quote: string; doers: readonly string[] };
 
 const MAX_TEXT = 60000;
 const MAX_SENTENCES = 90;
@@ -122,7 +128,8 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
   const whole = options.whole?.get(text), seen = namesFrom(analysed, whole);
   const context = { knownNames: namesInText(analysed.map((sentence) => sentence.text), { knownNames: new Set([...(options.knownNames ?? []), ...seen.names]), seen: seen.places }), seen: seen.places };
   // Harm told in a sentence that does not make clear whose it was: no one is named for it, and the sentence is listed as such.
-  const open = new Set<string>(), relations = extractRelations(text, analysed, context, options.vectors, options.own, open, whole);
+  const open = new Set<string>(), doers = new Map<string, DoerState>(), answers = new Map((options.answers ?? []).flatMap(({ quote, doers: names }) => { const nth = analysed.findIndex((sentence) => sentence.text === quote); return nth >= 0 && names.length ? [[nth, names] as const] : []; }));
+  const relations = extractRelations(text, analysed, context, { vectors: options.vectors, own: options.own, whole, answers, open, doers });
   const bySentence = mainRelations(relations);
 
   let contextYear: number | null = null;
@@ -149,7 +156,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
       actor,
       action: relation?.action ?? sentence.text,
       damage: null,
-      ...(open.has(String(index)) ? { leftOpen: true as const } : {}),
+      ...(open.has(String(index)) ? { leftOpen: true as const } : {}), ...(doers.has(String(index)) ? { doer: doers.get(String(index)) } : {}),
       audioRange: options.segments?.length
         ? audioRange(text, sentence.start, sentence.text.length, options.segments)
         : undefined,
