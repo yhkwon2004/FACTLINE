@@ -62,31 +62,42 @@ const WITHIN = new RegExp(
     "주차장|엘리베이터|버스|지하철|열차|기차|택시|차량|비행기|병실|병동|교내|사내|관내|구내|원내|" +
     "단톡방|단체방|대화방|채팅방|게시판|커뮤니티)$",
 );
-/** A count before a unit of time: 한 달, 두 시간, 몇 주, 3 달. */
-const COUNT = /^(?:한|두|세|네|다섯|석|넉|몇|여러|\d+)$/;
-/** Words that make the next number a date or a clock time: 3월 5일, 지난 5일, 3시 10분. */
+/**
+ * Numerals that count time. 달 and 해 take the native ones (한 달, 여섯 달, 몇 해): 이 달 is this
+ * month. 년 takes the Sino-Korean ones (삼 년, 몇 년): a year of four digits is a date (2024년).
+ */
+const NATIVE = "(?:\\d+|[한두세네석넉]|다섯|여섯|일곱|여덟|아홉|열|열한|열두|스무|한두|두세|서너|두어|몇|여러)";
+const SINO = "(?:\\d+|[일이삼사오육칠팔구십백]+|몇|수|여러)";
+/** A count and its unit, with a space between them or none: 여섯 달, 다섯달, 몇 개월, 3개월, 삼 년, 30초. */
+const COUNTED = new RegExp(
+  `^(?:${NATIVE}\\s?(?:달|해)|(?:${NATIVE}|${SINO})\\s?(?:시간|주일|개월|주|초)|(?:\\d{1,3}|[일이삼사오육칠팔구십백]+|몇|수)\\s?년)$`,
+);
+/** A span of time with its own name: 하루, 며칠, 일주일, 반년. */
+const NAMED_SPAN = /^(?:하루|이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름|며칠|수일|일주일|반년)$/;
+/** Words that make the next number a date or a clock time: 3월 5일, 지난 5일, 오는 5일, 3시 10분. */
 const POINT_BEFORE = /^(?:\d+월|\d+시|지난|이번|다음|오는|지난달|이번달|다음달|이달)$/;
 
 /**
  * Does the word at `index` name a span of time, after which 내 is "within" (일주일 내, 3일 내,
- * 한 달 내, 2년 내)? A point in time is not one: after 지난달, 이번 달, 3월 5일, 3시 10분 or
- * 2024년, 내 is "my" (지난달 내 동생을 때렸어요).
+ * 한 달 내, 여섯 달 내, 몇 개월 내, 2년 내)? A point in time is not one: after 지난달, 이번 달,
+ * 3월 5일, 3시 10분 or 2024년, 내 is "my" (지난달 내 동생을 때렸어요).
  */
 function isPeriod(tokens: Eojeol[], index: number) {
   const word = tokens[index]?.text ?? "";
-  const before = tokens[index - 1]?.josa ? "" : tokens[index - 1]?.text ?? "";
-  if (/시간$|^(?:하루|이틀|사흘|나흘|열흘|보름|일주일|[한두세네석넉몇]달|\d+(?:주|주일|개월|달))$/.test(word)) return true;
-  if (word === "달" || word === "주" || word === "해") return COUNT.test(before);
-  if (/^\d+(?:일|분)$/.test(word)) return !POINT_BEFORE.test(before);
-  // 2년 내 is a span; 2024년 and '24년 are years.
-  return /^1?\d년$/.test(word);
+  const previous = tokens[index - 1];
+  if (NAMED_SPAN.test(word) || COUNTED.test(word)) return true;
+  // The count written apart: 여섯 달, 몇 개월, 삼 년.
+  if (previous && !previous.josa && COUNTED.test(previous.text + " " + word)) return true;
+  // 3일 and 10분 are spans unless a month, an hour or 지난 makes them a date or a time.
+  return /^\d+(?:일|분)$/.test(word) && !POINT_BEFORE.test(previous?.text ?? "");
 }
 
 /**
- * 씨 before these verbs may be a seed: 도라지 씨를 심었어요, 박 씨를 뿌렸어요. Not 심기 (mood)
- * or 뿌리 (root).
+ * 씨 before these verbs may be a seed: 도라지 씨를 심었어요, 박 씨를 뿌렸어요. Not 심기 (mood),
+ * 뿌리 (root) or a name with the surname 심 (심은경, 심자윤, 심다인).
  */
-const PLANTING = /^(?:심(?:었|어|고|은|을|는|자|으|다)|뿌(?:렸|려|리[고는며면자지]|린)|파종|발아|틔(?:우|웠|워))/;
+const PLANTING =
+  /^(?:심(?:었|으[면려니러며세셨시]|어(?:$|[요서도야라놓두봤줬주보버])|고(?:$|[서는도요])|은(?:$|데)|을(?:$|[게까래때지거])|는(?:$|[다데지])|자(?:$|고|마자)|다(?:$|[가고니]))|뿌(?:렸|려|리[고는며면자지]|린)|파종|발아|틔(?:우|웠|워))/;
 /**
  * Honorifics that may stand apart from a name: "김민수 씨가", "민수 님이", "이서준 군이",
  * "박하은 양을". Before 군 and 양 the word must be a listed name (소화제 양 is an amount,
@@ -94,11 +105,14 @@ const PLANTING = /^(?:심(?:었|어|고|은|을|는|자|으|다)|뿌(?:렸|려|�
  */
 const SEPARATE_HONORIFIC = new Set(["씨", "님", "군", "양"]);
 /**
- * 내게 before 하다, 되다 or 만들다 is 내다 with -게: "밥값을 내게 했어요". Whole forms only, so
- * 함부로, 함께, 돼지 are not among them.
+ * 내게 before 하다, 되다 or 만들다 is 내다 with -게: "밥값을 내게 했어요", "벌금을 내게 됐어요".
+ * Right after something to pay (an object), any word that begins like those verbs counts
+ * (돼버렸어요, 하겠다고, 되더라고요), at the cost of "돈을 내게 함부로 던졌어요". Elsewhere only
+ * whole forms do, so 내게 before 함부로, 함께, 되게, 됨됨이 or 돼지 stays "to me".
  */
+const MAKE_STEM = /^(?:하|한|할|함|해|했|합|되|된|될|됨|돼|됐|됩|만들|만드)/;
 const MAKE_VERB =
-  /^(?:하(?:[고게기는니며면여자지]|였)|한(?:다|대|데|$)|할(?:게|래|까|거|$)|함$|했|해(?:서|요|야|도|라|$)|합니|되(?:[고게기는니며면어었지]|$)|됐|돼(?:서|요|야|도|라|$)|된(?:다|대|$)|될(?:게|까|거|$)|됨|됩니|만들|만드)/;
+  /^(?:하(?:[고기는니며면여지]|였)|한(?:다|대|데|$)|할(?:게|래|까|거|$)|함$|했|해(?:서|요|야|도|라|$)|합니|되(?:[고기는니며면어었지]|$)|됐|돼(?:서|요|야|도|라|$)|된(?:다|대|$)|될(?:게|까|거|$)|됨$|됩니|만들|만드)/;
 
 type Found = { surface: string; kind: Mention["kind"]; ambiguous: boolean; firstPerson?: boolean; titled?: boolean };
 
@@ -121,6 +135,12 @@ export function looksLikeName(word: string) {
       GIVEN_NAMES.has(given) ||
       (Array.from(given).every((c) => NAME_SYLLABLES.has(c)) && (given.length === 1 || !isCommonWord(given))),
   );
+}
+
+/** A surname and name syllables, whatever the given part also means: 김지하, 김보석. */
+function surnameAndSyllables(word: string) {
+  if (!isHangul(word) || word.length > 4 || isCommonWord(word) || looksVerbal(word)) return false;
+  return surnameSplits(word).some(({ given }) => given.length >= 2 && Array.from(given).every((c) => NAME_SYLLABLES.has(c)));
 }
 
 /** A listed given name, a surname before one, an alias or a name the user confirmed. */
@@ -164,7 +184,9 @@ export function isPersonWord(word: string, context: MentionContext = {}) {
  * "B 군") is a label and keeps the honorific, and so is a surname alone before 씨 ("김 씨",
  * "남궁 씨"), unless it is also a pronoun: "제 씨를" is my seeds. Two-syllable words need to
  * be listed names, since 국화 씨 or 장미 씨 are seeds, and so does every word before 군 and
- * 양, which also follow amounts and armies (소화제 양, UN 군). "하나 님" is 하나님.
+ * 양, which also follow amounts and armies (소화제 양, UN 군). "하나 님" is 하나님. A longer
+ * word is a name by its shape, also when its given part is an everyday word (김지하 씨), as
+ * it is with the honorific attached (김지하씨).
  */
 function nameBeforeHonorific(word: string, title: string, context: MentionContext): Found | null {
   if (/^[A-Z]$/.test(word)) return { surface: "", kind: "person", ambiguous: true };
@@ -174,7 +196,8 @@ function nameBeforeHonorific(word: string, title: string, context: MentionContex
   const surname = word.length === 1 && SURNAMES.has(word) && !PRONOUNS.has(word);
   if (title === "씨" && (surname || /^[가-힣]{1,2}모$/.test(word))) return { surface: "", kind: "person", ambiguous: true };
   if (title === "씨" && COMPOUND_SURNAMES.has(word) && !GIVEN_NAMES.has(word)) return { surface: "", kind: "person", ambiguous: true };
-  if (isStrongName(word, context) || (word.length >= 3 && looksLikeName(word))) return { surface: word, kind: "person", ambiguous: false };
+  if (isStrongName(word, context) || (word.length >= 3 && (looksLikeName(word) || surnameAndSyllables(word))))
+    return { surface: word, kind: "person", ambiguous: false };
   return null;
 }
 
@@ -280,7 +303,9 @@ export function findMentions(
     // 제게, 내게: 저에게 and 나에게 run together, which no particle rule splits. 내게 before a
     // form of 하다, 되다 or 만들다 is a verb instead: "밥값을 내게 했어요" (내다).
     const contracted = /^([제내])게(?:는|도|만)?$/.exec(token.text);
-    if (contracted && !(contracted[1] === "내" && MAKE_VERB.test(tokens[i + 1]?.text ?? ""))) {
+    const after = tokens[i + 1]?.text ?? "";
+    const pays = contracted?.[1] === "내" && (MAKE_VERB.test(after) || (tokens[i - 1]?.role === "object" && MAKE_STEM.test(after)));
+    if (contracted && !pays) {
       found.push({
         text: contracted[1], start: token.start, end: token.start + 1, particle: "게", role: "dative",
         kind: "person", ambiguous: true, firstPerson: true,

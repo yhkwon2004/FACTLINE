@@ -172,6 +172,11 @@ describe("participants", () => {
     assert.deepEqual(names("김민수가 김 씨를 향해 물을 뿌렸어요."), ["김민수/subject", "김 씨/object*"]);
     assert.deepEqual(names("김민수가 이하율 씨를 향해 물을 뿌렸어요."), ["김민수/subject", "이하율/object"]);
     assert.deepEqual(names("저는 도라지 씨를 밭에 심었어요."), ["저/subject*"]);
+    // 심 is also a surname: 심은경 and 심자윤 are people, not forms of 심다.
+    assert.deepEqual(names("김민수가 이하율 씨를 심은경 앞에서 때렸어요."), ["김민수/subject", "이하율/object"]);
+    assert.deepEqual(names("김민수가 최씨를 심자윤과 함께 때렸어요."), ["김민수/subject", "최씨/object*", "심자윤/comitative"]);
+    for (const text of ["저는 도라지 씨를 심은 밭을 팔았어요.", "저는 도라지 씨를 심고 물을 줬어요.", "저는 도라지 씨를 심어 놓았어요."])
+      assert.deepEqual(names(text), ["저/subject*"], text);
     assert.deepEqual(featurize("김민수 씨가 저한테 물을 뿌렸어요."), featurize("김민수가 저한테 물을 뿌렸어요."));
     // A letter label keeps its title, like 김 씨.
     assert.deepEqual(names("A 양이 B 군을 불렀어요."), ["A 양/subject*", "B 군/object*"]);
@@ -211,6 +216,19 @@ describe("participants", () => {
     ])
       assert.deepEqual(names(text), ["김민수/subject"], text);
     assert.deepEqual(names("김도현의 안경이 깨졌어요."), ["김도현/genitive"]);
+    // A thing's name is no given name after a surname either (장우산, 전일정). Someone called
+    // 김지하 is read with 씨 or 님, written apart or not, or once the user has confirmed the name.
+    assert.deepEqual(names("김민수가 장우산을 휘둘렀어요."), ["김민수/subject"]);
+    assert.deepEqual(names("김민수가 전일정을 취소했어요."), ["김민수/subject"]);
+    assert.deepEqual(names("김지하가 저를 때렸어요."), ["저/object*"]);
+    assert.deepEqual(names("김지하 씨가 저를 때렸어요."), ["김지하/subject", "저/object*"]);
+    assert.deepEqual(names("김지하씨가 저를 때렸어요."), ["김지하/subject", "저/object*"]);
+    assert.deepEqual(names("김보석 님이 저한테 전화했어요."), ["김보석/subject", "저/dative*"]);
+    // So is a name whose given part was an everyday word all along (유리, 수정).
+    assert.deepEqual(names("김유리 씨가 저를 때렸어요."), ["김유리/subject", "저/object*"]);
+    assert.deepEqual(names("김수정 님이 저를 때렸어요."), ["김수정/subject", "저/object*"]);
+    const confirmed = { knownNames: new Set(["김지하"]) };
+    assert.deepEqual(findMentions("김지하가 저를 때렸어요.", undefined, confirmed).map((m) => m.text), ["김지하", "저"]);
   });
   it("reads family after an owner as one person, but not someone only next to the owner", () => {
     assert.deepEqual(names("김민수가 제 손자를 때렸어요."), ["김민수/subject", "제 손자/object*"]);
@@ -231,6 +249,10 @@ describe("participants", () => {
     assert.deepEqual(names("김민수가 내게 함부로 말했어요."), ["김민수/subject", "내/dative*"]);
     assert.deepEqual(names("김민수가 내게 돼지라고 했어요."), ["김민수/subject", "내/dative*"]);
     assert.deepEqual(names("김민수가 내게 문자를 보냈어."), ["김민수/subject", "내/dative*"]);
+    assert.deepEqual(names("김민수가 내게 되게 심한 욕을 했어요."), ["김민수/subject", "내/dative*"]);
+    // Right after something to pay, 내게 before any word that begins like 하다 or 되다 is 내다.
+    for (const text of ["김민수가 벌금을 내게 돼버렸어요.", "김민수가 벌금을 내게 하겠다고 했어요.", "김민수가 위약금을 내게 되더라고요."])
+      assert.deepEqual(names(text), ["김민수/subject"], text);
   });
   it("accepts names the user confirmed", () => {
     const context = { knownNames: new Set(["꽃님"]) };
@@ -314,16 +336,26 @@ describe("analysis", () => {
     assert.deepEqual(targets("김민수가 제 휴대폰을 빼앗고 박지훈의 차를 타고 갔어요."), [["김민수", "제", true]]);
     // Kin after an owner is the person acted on.
     assert.deepEqual(targets("김민수가 제 손자를 때렸어요."), [["김민수", "제 손자", true]]);
-    // A place word further in names part of the thing (제 차 앞 유리); right after 제 it is a place.
-    assert.deepEqual(targets("김민수가 제 차 앞 유리를 깼어요."), [["김민수", "제", true]]);
-    assert.deepEqual(targets("김민수가 제 가방 안 지갑을 훔쳤어요."), [["김민수", "제", true]]);
+    assert.deepEqual(targets("김민수가 제 왼쪽 팔을 비틀었어요."), [["김민수", "제", true]]);
+    // A place word before the thing leaves open whose it is: the shop in front of my house is not
+    // mine. So is the windscreen of my car (제 차 앞 유리), which is not read either.
+    for (const text of [
+      "김민수가 제 집 앞 가게를 부쉈어요.", "김민수가 제 왼쪽 앞 차를 들이받았어요.", "김민수가 제 앞 차를 들이받았어요.",
+      "김민수가 제 차 앞 유리를 깼어요.",
+    ])
+      assert.deepEqual(targets(text), [["김민수", null, false]], text);
   });
   it("reads 내 after a span of time as 'within', and after a point in time as the speaker", () => {
     for (const text of ["김민수가 일주일 내 돈을 갚겠다고 했어요.", "김민수가 3일 내 돈을 갚겠다고 했어요.", "김민수가 한 달 내 돈을 갚겠다고 했어요."])
       assert.deepEqual(targets(text).map((r) => r[1]), [null], text);
+    // Any count of a unit of time, written apart or together.
+    for (const span of ["여섯 달", "한두 달", "다섯달", "두 해", "몇 개월", "3 개월", "수개월", "며칠", "반년", "삼 년", "2년", "30년", "이 주", "세 시간", "30초"])
+      assert.deepEqual(targets(`김민수가 ${span} 내 가게를 비우라고 했어요.`).map((r) => r[1]), [null], span);
+    // 이 달 and 이 해 are this month and this year, and 오는 5일 is a date.
     for (const text of [
       "김민수가 어제 내 가방을 던졌어.", "김민수가 이번 달 내 용돈을 뺏었어.", "김민수가 3시 10분 내 가방을 던졌어요.",
-      "김민수가 3월 5일 내 가방을 던졌어요.", "김민수가 2024년 내 차를 긁었어요.",
+      "김민수가 3월 5일 내 가방을 던졌어요.", "김민수가 2024년 내 차를 긁었어요.", "김민수가 이 달 내 월급을 가져갔어요.",
+      "김민수가 이 해 내 가게를 부쉈어요.", "김민수가 오는 5일 내 가게를 부수겠대요.",
     ])
       assert.deepEqual(targets(text), [["김민수", "내", true]], text);
     assert.deepEqual(targets("김민수가 지난달 내 동생을 때렸어요."), [["김민수", "내 동생", true]]);
@@ -359,9 +391,17 @@ describe("analysis", () => {
     assert.deepEqual(targets("‘24년에 김민수가 제 팔을 잡았어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("McDonald's 앞에서 김민수가 제 팔을 잡았어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("제가 \"그만하세요. 경찰 부를 거예요\"라고 했는데 김민수가 제 팔을 잡았어요.").at(-1), ["김민수", "제", true]);
-    // A stray mark (27") or a quote never closed does not hide the sentences after it.
+    // Only a mark that is closed later in the paragraph opens a quote. A stray one (27", a quote
+    // never closed) hides nothing, in its own sentence or after it.
+    assert.deepEqual(targets("김민수가 27\" 모니터로 제 머리를 때렸어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 27\" 모니터를 샀어요. 다음 날 김민수가 제 머리를 때렸어요.").at(-1), ["김민수", "제", true]);
     assert.deepEqual(targets("김민수가 “그만하라고 했어요. 그 뒤 김민수가 제 팔을 잡았어요.").at(-1), ["김민수", "제", true]);
+    // A quote that begins with a number is still a quote.
+    assert.deepEqual(targets("김민수가 '10년 동안 제 돈을 관리했다'고 했어요."), [["김민수", null, false]]);
+    // Known limit: with a real quote later in the paragraph, a stray mark before it reads as its
+    // opening, and 제 in between is taken for the quoted speaker's.
+    const stray = "김민수가 27\" 모니터를 샀어요. 다음 날 김민수가 제 머리를 때렸어요. 그 뒤 박지훈이 \"그만해\"라고 했어요.";
+    assert.deepEqual(targets(stray)[1], ["김민수", null, false]);
   });
   it("follows money to whoever ends up with it", () => {
     // Paid into the speaker's account, or kept from the speaker: the speaker.
@@ -398,41 +438,76 @@ describe("analysis", () => {
     assert.deepEqual(targets("김민수가 제 휴대폰을 이체 내역 때문에 빼앗았어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 제 휴대폰을 던지고 문자를 보냈어요."), [["김민수", "제", true]]);
   });
-  it("turns an act noun around when the subject suffered it", () => {
+  it("turns an act noun around when the subject suffered it from its owner", () => {
     assert.deepEqual(targets("저는 김민수의 협박을 받았어요."), [["김민수", "저", true]]);
     assert.deepEqual(targets("제 아이가 김민수의 괴롭힘을 받았어요."), [["김민수", "제 아이", true]]);
     assert.deepEqual(targets("제가 김민수의 폭행을 당했어요."), [["김민수", "제", true]]);
-    assert.deepEqual(targets("저는 김민수에게서 협박을 받았어요."), [["김민수", "저", true]]);
-    // Suffered in, put up with or still going on; 막말 heard is not hearsay.
+    // Suffered in, still going on, denied, or followed by more of the same.
     for (const text of [
-      "저는 김민수의 괴롭힘에 시달렸어요.", "저는 김민수의 욕을 먹었어요.", "저는 김민수의 폭언을 참지 못했어요.",
-      "저는 김민수의 협박을 계속 받고 있어요.", "저는 김민수의 협박을 받은 적이 있어요.", "저는 김민수의 막말을 들었어요.",
+      "저는 김민수의 괴롭힘에 시달렸어요.", "저는 김민수의 욕을 먹었어요.", "저는 김민수의 폭언을 들어야 했어요.",
+      "저는 김민수의 협박을 계속 받고 있어요.", "저는 김민수의 협박을 받은 적이 있어요.", "저는 김민수의 괴롭힘을 당해 왔어요.",
+      "저는 김민수의 협박을 받지 않았어요.", "저는 김민수의 폭행을 당하지 않았어요.", "저는 김민수의 협박을 받고 폭행도 당했어요.",
     ])
       assert.deepEqual(targets(text), [["김민수", "저", true]], text);
-    // Anything got from someone, whether written with 의, 에게 or 한테.
-    for (const text of ["저는 김민수의 전화를 받았어요.", "저는 김민수에게 협박을 받았어요.", "저는 김민수한테 욕을 들었어요."])
-      assert.deepEqual(targets(text), [["김민수", "저", true]], text);
-    // Only when that verb governs the person and ends the clause. Otherwise the action is the subject's
-    // own (송금했어요, 갔어요, 들었어요, 상담을 받았어요, 돌려줬어요), and the subject stays the actor.
-    assert.deepEqual(targets("저는 김민수의 협박을 받고 300만 원을 송금했어요."), [["저", null, false]]);
-    assert.deepEqual(targets("저는 김민수의 폭행을 당하고 병원에 갔어요."), [["저", null, false]]);
+    // The action then starts at the verb of suffering, not at its auxiliary.
+    assert.equal(inspectText("저는 김민수의 협박을 계속 받고 있어요.").relations![0].action, "받고 있어요");
+    // A thing got from its owner, too.
+    assert.deepEqual(targets("저는 김민수의 전화를 받았어요."), [["김민수", "저", true]]);
+    // No one is named when it is not told as a fact, or when the subject went on to do something
+    // else: that act (송금했어요, 갔어요) is the subject's own.
+    for (const text of [
+      "저는 김민수의 폭행을 당할 뻔했어요.", "저는 김민수의 협박을 받을 수 있어요.", "저는 김민수의 폭행을 당할 수밖에 없었어요.",
+      "저는 김민수의 폭언을 참지 못했어요.", "저는 김민수의 협박을 받고 300만 원을 송금했어요.", "저는 김민수의 폭행을 당하고 병원에 갔어요.",
+      "저는 김민수의 협박을 받고 경찰에 신고했어요.",
+    ])
+      assert.deepEqual(targets(text), [["저", null, false]], text);
+    // Nor when the subject did something else with the act: reported, saw, stopped, avoided, ignored
+    // or helped it. The subject did nothing to its owner.
+    for (const text of [
+      "저는 김민수의 폭행을 경찰에 신고했어요.", "저는 김민수의 폭행을 목격했어요.", "저는 김민수의 폭행을 막았어요.",
+      "저는 김민수의 폭행을 피했어요.", "저는 김민수의 협박을 무시했어요.", "저는 김민수의 협박을 거절했어요.",
+      "저는 김민수의 폭언을 캡처했어요.", "저는 김민수의 폭행을 회사에 보고했어요.",
+    ])
+      assert.deepEqual(targets(text), [["저", null, false]], text);
+    assert.deepEqual(targets("박지훈이 김민수의 폭행을 도왔어요."), [["박지훈", null, false]]);
+    // A record of the act (협박 문자, 폭행 장면) is not the owner's thing acted on, whatever was done with it.
+    for (const text of [
+      "저는 김민수의 폭행 장면을 촬영했어요.", "저는 김민수의 폭언 녹음을 경찰에 냈어요.", "저는 김민수의 협박 문자를 지웠어요.",
+      "저는 김민수의 협박 문자를 받았어요.",
+    ])
+      assert.deepEqual(targets(text), [["저", null, false]], text);
+    // Hearsay is not turned around: what was heard about someone else, and 말 heard, as before.
     assert.deepEqual(targets("저는 박지훈이 김민수의 협박을 받았다는 이야기를 들었어요."), [["저", null, false]]);
-    for (const text of [
-      "저는 김민수한테서 벗어나려고 상담을 받았어요.", "저는 김민수에게서 도망쳐서 경찰의 도움을 받았어요.",
-      "저는 김민수에게서 받은 돈을 돌려줬어요.", "저는 김민수에게 돈을 보내고 영수증을 받았어요.",
-    ])
-      assert.deepEqual(targets(text), [["저", "김민수", true]], text);
-    // Reported, seen or stopped, the act names no one the subject acted on.
-    assert.deepEqual(targets("저는 박지훈의 폭행을 경찰에 신고했어요."), [["저", null, false]]);
-    assert.deepEqual(targets("김민수가 박지훈의 폭행을 목격했어요."), [["김민수", null, false]]);
-    assert.deepEqual(targets("제가 김민수의 폭행을 막았어요."), [["제", null, false]]);
-    // Hearsay is not turned around.
-    assert.deepEqual(targets("저는 김민수에게서 이야기를 들었어요.").map((r) => r[0]), ["저"]);
+    assert.deepEqual(targets("저는 김민수의 막말을 들었어요."), [["저", null, false]]);
   });
-  it("takes whoever an act named as a noun was about as its target", () => {
+  it("takes whoever was talked about as the target of the talk", () => {
     assert.deepEqual(targets("김민수가 단톡방에서 제 욕을 했어요."), [["김민수", "제", true]]);
     assert.deepEqual(targets("김민수가 박지훈의 험담을 했어요."), [["김민수", "박지훈", true]]);
-    assert.deepEqual(targets("김민수가 반에서 제 아이의 왕따를 주도했어요."), [["김민수", "제 아이", true]]);
+    assert.deepEqual(targets("김민수가 제 뒷담화를 하고 다녔어요."), [["김민수", "제", true]]);
+    // 험담 heard does not say whether it was the owner's or about the owner, and leading the
+    // bullying of someone is not talk.
+    assert.deepEqual(targets("저는 김민수의 험담을 들었어요."), [["저", null, false]]);
+    assert.deepEqual(targets("김민수가 반에서 제 아이의 왕따를 주도했어요."), [["김민수", null, false]]);
+  });
+  it("keeps the direction of targets written with 에게, 한테 or 를 as it was", () => {
+    // The rules for possessors touch no other target: whoever handed it over comes first only for
+    // money and passive wording, as before.
+    assert.deepEqual(targets("김민수가 저에게 칼을 들었어요."), [["김민수", "저", true]]);
+    assert.deepEqual(targets("저는 김민수에게 맞았어요."), [["김민수", "저", true]]);
+    assert.deepEqual(targets("저는 김민수에게 돈을 받았어요."), [["김민수", "저", true]]);
+    assert.deepEqual(targets("저는 김민수에게 50만 원을 받았고 나머지는 못 받았어요."), [["김민수", "저", true]]);
+    assert.deepEqual(targets("저는 사장 김민수에게 월급은 받았는데 퇴직금은 못 받았어요."), [["김민수", "저", true]]);
+    assert.deepEqual(targets("김민수가 저한테 돈을 빌렸어요."), [["저", "김민수", true]]);
+    for (const text of [
+      "저는 김민수한테서 벗어나려고 상담을 받았어요.", "저는 김민수에게서 도망쳐서 경찰의 도움을 받았어요.",
+      "저는 김민수에게서 받은 돈을 돌려줬어요.",
+    ])
+      assert.deepEqual(targets(text), [["저", "김민수", true]], text);
+    // A noun that only ends like a verb (놀이터서, 엘리베이터서) is neither the action nor a turning point.
+    assert.deepEqual(relationOf("김민수가 저한테 놀이터서 돈을 빌렸어요.").map((r) => r.slice(0, 3)), [["저", "김민수", "빌렸어요"]]);
+    assert.deepEqual(relationOf("김민수가 저를 엘리베이터서 때렸어요.").map((r) => r.slice(0, 3)), [["김민수", "저", "때렸어요"]]);
+    // Hearsay names who told it, and no target.
+    assert.deepEqual(targets("저는 김민수에게서 이야기를 들었어요."), [["저", null, false]]);
   });
   it("leaves a contract undirected, also with its owner", () => {
     assert.deepEqual(targets("김민수가 제 집 전세 계약을 맺었어요."), [["김민수", "제", false]]);
@@ -443,6 +518,9 @@ describe("analysis", () => {
     assert.equal(result.relations![0].polarity, "uncertain");
     assert.equal(result.relations![0].target, null);
     assert.equal(result.relations![1].polarity, "planned");
+    // 말 heard is hearsay also when written without a space before it.
+    const [heard] = inspectText("김민수가 박지훈을 때렸다는말을 들었어요.").relations!;
+    assert.deepEqual([heard.polarity, heard.target], ["uncertain", null]);
   });
   it("links transcript sentences to audio segments", () => {
     const segments = [{ start: 0, end: 4.2, text: "김민수는 이서연에게 전화했다." }, { start: 4.2, end: 9, text: "이서연은 받지 않았다." }];
