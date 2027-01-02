@@ -151,6 +151,9 @@ const FIRSTHAND = new RegExp(
 /** "엄마가 봤어요", "동생이 당했어요": who else saw it or went through it, which does not say how the speaker knows. */
 const OTHER_SAW =
   /(?:^|(?<!(?:^|\s)[저나](?:랑|와|하고))\s)(?!(?:제|내|저희|우리|둘|같)(?:가|이)\s)[가-힣]{1,8}(?:이|가|께서)\s+(?:(?:직접|다|같이|옆에서|먼저|그걸|그거|이걸|그\s*장면을)\s+)*(?:봤|보았|보셨|겪었|겪으셨|(?:목격|당)(?:했|하셨))/;
+/** "들었어요" of what is not heard: "멍이 들었어요", "돈이 많이 들었어요", "칼을 들었어요", "힘들었어요". */
+const NOT_HEARD =
+  /(?:힘|멍|[가-힣]비|비용|값|돈|원|도둑|강도|잠|정|철|병|감기|칼|흉기|가위|몽둥이|막대기|방망이|가방|짐|손|보험|적금|겁|의심|생각|느낌|기분|마음에|눈에)(?:이|가|을|를|은|는|도|만)?\s*(?:(?:안|많이|꽤|조금|좀|더|자꾸)\s*)*들(?:었|음|은)/;
 
 function readBasis(answer: string) {
   const said = AFTER_DENIAL.test(answer) ? answer.replace(AFTER_DENIAL, "") : answer;
@@ -159,7 +162,7 @@ function readBasis(answer: string) {
   const basis =
     SEEN_IN.test(bare) && !/(?:한테|에게|께)(?:서)?\s/.test(bare) ? ("자료에서 확인" as const)
     : HEARD_IT.test(bare) && !HEARD.test(bare) ? ("직접 경험" as const)
-    : HEARD.test(bare) || (/들었|들음|들은/.test(bare) && !FIRSTHAND.test(bare)) ? ("전해 들음" as const)
+    : HEARD.test(bare) || (/들었|들음|들은/.test(bare) && !FIRSTHAND.test(bare) && !NOT_HEARD.test(bare)) ? ("전해 들음" as const)
     : (FIRSTHAND.test(bare) || WAS_THERE.test(bare)) && (I_SAW.test(bare) || !OTHER_SAW.test(bare)) ? ("직접 경험" as const) : null;
   return basis ? { basis, label: basis } : null;
 }

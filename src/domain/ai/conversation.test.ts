@@ -160,6 +160,19 @@ describe("a story told in short messages", () => {
       assert.ok(!/언제쯤이었는지 기억나시나요\? 대략이어도/.test((await chat(...messages)).replies.at(-1)!), messages[0]);
     // The hospital is no place of the blow: where that was goes onto it alone.
     assert.deepEqual((await chat("김민수가 저를 때렸어요. 어제 병원에 갔어요.", "네", "회사에서요")).records, ["김민수가 저를 때렸어요. | - | 회사 | -", "어제 병원에 갔어요. | 2026-12-31 | 병원 | -"]);
+    // What the blow left is filed with it by the one "네" and happened where it did; the treatment has a place of its own.
+    assert.deepEqual((await chat("김민수가 저를 때렸어요. 멍이 들었어요. 병원에서 치료를 받았어요.", "네", "회사에서요", "어제요")).records, [
+      "김민수가 저를 때렸어요. | 2026-12-31 | 회사 | -", "멍이 들었어요. | 2026-12-31 | 회사 | -", "병원에서 치료를 받았어요. | - | 병원 | -",
+    ]);
+    // That holds too when the sentences are filed from their cards one after the other.
+    const apart = await chat("김민수가 저를 때렸어요. 병원에서 치료를 받았어요.", "회사에서요");
+    const [blow, care] = recordableCandidates(apart.c.conversation![0].reply!.inspection).map((v) => v.id);
+    recordTurn(apart.c, "t1", file, [blow]);
+    recordTurn(apart.c, "t1", file, [care]);
+    assert.deepEqual(apart.records.map((r) => r.split(" | ")[2]), ["회사", "병원"]);
+    const late = await chat("김민수가 저를 때렸어요. 경찰에 신고했어요.", "회사에서요");
+    for (const v of recordableCandidates(late.c.conversation![0].reply!.inspection)) recordTurn(late.c, "t1", file, [v.id]);
+    assert.deepEqual(late.records.map((r) => r.split(" | ")[2]), ["회사", "-"]);
     // Nor is the home one fled to, told last; the home he came into, told first, is.
     const fled = await chat("김민수가 저를 때렸어요. 그래서 저는 집으로 도망갔어요.", "네", "없어요");
     assert.equal((await fled.say("어제요")).topic, "장소");

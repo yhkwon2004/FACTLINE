@@ -26,7 +26,7 @@ import { isLegalQuestion, legalAnswer } from "./legal";
 import { FIRST_PERSON } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import { deniesAct, secondHand } from "./relations";
-import { asksWhatCounts, cannotAttach, describesMaterial, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
+import { asksWhatCounts, cannotAttach, describesMaterial, hasPaper, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
 import { withoutQuotedQuestions } from "./text";
 import { CARRIES_ON, happened, ofScene, ownBlow, pleadsFor, recordable, remark, speaksOf, tells, tellsAct, tellsWho, toldInPast, wentThrough } from "./told";
 import type { Act } from "./nn/utterances";
@@ -569,8 +569,9 @@ export function replyAct(message: string, asked: Pending["type"] = "record"): Re
   if (putsOff(text)) return "defer";
   if (said === "deny") return "deny";
   const takesBack = TAKES_BACK.test(text);
-  // "아니요, 12일이 아니라 13일이었어요" corrects something, and "아니 어제도 때렸어요" tells something new: neither declines.
-  if (TIME_FIX.test(text) || tellsAnew(text)) return "other";
+  // "아니요, 12일이 아니라 13일이었어요" corrects something, and "아니 어제도 때렸어요" tells something new: neither
+  // declines. Asked for material, "진단서를 끊었어요" tells what was done and answers with it.
+  if (TIME_FIX.test(text) || (tellsAnew(text) && !(asked === "evidence" && hasPaper(text)))) return "other";
   const material = asked === "evidence" ? materialReply(text) : null;
   if (material) return material;
   if (NO_MATERIAL.test(text)) {

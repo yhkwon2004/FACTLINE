@@ -1040,6 +1040,11 @@ describe("requests, rests and corrections in the conversation", () => {
       assert.deepEqual(reply.ask, asked, message);
     }
     assert.equal((await turn("김민수가 보낸 문자예요")).ask?.type, "record");
+    // So is a paper one had made out; at any other time that is told as something done.
+    for (const message of ["진단서를 끊었어요", "병원에서 진단서를 끊었어요"]) {
+      assert.deepEqual((await turn(message, asked)).action, { type: "attach", turnId: "s1" }, message);
+      assert.equal((await turn(message, asking("시점"))).ask?.type, "record", message);
+    }
     // "이거 어떻게 해요?" asks how to do what has just been asked for.
     for (const message of ["이거 어떻게 해요?", "어떻게 하면 돼요?", "그럼 어떻게 해요"]) {
       const reply = await turn(message, asked);

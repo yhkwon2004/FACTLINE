@@ -86,9 +86,12 @@ const THINGS = new RegExp(
 /** What may stand beside the thing named: that there is some, how much, and whose it is. */
 const KEEPS =
   /^(?:있(?:어요?|습니다|음|슴|[죠지]|는데요?|네요|긴|기는|긴해요|긴한데요?|을걸요?|는것|는거)|해요?|한데요?|합니다|함|하나|둘|몇|개|장|몇개|몇장|조금|좀|많이|많아요|여러|다|모두|전부|정도|정도요|밖에|뿐이에요|뿐이요|그리고|이랑|랑|하고|및|제가|저한테|저는|그때|그날|찍은|보낸|받은|주고받은|나눈|남은|모은|적은|쓴|저장한|캡처한|녹음한|거|것|게|거요|것도|네|넵|예|응|음|일단|우선|지금|지금은|아마|몇개요|하나요|개요|장요)$/;
+/** A paper made out for the speaker: "진단서를 끊었어요", "병원에서 소견서 받았어요". */
+const PAPER = /(?:진단서|소견서|확인서|증명서|처방전|서류)(?:은|는|을|를|도)?\s*(?:끊|떼|뗐|발급\s*받|받)(?:었|았)?(?:어요?|습니다|음|죠|지|는데요?)$/;
+export const hasPaper = (message: string) => PAPER.test(answerOf(message));
 /** What the speaker did to have it: "캡처해 뒀어요", "녹음했어요", "사진 찍어 놨어요", "갖고 있어요". */
 const PUT_BY =
-  /(?:진단서|소견서|확인서|증명서|처방전|서류)(?:은|는|을|를|도)?\s*(?:끊|떼|뗐|발급\s*받|받)(?:었|았)?(?:어요?|습니다|음|죠|지|는데요?)$|(?:찍어|캡처해|캡쳐해|녹음해|녹화해|저장해|모아|남겨|보관해|받아|적어|챙겨|뽑아|떼어?|갖고|가지고)\s*(?:뒀|놨|놓았|두었|있)[가-힣]{0,4}$|(?:녹음|녹화|캡처|캡쳐|저장|보관)(?:은|을|도|본)?\s*(?:했(?:어요?|습니다|음|죠|지|는데요?)|함|중(?:이에요|입니다)?|하고\s*있(?:어요?|습니다))$|(?:사진|영상|동영상|상처|멍)(?:은|을|도|든\s*(?:곳|데))?\s*찍었(?:어요?|습니다|음|죠|지|는데요?)$/;
+  /(?:찍어|캡처해|캡쳐해|녹음해|녹화해|저장해|모아|남겨|보관해|받아|적어|챙겨|뽑아|떼어?|갖고|가지고)\s*(?:뒀|놨|놓았|두었|있)[가-힣]{0,4}$|(?:녹음|녹화|캡처|캡쳐|저장|보관)(?:은|을|도|본)?\s*(?:했(?:어요?|습니다|음|죠|지|는데요?)|함|중(?:이에요|입니다)?|하고\s*있(?:어요?|습니다))$|(?:사진|영상|동영상|상처|멍)(?:은|을|도|든\s*(?:곳|데))?\s*찍었(?:어요?|습니다|음|죠|지|는데요?)$/;
 /** "카톡밖에 없어요", "녹음은 없고 문자는 있어요": there is something, whatever is missing beside it. */
 const SOME_LEFT = /밖에\s*(?:없|안\s*남)|(?:있|남았|갖고\s*있)(?:는데|고|지만|긴|으나)|없(?:고|지만|는데|어도)\s.*있|뿐(?:이에요|이요|입니다|임|이야)/;
 /** "찾아보면 있을 거예요", "있을 것 같아요": it has to be looked for first. */
@@ -162,7 +165,7 @@ export function materialReply(message: string): "have" | "lack" | "defer" | null
   if (mayHave(text) || notYet(text)) return "defer";
   if (SOME_LEFT.test(text) && new RegExp(THING, "i").test(text)) return "have";
   if (MISSING.test(text)) return "lack";
-  if (PUT_BY.test(text)) return "have";
+  if (PUT_BY.test(text) || PAPER.test(text)) return "have";
   const words = split(text);
   return words.length && words.every((word) => THINGS.test(word) || KEEPS.test(word)) && words.some((word) => THINGS.test(word) || /^있/.test(word)) ? "have" : null;
 }

@@ -87,6 +87,8 @@ describe("what a short answer puts on the record", () => {
       ["제가 본 건 아니고 들었어요", "전해 들음"], ["직접 보진 못했는데 친구한테 들었어요", "전해 들음"], ["들은 게 아니라 직접 봤어요", "직접 경험"], ["보지는 못했고 소리만 들었어요", "직접 경험"],
       // Not seen, not there: how they know stays open.
       ["직접 본 건 아니에요", null], ["못 봤어요", null], ["직접 보진 못했어요", null], ["제가 그 자리에 없었어요", null], ["저는 없었어요", null],
+      // "들었어요" of what is not heard.
+      ["멍이 들었어요", null], ["치료비가 많이 들었어요", null], ["칼을 들었어요", null], ["마음에 안 들었어요", null], ["힘들었어요", null], ["이상한 느낌이 들었어요", null], ["그렇게 들었어요", "전해 들음"],
       // Something else altogether.
       ["사진도 찍었어요", null], ["그냥 알았어요", null], ["기억 안 나요", null],
       // Someone else who saw it does not tell how the speaker knows, unless they told it.
