@@ -664,6 +664,10 @@ describe("requests, rests and corrections in the conversation", () => {
       const fixed = await turn(message, null, extra);
       assert.deepEqual(fixed.action, { type: "detail", turnId: "s9", datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" }, message);
     }
+    // So does a day counted back from today.
+    const YESTERDAY = { lastRecorded: { ...statement, date: NEW_YEAR }, records: [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }] };
+    for (const [message, day] of [["어제가 아니라 이틀 전이었어요", "2026-12-30"], ["어제 말고 사흘 전이요", "2026-12-29"], ["어제가 아니라 일주일 전이었어요", "2026-12-25"]] as const)
+      assert.deepEqual((await turn(message, null, YESTERDAY)).action, { type: "detail", turnId: "s1", datetime: `${day}T00:00:00+09:00`, approximate: true, replaces: "2026-12-31" }, message);
     // A yes with a day is not a correction.
     assert.equal((await turn("네, 13일이에요", null, extra)).action, undefined);
     // A correction in a wording that is not read is asked again: it is not a record of its own.
@@ -889,6 +893,8 @@ describe("requests, rests and corrections in the conversation", () => {
     for (const message of ["타임라인은 어디서 봐요?", "지금까지 적은 거 보여주세요"])
       assert.deepEqual((await turn(message, null, { records: filedOnce })).links?.map((link) => link.view), ["timeline", "report"], message);
     for (const message of ["지금까지 정리해 줘", "지금까지 정리해줘", "지금까지 정리해 주세요", "여태까지 정리 좀 해 주세요"])
+      assert.deepEqual((await turn(message, null, { records: filedOnce })).links?.map((link) => link.view), ["timeline", "report"], message);
+    for (const message of ["기록 볼게요", "보고서 확인할게요"])
       assert.deepEqual((await turn(message, null, { records: filedOnce })).links?.map((link) => link.view), ["timeline", "report"], message);
     // "볼래요" and "확인할게요" ask for the result only when they name it.
     for (const message of ["볼래요", "확인할게요"]) assert.equal((await turn(message, { type: "record", turnId: "s9", text: "12월 12일에 김민수가 저를 밀쳤어요." }, { records: filedOnce })).links, undefined, message);
@@ -1258,8 +1264,20 @@ describe("requests, rests and corrections in the conversation", () => {
         assert.equal(reply.suggestions[0], "이 기록 취소해 주세요", message);
         assert.ok(reply.answer.includes("이 기록 취소해 주세요"), message);
       }
+    // With no question open "I got it wrong" is said of the record, "that is not it" of the assistant's reply.
+    for (const message of ["잘못 말했어요", "제가 착각했어요", "헷갈렸어요", "다시 말할게요"]) {
+      const reply = await turn(message, null, filed);
+      assert.ok(reply.answer.includes("기록의 문장은 대화에서 바꿔 쓸 수 없어요") && !reply.ask && !reply.action, message + " → " + reply.answer);
+    }
+    for (const message of ["아닌데요", "그게 아니에요"]) assert.ok(!(await turn(message, null, filed)).answer.includes("바꿔 쓸 수 없어요"), message);
+    // What was done is told again: that is a statement, not a wish to drop the one on offer.
+    const again = await turn("밀친 게 아니라 때렸어요", offer);
+    assert.deepEqual([again.action, again.ask?.type, again.ask?.turnId === "s1"], [undefined, "record", false]);
     // With nothing filed there is nothing to take off.
     assert.ok(!(await turn("취소할게요")).answer.includes("타임라인에서 빼려면"));
+    // A record is named by the sentence that tells, not by the greeting before it.
+    const GREETED = { turnId: "s1", text: "안녕하세요. 어제 길에서 맞았어요." };
+    assert.ok((await turn("취소할게요", null, { lastRecorded: { ...GREETED, date: NEW_YEAR }, records: [{ ...records[0], quote: "어제 길에서 맞았어요.", turnId: "s1" }] })).answer.includes("‘어제 길에서 맞았어요’"));
   });
 
   it("asks a detail again when the answer only says that there is one, and leaves it empty when there is none", async () => {
@@ -1436,11 +1454,19 @@ describe("requests, rests and corrections in the conversation", () => {
       assert.equal(reply.sources, undefined, message + " → " + reply.answer);
       assert.equal(reply.ask?.type, "record", message);
     }
+    // Told in more than a few words, a statement is answered as one.
+    for (const message of ["지난주에 일하던 가게에서 월급을 못 받았어요", "김민수가 월급을 안 줬어요"]) {
+      const reply = await turn(message);
+      assert.deepEqual([reply.sources, reply.ask?.type], [undefined, "record"], message + " → " + reply.answer);
+    }
     // A student is not told how to ask their child; a parent is.
     assert.ok(!(await turn("학교에서 왕따 당했는데 어떻게 해요?")).answer.includes("아이가"));
     assert.ok((await turn("아이가 학교에서 왕따를 당했는데 어떻게 해요?")).answer.includes("아이가"));
     // A feeling, a need or who the speaker is stays conversation.
-    for (const message of ["너무 힘들어요", "배고파요", "저는 중학생이에요", "안녕하세요", "황당했어요"]) assert.equal((await turn(message)).ask, undefined, message);
+    for (const message of [
+      "너무 힘들어요", "배고파요", "저는 중학생이에요", "안녕하세요", "황당했어요",
+      "안녕하세요 저는 스물다섯 살 취준생이에요", "여기 처음 와 봤는데 도움이 필요해요", "드릴 말씀이 있는데 좀 길어질 것 같아요",
+    ]) assert.equal((await turn(message)).ask, undefined, message);
     // Beside a greeting or an introduction, the offer names the sentence that tells.
     for (const [message, told] of [
       ["안녕하세요. 어제 길에서 맞았어요.", "어제 길에서 맞았어요"], ["저는 중학생이에요. 학교에서 왕따를 당하고 있어요.", "학교에서 왕따를 당하고 있어요"],
@@ -1495,6 +1521,9 @@ describe("requests, rests and corrections in the conversation", () => {
     const about = (text: string) => ({ lastRecorded: { turnId: "s1", text }, records: [{ quote: text, datetime: null, turnId: "s1", textOnly: true, supports: [] }] });
     assert.deepEqual((await turn("어디에 신고해요?", null, about("사장님이 월급을 안 줬어요."))).sources?.map((s) => s.id), ["wage.help"]);
     assert.deepEqual((await turn("그럼 어디에 신고하면 돼요?", null, about("어제 학교에서 왕따를 당했어요."))).sources?.map((s) => s.id), ["school.help"]);
+    // The statement being talked about comes before the one filed last.
+    const offered = { type: "record" as const, turnId: "s2", text: "어제 학교에서 왕따를 당했어요." };
+    assert.deepEqual((await turn("어디에 신고해요?", offered, about("사장님이 월급을 안 줬어요."))).sources?.map((s) => s.id), ["school.help"]);
     for (const extra of [{}, about("어제 회사에서 넘어졌어요.")]) {
       assert.ok((await turn("어디에 신고해요?", null, extra)).answer.startsWith("범죄 신고는 112"));
       assert.ok((await turn("신고는 어떻게 해요?", null, extra)).answer.startsWith("긴급한 일은 112에 전화하거나"));
@@ -1505,6 +1534,9 @@ describe("requests, rests and corrections in the conversation", () => {
     for (const text of ["네, 기록해 주세요", "타임라인이 뭐예요?", "이거 누가 봐요?", "안녕하세요"])
       assert.ok((await turn("신고는 어떻게 해요?", null, after(text))).answer.startsWith("긴급한 일은 112에 전화하거나"), text);
     for (const message of ["어디에 신고할 수 있어요?", "신고할 수 있는 곳이 어디예요?"]) assert.ok((await turn(message)).answer.startsWith("범죄 신고는 112"), message);
+    for (const message of ["이 기록으로 신고는 어떻게 해요?", "보고서로 신고하려면 어떻게 해요?"]) assert.ok((await turn(message)).answer.startsWith("긴급한 일은 112에 전화하거나"), message);
+    // How to write a record in the app is no answer to how to report.
+    assert.equal((await turn("타임라인으로 신고는 어떻게 해요?")).sources, undefined);
     // Beside a statement the same answer stands above the offer.
     const beside = await turn("지난주에 월급을 못 받았어요. 어디에 신고해요?");
     assert.deepEqual(beside.sources?.map((s) => s.id), ["wage.help"]);
@@ -1602,6 +1634,7 @@ describe("requests, rests and corrections in the conversation", () => {
     for (const [message, topic] of [
       ["오늘은 병원에 다녀왔어요", "장소"], ["어제는 지갑을 잃어버렸어요", "장소"], ["오늘은 회사에서 해고당했어요", "장소"], ["그리고 지난주에는 월급을 못 받았어요", "장소"],
       ["오늘은 회사에서 해고당했어요", "시점"], ["지난주에는 월급을 못 받았어요", "시점"], ["어제는 회사에서 넘어졌어요", "알게 된 경위"],
+      ["저번에도 때렸어요", "시점"], ["저번에도 때렸어요", "장소"],
     ] as const) {
       const reply = await turn(message, about(topic), extra);
       assert.equal(reply.action, undefined, message + " → " + JSON.stringify(reply.action));
@@ -1613,7 +1646,9 @@ describe("requests, rests and corrections in the conversation", () => {
       ["오늘 처음이에요", "시점", { datetime: "2027-01-01T00:00:00+09:00" }],
       ["길에서 맞았어요", "장소", { location: "길" }], ["아니요, 학교 앞이었어요", "장소", { location: "학교 앞" }],
       ["그건 아니고 어제 친구한테 들었어요", "알게 된 경위", { basis: "전해 들음" }], ["다른 사람이 봄", "알게 된 경위", { basis: "전해 들음" }],
-      ["저도 그 자리에 있었어요", "알게 된 경위", { basis: "직접 경험" }],
+      ["저도 그 자리에 있었어요", "알게 된 경위", { basis: "직접 경험" }], ["그건 제가 직접 봤어요", "알게 된 경위", { basis: "직접 경험" }],
+      // "에게요" is no "…ㄹ게요": nothing is put off.
+      ["어제 친구에게요", "알게 된 경위", { basis: "전해 들음" }],
     ] as const) {
       const { action } = await turn(message, about(topic), extra);
       assert.ok(action?.type === "detail" && action.turnId === "s1", message + " → " + JSON.stringify(action));
@@ -1678,7 +1713,7 @@ describe("requests, rests and corrections in the conversation", () => {
     for (const message of [
       "김민수가 저를 괴롭혀서 자살하고 싶어요.", "김민수가 저를 때려서 목숨을 끊고 싶어요.", "김민수가 계속 괴롭혀서 극단적인 선택을 생각하고 있어요.", "김민수가 저를 때려서 자살 시도를 했어요.",
       "김민수가 괴롭혀서 자살하려고 했어요.", "김민수가 괴롭혀서 친구한테 죽고 싶다고 했어요.", `김민수가 저를 때려서 "죽고 싶다"라고 일기에 썼어요.`, `제가 김민수한테 "죽고 싶어"라고 했어요.`,
-      "김민수가 저를 때리는데 저는 죽고 싶다고 말했어요.", "김민수가 저를 괴롭히고 저는 자살하려고 했어요.",
+      "김민수가 저를 때리는데 저는 죽고 싶다고 말했어요.", "김민수가 저를 괴롭히고 저는 자살하려고 했어요.", "김민수가 제가 자살 시도했다고 소문냈어요.",
     ]) {
       const reply = await turn(message);
       assert.ok(reply.answer.includes("109") && reply.answer.includes("112"), message + " → " + reply.answer);
@@ -1687,7 +1722,7 @@ describe("requests, rests and corrections in the conversation", () => {
     }
     for (const message of [
       `김민수가 저한테 "죽고 싶어?"라고 했어요.`, `김민수가 저를 밀치면서 "죽고 싶냐?" 그랬어요.`, "김민수가 화가 나서 저한테 죽고 싶냐고 했어요.", "김민수가 술에 취해서 저한테 죽고 싶다고 했어요.",
-      "김민수가 자살하려고 했어요.",
+      "김민수가 자살하려고 했어요.", "김민수가 자살 생각이 있냐고 물었어요.", "김민수가 저한테 극단적인 생각이 드냐고 했어요.",
     ]) {
       const reply = await turn(message);
       assert.ok(!reply.answer.includes("109"), message + " → " + reply.answer);

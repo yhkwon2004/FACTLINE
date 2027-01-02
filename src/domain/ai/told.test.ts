@@ -12,6 +12,8 @@ describe("sentences that tell what happened", () => {
     for (const text of [
       "맞았어요", "사기당했어요", "알바비 못 받았어요", "왕따 당하고 있어요", "욕 먹었어요", "얼마 전에 이혼했어요", "경찰에 신고했어요", "회사 그만뒀어요",
       "지갑을 잃어버렸어요", "개인정보가 유출됐어요", "돈을 안 갚았어요", "어제 회사에서 넘어졌어요", "지난주에 월급을 못 받았어요",
+      // Only a place, a day no word above names, or an hour says that it is an event.
+      "회사에서 컵이 깨졌어요", "사흘 전에 컵이 깨졌어요", "7시쯤 컵이 깨졌어요",
       // Someone who is not named, and what goes on in the present.
       "누가 제 사진을 올렸어요", "모르는 사람이 따라왔어요", "맨날 욕해요", "계속 전화가 와요", "저만 빼고 놀아요",
     ])
@@ -58,11 +60,19 @@ describe("sentences that tell what happened", () => {
       ["너무 무서워요. 김민수가 저를 때렸어요. 그래서 못 나가고 있어요.", ["김민수가 저를 때렸어요."]],
       ["남편이 저를 밀쳤어요. 손목을 다쳤어요. 병원에 갔어요. 너무 억울해요.", ["남편이 저를 밀쳤어요.", "손목을 다쳤어요.", "병원에 갔어요."]],
       ["모르는 사람이 전화했어요. 300만 원을 보냈어요. 사기당했어요. 날씨가 추웠어요.", ["모르는 사람이 전화했어요.", "300만 원을 보냈어요.", "사기당했어요."]],
+      // What the story goes on with is filed along, not the feeling, the visit to this app or how one knows.
+      ["김민수가 저를 때렸어요. 그리고 울었어요. 경찰에 신고했어요.", ["김민수가 저를 때렸어요.", "그리고 울었어요.", "경찰에 신고했어요."]],
+      ["김민수가 저를 때렸어요. 너무 무서웠어요. 그래서 집에 갔어요.", ["김민수가 저를 때렸어요.", "그래서 집에 갔어요."]],
+      ["김민수가 저를 때렸어요. 그래서 너무 힘들었어요. 그래서 여기 왔어요.", ["김민수가 저를 때렸어요."]],
+      ["김민수가 저를 때렸어요. 그리고 어제 친구한테 들었어요.", ["김민수가 저를 때렸어요."]],
       // When, where and how one knows, told in sentences of their own, belong to what happened.
       ["김민수가 저를 때렸어요. 어제 일이에요. 제가 직접 봤어요.", ["김민수가 저를 때렸어요."]],
       ["김민수가 제 욕을 했어요. 친구가 말해 줬어요.", ["김민수가 제 욕을 했어요."]],
       ["지갑을 잃어버렸어요. 어제 그랬어요. 회사에서요.", ["지갑을 잃어버렸어요."]],
       ["어제였어요.", ["어제였어요."]],
+      ["어제 일이에요. 요즘 층간소음이 심해요.", ["요즘 층간소음이 심해요."]],
+      // Beside who did what, what else there was that day is left.
+      ["김민수가 저를 때렸어요. 어제는 비가 많이 왔어요.", ["김민수가 저를 때렸어요."]],
       // Without who did it, every event is kept.
       ["어제 넘어졌어요. 오늘은 지갑을 잃어버렸어요.", ["어제 넘어졌어요.", "오늘은 지갑을 잃어버렸어요."]],
       // Nothing but a feeling is still kept as it was said.
@@ -85,6 +95,10 @@ describe("sentences that tell what happened", () => {
     const of = (text: string) => ofScene(recordable(inspect(text))).map((c) => c.quote);
     assert.deepEqual(of("김민수가 저를 때렸어요. 병원에 갔어요. 손목을 다쳤어요."), ["김민수가 저를 때렸어요.", "손목을 다쳤어요."]);
     assert.deepEqual(of("병원에 갔어요. 경찰에 신고했어요."), ["병원에 갔어요.", "경찰에 신고했어요."]);
+    // Where the story moved on to is another place; where it began is where the rest happened.
+    assert.deepEqual(of("김민수가 저를 때렸어요. 그리고 울었어요. 저는 집으로 도망갔어요."), ["김민수가 저를 때렸어요.", "그리고 울었어요."]);
+    assert.deepEqual(of("남편이 집에 들어왔어요. 저를 밀쳤어요."), ["남편이 집에 들어왔어요.", "저를 밀쳤어요."]);
+    assert.deepEqual(of("김민수가 저를 때렸어요. 그리고 도망갔어요."), ["김민수가 저를 때렸어요.", "그리고 도망갔어요."]);
     // Of some sentences, in the light of the whole statement.
     const all = recordable(inspect("김민수가 저를 때렸어요. 병원에 갔어요."));
     assert.deepEqual(ofScene([all[1]], all), []);
@@ -107,7 +121,7 @@ describe("sentences that tell what happened", () => {
       assert.ok(speaksOf(text, earlier), text);
     for (const [text, earlier] of [
       ["오늘 회사에서 해고당했어요", PUSHED], ["어제 지갑을 잃어버렸어요", PUSHED], ["오늘 병원에 다녀왔어요", PUSHED], ["지난주에 월급을 못 받았어요", PUSHED],
-      ["회사에서 넘어졌어요", PUSHED], ["어제 맞았어요", WAGES],
+      ["회사에서 넘어졌어요", PUSHED], ["어제 맞았어요", WAGES], ["어제 신고했어요", PUSHED], ["어제 집에 갔어요", PUSHED],
     ])
       assert.ok(!speaksOf(text, earlier), text);
   });

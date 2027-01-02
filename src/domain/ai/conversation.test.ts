@@ -133,6 +133,14 @@ describe("a story told in short messages", () => {
       assert.equal((openQuestion((await chat(...messages)).c) as { topic?: string } | null)?.topic, "장소", messages.join(" / "));
     for (const messages of [["예전에 " + HIT, "네", "없어요"], ["저녁 7시쯤 " + HIT, "네", "없어요"]])
       assert.ok(!/언제쯤이었는지 기억나시나요\? 대략이어도/.test((await chat(...messages)).replies.at(-1)!), messages[0]);
+    // The hospital is no place of the blow: where that was goes onto it alone.
+    assert.deepEqual((await chat("김민수가 저를 때렸어요. 어제 병원에 갔어요.", "네", "회사에서요")).records, ["김민수가 저를 때렸어요. | - | 회사 | -", "어제 병원에 갔어요. | 2026-12-31 | 병원 | -"]);
+    // Nor is the home one fled to, told last; the home he came into, told first, is.
+    const fled = await chat("김민수가 저를 때렸어요. 그래서 저는 집으로 도망갔어요.", "네", "없어요");
+    assert.equal((await fled.say("어제요")).topic, "장소");
+    await fled.say("회사에서요");
+    assert.deepEqual(fled.records, ["김민수가 저를 때렸어요. | 2026-12-31 | 회사 | -", "그래서 저는 집으로 도망갔어요. | - | 집 | -"]);
+    assert.equal((await (await chat("남편이 집에 들어왔어요. 저를 밀쳤어요.", "네", "없어요")).say("어제요")).topic, "알게 된 경위");
     // Where someone is from, or what one left, is not where it happened.
     assert.equal((await (await chat("어제 학교에서 돌아오는 길에 모르는 사람이 저를 때렸어요", "네")).say("없어요")).topic, "장소");
   });
@@ -211,6 +219,9 @@ describe("a story told in short messages", () => {
     assert.deepEqual(talk.records, ["작년에 김민수가 저를 때렸어요 | 2026-07-12 | - | -"]);
     assert.equal(talk.c.events[0].timeText, undefined, "a day takes the place of the words");
     assert.deepEqual((await chat("재작년에 김민수가 저를 때렸어요", "12월 3일이요", "네")).records, ["재작년에 김민수가 저를 때렸어요 | 2025-12-03 | - | -"]);
+    // Asked for after filing, the answer is read with the year the statement tells.
+    for (const [answer, when] of [["여름이요", "재작년 여름" + BASE], ["12월 3일이요", "2025-12-03"]] as const)
+      assert.deepEqual((await chat("재작년에 김민수가 저를 때렸어요", "네", "없어요", answer)).records, [`재작년에 김민수가 저를 때렸어요 | ${when} | - | -`]);
   });
 
   it("keeps a place or a source beside a day that is set right before filing", async () => {
@@ -241,6 +252,83 @@ describe("a story told in short messages", () => {
     assert.deepEqual(unread.records, [`${HIT} | - | - | -`]);
   });
 
+  it("sets a day, an hour or a place right in the words people use, and keeps the rest", async () => {
+    const at = (when: string, where = "회사") => [`어제 저녁 7시에 회사에서 ${HIT} | ${when} | ${where} | -`];
+    for (const [message, records] of [
+      ["7시가 아니라 8시였어요", at("2026-12-31T20:00")], ["저녁 7시 말고 저녁 9시요", at("2026-12-31T21:00")],
+      ["시간은 저녁 8시예요", at("2026-12-31T20:00")], ["시각은 8시 반이에요", at("2026-12-31T20:30")], ["기록의 시간을 8시로 고쳐 주세요", at("2026-12-31T20:00")],
+      ["아니요, 저녁 8시였어요", at("2026-12-31T20:00")], ["오전 7시였어요", at("2026-12-31T07:00")],
+      // The hour that was told stays with a day that is set right, and the day with a place.
+      ["날짜는 그저께예요", at("2026-12-30T19:00")], ["어제가 아니라 그저께였어요", at("2026-12-30T19:00")], ["아니요, 그저께 저녁 9시였어요", at("2026-12-30T21:00")],
+      ["장소를 학교로 바꿔 주세요", at("2026-12-31T19:00", "학교")], ["학교로 고쳐 주세요", at("2026-12-31T19:00", "학교")], ["아니요, 학교였어요", at("2026-12-31T19:00", "학교")],
+      ["아니요, 그저께 학교에서요", at("2026-12-30T19:00", "학교")],
+      // None of these says that the record is wrong.
+      ["저녁 8시쯤이요", at("2026-12-31T19:00")], ["5시가 아니라 8시였어요", at("2026-12-31T19:00")], ["그저께요", at("2026-12-31T19:00")], ["학교에서요", at("2026-12-31T19:00")], ["저녁 7시요", at("2026-12-31T19:00")],
+    ] as const) {
+      // Before filing, while something else is asked, and after all was asked.
+      assert.deepEqual((await chat(`어제 저녁 7시에 회사에서 ${HIT}`, message, "네")).records, records, message);
+      assert.deepEqual((await chat(`어제 저녁 7시에 회사에서 ${HIT}`, "네", "없어요", message)).records, records, message);
+    }
+    // One correction after another, before filing.
+    assert.deepEqual((await chat(`그저께 ${HIT}`, "저녁 8시쯤이요", "아니요, 어제였어요", "네")).records, [`그저께 ${HIT} | 2026-12-31T20:00 | - | -`]);
+  });
+
+  it("offers the words that change what a record says, and puts the open question once more", async () => {
+    const talk = await chat(`어제 저녁 7시에 회사에서 ${HIT}`, "네", "없어요");
+    for (const [message, now, words] of [
+      ["저녁 8시쯤이요", "기록의 시각은 지금 오후 7시로 적혀 있어요.", "시간은 저녁 8시쯤이에요"], ["그저께요", "기록의 날짜는 지금 2026년 12월 31일로 적혀 있어요.", "날짜는 그저께예요"],
+      ["학교에서요", "기록의 장소는 지금 ‘회사’로 적혀 있어요.", "장소는 학교예요"],
+    ] as const) {
+      const said = await talk.say(message);
+      assert.ok(said.answer.includes(`${now} 바꾸려면 ‘${words}’처럼 적어 주세요.`), said.answer);
+      assert.equal(said.suggestions[0], words);
+      assert.equal(said.ask?.type === "detail" && said.ask.topic, "알게 된 경위");
+      assert.ok((await talk.say(words)).answer.includes("직접 겪거나 보셨는지"), words);
+    }
+    assert.deepEqual(talk.records, [`어제 저녁 7시에 회사에서 ${HIT} | 2026-12-30T20:00 | 학교 | -`]);
+    const offered = await chat(`어제 회사에서 ${HIT}`, "학교에서요");
+    assert.deepEqual(offered.c.conversation![1].reply!.suggestions, ["장소는 학교예요", "네, 기록해 주세요", "아니요, 넘어갈게요"]);
+    // What a record says already is only named. There is nothing to change.
+    assert.deepEqual((await talk.say("저녁 8시요")).suggestions, ["직접 겪었어요", "다른 사람에게 들었어요", "자료에서 확인했어요"]);
+    // The last record set right while another statement is offered: the offer is put again.
+    const other = await chat(`그저께 ${HIT}`, "네", "없어요", "학교에서요", "직접 겪었어요", "어제 박지훈이 저를 밀쳤어요.");
+    const fixed = await other.say("그저께가 아니라 3일 전이었어요");
+    assert.ok(fixed.answer.includes("방금 적으신 ‘어제 박지훈이 저를 밀쳤어요’ 내용은 기록으로 남겨 둘까요?"), fixed.answer);
+  });
+
+  it("asks for the right day, hour or place, and takes it when it comes alone", async () => {
+    for (const before of [["네", "없어요"], ["네", "없어요", "직접 겪었어요"], []]) {
+      const talk = await chat(`그저께 저녁 7시에 회사에서 ${HIT}`, ...before);
+      for (const [wrong, asks, right] of [
+        ["날짜가 틀렸어요", "맞는 날짜를 알려 주세요.", "어제요"], ["시간이 틀렸어요", "맞는 시각을 알려 주세요.", "8시요"], ["장소 좀 고쳐 주세요", "맞는 장소를 알려 주세요.", "음 학교요"],
+      ] as const) {
+        const said = await talk.say(wrong);
+        assert.ok(said.answer.includes(asks), said.answer);
+        await talk.say(right);
+      }
+      if (!before.length) await talk.say("네");
+      assert.deepEqual(talk.records, [`그저께 저녁 7시에 회사에서 ${HIT} | 2026-12-31T20:00 | 학교 | ${before.length > 2 ? "직접 경험" : "-"}`], before.join(" / "));
+    }
+    // Only what was asked for is read that way, and a new statement is one.
+    const talk = await chat(`그저께 회사에서 ${HIT}`, "네", "없어요", "직접 겪었어요", "날짜가 틀렸어요", "저녁 8시요");
+    assert.deepEqual(talk.records, [`그저께 회사에서 ${HIT} | 2026-12-30 | 회사 | 직접 경험`]);
+    assert.equal((await chat(`그저께 회사에서 ${HIT}`, "네", "없어요", "직접 겪었어요", "날짜가 틀렸어요", "어제 박지훈이 저를 밀쳤어요.")).c.conversation!.at(-1)!.reply!.ask?.type, "record");
+    // The words of a statement are not changed in the talk.
+    const name = await chat(HIT, "네", "이름을 박지훈으로 바꿔 주세요");
+    assert.ok(name.replies[2].includes("문장은 대화에서 바꿔 쓸 수 없어요"), name.replies[2]);
+  });
+
+  it("keeps an hour that was told before its day, and gives one answer its hour and its day", async () => {
+    assert.deepEqual((await chat(`저녁 8시에 ${HIT}`, "네", "없어요", "어제요")).records, [`저녁 8시에 ${HIT} | 2026-12-31T20:00 | - | -`]);
+    assert.deepEqual((await chat(HIT, "저녁 8시쯤이요", "어제요", "네")).records, [`${HIT} | 2026-12-31T20:00 | - | -`]);
+    for (const before of [["네", "없어요"], []])
+      assert.deepEqual((await chat(`어제 ${HIT}`, ...before, "어제 저녁 9시요", ...(before.length ? [] : ["네"]))).records, [`어제 ${HIT} | 2026-12-31T21:00 | - | -`]);
+    // An hour of the day it was told without is said to be open, and the half that follows fits it.
+    const half = await chat(`어제 ${HIT}`, "8시쯤이요");
+    assert.ok(half.replies[1].includes("12월 31일 오전 8:00쯤 (오전·오후 확인 필요)"), half.replies[1]);
+    assert.ok((await half.say("오후 8시요")).answer.includes("12월 31일 오후 8:00쯤. "));
+  });
+
   it("gives several sentences of one message what fits them all, and none another's time", async () => {
     const two = await chat("김민수가 저를 때렸어요. 박지훈이 저를 밀쳤어요.", "어제요", "회사에서요", "네");
     assert.deepEqual(two.records, ["김민수가 저를 때렸어요. | 2026-12-31 | 회사 | -", "박지훈이 저를 밀쳤어요. | 2026-12-31 | 회사 | -"]);
@@ -252,6 +340,46 @@ describe("a story told in short messages", () => {
     await own.say("네");
     assert.ok((await own.say("작년 가을이요")).answer.includes("문장마다 때가 따로 적혀 있어서"));
     assert.deepEqual(own.records, ["작년에 김민수가 저를 때렸어요. | 작년" + BASE + " | - | -", "재작년에 박지훈이 저를 밀쳤어요. | 재작년" + BASE + " | - | -"]);
+    // No one answer says when both were, whoever writes it: where they were is asked next.
+    assert.equal((await own.say("없어요")).topic, "장소");
+    detailTurn(own.c, "t1", { timeText: "작년 가을" });
+    assert.deepEqual(own.c.events.map((e) => e.timeText), ["작년" + BASE, "재작년" + BASE]);
+  });
+
+  it("writes an hour or a place onto the sentences it can be said of", async () => {
+    const both = "어제 김민수가 저를 때렸어요. 어제 박지훈이 저를 밀쳤어요.";
+    for (const [messages, records] of [
+      // One hour for what happened on one day, one place for what happened in one.
+      [[both, "네", "없어요", "저녁 8시쯤이요", "8시가 아니라 9시였어요"], ["2026-12-31T21:00 | -", "2026-12-31T21:00 | -"]],
+      [["어제 학교에서 김민수가 저를 때렸어요. 어제 학교에서 박지훈이 저를 밀쳤어요.", "학교가 아니라 학원이었어요", "네"], ["2026-12-31 | 학원", "2026-12-31 | 학원"]],
+      // The sentence without a place takes it, before filing and after.
+      [["김민수가 저를 때렸어요. 오늘은 학교에서 박지훈이 저를 밀쳤어요.", "네", "없어요", "회사에서요"], ["- | 회사", "2027-01-01 | 학교"]],
+      [["김민수가 저를 때렸어요. 오늘은 학교에서 박지훈이 저를 밀쳤어요.", "장소는 회사예요", "네"], ["- | 회사", "2027-01-01 | 학교"]],
+      // Each with an hour or a place of its own stays as it is.
+      [["어제 저녁 7시에 김민수가 저를 때렸어요. 어제 저녁 9시에 박지훈이 저를 밀쳤어요.", "시간은 저녁 8시예요", "네"], ["2026-12-31T19:00 | -", "2026-12-31T21:00 | -"]],
+      [["어제 학교에서 김민수가 저를 때렸어요. 어제 회사에서 박지훈이 저를 밀쳤어요.", "네", "없어요", "장소는 집이에요", "학교가 아니라 학원이었어요"], ["2026-12-31 | 학교", "2026-12-31 | 회사"]],
+      // A day set right leaves each its own hour.
+      [["어제 저녁 7시에 김민수가 저를 때렸어요. 어제 저녁 9시에 박지훈이 저를 밀쳤어요.", "네", "어제가 아니라 그저께였어요"], ["2026-12-30T19:00 | -", "2026-12-30T21:00 | -"]],
+    ] as const) {
+      const talk = await chat(...messages);
+      assert.deepEqual(talk.records.map((r) => r.split(" | ").slice(1, 3).join(" | ")), records, messages.join(" / "));
+    }
+    const own = await chat("어제 저녁 7시에 학교에서 김민수가 저를 때렸어요. 어제 저녁 9시에 회사에서 박지훈이 저를 밀쳤어요.", "저녁 8시요", "집에서요");
+    assert.ok(own.replies[1].startsWith("문장마다 때가 따로 적혀 있어서 그대로 두었어요."), own.replies[1]);
+    assert.ok(own.replies[2].startsWith("문장마다 장소가 따로 적혀 있어서 그대로 두었어요."), own.replies[2]);
+    // An hour is of the blow, not of the report made that day.
+    assert.deepEqual((await chat("어제 김민수가 저를 때렸어요. 어제 경찰에 신고했어요.", "네", "없어요", "저녁 7시쯤이요")).records.map((r) => r.split(" | ")[1]), ["2026-12-31T19:00", "2026-12-31"]);
+  });
+
+  it("asks again how the speaker knows when the answer names only who else saw it", async () => {
+    const asked = [`어제 회사에서 ${HIT}`, "네", "없어요"];
+    for (const [message, line] of [["엄마가 봤어요", "네, 직접 겪거나 보셨는지"], ["제가 본 건 아니고 동료가 봤어요", "직접 보신 일은 아니군요."]] as const) {
+      const talk = await chat(...asked, message);
+      assert.ok(talk.replies[3].startsWith(line), talk.replies[3]);
+      assert.equal(openQuestion(talk.c)?.type, "detail");
+      assert.deepEqual(talk.records, [`어제 회사에서 ${HIT} | 2026-12-31 | 회사 | -`], message);
+    }
+    for (const message of ["저는 못 봤고 들었어요", "저녁에 친구에게요", "퇴근하고 동료에게요"]) assert.ok((await chat(...asked, message)).records[0].endsWith("전해 들음"), message);
   });
 
   it("takes a time, a place or a source told in a sentence of its own with the statement beside it", async () => {

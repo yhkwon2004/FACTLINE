@@ -17,10 +17,10 @@ import { answerQuestion, coreOf, particle, type AnswerDocument, type EvidenceQuo
 import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
-import { calendarDay, clockTime, DAY_WORD, parseDate, timeLabel } from "./dates";
-import { answerProper, HAS_ONE, leavesOpen, notFirsthand, readDetail, sceneOf, setsRight, SKIP, sourceOf, turnedDownFor, type Scene } from "./details";
+import { calendarDay, clockTime, DAY_WORD, hourText, keepingHour, parseDate, timeLabel, withHour } from "./dates";
+import { answerProper, HAS_ONE, leavesOpen, notFirsthand, readDetail, sceneOf, seenByOther, setsRight, SKIP, sourceOf, turnedDownFor, type Scene } from "./details";
 import { finalOf } from "./hangul";
-import { heldOf, holding, type Held } from "./held";
+import { heldOf, holding, takesPlace, type Held } from "./held";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { FIRST_PERSON } from "./lexicon";
@@ -95,6 +95,8 @@ const ANSWER_FORM =
 const CLOCK_WORD =
   "(?:\\s*(?:아침|점심|저녁|밤|새벽|낮|오전|오후))?(?:\\s*(?:\\d{1,2}|열\\s*한|열\\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?)?";
 const NO_WORD = "(?:아니요?|아뇨|아니에요)[,.!\\s]+";
+/** "아니요, 학교였어요": what follows is set against what the record says. */
+const SAYS_NO = new RegExp("^" + NO_WORD);
 /** Words a correction is begun with ("아, 사실은 …", "죄송해요, …", "다시 생각해 보니 …"). */
 const FIX_LEAD =
   "(?:아|앗|참|음|어|네|예|근데|그런데|사실은?|실은|정확히는|맞다|아\\s*맞다|죄송해요|죄송합니다|죄송한데|미안해요|미안한데|잠깐만요?|(?:다시\\s*)?생각해\\s*보니까?)[,.!\\s]+";
@@ -109,9 +111,9 @@ const NOT_THAT =
 /** "날짜가 틀렸어요", "잘못 적었어요": that the day is wrong, without saying which day it is. */
 const DAY_WRONG =
   "(?:(?:(?:기록(?:한|된)?\\s*)?(?:날짜|시점|날)(?:이|가|는|은|를|을)?\\s*)?(?:(?:좀|제가)\\s*)*(?:틀렸|틀리|잘못\\s*(?:됐|되었|적었|적혔|썼|말했|말씀드렸)|헷갈렸|착각했)[가-힣]*[,.!\\s]+(?:(?:맞는\\s*)?날짜(?:는|가)\\s*)?|(?:맞는\\s*)?날짜(?:는|를|가)\\s*)";
-/** "날짜가 틀렸어요", "날짜 좀 고쳐 주세요": a correction that does not say the right day yet. */
-const DAY_TO_FIX = new RegExp(
-  `^(?:${NO_WORD}|${FIX_LEAD})*(?:기록(?:한|된)?\\s*)?(?:날짜|시점)(?:이|가|는|은|를|을)?\\s*(?:좀\\s*)?(?:틀렸|틀려|잘못\\s*(?:됐|되었|적었|적혔|썼)|(?:고치|바꾸|수정하)고\\s*싶|(?:고쳐|바꿔|수정해|정정해|변경해)\\s*(?:주|줘)|(?:고칠|바꿀|수정할)(?:게|래))[가-힣]*[.!~\\s]*$`,
+/** "날짜가 틀렸어요", "장소 좀 고쳐 주세요": what is wrong, without saying yet what is right. */
+const TO_FIX = new RegExp(
+  `^(?:${NO_WORD}|${FIX_LEAD})*(?:기록(?:한|된)?\\s*)?(날짜|시점|시간|시각|장소|위치)(?:이|가|는|은|를|을)?\\s*(?:좀\\s*)?(?:틀렸|틀려|잘못\\s*(?:됐|되었|적었|적혔|썼)|(?:고치|바꾸|수정하)고\\s*싶|(?:고쳐|바꿔|수정해|정정해|변경해)\\s*(?:주|줘)|(?:고칠|바꿀|수정할)(?:게|래))[가-힣]*[.!~\\s]*$`,
 );
 const TIME_FIX = new RegExp(
   `^(?:${NO_WORD}|${FIX_LEAD})*(?:${NOT_THAT}|${DAY_WRONG}|(?<=${NO_WORD}))(${DAY_WORD}${CLOCK_WORD})\\s*(?:쯤|경|즈음)?\\s*${FIX_END}[.!~\\s]*$`,
@@ -170,6 +172,7 @@ const MISTOLD = new RegExp(
   "^(?:(?:아|앗|어|음+|아니요?|아뇨|죄송해요|죄송합니다|미안해요|잠깐만요?|잠시만요?)[,.!~\\s]+)*" +
     "(?:(?:제가\\s*)?(?:(?:내용|문장|이름|사람|글|말|기록)(?:이|을|를|은|는)?\\s*)?(?:(?:좀|조금|완전히?|다)\\s*)?(?:잘못\\s*(?:적었|적혔|썼|말했|말씀드렸|쳤|됐|되었)|틀렸|틀려|달라요|다릅니다|다르네요|다른데요?|헷갈렸|착각했)[가-힣]*" +
     "|(?:그게|이게|그건|이건|그거|이거|그런\\s*(?:게|뜻이|말이))\\s*(?:아니(?:에요|예요|야|라고요?|고요?|었어요)?|아닌데요?|아닙니다|아녜요|아님)|아닌데요?" +
+    "|(?!.*(?:사건|화면|글자|비밀번호|질문|이야기))[^.!?]{1,30}(?:으로|로)\\s*(?:고쳐|수정해|정정해|변경해|바꿔)\\s*(?:주세요|주실래요|주십시오|줘요?)" +
     "|(?:다시|새로|고쳐서?)\\s*(?:(?:쓸|적을|말할|말씀드릴|보낼)게요?|(?:적|쓰|말하)고\\s*싶(?:어요?|습니다))|(?:고칠|수정할|바꿀)(?:게요?|래요?)|(?:고쳐|수정해|바꿔)\\s*(?:주세요|줘요?)|(?:고치|수정하|바꾸)고\\s*싶(?:어요?|습니다))" +
     "(?:[,.!~\\s]*(?:(?:다시|새로)\\s*(?:쓸|적을|말할)게요?|(?:지워|빼|취소해)\\s*(?:주세요|줘요?)))?[.!~…\\s]*$",
 );
@@ -265,7 +268,7 @@ function othersWords(quote: string, actors: string[]) {
   // "김민수가 괴롭혀서 자살하려고 했어요" gives the reason for the speaker's attempt; "김민수가 자살하려고 했어요" tells of his.
   for (const attempt of quote.matchAll(OWN_ATTEMPT)) {
     const before = quote.slice(Math.max(0, ...actors.map((actor) => quote.lastIndexOf(actor, attempt.index))), attempt.index);
-    if ((OWN_SUBJECT.test(before) || REASON.test(before)) && !SAID_BY_OTHER.test(quote.slice(attempt.index + attempt[0].length))) return false;
+    if (OWN_SUBJECT.test(before) || REASON.test(before)) return false;
   }
   return true;
 }
@@ -526,7 +529,7 @@ const PROCEDURE = /어떻게|어케|어디|방법|절차|양식|차이|뭐가\s*
 const LIABILITY = /처벌|무죄|유죄|죄|책임|승소|패소|이길|벌금|형량|배상|위법|불법|합법|해당|성립|가능|수\s*있|어떻게\s*(?:돼|되|될)|(?<!하면\s)(?:되나|될까|되는|됩니까)/;
 /** The whole question is where or how to report, without saying what: "어디에 신고해요?", "신고는 어떻게 해요?". */
 const BARE_REPORT = new RegExp(
-  "^(?:(?:그럼|그러면|그래서|이제|이거|이건|이걸|이런\\s*(?:거|건|일은?)|혹시|저는?|제가)\\s*)*" +
+  "^(?:(?:그럼|그러면|그래서|이제|이거|이건|이걸|이걸로|이런\\s*(?:거|건|일은?)|(?:(?:이|제|내)\\s*)?(?:기록|보고서|자료|증거)(?:으로|로)|혹시|저는?|제가)\\s*)*" +
     "(?:신고(?:는|를|은)?\\s*(?:어디(?:에|로|다가?|서)?|어떻게|어케)\\s*|(?:어디(?:에|로|다가?|서)?|어떻게|어케)\\s*신고\\s*(?:를\\s*)?|신고(?:를)?\\s*하려면\\s*(?:어디(?:에|로)?|어떻게|어케)\\s*)" +
     "(?:해요?|하나요|하죠|하지요?|함|합니까|하면\\s*(?:돼요?|되나요|되죠|됨|좋을까요)|해야\\s*(?:돼요?|되나요|되죠|됨|해요?|하나요|하죠|할까요)|할\\s*수\\s*있(?:어요?|나요|죠|습니까|음)|하는\\s*(?:거예요|거에요|건가요|거죠|거야)|가요?|가야\\s*(?:돼요?|해요?|하나요))[?？.!~\\s]*$" +
     "|^신고(?:하는|할|할\\s*수\\s*있는|\\s*가능한)?\\s*(?:방법|곳|데)(?:이|은|을|좀)?\\s*(?:(?:뭐|무엇|어디)(?:예요|에요|인가요|죠|야)|(?:좀\\s*)?알려\\s*(?:주세요|줘요?|주실래요))?[?？.!~\\s]*$",
@@ -794,6 +797,17 @@ function fixedTime(message: string, days: string[], referenceDate: string) {
 }
 
 /**
+ * After a reply that told how to set a day, an hour or a place right ("‘날짜는 11월 13일이에요’처럼 적어 주세요"), one that
+ * comes alone ("어제요", "회사예요") is the right one: it is read under the name it was asked for by.
+ */
+function underItsName(message: string, replied?: string) {
+  const name = /‘(날짜는|시간은|장소는)\s[^’]+’처럼/.exec(replied ?? "")?.[1];
+  const said = name && !TIME_FIX.test(message) ? sceneOf(message, name === "장소는" ? "장소" : "시점") : null;
+  const fits = name === "장소는" ? said?.where : said?.when && HOUR_ALONE.test(said.when) === (name === "시간은");
+  return fits && !said!.labelled ? `${name} ${answerProper(message)}` : message;
+}
+
+/**
  * Which records of one message a corrected date belongs to. One message can hold several records
  * with dates of their own: the correction changes the ones on the day it takes back, and nothing
  * when that cannot be told. No `replaces` stands for "every record of the message".
@@ -806,6 +820,8 @@ function correctionScope(days: Array<string | null>, fix: { replaces: string | n
   return dated.length === 1 ? { replaces: dated[0] } : null;
 }
 
+/** "학교예요", "저녁 8시쯤이에요". */
+const isIt = (word: string) => word + (particle(word, "이/가") === "이" ? "이에요" : "예요");
 const koreanDay = (datetime: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(calendarDay(datetime) ?? "");
   return m ? `${+m[1]}년 ${+m[2]}월 ${+m[3]}일` : "";
@@ -947,9 +963,9 @@ function helpFor(asked: (pattern: RegExp) => boolean): { text: string; links?: R
 }
 
 export async function interviewTurn(input: InterviewInput): Promise<InterviewReply> {
-  const message = input.message.trim();
-  if (!message || message.length > 1000) throw new Error("메시지 길이를 확인해 주세요.");
   const guided = Boolean(input.turnId);
+  const message = guided ? underItsName(input.message.trim(), input.history?.at(-1)?.reply) : input.message.trim();
+  if (!message || message.length > 1000) throw new Error("메시지 길이를 확인해 주세요.");
   const pending = guided ? (input.pending ?? null) : null;
   const flow = composer(message);
   const empty = (analysis: Inspection): Inspection => ({ ...analysis, candidates: [], relations: [] });
@@ -991,6 +1007,13 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const stillOpen = pending
     ? { ask: pending, suggestions: pending.type === "detail" ? (DETAIL_CHIPS[pending.topic] ?? []) : CHIPS[pending.type] }
     : null;
+  /** It is put once more after something else was settled, so that one sees what to answer next. */
+  const repeatOpen = () => {
+    if (pending?.type === "detail") flow.add(ASK_AGAIN[pending.topic] ?? "");
+    else if (pending?.type === "evidence") flow.say("ASK_EVIDENCE");
+    else if (pending?.type === "link") flow.add(`‘${pending.evidenceName}’의 내용을 이 기록에 연결할지도 골라 주세요.`);
+    else if (pending) flow.add(`방금 적으신 ‘${nameOf(pending.text)}’ 내용은 기록으로 남겨 둘까요?`);
+  };
 
   // --- Someone who may be in danger is told where to turn before anything else is read into the message:
   // not a request ("그거 지워 주세요 그냥 죽고 싶어요"), not an answer to what was asked ("아니요, 그냥 죽고
@@ -1011,9 +1034,11 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
   }
 
+  /** No one but the speaker is said to have done anything. */
+  const ownOnly = (analysis: Inspection) => (analysis.relations ?? []).every((r) => FIRST_PERSON.has(r.actor));
+
   // --- "Take that back" comes before everything else it could be mistaken for --
-  const ownOnly = (analysis: Inspection) => (analysis.relations ?? []).every((r) => FIRST_PERSON.has(r.actor) && !r.target);
-  if (guided && message.length <= 60 && CANCEL_RECORD.test(message) && ownOnly(inspect(message))) {
+  if (guided && message.length <= 60 && CANCEL_RECORD.test(message)) {
     const analysis = inspect(message);
     const last = input.lastRecorded ?? null;
     // "방금" is the record filed last, whichever way it was filed ("모두 기록" and a card file a statement
@@ -1072,18 +1097,22 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const about = target ?? unfiled;
     // A correction already held for a statement not yet filed stands in for the day it took back.
     const heldDay = unfiled?.datetime ? calendarDay(unfiled.datetime) : null;
-    // The days of the records this message holds, to tell which of them the correction is about.
+    // The times of the records this message holds, to tell which of them the correction is about.
     const held = !about ? []
       : unfiled
         ? recordable(statementOf(unfiled.text, { referenceDate: written, knownNames: input.knownNames }).analysis)
-            .map((c) => calendarDay(c.datetime))
-            .map((d) => (heldDay && (!unfiled.replaces || d === unfiled.replaces) ? heldDay : d))
-        : (input.records ?? []).filter((r) => r.turnId === about.turnId).map((r) => calendarDay(r.datetime));
+            .map((c) => (heldDay && (!unfiled.replaces || calendarDay(c.datetime) === unfiled.replaces) ? keepingHour(unfiled.datetime!, c.datetime) : c.datetime))
+        : (input.records ?? []).filter((r) => r.turnId === about.turnId).map((r) => r.datetime);
     // A caller that does not say which records a turn holds is answered from the statement's own date.
-    const days = about && !held.length ? [calendarDay(parseDate(statementOf(about.text, { referenceDate: written, knownNames: input.knownNames }).text, written).datetime)] : held;
+    const times = about && !held.length ? [parseDate(statementOf(about.text, { referenceDate: written, knownNames: input.knownNames }).text, written).datetime] : held;
+    const days = times.map(calendarDay);
     const parsed = about ? fixedTime(message, days.filter((d): d is string => !!d), written) : null;
     const corrects = !!parsed?.datetime;
     const scope = corrects ? correctionScope(days, parsed!) : null;
+    // The hour told with the day that goes stays with the new one. Of several each record keeps its own.
+    const goes = times.filter((t) => scope?.replaces && calendarDay(t) === scope.replaces);
+    const datetime = corrects ? keepingHour(parsed!.datetime!, new Set(goes.map(clockTime)).size === 1 ? goes[0] : null) : "";
+    const label = corrects ? timeLabel({ ...parsed!, datetime }) : "";
     // The statement under discussion answers for the correction when it holds the day taken back, or
     // when no day is named as wrong. Otherwise the record filed last is tried first: a day named as
     // wrong can point away from the talk ("어제가 아니라 그저께였어요" while another statement is offered).
@@ -1095,6 +1124,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       if (fix?.datetime && fix.replaces && lastDays.includes(fix.replaces)) {
         flow.add(`‘${nameOf(last.text)}’ 기록의 날짜를 고쳤어요.`);
         flow.say("DETAIL_WHEN", { D: timeLabel(fix) });
+        repeatOpen();
         return finish({
           intent: "정정", inspection: empty(inspect(message)),
           action: { type: "detail", turnId: last.turnId, datetime: fix.datetime, approximate: fix.isApproximateTime, replaces: fix.replaces },
@@ -1125,48 +1155,61 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         return finish({ intent: "정정", inspection: empty(inspect(message)), suggestions: CHIPS.record, ask: unfiled });
       }
       // Not on the timeline yet: the corrected time is kept with the question and filed with the answer.
-      flow.add(`시점을 고쳐 적을게요: ${timeLabel(parsed)}.`);
+      flow.add(`시점을 고쳐 적을게요: ${label}.`);
       flow.say("ASK_RECORD");
       return finish({
         intent: "정정", inspection: empty(inspect(message)), suggestions: CHIPS.record,
-        ask: holding(unfiled, { datetime: parsed.datetime!, approximate: parsed.isApproximateTime, ...(original ? { replaces: original } : {}) }),
+        ask: holding(unfiled, { datetime, approximate: parsed.isApproximateTime, ...(original ? { replaces: original } : {}) }),
       });
     }
     if (target && parsed && scope) {
       if (days.some(Boolean)) flow.add("말씀하신 대로 고쳤어요.");
-      flow.say("DETAIL_WHEN", { D: timeLabel(parsed) });
-      const action: TurnAction = { type: "detail", turnId: target.turnId, datetime: parsed.datetime!, approximate: parsed.isApproximateTime, ...scope };
+      flow.say("DETAIL_WHEN", { D: label });
+      const action: TurnAction = { type: "detail", turnId: target.turnId, datetime, approximate: parsed.isApproximateTime, ...scope };
       // The open question was about the time itself: it is answered, and the next one follows.
       if (pending?.type === "detail" && pending.topic === "시점") {
         const about = statementOf(pending.text, { referenceDate: input.statementDate ?? input.referenceDate, knownNames: input.knownNames }).analysis;
         const next = continueWithDetail(flow, { turnId: pending.turnId, text: pending.text }, about, [...(input.covered ?? []), "시점"]);
         return finish({ intent: "정정", inspection: empty(about), ...next, action });
       }
+      repeatOpen();
       return finish({ intent: "정정", inspection: empty(inspect(message)), action, suggestions: stillOpen?.suggestions ?? CHIPS.question, ask: stillOpen?.ask });
     }
   }
   /**
    * What a message that only says when, where or how the speaker knows adds to one statement. `kept` is what the
-   * statement or its record already says otherwise: that is not changed on a word, and the reply tells how it is.
+   * statement or its record already says otherwise: that is not changed on a word. The reply tells how it is, and
+   * `chips` hold the words that do, to be tapped.
    */
   const adds = (said: { scene: Scene | null; basis?: Held["basis"] }, statement: { text: string; written: string }, records: RecordStatus[], held: Held | null, on = input.referenceDate) => {
     const rows = ofScene(records);
     const told = ofScene(statement.text ? recordable(statementOf(statement.text, { referenceDate: statement.written, knownNames: input.knownNames }).analysis) : []);
-    const patch: Held = {}, labels: Array<[topic: string, label: string]> = [], kept: string[] = [];
+    const patch: Held = {}, labels: Array<[topic: string, label: string]> = [], kept: string[] = [], chips: string[] = [];
+    const keep = (now: string, change: string) => {
+      kept.push(`${now} 바꾸려면 ‘${change}’처럼 적어 주세요.`);
+      chips.push(change);
+    };
     const { when, where } = said.scene ?? {};
+    // What a record says already is changed only by a message that sets it right: "장소는 학교예요", "7시가 아니라
+    // 8시였어요", "아니요, 학교였어요".
+    const wrong = turnedDownFor(message), setRight = !!said.scene?.labelled || SAYS_NO.test(message);
     if (when) {
       // Each sentence with its day, or with the words it tells its time in.
       const times: Array<{ datetime?: string | null; timeText?: string | null }> = held?.datetime || held?.timeText ? [held]
         : rows.length ? rows : told.map((c) => ({ datetime: c.datetime, timeText: toldWhen(c.quote, statement.written) }));
       const days = times.map((t) => calendarDay(t.datetime)), known = [...new Set(days.filter((d): d is string => !!d))];
       const undated = times.filter((t) => !t.datetime), silent = undated.filter((t) => !t.timeText);
-      // "저녁 7시쯤이요" adds the hour to a day that has none.
-      const hour = known.length === 1 && days.length === 1 && HOUR_ALONE.test(when) && /T00:00/.test(clockTime(times[0].datetime)) ? parseDate(`${koreanDay(known[0])} ${when}`, on) : null;
-      if (hour?.datetime && !/T00:00/.test(clockTime(hour.datetime))) {
-        const replaces = held?.datetime ? held.replaces : known[0];
-        Object.assign(patch, { datetime: hour.datetime, approximate: true, ...(replaces ? { replaces } : {}) });
-        labels.push(["시점", timeLabel(hour)]);
-      } else if (undated.length > 1 && !silent.length) {
+      // "저녁 7시쯤이요" adds the hour to a day that has none, for all that happened on that day; so does "어제 저녁 7시요" of yesterday.
+      const clocks = new Set(times.map((t) => clockTime(t.datetime))), day = parseDate(when, on);
+      const alone = HOUR_ALONE.test(when) || (known.length === 1 && calendarDay(day.datetime) === known[0] && !!hourText(day.datetime));
+      const hour = alone && known.length && clocks.size === 1 ? withHour(times[0].datetime!, when, wrong, setRight) : null;
+      // "아니요, 어제 회사에서요" sets the day right along with the place.
+      const other = !alone && setRight && known.length === 1 && !undated.length && day.datetime && calendarDay(day.datetime) !== known[0] ? day : null;
+      if (hour || other) {
+        const replaces = held?.datetime ? held.replaces : known[0], time = hour ?? { ...day, datetime: keepingHour(day.datetime!, clocks.size === 1 ? times[0].datetime : null) };
+        Object.assign(patch, { datetime: time.datetime, approximate: time.isApproximateTime, ...(replaces ? { replaces } : {}) });
+        labels.push(["시점", timeLabel(time)]);
+      } else if ((undated.length > 1 && !silent.length) || (alone && !undated.length && clocks.size > 1)) {
         // Of several sentences that each tell a time of their own none takes another.
         kept.push("문장마다 때가 따로 적혀 있어서 그대로 두었어요. 기록한 뒤 타임라인에서 하나씩 고칠 수 있어요.");
       } else if (undated.length || !times.length) {
@@ -1175,47 +1218,54 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         if (read?.datetime) Object.assign(patch, { datetime: read.datetime, approximate: read.approximate });
         else if (read?.timeText) patch.timeText = togetherWhen(words, read.timeText, true);
         if (read) labels.push(["시점", patch.timeText ?? read.label]);
-      } else if (calendarDay(parseDate(when, on).datetime) !== known[0]) {
-        kept.push(`날짜는 지금 ${known.map(koreanDay).join(", ")}로 적혀 있어요. ${HOUR_ALONE.test(when) ? "시각도 남기려면 ‘저녁 7시쯤’처럼 적어 주세요." : "다른 날이면 ‘날짜는 11월 13일이에요’처럼 적어 주세요."}`);
+      } else if (alone && hourText(times[0].datetime)) {
+        const now = `시각은 지금 ${hourText(times[0].datetime)}로 적혀 있어요.`, read = withHour(times[0].datetime!, when, null, true);
+        if (read && clockTime(read.datetime) !== clockTime(times[0].datetime)) keep(now, `시간은 ${isIt(when)}`);
+        else kept.push(now);
+      } else if (calendarDay(day.datetime) !== known[0]) {
+        const now = `날짜는 지금 ${known.map(koreanDay).join(", ")}로 적혀 있어요.`;
+        if (known.length === 1 && day.datetime) keep(now, `날짜는 ${isIt(when)}`);
+        else kept.push(`${now} ${alone ? "시각도 남기려면 ‘저녁 7시쯤’처럼 적어 주세요." : "다른 날이면 ‘날짜는 11월 13일이에요’처럼 적어 주세요."}`);
       } else kept.push(`날짜는 ${koreanDay(known[0])}로 적혀 있어요.`);
     }
     if (where) {
-      const places = [...new Set(rows.map((r) => r.location).filter((p): p is string => !!p))], wrong = turnedDownFor(message);
-      // A place on a record is changed only when the message says so: "장소는 학교예요", "회사가 아니라 학교였어요".
-      if (!places.length || said.scene!.labelled || (wrong && places.length === 1 && (places[0].includes(wrong) || wrong.includes(places[0])))) {
+      const at: Array<{ location?: string | null }> = held?.location ? [held] : rows.length ? rows : told;
+      const places = [...new Set(at.map((r) => r.location).filter((p): p is string => !!p))], same = places.length === 1 && at.every((r) => r.location);
+      const turned = !!wrong && places.some((p) => p.includes(wrong) || wrong.includes(p));
+      if (turned ? same : !at.length || takesPlace(at).some((r) => !r.location) || (same && setRight)) {
         patch.location = where;
         labels.push(["장소", where]);
-      } else kept.push(places.includes(where) ? `장소는 ‘${where}’${particle(where, "으로/로")} 적혀 있어요.` : `장소는 지금 ‘${places.join("’, ‘")}’${particle(places.at(-1)!, "으로/로")} 적혀 있어요. 바꾸려면 ‘장소는 ${where}${particle(where, "이/가") === "이" ? "이에요" : "예요"}’처럼 적어 주세요.`);
+      } else if (places.includes(where)) kept.push(`장소는 ‘${where}’${particle(where, "으로/로")} 적혀 있어요.`);
+      else if (same) keep(`장소는 지금 ‘${places[0]}’${particle(places[0], "으로/로")} 적혀 있어요.`, `장소는 ${isIt(where)}`);
+      else kept.push("문장마다 장소가 따로 적혀 있어서 그대로 두었어요. 기록한 뒤 타임라인에서 하나씩 고칠 수 있어요.");
     }
     if (said.basis) {
       patch.basis = said.basis;
       labels.push(["알게 된 경위", said.basis]);
     }
-    return { patch, labels, kept };
+    return { patch, labels, kept, chips };
   };
 
   // --- A message that is nothing but when, where or how the speaker knows ("어제요", "회사에서요", "제가 직접
   // 봤어요") belongs to the statement being talked about, whatever was being asked. It is no record of its own.
   // A day set right that could not be read ("12일이 아니라 13일이었어요" of a record without a month) is asked again below.
   const scene = guided && !(TIME_FIX.test(message) && (pending || input.lastRecorded)) ? sceneOf(message, pending?.type === "detail" ? pending.topic : pending?.type) : null;
-  // Asked for material, "카톡에 나와 있어요" says where that is.
-  const ofMaterial = (pending?.type === "evidence" || pending?.type === "link") && replyAct(message, pending.type) !== "other";
-  const basis = (guided && !ofMaterial && sourceOf(message)) || undefined;
+  const basis = (guided && sourceOf(message)) || undefined;
   const topics = [...(scene?.when ? ["시점"] : []), ...(scene?.where ? ["장소"] : []), ...(basis ? ["알게 된 경위"] : [])];
   // An answer to what was asked, and nothing beside it, is read below.
   if (topics.length && !(pending?.type === "detail" && topics.every((t) => t === pending.topic))) {
     const written = input.statementDate ?? input.referenceDate;
     if (pending?.type === "record") {
-      const { patch, labels, kept } = adds({ scene, basis }, { text: pending.text, written }, [], pending);
+      const { patch, labels, kept, chips } = adds({ scene, basis }, { text: pending.text, written }, [], pending);
       if (labels.length) flow.add(`${asObject(labels.map(([topic]) => topic))} 함께 적어 둘게요: ${labels.map(([, label]) => label).join(", ")}.`);
       for (const line of kept) flow.add((/^문장/.test(line) ? "" : "이 문장의 ") + line);
       flow.say("ASK_RECORD");
-      return finish({ intent: "진술", inspection: empty(inspect(message)), suggestions: CHIPS.record, ask: holding(pending, patch) });
+      return finish({ intent: "진술", inspection: empty(inspect(message)), suggestions: [...chips, ...CHIPS.record], ask: holding(pending, patch) });
     }
     const filed = pending ?? (basis || (scene && (scene.back || scene.labelled || setsRight(message))) ? input.lastRecorded : null);
     if (filed) {
       const rows = (input.records ?? []).filter((r) => r.turnId === filed.turnId);
-      const { patch, labels, kept } = adds({ scene, basis }, { text: filed.text, written: pending ? written : (input.lastRecorded?.date ?? written) }, rows, null);
+      const { patch, labels, kept, chips } = adds({ scene, basis }, { text: filed.text, written: pending ? written : (input.lastRecorded?.date ?? written) }, rows, null);
       // With no question open the reply names the record it speaks of.
       if (!pending && labels.length) flow.add(`‘${nameOf(filed.text)}’ 기록에 ${asObject(labels.map(([topic]) => topic))} 적어 두었어요: ${labels.map(([, label]) => label).join(", ")}.`);
       else for (const [topic, label] of labels) flow.say(topic === "시점" ? "DETAIL_WHEN" : topic === "장소" ? "DETAIL_WHERE" : "DETAIL_SOURCE", { D: label });
@@ -1224,11 +1274,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       const about = statementOf(filed.text, { referenceDate: written, knownNames: input.knownNames }).analysis;
       if (pending?.type === "detail" && topics.includes(pending.topic))
         return finish({ intent: "진술", inspection: empty(about), ...continueWithDetail(flow, { turnId: filed.turnId, text: filed.text }, about, [...(input.covered ?? []), ...topics], whenOf(filed.turnId)), action });
-      // What was asked is still open.
-      if (pending?.type === "detail") flow.add(ASK_AGAIN[pending.topic] ?? "");
-      else if (pending?.type === "evidence") flow.say("ASK_EVIDENCE");
-      else if (pending?.type === "link") flow.add(`‘${pending.evidenceName}’의 내용을 이 기록에 연결할지도 골라 주세요.`);
-      return finish({ intent: "진술", inspection: empty(about), action, suggestions: stillOpen?.suggestions ?? CHIPS.question, ask: stillOpen?.ask });
+      repeatOpen();
+      return finish({ intent: "진술", inspection: empty(about), action, suggestions: [...chips, ...(stillOpen?.suggestions ?? CHIPS.question)], ask: stillOpen?.ask });
     }
     // Nothing to belong to yet: it is kept for the statement that follows.
     const { labels } = adds({ scene, basis }, { text: "", written }, [], null);
@@ -1239,13 +1286,16 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
 
   // A correction that could not be read is asked again. It is never taken for an answer or for a new
   // statement: "12일이 아니라 다음 날이었어요" would otherwise be offered as a record of its own.
-  const unread = TIME_FIX.test(message) ? "month" : DAY_TO_FIX.test(message) ? "day" : FIX_SHAPE.test(message) ? "shape" : null;
+  const toFix = TO_FIX.exec(message)?.[1];
+  const unread = TIME_FIX.test(message) ? "month" : toFix ? "told" : FIX_SHAPE.test(message) ? "shape" : null;
   if (fixes && (pending || input.lastRecorded) && unread && ownOnly(inspect(message))) {
     flow.add(
       unread === "month"
         ? "맞는 날짜를 읽지 못해서 고치지 않았어요. ‘날짜는 11월 13일이에요’처럼 달과 날을 함께 적어 주세요."
-        : unread === "day"
-          ? "맞는 날짜를 알려 주세요. ‘날짜는 11월 13일이에요’처럼 적어 주시면 기록의 날짜를 고쳐 적을게요."
+        : toFix
+          ? /장소|위치/.test(toFix) ? "맞는 장소를 알려 주세요. ‘장소는 ○○예요’처럼 적어 주시면 기록의 장소를 고쳐 적을게요."
+            : /시간|시각/.test(toFix) ? "맞는 시각을 알려 주세요. ‘시간은 저녁 7시쯤이에요’처럼 적어 주시면 기록의 시각을 고쳐 적을게요."
+              : "맞는 날짜를 알려 주세요. ‘날짜는 11월 13일이에요’처럼 적어 주시면 기록의 날짜를 고쳐 적을게요."
           : "날짜를 고치려는 말씀으로 보이는데 정확히 읽지 못했어요. ‘12일이 아니라 13일이었어요’처럼 틀린 날짜와 맞는 날짜만 적어 주세요.",
     );
     return finish({
@@ -1260,7 +1310,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const last = input.lastRecorded, other = NOT_BUT.exec(message)?.[1];
     const named = !!other && !!statementOf(last.text, { referenceDate: last.date ?? input.referenceDate, knownNames: input.knownNames }).analysis.relations?.some((r) => r.actor === other || r.target === other);
     const line = takesAway(message) && offerReply(message) === "deny" ? takeBackLine(nameOf(last.text))
-      : named || (MISTOLD.test(message) && /이름|사람|문장|내용|기록|글|적|쓸|썼|고치|고쳐|고칠|수정|바꾸|바꿔|바꿀/.test(message)) ? rewriteLine(`‘${nameOf(last.text)}’ 기록의`) : null;
+      : named || (MISTOLD.test(message) && /이름|사람|문장|내용|기록|글|적|쓸|썼|말했|말할|말씀|착각|헷갈|고치|고쳐|고칠|수정|바꾸|바꿔|바꿀/.test(message)) ? rewriteLine(`‘${nameOf(last.text)}’ 기록의`) : null;
     if (line) {
       flow.add(line);
       return finish({ intent: "정정", inspection: empty(inspect(message)), model: GUIDANCE, suggestions: [CHIPS.takeBack] });
@@ -1290,7 +1340,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       return finish({ intent: "진술", inspection: empty(about), model: GUIDANCE, suggestions: [CHIPS.takeBack, ...stillOpen!.suggestions], ask: pending });
     }
     // What is asked, or why, is told in plain words; the question stays open.
-    if (short && WHY.test(message)) {
+    if (WHY.test(message)) {
       flow.add(
         pending.type === "record" ? "방금 적어 주신 내용을 타임라인에 기록할지 여쭤봤어요. 기록한 내용은 타임라인과 보고서에서 다시 볼 수 있고, 기록하지 않아도 대화는 그대로 남아요."
         : pending.type === "detail" ? "방금 기록한 일을 나중에 설명하기 쉽도록 여쭤봤어요. " + (ASK_AGAIN[pending.topic] ?? "") + " 모르시면 비워 두셔도 괜찮아요."
@@ -1422,8 +1472,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       const earlier = statementOf(pending.text, { referenceDate: input.referenceDate, knownNames: input.knownNames }).text;
       const other = (c: { quote: string }) => goesOn || !speaksOf(c.quote, earlier);
       // "직접 당했어요" says how one knows of the statement. "왕따 당했어요" tells of something else that was done to the speaker.
-      const source = pending.topic === "알게 된 경위" && !goesOn && (holdsAnswer || notFirsthand(message)) && !told.candidates.some((c) => wentThrough(c.quote) && other(c));
-      const elsewhere = !eventful.length && !ANSWER_FORM.test(message) && !source && told.candidates.some((c) => (happened(c) || (goesOn && tellsAct(c.quote))) && other(c));
+      const source = pending.topic === "알게 된 경위" && !goesOn && holdsAnswer && !told.candidates.some((c) => wentThrough(c.quote) && other(c));
+      const elsewhere = !eventful.length && !ANSWER_FORM.test(message) && !source && told.candidates.some((c) => happened(c) && other(c));
       anew = elsewhere || began || (eventful.length > 0 && !ANSWER_FORM.test(message) && (differs || !short || !holdsAnswer || goesOn));
       const answersOnly = !anew && !remarks;
       // "아니요, 학교 앞이었어요" answers after its "no"; "아니요" alone leaves the detail open.
@@ -1445,11 +1495,12 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         const next = goOn(pending.topic);
         return finish({ intent: "진술", inspection: empty(about), ...next, action: { type: "detail", turnId: pending.turnId, ...patch } });
       }
-      // What was asked is still to be said: a bare yes, a place or a day only turned down, someone who did not see it.
+      // What was asked is still to be said: a bare yes, a place or a day only turned down, someone who did not see it,
+      // someone else who did.
       const again = !answersOnly || !short ? null
         : foundOut ? "그 일을 알게 되신 때군요. 그 일이 있었던 때는 언제쯤인지 적어 주세요. 모르시면 비워 두셔도 괜찮아요."
         : pending.topic === "알게 된 경위" && notFirsthand(message) ? "직접 보신 일은 아니군요. 다른 분께 들으셨는지, 자료에서 확인하셨는지 적어 주세요."
-        : act === "affirm" || HAS_ONE.test(message) ? "네, " + ASK_AGAIN[pending.topic]
+        : act === "affirm" || HAS_ONE.test(message) || (pending.topic === "알게 된 경위" && seenByOther(message)) ? "네, " + ASK_AGAIN[pending.topic]
         : TURNED_DOWN.test(message) ? "그렇군요. 그럼 " + ASK_AGAIN[pending.topic] : null;
       if (again && ASK_AGAIN[pending.topic]) {
         flow.add(again);

@@ -13,10 +13,13 @@ export type Held = {
   basis?: "직접 경험" | "전해 들음" | "자료에서 확인";
 };
 
-/** An offer that holds one more thing. A day takes the place of the words that told the time before it. */
-export function holding<T extends Held>(ask: T, more: Held): T {
-  const { timeText, ...rest } = ask;
-  return { ...rest, ...(timeText && !more.datetime ? { timeText } : {}), ...more } as T;
+/** An offer that holds one more thing. */
+export const holding = <T extends Held>(ask: T, more: Held): T => ({ ...ask, ...more });
+
+/** Of several sentences one place goes to those that tell none; when each tells its own, only to sentences that share one. */
+export function takesPlace<T extends { location?: string | null }>(sentences: T[]): T[] {
+  const without = sentences.filter((s) => !s.location);
+  return without.length ? without : new Set(sentences.map((s) => s.location)).size === 1 ? sentences : [];
 }
 
 /** The part of an offer that goes onto the record besides the statement; only what was said is present. */

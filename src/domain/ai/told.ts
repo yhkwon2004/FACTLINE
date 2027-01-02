@@ -9,6 +9,7 @@ import { sceneOf, sourceOf } from "./details";
 import { bare, CLOSE, pastStem } from "./endings";
 import { finalOf } from "./hangul";
 import { FIRST_PERSON } from "./lexicon";
+import { placeIn } from "./places";
 import { tokenize } from "./text";
 import { TIME_LEAD } from "./when";
 
@@ -43,9 +44,16 @@ const CAME_OF_IT = new RegExp(
     "|(?:병원|응급실|경찰서|파출소|지구대|노동청|법원)(?:에|을|를|으로|로)?\\s*(?:갔|다녀\\s*왔|실려\\s*갔)|(?:경찰|119|112|구급차)(?:을|를|에|이)?\\s*(?:불렀|전화했)" +
     "|(?:돈|현금|[\\d천백만억]\\s*원)(?:을|를|도|이나)?\\s*(?:보냈|송금했|이체했|입금했|부쳤|빌려\\s*줬|뽑아\\s*줬|건넸))" + CLOSE,
 );
-/** The sentences of a statement that one "어제요" or "회사에서요" is said of. `all`: the statement's sentences, when only some of them are asked about. */
+/** Where the story moved on to ("저는 집으로 도망갔어요", "다음 날 회사로 찾아왔어요"). */
+const MOVED_ON = new RegExp("(?:갔|왔|나섰|옮겼|피했|숨었)" + CLOSE);
+/**
+ * The sentences of a statement that one "어제요" or "회사에서요" is said of. `all`: the statement's sentences, when
+ * only some of them are asked about. Told first, "남편이 집에 들어왔어요" says where the rest happened; told later,
+ * it is another place.
+ */
 export function ofScene<T extends { quote: string }>(sentences: T[], all: Array<{ quote: string }> = sentences): T[] {
-  const apart = (s: { quote: string }) => CAME_OF_IT.test(bare(s.quote));
+  const apart = ({ quote }: { quote: string }) =>
+    CAME_OF_IT.test(bare(quote)) || (MOVED_ON.test(bare(quote)) && all.findIndex((s) => s.quote === quote) > 0 && !!placeIn(quote));
   return all.every(apart) ? sentences : sentences.filter((s) => !apart(s));
 }
 /** The same letters in another word: "황당했어요", "담당했어요", "제 말이 맞았어요". */
@@ -96,13 +104,13 @@ const undergone = (text: string) =>
 export const wentThrough = (quote: string) => undergone(bare(quote));
 
 /** Does a sentence tell of something that happened, though it may name no one: what one went through, or an act with its time, its place, "누가" or "그리고"? */
-export function happened(sentence: Pick<Sentence, "quote" | "datetime" | "approximateTimeText" | "location">) {
+export function happened(sentence: Pick<Sentence, "quote" | "approximateTimeText" | "location">) {
   const text = bare(sentence.quote);
   if (KNOWING.test(text) || HERE.test(text)) return false;
   if (undergone(text) || GOES_ON.test(text)) return true;
   if (!toldInPast(text)) return false;
   return (
-    SOMEONE.test(text) || !!sentence.datetime || !!sentence.approximateTimeText || !!sentence.location || WHEN.test(text) ||
+    SOMEONE.test(text) || !!sentence.approximateTimeText || !!sentence.location || WHEN.test(text) ||
     (THEN.test(text) && !CAME_HERE.test(text) && !AS_IT_WAS.test(text) && !FELT.test(text))
   );
 }
@@ -134,19 +142,25 @@ export function tellsWho(analysis: Told, sentence: Pick<Sentence, "id" | "quote"
 /** Does a sentence only add when, where or how the speaker knows ("어제 일이에요", "제가 직접 봤어요")? It goes with the one beside it. */
 export const addsDetail = (quote: string) => !!(sceneOf(quote) || sourceOf(quote));
 
+/** Does a sentence carry the story on with an act ("그리고 울었어요", "그래서 집에 갔어요"), not with how the speaker knows? */
+function goesOn(sentence: Sentence) {
+  const text = bare(sentence.quote);
+  return THEN.test(text) && happened(sentence) && !sourceOf(text.replace(THEN, ""));
+}
+
 /** Does any sentence tell who did something, or that something happened? */
 export const tells = (analysis: Told) => analysis.candidates.some((c) => tellsWho(analysis, c) || happened(c));
 
 /**
  * The sentences of a statement worth filing: those that say who did what, with what the speaker went through
- * beside them ("남편이 들어왔어요. 저를 밀쳤어요. 손목을 다쳤어요."), else those that tell of something that
- * happened, else the first that is more than a remark or a feeling. "안녕하세요. 어제 길에서 맞았어요."
- * is filed by its second sentence.
+ * beside them ("남편이 들어왔어요. 저를 밀쳤어요. 손목을 다쳤어요.") and what the story goes on with
+ * ("그리고 울었어요"), else those that tell of something that happened, else the first that is more than a
+ * remark or a feeling. "안녕하세요. 어제 길에서 맞았어요." is filed by its second sentence.
  */
 export function recordable<T extends Told>(analysis: T): T["candidates"] {
   const told = analysis.candidates.filter((c) => !addsDetail(c.quote));
   const acts = told.filter((c) => tellsWho(analysis, c));
-  if (acts.length) return told.filter((c) => acts.includes(c) || wentThrough(c.quote));
+  if (acts.length) return told.filter((c) => acts.includes(c) || wentThrough(c.quote) || goesOn(c));
   const events = told.filter(happened);
   if (events.length) return events;
   const rest = told.filter((c) => !remark(c.quote));

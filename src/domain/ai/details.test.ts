@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { leavesOpen, notFirsthand, readDetail, sceneOf, setsRight, SKIP, sourceOf, turnedDownFor } from "./details";
+import { leavesOpen, notFirsthand, readDetail, sceneOf, seenByOther, setsRight, SKIP, sourceOf, turnedDownFor } from "./details";
 
 const TODAY = "2027-01-01";
 const BASE = " (2027년 1월 1일 기준)", EARLIER = " (2026년 12월 28일 기준)";
@@ -29,7 +29,9 @@ describe("what a short answer puts on the record", () => {
       // Online, by phone and on the way.
       ["카톡으로요", "카톡"], ["전화로요", "전화"], ["인스타 디엠이요", "인스타 디엠"], ["집에 가다가 맞았어요", "집에 가는 길"], ["학교 끝나고 집에 오는 길에요", "집에 오는 길"],
       // Who did it and when it was are no part of the place.
-      ["김민수가 집에서 때렸어요", "집"], ["어제 퇴근하고 회사 앞에서 맞았어요", "회사 앞"], ["회사 주차장에서 그랬어요", "회사 주차장"],
+      ["김민수가 집에서 때렸어요", "집"], ["어제 퇴근하고 회사 앞에서 맞았어요", "회사 앞"], ["회사 주차장에서 그랬어요", "회사 주차장"], ["이모네에서 그랬어요", "이모네"], ["홍대에서 맞았어요", "홍대"],
+      // Where the speaker was then.
+      ["그때 학교에 있었어요", "학교"], ["그때 저는 집에 있었어요", "집"], ["제가 편의점에서 일하고 있었을 때요", "편의점"],
       // Nor is what points back at the matter.
       ["제가 맞은 건 학교예요", "학교"], ["때린 곳은 학교 앞이에요", "학교 앞"], ["장소는 학교예요", "학교"], ["제가 일하는 편의점에서요", "제가 일하는 편의점"],
     ] as const)
@@ -87,8 +89,13 @@ describe("what a short answer puts on the record", () => {
       ["직접 본 건 아니에요", null], ["못 봤어요", null], ["직접 보진 못했어요", null], ["제가 그 자리에 없었어요", null], ["저는 없었어요", null],
       // Something else altogether.
       ["사진도 찍었어요", null], ["그냥 알았어요", null], ["기억 안 나요", null],
+      // Someone else who saw it does not tell how the speaker knows, unless they told it.
+      ["엄마가 봤어요", null], ["제가 본 건 아니고 어제 동료가 봤어요", null], ["제 동생이 직접 봤어요", null], ["선생님께서 목격하셨어요", null], ["동생이 당했어요", null],
+      ["제가 봤어요", "직접 경험"], ["우리가 같이 봤어요", "직접 경험"], ["다 같이 봤어요", "직접 경험"], ["저랑 친구가 봤어요", "직접 경험"], ["제가 당했고 친구가 봤어요", "직접 경험"], ["엄마가 옆에서 봤고 저도 봤어요", "직접 경험"], ["다른 사람이 봤어요", "전해 들음"], ["저는 못 봤고 나중에 들었어요", "전해 들음"],
     ] as const)
       assert.equal(source(answer), basis, answer);
+    for (const answer of ["엄마가 봤어요", "제가 본 건 아니고 동료가 봤어요"]) assert.ok(seenByOther(answer), answer);
+    for (const answer of ["제가 봤어요", "다른 사람이 봤어요", "못 봤어요"]) assert.ok(!seenByOther(answer), answer);
     for (const answer of ["직접 본 건 아니에요", "못 봤어요", "저는 없었어요"]) assert.ok(notFirsthand(answer), answer);
     for (const answer of ["제가 본 건 아니고 들었어요", "직접 봤어요", "그냥 알았어요"]) assert.ok(!notFirsthand(answer), answer);
   });
@@ -154,12 +161,15 @@ describe("a message that holds nothing but when and where", () => {
       // A time that only tells of the place is part of the place.
       ["어제 갔던 카페 앞에서요", "@어제 갔던 카페 앞"], ["작년에 살던 집에서요", "@작년에 살던 집"],
       // Told under its own name, or put in another's place.
-      ["날짜는 작년 가을이에요", "작년 가을@"], ["시간은 저녁 7시쯤이에요", "저녁 7시쯤@"], ["장소는 회사예요", "@회사"], ["회사가 아니라 학교였어요", "@학교"], ["회사 말고 집이요", "@집"],
+      ["날짜는 작년 가을이에요", "작년 가을@"], ["시간은 저녁 7시쯤이에요", "저녁 7시쯤@"], ["장소는 회사예요", "@회사"], ["회사가 아니라 학교였어요", "@학교"], ["회사 말고 집이요", "@집"], ["시각은 저녁 8시예요", "저녁 8시@"],
+      // To be changed to.
+      ["장소를 학교로 바꿔 주세요", "@학교"], ["기록의 장소를 집 앞으로 고쳐 주세요", "@집 앞"], ["시간을 저녁 8시로 수정해 주세요", "저녁 8시@"],
     ] as const)
       assert.equal(scene(message), read, message);
     for (const message of ["어제였어요", "회사에서 그랬어요", "학교였어요"]) assert.ok(sceneOf(message)!.back, message);
     for (const message of ["어제요", "회사에서요", "네 어제 일이에요"]) assert.ok(!sceneOf(message)!.back, message);
     assert.ok(sceneOf("장소는 회사예요")!.labelled && !sceneOf("회사에서요")!.labelled);
+    assert.ok(sceneOf("학교로 바꿔 주세요")!.labelled && sceneOf("8시로 고쳐 주세요")!.labelled);
   });
 
   it("reads them out of several sentences that say nothing else", () => {
@@ -209,7 +219,7 @@ describe("a message that holds nothing but when and where", () => {
 
   it("leaves every other message alone", () => {
     for (const message of [
-      "", "네", "아니요", "그때요", "김민수가 저를 때렸어요", "어제 김민수가 저를 때렸어요", "회사에서 맞았어요", "어제 회사에서 넘어졌어요", "어제요?", "회사에서요?", "집이 아니에요", "어제는 아니에요", "학교 말고요",
+      "", "네", "아니요", "그때요", "이름을 회사로 바꿔 주세요", "김민수로 바꿔 주세요", "집주소를 회사로 바꿔 주세요", "김민수가 저를 때렸어요", "어제 김민수가 저를 때렸어요", "회사에서 맞았어요", "어제 회사에서 넘어졌어요", "어제요?", "회사에서요?", "집이 아니에요", "어제는 아니에요", "학교 말고요",
       "김민수를 만나고 회사에서요", "밥 먹다가 집에서요", "친구랑 집에서요", "김민수한테 회사에서요", "엄마요", "가방이요", "김민수요", "카톡이요", "작년 여름에 이사하고 나서 얼마 안 돼서 그 회사 앞 큰길가에서 그랬어요 진짜로",
     ])
       assert.equal(sceneOf(message, "record"), null, message);

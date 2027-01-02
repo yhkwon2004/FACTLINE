@@ -882,6 +882,10 @@ describe("dialogue", () => {
     assert.ok(second.topic !== first.topic && second.topic !== "시점");
     const options = followUpOptions(first.inspection, ["시점", "인물 관계", "장소", "알게 된 경위", "자료", "이후 변화", "상담 목표"], "");
     assert.deepEqual(options, []);
+    // What the statement tells of its time is not asked for; a year alone leaves it open.
+    const open = (text: string) => followUpOptions(inspectText(text, { referenceDate: "2026-11-29" }), [], text).includes("시점");
+    for (const text of ["작년 여름에 인물A가 저를 밀쳤어요", "두 달 전에 인물A가 저를 밀쳤어요", "어제 인물A가 저를 밀쳤어요"]) assert.ok(!open(text), text);
+    for (const text of ["작년에 인물A가 저를 밀쳤어요", "인물A가 저를 밀쳤어요"]) assert.ok(open(text), text);
   });
   it("answers a question from earlier turns without filing it", async () => {
     const reply = await interviewTurn({

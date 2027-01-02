@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseDate } from "./dates";
+import { hourText, keepingHour, parseDate, timeLabel, withHour } from "./dates";
 import { anchorOf, answeredWhen, bareAnswer, leftToAsk, onlyWhen, roughly, togetherWhen, toldWhen, wordsOf, writtenOn } from "./when";
 
 const TODAY = "2027-01-01";
@@ -149,5 +149,34 @@ describe("days in everyday words", () => {
       assert.equal(day(text).datetime, null, text);
     // What is still to come counts onward from today.
     assert.equal(day("3일 뒤에 갚겠다고 했어요").datetime, "2027-01-04T00:00:00+09:00");
+  });
+
+  it("puts an hour on a day, and another in its place only when the words say so", () => {
+    const bare = "2026-12-31T00:00:00+09:00", seven = "2026-12-31T19:00:00+09:00", three = "2026-12-31T03:00:00+09:00";
+    for (const [at, words, wrong, named, hour] of [
+      [bare, "저녁 7시쯤", null, false, "19:00"], [bare, "8시", null, false, "08:00"], [bare, "저녁", null, false, null],
+      // One is there already.
+      [seven, "저녁 8시", null, false, null], [seven, "저녁 8시", null, true, "20:00"], [seven, "저녁 8시", "7시", false, "20:00"], [seven, "저녁 8시", "저녁 7시", false, "20:00"], [seven, "저녁 8시", "5시", false, null], [seven, "저녁 8시", "회사", false, null],
+      // Without its half of the day it is the one near the old, and the half alone sets the half right.
+      [seven, "8시", null, true, "20:00"], [seven, "11시 반", null, true, "23:30"], [three, "4시", null, true, "04:00"], [three, "오후 3시", null, false, "15:00"], [seven, "저녁 7시", null, false, null], [seven, "7시", null, false, null],
+      // Stored in UTC it is the same hour.
+      ["2026-12-31T10:00:00.000Z", "8시", null, true, "20:00"],
+    ] as const)
+      assert.equal(withHour(at, words, wrong, named)?.datetime ?? null, hour && `2026-12-31T${hour}:00+09:00`, `${at} ${words} ${wrong} ${named}`);
+    assert.equal(hourText(seven), "오후 7시");
+    assert.equal(hourText("2026-12-31T00:30:00+09:00"), "오전 12시 30분");
+    for (const at of [bare, null]) assert.equal(hourText(at), "");
+    // A day set right keeps the hour, unless it brings its own.
+    assert.equal(keepingHour("2026-12-30T00:00:00+09:00", seven), "2026-12-30T19:00:00+09:00");
+    for (const told of [bare, null]) assert.equal(keepingHour("2026-12-30T00:00:00+09:00", told), "2026-12-30T00:00:00+09:00");
+    assert.equal(keepingHour("2026-12-30T21:00:00+09:00", seven), "2026-12-30T21:00:00+09:00");
+  });
+
+  it("says that the half of the day is open when an hour was told without it", () => {
+    for (const [text, label] of [
+      ["어제 3시에 맞았어요", "12월 31일 오전 3:00쯤 (오전·오후 확인 필요)"], ["12월 3일 3:30에 맞았어요", "12월 3일 오전 3:30쯤 (연도, 오전·오후 확인 필요)"], ["어제 열 시쯤이요", "12월 31일 오전 10:00쯤 (오전·오후 확인 필요)"],
+      ["어제 오후 3시에 맞았어요", "12월 31일 오후 3:00쯤"], ["어제 14시에 맞았어요", "12월 31일 오후 2:00쯤"], ["12월 3일에 맞았어요", "2026년 12월 3일 (연도 확인 필요)"], ["어제 맞았어요", "2026년 12월 31일"],
+    ] as const)
+      assert.equal(timeLabel(day(text)), label, text);
   });
 });

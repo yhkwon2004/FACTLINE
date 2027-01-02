@@ -2,7 +2,7 @@
  * What a short answer to "when", "where" or "how do you know" puts on the record. Nothing is written that the
  * answer does not say: a place that is only turned down is no place, and someone who did not see it is no witness.
  */
-import { DAY_WORD, parseDate, timeLabel } from "./dates";
+import { DAY_WORD, dayText, keepingHour, parseDate, timeLabel } from "./dates";
 import { closesInPast } from "./endings";
 import { STOP_WORDS } from "./lexicon";
 import { isPersonWord } from "./mentions";
@@ -54,7 +54,11 @@ function readWhen(answer: string, referenceDate: string, told?: string | null) {
   const anchor = DAY_OF.test(day) ? anchorOf(told) : undefined;
   const anchored = anchor ? parseDate(`${anchor} ${day}`, writtenOn(told) ?? referenceDate) : null;
   const parsed = anchored?.datetime ? anchored : parseDate(day, referenceDate);
-  if (parsed.datetime) return { datetime: parsed.datetime, approximate: parsed.isApproximateTime, label: timeLabel(parsed) };
+  if (parsed.datetime) {
+    // "저녁 8시쯤" that was told before its day goes with it.
+    const datetime = keepingHour(parsed.datetime, told ? parseDate(`${dayText(parsed.datetime)} ${told}`).datetime : null);
+    return { datetime, approximate: parsed.isApproximateTime, label: timeLabel({ ...parsed, datetime }) };
+  }
   // No day, but the question asked for no more than what comes to mind: the words are kept as they are.
   // Of a whole sentence ("작년 봄에 빌려갔어요", "두 달 전에 시작됐어요") the time alone is kept.
   // "작년에도 그랬어요" says that it was so once more, not when it was.
@@ -85,7 +89,7 @@ function noPlace(bare: string, people: Iterable<string>) {
   const last = (bare.split(/\s+/).at(-1) ?? "").replace(/(?<=..)들$/, "");
   return (
     isPersonWord(last, { knownNames: new Set(people) }) || /(?:사람|친구|애)$/.test(last) || (STOP_WORDS.has(last) && !/^(?:자동차|차|길|거리|주변|주위)$/.test(last)) ||
-    /(?:(?:이?랑|하고)(?:\s*(?:같|함께|둘이))?|한테|에게|까지|부터|으로)$/.test(bare) || /(?:[워해아어여려져겨와]서|[하시먹가오치]고)$/.test(bare) ||
+    /(?:(?:이?랑|하고)(?:\s*(?:같|함께|둘이))?|한테|에게|께|까지|부터|으로)$/.test(bare) || /(?:[워해아어여려져겨와]서|[하시먹가오치]고)$/.test(bare) ||
     /(?:\d|(?<![가-힣])(?:한|두|세|네|몇|여러|첫|다섯|여섯|일곱|여덟|아홉|열))\s*(?:번째?|명|분|원|만\s*원|회|차례|살|개|시쯤?|분쯤?)$/.test(bare) ||
     /^(?:이름|날짜|시간|시각|금액|번호|이유|내용)(?:은|는|이|가)\s/.test(bare) ||
     /^(?:언제|매일|맨날|날마다|매주|매달|몰래|짜증\s*나|화\s*나|맞아|싫어|좋아|아파|무서워|힘들어|제\s*(?:잘못|탓|얘기|이야기|일))$/.test(bare)
@@ -121,7 +125,7 @@ function readWhere(answer: string, people: Iterable<string> = []) {
 const NOT_FIRSTHAND =
   /(?:본|겪은|당한|목격한)\s*(?:건|것은|거는|게|것이|거|적은|적이|적도|일은)\s*(?:아니|없)|(?:보|겪|목격하|당하)(?:지|진|지는|지도)\s*(?:못|않|안)|(?<![가-힣])(?:못|안)\s*(?:봤|보았|봄|겪|당했)|직접(?:은|적으로는?)?\s*아니|(?:자리|현장|거기|그곳|곳|옆)(?:에|에는|엔)?\s*(?:(?:제가|저는|전)\s*)?(?:없었|안\s*(?:있|계))|^(?:저는|제가|전|나는|내가|난)\s*(?:그때\s*)?(?:거기\s*)?없었/;
 /** "직접 보진 못했는데 친구한테 들었어요": what follows such a clause says how the speaker knows. */
-const AFTER_DENIAL = /^.{0,30}?(?:못|않|없|아니|안\s?[가-힣])[가-힣]{0,4}(?:고|구|는데|은데|ㄴ데|지만|데)요?[,.\s]+(?=\S)/;
+const AFTER_DENIAL = /^.{0,30}?(?:못\s?|않|없|아니|안\s?[가-힣])[가-힣]{0,4}(?:고|구|는데|은데|ㄴ데|지만|데)요?[,.\s]+(?=\S)/;
 const HEARD =
   /전해|소문|(?:한테|에게|께|께서|로부터)(?:서)?\s*(?:직접\s*)?들|(?:한테|에게|께)(?:서)?$|라고\s*하더|(?:말해|얘기해|이야기해|알려|가르쳐|일러)\s*(?:줬|주었|주셨|줘서|주셔서|줌|주더)|[았었했봤랬렸졌쳤]대(?:요|서)?$|다른\s*사람(?:한테|에게|이\s*(?:직접\s*)?(?:말|얘기|이야기|알려|봤|본|봄|보았)|$)|들은\s*(?:거|것|건|얘기|이야기|말)/;
 /** What the speaker heard with their own ears: "소리만 들었어요", "욕을 들었어요". */
@@ -135,8 +139,14 @@ const SEEN_IN = new RegExp(
 /** The speaker was there: "저도 그 자리에 있었어요", "바로 옆에 있었어요", "같이 있었어요". */
 const WAS_THERE =
   /^(?:(?:저도|제가|저는|전|나도|내가|나는|그때|그날|같이|함께|직접)\s*)*(?:(?:그|같은|바로)\s*)?(?:(?:자리|현장|옆|곳|거기|그곳)에?\s*(?:(?:같이|함께|직접)\s*)?|(?:같이|함께)\s*)있었/;
-const FIRSTHAND =
-  /직접|눈으로|(?:제가|내가|저도|나도|저는|나는|전|난)\s*(?:다\s*)?(?:봤|본|봄|보고|보았|겪|당|맞(?:았|은|음)|들었)|겪(?:었|은|음|어)|당(?:했|한|함)|봤|보았|목격|당사자|본인|피해자|^(?:저|나|제가|내가)(?:예요?|에요?|야)?$|^(?:제|내)\s*(?:일|얘기|이야기|경험)$/;
+const I_SAW = /(?:제가|내가|저도|나도|저는|나는|전|난)\s*(?:다\s*)?(?:봤|본|봄|보고|보았|겪|당|맞(?:았|은|음)|들었)/;
+const FIRSTHAND = new RegExp(
+  I_SAW.source + "|직접|눈으로|겪(?:었|은|음|어)|당(?:했|한|함)|봤|보았|목격|당사자|본인|피해자|^(?:저|나|제가|내가)(?:예요?|에요?|야)?$|^(?:제|내)\\s*(?:일|얘기|이야기|경험)$",
+);
+
+/** "엄마가 봤어요", "동생이 당했어요": who else saw it or went through it, which does not say how the speaker knows. */
+const OTHER_SAW =
+  /(?:^|(?<!(?:^|\s)[저나](?:랑|와|하고))\s)(?!(?:제|내|저희|우리|둘|같)(?:가|이)\s)[가-힣]{1,8}(?:이|가|께서)\s+(?:(?:직접|다|같이|옆에서|먼저|그걸|그거|이걸|그\s*장면을)\s+)*(?:봤|보았|보셨|겪었|겪으셨|(?:목격|당)(?:했|하셨))/;
 
 function readBasis(answer: string) {
   const said = AFTER_DENIAL.test(answer) ? answer.replace(AFTER_DENIAL, "") : answer;
@@ -146,7 +156,7 @@ function readBasis(answer: string) {
     SEEN_IN.test(bare) && !/(?:한테|에게|께)(?:서)?\s/.test(bare) ? ("자료에서 확인" as const)
     : HEARD_IT.test(bare) && !HEARD.test(bare) ? ("직접 경험" as const)
     : HEARD.test(bare) || (/들었|들음|들은/.test(bare) && !FIRSTHAND.test(bare)) ? ("전해 들음" as const)
-    : FIRSTHAND.test(bare) || WAS_THERE.test(bare) ? ("직접 경험" as const) : null;
+    : (FIRSTHAND.test(bare) || WAS_THERE.test(bare)) && (I_SAW.test(bare) || !OTHER_SAW.test(bare)) ? ("직접 경험" as const) : null;
   return basis ? { basis, label: basis } : null;
 }
 const SELF = "(?:(?:제가|저는|저도|전|내가|나는|나도|난)\\s*)?", ONLY_I = "(?:(?:제가|저는|전|내가|나는|난)\\s*)?";
@@ -167,13 +177,15 @@ const ONLY_SOURCE = new RegExp(
 );
 const readSource = (sentence: string) => (ONLY_SOURCE.test(answerProper(sentence)) ? (readBasis(answerProper(sentence))?.basis ?? null) : null);
 
-/** What a message points back with before it says when or where: "그 일은", "그게", "날짜는", "장소는", "제가 맞은 건", "때린 곳은". */
+/** What a message points back with before it says when or where: "그 일은", "그게", "날짜는", "장소를", "제가 맞은 건", "때린 곳은". */
 const POINTING = new RegExp(
-  "^(?:(?:(?:그|이)\\s?(?:일|거|건|게|것)(?:은|는|이|도)?|그때|그날)\\s+|(날짜|시점|시기|시간|때|장소|곳|위치)(?:는|은|가|이)?\\s+" +
+  "^(?:(?:(?:그|이)\\s?(?:일|거|건|게|것)(?:은|는|이|도)?|그때|그날)\\s+|(?:(?:이|그|방금)?\\s*기록(?:의|한|된)?\\s+)?(날짜|시점|시기|시간|시각|때|장소|곳|위치)(?:는|은|가|이|를|을)?\\s+" +
     "|(?:(?:제|내|저희|[가-힣]{2,5})(?:이|가)\\s+)?(?:(?:처음|먼저)\\s+)?[가-힣]{0,4}(?:은|는|던|[한린친운된난진간온본])\\s*(?:건|거는|것은|게|것이|(?:곳|날|일)(?:은|이)|(?:데|때)(?:는|가))\\s+)+",
 );
 /** "회사에서 그랬어요", "어제 있었던 일이에요": that it was so, after when and where. */
 const IT_WAS = /\s+(?:(?:그랬|그런|일어났|벌어졌|생겼|있었|겪었|당했|시작(?:됐|되었|했))(?:어요?|습니다|음|죠|지요?|네요?|는데요?|거예요|거에요|다)?)[.!~…\s]*$/;
+/** "장소를 학교로 바꿔 주세요", "8시로 고쳐 주세요": what stands before it is to be on the record instead. */
+const CHANGE_TO = /(?:으로|로)\s*(?:고쳐|바꿔|수정해|정정해|변경해)\s*(?:주세요|주실래요|주십시오|줘요?)[.!~…\s]*$/;
 const THE_MATTER = /(?:\s+(?:(?:있었던|생긴|벌어진|일어난|겪은|당한|그런)\s*)?|(?<=어제|그제|저께|오늘|작년|지난주|지난달))(?:일|거|것)$/;
 export type Scene = {
   /** The words for when, as they were written ("어제 저녁에"). */
@@ -181,7 +193,7 @@ export type Scene = {
   where?: string;
   /** Told of something already spoken of ("회사에서 그랬어요", "작년이었어요"), not ahead of it. */
   back: boolean;
-  /** Told under its own name ("장소는 학교예요"). */
+  /** Told under its own name ("장소는 학교예요"), or to be changed to ("학교로 바꿔 주세요"). */
   labelled: boolean;
 };
 /** "어제 갔던 카페", "작년에 살던 집": the time is when the place was gone to, not when the matter was. */
@@ -216,13 +228,13 @@ function sceneIn(message: string, asked?: string): Scene | null {
   return scene && !(ofMaterial && scene.when && !scene.back && !liesBehind(scene.when)) ? scene : null;
 }
 function readScene(message: string, named: boolean): Scene | null {
-  if (message.length > 40 || /[?？]/.test(message) || TURNED_DOWN.test(message)) return null;
-  const answer = answerProper(message), pointing = POINTING.exec(answer);
-  const plain = answer.slice(pointing?.[0].length ?? 0);
+  if (/[?？]/.test(message) || TURNED_DOWN.test(message)) return null;
+  const answer = answerProper(message), pointing = POINTING.exec(answer), change = CHANGE_TO.exec(answer);
+  const plain = answer.slice(pointing?.[0].length ?? 0, change?.index);
   const was = plain.replace(IT_WAS, ""), closed = bareAnswer(was), words = closed.replace(THE_MATTER, "").trim();
   const back = was !== plain || /(?:이었|였)[가-힣\s]{1,12}[.!~…\s]*$/.test(plain);
   if (!words || NOT_THEN.test(answer)) return null;
-  const labelled = !!pointing?.[1];
+  const labelled = !!pointing?.[1] || !!change;
   if (onlyWhen(words) || JUST_NOW.test(words)) return { when: words, back, labelled };
   const first = TIME_LEAD.exec(words)?.[0] ?? "", lead = WENT_THERE.test(words.slice(first.length)) ? "" : first;
   const rest = withoutDoer(words.slice(lead.length).trim());
@@ -236,6 +248,9 @@ function readScene(message: string, named: boolean): Scene | null {
 }
 /** The speaker says only that they did not see it themselves; how they know is still open. */
 export const notFirsthand = (message: string) => NOT_FIRSTHAND.test(message) && !readBasis(answerProper(message));
+
+/** The answer names only who else saw it ("엄마가 봤어요"). */
+export const seenByOther = (message: string) => OTHER_SAW.test(message) && !readBasis(answerProper(message));
 
 /** The speaker does not know, has nothing to add or keeps it to themselves: the detail stays empty. */
 export const leavesOpen = (answer: string) => SKIP.test(answer) || KEEPS_IT.test(answer) || NOTHING.test(answer) || CANNOT_SAY.test(answer);

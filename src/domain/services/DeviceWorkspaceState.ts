@@ -1,5 +1,5 @@
-import { calendarDay } from "../ai/dates";
-import { heldOf, type Held } from "../ai/held";
+import { calendarDay, keepingHour } from "../ai/dates";
+import { heldOf, takesPlace, type Held } from "../ai/held";
 import { ofScene } from "../ai/told";
 import { toldWhen } from "../ai/when";
 import { z } from "zod";
@@ -251,11 +251,8 @@ export function recordTurn(
   }
   // What the user said of when, where and how they know before filing goes onto the records it was about,
   // whichever way they are filed: by the answer "네", from the card, or with the others at once.
-  const fresh = turnEvents(c, turnId).filter((e) => !before.has(e.id)), { location, ...held } = heldDetail(c, turnId);
   const all = turnEvents(c, turnId);
-  writeDetail(fresh, held, all);
-  // Of several sentences, one that names its own place keeps it.
-  if (location) for (const event of ofScene(fresh, all)) if (fresh.length === 1 || !event.location) event.location = location.slice(0, 80);
+  writeDetail(all.filter((e) => !before.has(e.id)), heldDetail(c, turnId), all);
   return all;
 }
 
@@ -337,16 +334,20 @@ function writeDetail(events: DeviceEvent[], detail: Held, all = events) {
   // Words without a day never take the place of one, and of several records each keeps the time it tells itself.
   const undated = asked.filter((e) => !e.datetime), silent = undated.filter((e) => !e.timeText);
   const loose = silent.length ? silent : undated.length === 1 ? undated : [];
+  // An hour added to a day is of what was asked about; a day set right is every record's that held the wrong one.
+  const hourOnly = !!detail.replaces && calendarDay(detail.datetime) === detail.replaces;
+  const placed = takesPlace(asked);
   for (const event of events) {
     // A correction that names the day it takes back leaves the turn's other records as they are, and a day
     // that takes none back goes to the records without one.
-    if (detail.datetime && (detail.replaces ? calendarDay(event.datetime) === detail.replaces : undated.length ? loose.includes(event) : asked.includes(event))) {
-      event.datetime = detail.datetime;
-      event.approximate = detail.approximate !== false;
+    if (detail.datetime && (detail.replaces ? calendarDay(event.datetime) === detail.replaces && (!hourOnly || asked.includes(event)) : undated.length ? loose.includes(event) : asked.includes(event))) {
+      const at = keepingHour(detail.datetime, event.datetime);
+      if (at === detail.datetime) event.approximate = detail.approximate !== false;
+      event.datetime = at;
       delete event.timeText;
     }
     if (detail.timeText && loose.includes(event)) event.timeText = detail.timeText.slice(0, 120);
-    if (detail.location && asked.includes(event)) event.location = detail.location.slice(0, 80);
+    if (detail.location && placed.includes(event)) event.location = detail.location.slice(0, 80);
     if (detail.basis) event.basis = detail.basis;
   }
   return events;

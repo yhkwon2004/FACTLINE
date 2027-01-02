@@ -7,8 +7,8 @@ import {
   caseScenes, declineTurn, detailTurn, heldDetail, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
-import { calendarDay, dayText } from "../../domain/ai/dates";
-import type { Held } from "../../domain/ai/held";
+import { calendarDay, dayText, hourText, keepingHour } from "../../domain/ai/dates";
+import { takesPlace, type Held } from "../../domain/ai/held";
 import { addsDetail, ofScene } from "../../domain/ai/told";
 import { toldWhen } from "../../domain/ai/when";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
@@ -53,6 +53,8 @@ const NO_ANALYSIS: Reply["inspection"] = {
 
 /** The day of a turn ("2027-01-01") or of a record's time, as it was written: not moved by the device's time zone. */
 const dayLabel = dayText;
+/** "2026년 12월 31일 오후 7시", as it stands on the record. */
+const timeOf = (at: string) => [dayText(at), hourText(at)].filter(Boolean).join(" ");
 const shortName = (name: string) => (name.length > 60 ? name.slice(0, 57) + "…" : name);
 
 export function CaseConversation({ item, vault, commit }: {
@@ -408,10 +410,10 @@ export function CaseConversation({ item, vault, commit }: {
               const summary = statementSummary(reply.inspection, v);
               const event = on(v.id);
               const held: Held = event ? {} : ofScene([v], lines).length ? told : { basis: told.basis };
-              const moved = held.datetime && (held.replaces ? calendarDay(v.datetime) === held.replaces : !v.datetime) ? held.datetime : null;
-              const when = event ? (event.datetime ? dayLabel(event.datetime) : event.timeText ?? "")
-                : moved ? dayLabel(moved) : v.datetime ? v.approximateTimeText || dayLabel(v.datetime) : held.timeText ?? toldWhen(v.quote, t.date) ?? "";
-              const where = (event ? event.location : held.location && (candidates.length === 1 || !v.location) ? held.location : v.location) ?? "";
+              const moved = held.datetime && (held.replaces ? calendarDay(v.datetime) === held.replaces : !v.datetime) ? keepingHour(held.datetime, v.datetime) : null;
+              const when = event ? (event.datetime ? timeOf(event.datetime) : event.timeText ?? "")
+                : moved ? timeOf(moved) : v.datetime ? v.approximateTimeText || timeOf(v.datetime) : held.timeText ?? toldWhen(v.quote, t.date) ?? "";
+              const where = (event ? event.location : held.location && takesPlace(ofScene(candidates, lines)).includes(v) ? held.location : v.location) ?? "";
               return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}{state === "partial" && !event && <em data-unfiled>{refused ? "기록하지 않음" : "아직 기록 전"}</em>}
                 <span className={styles.facts}>
                   <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>

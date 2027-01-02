@@ -92,9 +92,25 @@ export function dayText(value: string | null | undefined) {
   return m ? `${+m[1]}년 ${+m[2]}월 ${+m[3]}일` : "";
 }
 
+/** "오후 7시 30분" of a stored time; "" when it names a day alone. */
+export function hourText(datetime: string | null | undefined) {
+  const [hour, minute] = clockTime(datetime).slice(11).split(":").map(Number);
+  return hour || minute ? `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ""}` : "";
+}
+
+/** A day set right says nothing of the hour: the one that was told stays ("어제 저녁 7시", "아니요, 그저께였어요"). */
+export const keepingHour = (day: string, told: string | null | undefined) =>
+  !hourText(day) && hourText(told) ? `${calendarDay(day)}T${clockTime(told).slice(11)}:00+09:00` : day;
+
 /** Times and days as they are shown, on the clock the records are written with. */
 const clockLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 const dayLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, year: "numeric", month: "long", day: "numeric" });
+
+/** "3시", "8시 반": told without its half of the day. It is stored as it is said, and the label says that the half is open. */
+const halfOpen = (words: string | null) => {
+  const clock = words ? CLOCK.exec(words) : null, hour = clock && !clock[1] ? clock[2].replace(/\s+/g, "") : "";
+  return !!hour && (HOURS[hour] ?? +hour) < 12;
+};
 
 /** When a sentence says something happened, in a few words: "2026년 12월 31일", "12월 31일 오후 7:00쯤", "시점 미확인". */
 export function timeLabel(candidate: Pick<Candidate, "datetime" | "isApproximateTime" | "approximateTimeText" | "dateSource">) {
@@ -102,7 +118,8 @@ export function timeLabel(candidate: Pick<Candidate, "datetime" | "isApproximate
   const date = new Date(candidate.datetime);
   const midnight = /T00:00:00/.test(candidate.datetime);
   const label = midnight ? dayLabel.format(date) : clockLabel.format(date);
-  return label + (candidate.isApproximateTime && !midnight ? "쯤" : "") + (candidate.dateSource?.startsWith("year-from") ? " (연도 확인 필요)" : "");
+  const open = [candidate.dateSource?.startsWith("year-from") ? "연도" : "", !midnight && halfOpen(candidate.approximateTimeText) ? "오전·오후" : ""].filter(Boolean);
+  return label + (candidate.isApproximateTime && !midnight ? "쯤" : "") + (open.length ? ` (${open.join(", ")} 확인 필요)` : "");
 }
 
 /** The final consonant of a syllable as its index (ㄴ 4, ㄹ 8, ㅆ 20), or -1. */
@@ -324,4 +341,28 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
       raw + (clockText ? " " + clockText : "") + (inferredYear ? " · 기준일/문맥으로 연도 확인 필요" : ""),
     year: day.year,
   };
+}
+
+const minuteOf = (datetime: string | null | undefined) => {
+  const [hour, minute] = clockTime(datetime).slice(11).split(":").map(Number);
+  return hour * 60 + minute;
+};
+/**
+ * The hour a few words give to the day of a stored time ("저녁 7시쯤"). A time that holds an hour already is changed
+ * only by words that say so: under its name ("시간은 저녁 8시예요", `named`), in place of the hour there ("7시가 아니라
+ * 8시였어요", `wrong` being "7시"), or with the half of the day it was told without ("오후 3시였어요" of "3시"). Told
+ * without its half, the new hour is the one near the old. Null when the words name no hour or change nothing.
+ */
+export function withHour(at: string, words: string, wrong: string | null, named: boolean): ParsedDate | null {
+  const on = (text: string) => parseDate(`${dayText(at)} ${text}`);
+  const read = on(words);
+  if (!hourText(read.datetime)) return null;
+  if (!hourText(at)) return read;
+  const had = minuteOf(at), now = minuteOf(read.datetime), taken = wrong ? on(wrong).datetime : null, whole = !halfOpen(words) && now !== 720;
+  const same = (minute: number) => minute % 720 === had % 720;
+  if (!named && !(hourText(taken) && same(minuteOf(taken))) && !(whole && now !== had && same(now))) return null;
+  if (whole) return read;
+  const near = [now % 720, (now % 720) + 720].find((minute) => Math.abs(minute - had) <= 360);
+  return near === undefined ? null
+    : { ...read, datetime: `${calendarDay(at)}T${pad(Math.floor(near / 60))}:${pad(near % 60)}:00+09:00`, approximateTimeText: null };
 }
