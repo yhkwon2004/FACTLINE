@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { inspectText } from "./inspect";
+import { closesInPast, happened, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
+
+const inspect = (text: string) => inspectText(text, { referenceDate: "2027-01-01" });
+const first = (text: string) => inspect(text).candidates[0];
+
+describe("sentences that tell what happened", () => {
+  it("takes what someone went through as an event in a few plain words, whether or not they say who did it", () => {
+    for (const text of [
+      "맞았어요", "사기당했어요", "알바비 못 받았어요", "왕따 당하고 있어요", "욕 먹었어요", "얼마 전에 이혼했어요", "경찰에 신고했어요", "회사 그만뒀어요",
+      "지갑을 잃어버렸어요", "개인정보가 유출됐어요", "돈을 안 갚았어요", "어제 회사에서 넘어졌어요", "지난주에 월급을 못 받았어요",
+      // Someone who is not named, and what goes on in the present.
+      "누가 제 사진을 올렸어요", "모르는 사람이 따라왔어요", "맨날 욕해요", "계속 전화가 와요", "저만 빼고 놀아요",
+    ])
+      assert.ok(happened(first(text)), text);
+  });
+
+  it("takes what was done to the speaker as an event, whatever the one who did it is called", () => {
+    for (const text of [
+      "영감이 저를 밀었어요", "아들놈이 저를 밀쳤어요", "손님이 저한테 반말했어요", "업체가 제 전화를 끊었어요", "옆 반 애들이 제 가방을 숨겼어요", "저한테 침을 뱉었어요", "집주인이 우리한테 소리 질렀어요",
+      "그 새끼가 때렸어요", "또 협박했어요",
+    ])
+      assert.ok(happened(first(text)), text);
+    for (const text of ["저한테 도움이 됐어요", "저한테 많은 힘이 됐어요", "저한테 너무 힘들었어요", "그게 저한테 상처였어요", "저한테 알려 주세요", "저를 도와주세요", "제 말을 이해했어요"])
+      assert.ok(!happened(first(text)), text);
+  });
+
+  it("does not take a feeling, a finding, the talk itself or a word that only looks alike for an event", () => {
+    for (const text of [
+      "너무 힘들어요", "무서워요", "황당했어요", "제가 담당했어요", "제 말이 맞았어요", "잠이 안 왔어요", "어제 알았어요", "인터넷에서 찾아봤어요", "오늘 생각했어요",
+      "아까 말했어요", "방금 올렸어요", "이미 다 적었어요", "학교였어요", "그랬어요", "회사에 있었어요", "신고할 거예요", "병원에 가려고요",
+    ])
+      assert.ok(!happened(first(text)), text);
+  });
+
+  it("tells a past act from a past state and from finding out", () => {
+    for (const text of ["넘어졌어요", "월급을 못 받았는데요", "속였어요", "멍이 보였어요", "병원에 갔어요"]) assert.ok(toldInPast(text) && tellsAct(text), text);
+    for (const text of ["학교였어요", "회사에 있었어요", "길에서 그랬어요", "꿈 같았어요"]) assert.ok(closesInPast(text) && !toldInPast(text), text);
+    for (const text of ["병원에 가요", "재미있어요", "갚겠어요"]) assert.ok(!closesInPast(text), text);
+    for (const text of ["나중에 알게 됐어요", "제가 아까 말했어요"]) assert.ok(toldInPast(text) && !tellsAct(text), text);
+  });
+
+  it("knows what is said to the assistant or about oneself", () => {
+    for (const text of ["안녕하세요", "도와주세요", "저는 중학생이에요", "제 이름은 이서연이에요", "여기 처음 왔어요", "드릴 말씀이 있어요", "궁금한 게 있어요"]) assert.ok(remark(text), text);
+    for (const text of ["안녕하세요 어제 맞았어요", "저는 어제 맞았어요", "김민수가 저를 도와줬어요", "요즘 층간소음이 심해요"]) assert.ok(!remark(text), text);
+  });
+
+  it("files the sentence that tells what happened, not the greeting, the introduction or the feeling beside it", () => {
+    for (const [text, filed] of [
+      ["안녕하세요. 어제 길에서 맞았어요.", ["어제 길에서 맞았어요."]],
+      ["저는 중학생이에요. 학교에서 왕따를 당하고 있어요.", ["학교에서 왕따를 당하고 있어요."]],
+      ["너무 힘들어요. 남편이랑 계속 다퉈요.", ["남편이랑 계속 다퉈요."]],
+      ["안녕하세요. 요즘 층간소음이 심해요.", ["요즘 층간소음이 심해요."]],
+      ["너무 무서워요. 김민수가 저를 때렸어요. 그래서 못 나가고 있어요.", ["김민수가 저를 때렸어요."]],
+      // Who did what comes first; without it, every event is kept.
+      ["어제 넘어졌어요. 오늘은 지갑을 잃어버렸어요.", ["어제 넘어졌어요.", "오늘은 지갑을 잃어버렸어요."]],
+      // Nothing but a feeling is still kept as it was said.
+      ["너무 힘들어요.", ["너무 힘들어요."]],
+    ] as const)
+      assert.deepEqual(recordable(inspect(text)).map((c) => c.quote), filed, text);
+    assert.ok(tells(inspect("안녕하세요. 어제 길에서 맞았어요.")) && !tells(inspect("안녕하세요. 너무 힘들어요.")));
+  });
+
+  it("tells more about the thing already told from something new", () => {
+    const PUSHED = "김민수가 저를 밀쳤어요.", WAGES = "사장님이 월급을 안 줬어요.", PHONE = "김민수가 제 휴대폰을 가져갔어요.";
+    // The same word, the same act, a word that stands for it, or only a time or a place.
+    for (const [text, earlier] of [
+      ["어제 저녁에 밀쳤어요", PUSHED], ["어제 맞았어요", PUSHED], ["길에서 맞았어요", PUSHED], ["어제 그랬어요", PUSHED], ["지난주에 당했어요", PUSHED],
+      ["회사 주차장에서 만났어요", PUSHED], ["학교 끝나고 맞았어요", PUSHED], ["지난달에 월급을 못 받았어요", WAGES], ["작년부터 안 줬어요", WAGES], ["어제 휴대폰을 뺏겼어요", PHONE],
+    ])
+      assert.ok(speaksOf(text, earlier), text);
+    for (const [text, earlier] of [
+      ["오늘 회사에서 해고당했어요", PUSHED], ["어제 지갑을 잃어버렸어요", PUSHED], ["오늘 병원에 다녀왔어요", PUSHED], ["지난주에 월급을 못 받았어요", PUSHED],
+      ["회사에서 넘어졌어요", PUSHED], ["어제 맞았어요", WAGES],
+    ])
+      assert.ok(!speaksOf(text, earlier), text);
+  });
+});

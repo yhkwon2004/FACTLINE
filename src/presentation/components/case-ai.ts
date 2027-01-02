@@ -1,6 +1,7 @@
 import { relationLabel } from "../../domain/ai/labels";
 import { deniesAct, secondHand } from "../../domain/ai/relations";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
+import { recordable } from "../../domain/ai/told";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 
@@ -42,11 +43,8 @@ export function caseMaterials(item: Pick<DeviceCase, "evidence" | "conversation"
     .map((e) => ({ id: e.id, name: e.name, text: e.text, analysis: e.analysis }));
 }
 
-/** The sentences of a statement worth filing: those that say who did what, else the first. */
-export function recordableCandidates(inspection: Pick<Inspection, "candidates" | "relations">) {
-  const withRelation = inspection.candidates.filter((c) => inspection.relations?.some((r) => r.candidateId === c.id));
-  return withRelation.length ? withRelation : inspection.candidates.slice(0, 1);
-}
+/** The sentences of a statement worth filing, by the same rule the assistant offers them with. */
+export const recordableCandidates = recordable;
 
 /** The sentences of a statement the assistant offered to file that are not on the timeline. */
 export function unfiledSentences(item: Pick<DeviceCase, "events">, turn: InterviewTurn) {
@@ -57,7 +55,7 @@ export function unfiledSentences(item: Pick<DeviceCase, "events">, turn: Intervi
 /** How an offer to record was answered, in conversations stored before a turn kept the answer itself: the whole message. */
 const SAID_NO =
   /^(?:아니요?|아뇨|아니에요|ㄴㄴ|됐어요|괜찮아요|싫어요|안\s*할래요|넘어갈게요|하지\s*마세요|패스|건너뛰기)[,.!\s]*(?:넘어갈게요|괜찮아요|됐어요|안\s*할래요|하지\s*마세요|기록하지\s*(?:마세요|말아\s*주세요|않을게요))?[.!~\s]*$/;
-const SAID_YES = /^(?=\S)(?:네네?|넵|예|응|좋아요|그래요)?[,.!\s]*(?:(?:기록|남겨|저장)해?\s*(?:주세요|줘요?))?[.!~\s]*$/;
+const SAID_YES = /^(?=[가-힣])(?:네네?|넵|예|응|좋아요|그래요)?[,.!\s]*(?:(?:기록|남겨|저장)해?\s*(?:주세요|줘요?))?[.!~\s]*$/;
 
 /**
  * Did the user turn down filing this statement, or take its record back? A turn keeps that itself.

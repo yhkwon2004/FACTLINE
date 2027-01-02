@@ -101,6 +101,23 @@ describe("connected analyser path", () => {
     assert.equal(second.engine, "builtin");
     assert.equal(healthy.calls.length, 0);
   });
+  it("leaves the guide's, the checklist's and the crisis reply as they are written", async () => {
+    const { worker, calls } = fakeWorker({ answer: "사기죄에 해당합니다." });
+    for (const [question, kept] of [
+      // The app's own guide, whatever asked for it.
+      ["이거 누가 봐요?", "이 기기의 암호화 보관함에만 저장돼요"], ["처음 써 봐요", "한 문장씩 편하게 말씀해"], ["타임라인이 뭐예요?", "날짜순으로 모아 보는 화면이에요"],
+      // Crisis guidance and the checklist for liability, also when a statement stands beside the question.
+      ["살려주세요", "112"], ["이거 사기죄예요?", "법적 책임을 단정할 수 없습니다"],
+      ["어제 인물A가 저를 밀쳤어요. 신고할 수 있나요?", "법적 책임을 단정할 수 없습니다"],
+      // The guide's answer to where to report.
+      ["월급을 못 받았는데 어디에 신고해요?", "1350"],
+    ] as const) {
+      const turn = (await runPrivateTask({ task: "interview", text: "첫 대화", question, referenceDate: "2026-11-29" }, { worker })) as { answer: string; engine: string };
+      assert.ok(turn.answer.includes(kept), question + " → " + turn.answer);
+      assert.equal(turn.engine, "builtin", question);
+    }
+    assert.equal(calls.length, 0);
+  });
   it("words an interview reply but keeps the engine's own analysis", async () => {
     const { worker, calls } = fakeWorker({ answer: "말씀해 주셔서 고마워요. 두 분은 어떤 사이였나요?" });
     const result = (await runPrivateTask(

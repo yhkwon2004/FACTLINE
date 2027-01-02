@@ -18,12 +18,17 @@ import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { calendarDay, parseDate } from "./dates";
+import { finalOf } from "./hangul";
 import { ENGINE_NAME, inspectText } from "./inspect";
 import { isLegalQuestion, legalAnswer } from "./legal";
 import { FIRST_PERSON, LOCATION_SUFFIX } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import { deniesAct, secondHand } from "./relations";
+import { withoutQuotedQuestions } from "./text";
+import { closesInPast, happened, recordable, remark, speaksOf, tells, tellsAct, tellsWho, toldInPast } from "./told";
 import type { Act } from "./nn/utterances";
+
+export { recordable };
 
 export const INTENTS = ["진술", "정정", "질문", "자료 설명"] as const;
 export type Intent = (typeof INTENTS)[number];
@@ -48,7 +53,7 @@ const REST =
   /^(?:(?:지금은?|오늘은|이제|그럼|저|좀|잠깐|잠시|조금)\s*)*(?:쉬(?:고\s*싶(?:어요?|습니다|네요|다)|겠습니다|었다(?:가)?\s*(?:할게요?|할래요?|하고\s*싶어요?|올게요?)|어도\s*(?:돼요|될까요|되나요|됩니까)|어야겠어요?|자)|쉴게요?|쉴래요?|쉬기|그만(?:요)?|그만\s*(?:할래요?|할게요?|하고\s*싶(?:어요?|습니다|다)|하겠습니다|하자|해요|할까요)|여기까지(?:만)?\s*(?:할게요?|할래요?|하겠습니다|해요|하자)?)[.!~?？\s]*$/;
 const REST_REPLY = "네, 잠시 쉬어요. 지금까지 적은 내용은 이 기기에 그대로 저장되어 있어요. 준비되면 ‘이어서 이야기하기’를 눌러 주세요.";
 /** "Skip this one": an answer to a question about a detail, not a wish to stop. */
-const SKIP = /^(?:몰라요?|모름|몰?겠어요?|패스|스킵|넘어가(?:요|줘요?|주세요|자)?|넘어갈게요?|다음(?:으로)?(?:\s*(?:요|질문))?|기억\s*(?:이\s*)?안\s*(?:나|남)요?|생각\s*(?:이\s*)?안\s*(?:나|남)요?)[.!~\s]*$/;
+const SKIP = /^(?:몰라요?|모름|몰?겠어요?|패스|스킵|넘어가(?:요|줘요?|주세요|자)?|넘어갈게요?|다음(?:으로)?(?:\s*(?:요|질문))?|기억\s*(?:이\s*)?안\s*(?:나|남)요?|생각\s*(?:이\s*)?안\s*(?:나|남)요?|기억\s*(?:이\s*)?(?:전혀\s*)?없(?:어요?|음))[.!~\s]*$/;
 /**
  * "Show me what I have so far", as a request to the assistant. "서류를 정리해 달라고 했어요" is a
  * statement about someone else and must not match.
@@ -58,8 +63,10 @@ const RESULT_NOUN =
   `(?:결과|타임라인|요약|보고서|정리본|정리|기록|이거|이것|그거|${SO_FAR}(?:의)?\\s*(?:일|내용|기록|것|거|이야기|얘기)` +
   `|(?:${SO_FAR}\\s*)?(?:(?:제가|내가)\\s*)?(?:적은|쓴|기록한|정리한|말한|한|남긴)\\s*(?:거|것|내용|기록|일|이야기|얘기))`;
 const SHOW_VERB =
-  "(?:보여\\s*(?:줘요?|주세요|줄래요?|주실래요|주시겠어요|주십시오)|볼래요?|볼게요?|보고\\s*싶(?:어요?|습니다)|보기|확인(?:할래요?|할게요?|하고\\s*싶(?:어요?|습니다)|해\\s*(?:줘요?|주세요))?" +
+  "(?:보여\\s*(?:줘요?|주세요|줄래요?|주실래요|주시겠어요|주십시오)" +
   "|(?:정리|요약)\\s*(?:좀\\s*)?(?:해\\s*)?(?:줘요?|주세요|줄래요?|주실래요|주십시오|봐요?|부탁(?:해요?|드려요|드립니다|합니다)?))";
+/** "확인할게요" and "한번 볼게요" ask for the result only when they name it: on their own they put an answer off. */
+const LOOK_VERB = "(?:볼래요?|볼게요?|보고\\s*싶(?:어요?|습니다)|보기|확인(?:할래요?|할게요?|하고\\s*싶(?:어요?|습니다)|해\\s*(?:줘요?|주세요))?)";
 const WHERE_VERB =
   "(?:어디(?:서|에서|에)?|어떻게)\\s*(?:봐요?|보나요|보죠|봄|볼\\s*수\\s*있(?:어요|나요|죠|습니까)|확인(?:해요?|하나요|하죠|함|할\\s*수\\s*있(?:어요|나요|죠|습니까)))";
 /**
@@ -67,7 +74,8 @@ const WHERE_VERB =
  * whole message: a statement that merely holds such words ("검사 결과를 보여주지 않았어요") is not one.
  */
 const SHOW_RESULT = new RegExp(
-  `^(?:(?:그럼|그러면|이제|지금|여기서)\\s*)*(?:${SO_FAR}\\s*)?(?:${RESULT_NOUN}(?:은|는|을|를|이|가|만|도)?\\s*)?(?:(?:좀|한번|한\\s*번|다시)\\s*)*(?:${SHOW_VERB}|${WHERE_VERB})[.!~?？\\s]*$`,
+  `^(?:(?:그럼|그러면|이제|지금|여기서)\\s*)*(?:${SO_FAR}\\s*)?(?:(?:${RESULT_NOUN}(?:은|는|을|를|이|가|만|도)?\\s*)?(?:(?:좀|한번|한\\s*번|다시)\\s*)*(?:${SHOW_VERB}|${WHERE_VERB})` +
+    `|${RESULT_NOUN}(?:은|는|을|를|이|가|만|도)?\\s*(?:(?:좀|한번|한\\s*번|다시)\\s*)*${LOOK_VERB})[.!~?？\\s]*$`,
 );
 /** The start of a statement that goes on from the last one rather than answering a question about it. */
 const CONTINUES =
@@ -89,22 +97,37 @@ const NO_WORD = "(?:아니요?|아뇨|아니에요)[,.!\\s]+";
 /** Words a correction is begun with ("아, 사실은 …", "죄송해요, …", "다시 생각해 보니 …"). */
 const FIX_LEAD =
   "(?:아|앗|참|음|어|네|예|근데|그런데|사실은?|실은|정확히는|맞다|아\\s*맞다|죄송해요|죄송합니다|죄송한데|미안해요|미안한데|잠깐만요?|(?:다시\\s*)?생각해\\s*보니까?)[,.!\\s]+";
-/** How a corrected day is closed: "…였어요", "…이에요", "…였던 것 같아요", "…에 그랬어요", "…이 맞아요". */
+/** How a corrected day is closed: "…였어요", "…이에요", "…였던 것 같아요", "…에 그랬어요", "…이 맞아요", "…였던 걸로 기억해요", "…로 고쳐 주세요". */
 const FIX_END =
   "(?:이?었(?:어요?|습니다|다|네요)|였(?:어요?|습니다|다|네요)|이에요|예요|입니다|이?요|이야|야|이?네요" +
-  "|(?:이?었던|였던|인|일)\\s*(?:것|거)\\s*같(?:아요|습니다|네요)|에\\s*(?:그랬|있었던\\s*일이|일어났)(?:어요|습니다|네요|에요)|(?:이|가)\\s*맞(?:아요|습니다|네요))?";
-/** "12일이 아니라", "어제가 아니고", "그날 말고": the day a correction takes back. */
-const NOT_THAT = `(?:(${DAY_WORD})|그게|그건|그거|그날|그\\s*날|그때|그\\s*때|날짜|시점)(?:이|가|은|는)?\\s*(?:아니라|아니고|말고)[,\\s]*`;
-const TIME_FIX = new RegExp(
-  `^(?:${NO_WORD}|${FIX_LEAD})*(?:${NOT_THAT}|(?<=${NO_WORD}))(${DAY_WORD}${CLOCK_WORD})\\s*(?:쯤|경|즈음)?\\s*${FIX_END}[.!~\\s]*$`,
+  "|(?:이?었던|였던|인|일)\\s*(?:것|거)\\s*같(?:아요|습니다|네요)|에\\s*(?:그랬|있었던\\s*일이|일어났)(?:어요|습니다|네요|에요)|(?:이|가)\\s*맞(?:아요|습니다|네요)" +
+  "|(?:(?:이?었던|였던|인)\\s*(?:걸로|것으로|거로)|(?:으)?로)\\s*(?:기억(?:해요|합니다|나요|하고\\s*있어요)|알고\\s*있(?:어요|습니다)|(?:고쳐|바꿔|수정해|정정해|변경해|다시\\s*적어)\\s*(?:주세요|줘요?|주실래요|주십시오)))?";
+/** "12일이 아니라", "어제가 아니고", "그날 말고", "12일이 아니에요.": the day a correction takes back. */
+const NOT_THAT =
+  `(?:(${DAY_WORD})(?:이|가|은|는)?\\s*(?:아니라|아니고|말고|아니(?:에요|예요|야|었어요)|아닙니다)|(?:그게|그건|그거|그날|그\\s*날|그때|그\\s*때)(?:이|가|은|는)?\\s*(?:아니라|아니고|말고))[,.!\\s]*`;
+/** "날짜가 틀렸어요", "잘못 적었어요": that the day is wrong, without saying which day it is. */
+const DAY_WRONG =
+  "(?:(?:(?:기록(?:한|된)?\\s*)?(?:날짜|시점|날)(?:이|가|는|은|를|을)?\\s*)?(?:(?:좀|제가)\\s*)*(?:틀렸|틀리|잘못\\s*(?:됐|되었|적었|적혔|썼|말했|말씀드렸)|헷갈렸|착각했)[가-힣]*[,.!\\s]+(?:(?:맞는\\s*)?날짜(?:는|가)\\s*)?|(?:맞는\\s*)?날짜(?:는|를|가)\\s*)";
+/** "날짜가 틀렸어요", "날짜 좀 고쳐 주세요": a correction that does not say the right day yet. */
+const DAY_TO_FIX = new RegExp(
+  `^(?:${NO_WORD}|${FIX_LEAD})*(?:기록(?:한|된)?\\s*)?(?:날짜|시점)(?:이|가|는|은|를|을)?\\s*(?:좀\\s*)?(?:틀렸|틀려|잘못\\s*(?:됐|되었|적었|적혔|썼)|(?:고치|바꾸|수정하)고\\s*싶|(?:고쳐|바꿔|수정해|정정해|변경해)\\s*(?:주|줘)|(?:고칠|바꿀|수정할)(?:게|래))[가-힣]*[.!~\\s]*$`,
 );
-/** A message that sets a day right in some other wording: it is asked again, never taken for a new statement. */
-const FIX_SHAPE = new RegExp(`(?:^|[\\s,.])${NOT_THAT}[^.!?]{0,24}(?:${DAY_WORD})`);
+const TIME_FIX = new RegExp(
+  `^(?:${NO_WORD}|${FIX_LEAD})*(?:${NOT_THAT}|${DAY_WRONG}|(?<=${NO_WORD}))(${DAY_WORD}${CLOCK_WORD})\\s*(?:쯤|경|즈음)?\\s*${FIX_END}[.!~\\s]*$`,
+);
+/**
+ * A message that sets a day right in some other wording ("12일이 아니라 다음 날이었어요"): it is asked again, never
+ * taken for a new statement. The day comes right after the one taken back and closes the sentence; "그건 아니고
+ * 어제 다시 전화가 왔어요" goes on to tell what happened that day.
+ */
+const FIX_SHAPE = new RegExp(
+  `(?:^|[\\s,.])${NOT_THAT}[^.!?]{0,8}(?:${DAY_WORD}|(?:그\\s*)?(?:다음|전)\\s*날)${CLOCK_WORD}\\s*(?:쯤|경|즈음|사이|무렵)?\\s*(?:(?:이?었|였)[가-힣]*|이에요|예요|입니다|이?요|(?:인|일)\\s*(?:것|거|듯|지도)[가-힣\\s]{0,10})[.!~\\s]*$`,
+);
 /** What is asked for after a yes: "기록해 주세요", "남겨 주세요", "그렇게 해 주세요", "부탁해요". */
 const DO_IT =
-  "(?:(?:그렇게|그대로|이대로|그걸로|이걸로|바로|지금|일단|우선|먼저|글로|글\\s*기록으로|타임라인에)\\s*)*" +
+  "(?:(?:그렇게|그대로|이대로|그걸로|이걸로|이거|그거|이걸|그걸|바로|지금|일단|우선|먼저|글로|글\\s*기록으로|타임라인에|다|모두|전부|둘\\s*다|꼭|빨리|얼른|잘|좀)\\s*)*" +
   "(?:(?:(?:기록|연결|저장|정리|추가|진행)(?:을|를|으로)?\\s*(?:해|남겨)?|남겨|적어|올려|해|그렇게\\s*해)\\s*(?:주세요|줘요?|주실래요|둘게요|두세요|둬요|할게요|해요|하세요|합시다|하죠)" +
-  "|좋아요?|좋습니다|맞아요?|그래요?|그럼요?|부탁해요?|부탁드려요|부탁드립니다)";
+  "|좋아요?|좋습니다|맞아요?|맞습니다|그래요?|그럼요?|부탁해요?|부탁드려요|부탁드립니다|확실해요|확실합니다|정확해요|사실이에요|사실입니다)";
 const YES = new RegExp(
   "^(?:네네?|넵|넹|예|응|웅|어|ㅇㅇ|ㅇㅋ|오케이|ok(?:ay)?|그래요?|그럼요?|좋아요?|좋습니다|맞아요?|물론이죠|당연하죠|부탁해요?|부탁드려요|부탁드립니다|그렇게\\s*해\\s*(?:요|주세요|줘요?)?" +
     `|(?:네네?|넵|예|응)[,.!\\s]*${DO_IT}|(?:기록|연결|남겨|저장)해?\\s*(?:주세요|줘요?))[.!~\\s]*$`,
@@ -112,42 +135,105 @@ const YES = new RegExp(
 );
 /** A yes taken back in the same breath ("네 기록하지 말아 주세요", "네, 근데 그건 빼 주세요") is not consent. */
 const TAKES_BACK = /말아|말고|하지\s*마|안\s*(?:해|할|남|적|올)|않|빼\s*(?:주|줘)|지워|삭제|취소|싫|그만/;
-/** "네 나중에 할게요", "네 잠깐만 기다려 주세요": not now. */
+/** Words of a put-off. They only keep the classifier from making consent of the message; {@link putsOff} reads one. */
 const NOT_NOW = /나중|다음에|이따|기다려|잠깐|잠시|아직|천천히|생각해\s*보/;
+/** What may stand before the answer proper: "네", "아니요", "글쎄요", "일단", "지금은". */
+const ANSWER_LEAD =
+  "(?:(?:네네?|넵|넹|예|응|웅|아니요?|아뇨|글쎄요?|음+|그럼|그러면|그냥|일단은?|우선은?|지금은?|오늘은|이건|그건|이거|죄송해요|죄송한데요?|미안해요|미안한데|괜찮아요)[,.!~\\s]*)*";
+const LATER_WORD =
+  "(?:나중에?|다음(?:에|번에?)|이따(?:가)?|있다가|잠깐만?|잠시만?|잠시\\s*(?:후|뒤)에?|(?:좀|조금)(?:만|\\s*(?:있다가?|이따가?|뒤에|후에|더))|아직(?:은|도)?|천천히)";
+/** When the speaker means to get to it. "저녁에요" alone may say when something happened, so these need the close of a put-off. */
+const AHEAD_WORD =
+  "(?:(?:오늘\\s*)?(?:밤|저녁)에|(?:내일|모레|주말|다음\\s*주)(?:에|까지)?|퇴근(?:하고|해서|하면|\\s*후에)|집에\\s*(?:가서|가면|도착하면)|(?:준비|정리)(?:가)?\\s*되면|시간\\s*(?:될|날|나는|있을)\\s*때)";
+/** "나중에요", "잠깐만요", "아직요", "지금은 안 돼요": the put-off is the whole message. */
+const LATER_ALONE = new RegExp(
+  `^${ANSWER_LEAD}(?:(?:${LATER_WORD}\\s*)+(?:(?:다시\\s*)?(?:해요|하죠|하자|합시다|할래요?)|요|이요|만요|은요|는요|이에요|예요)?|지금은?\\s*(?:좀\\s*)?(?:말고요?|아니(?:에요|요|고요)|안\\s*(?:돼요|할래요|할게요|해요)|어려워요|바빠요|못\\s*해요)|보류(?:요|할게요|해\\s*(?:주세요|줘요?|둘게요))?)$`,
+);
+/** "아직 안 찾아봤어요", "아직 준비가 안 됐어요": not done yet, said of what was asked for and not of what someone owes. */
+const NOT_DONE = new RegExp(
+  `^${ANSWER_LEAD}아직(?:은|도)?\\s*(?:(?:자료|파일|사진|캡처|문자|녹음|증거|준비|정리|확인|결정|생각|마음)(?:을|를|이|가|은|는|도)?\\s*)?` +
+    "(?:(?:안|못|덜)\\s*(?:찾아?\\s*(?:봤|보았)|했|됐|되었|정했|골랐|끝났|올렸|보냈|뽑았|해요|돼요)|(?:정하|결정하|준비하|찾아보)지\\s*(?:못|않)|모르겠|아니(?:에요|예요|야)|멀었|준비\\s*중|찾는\\s*중)[가-힣]*$",
+);
+/** "지금 찾고 있어요", "생각 중이에요". */
+const AT_IT = new RegExp(`^${ANSWER_LEAD}(?:아직\\s*)?(?:(?:자료|파일|사진|캡처|문자|녹음|증거)(?:을|를|은|는|도)?\\s*)?(?:(?:찾|알아보|생각하|고민하|확인하|준비하|정리하)고\\s*있(?:어요?|습니다)|(?:찾는|알아보는|생각|고민|확인|준비|정리)\\s*중(?:이에요|입니다|이요|이야)?)$`);
+/** What the speaker is still going to do, or asks for: "올릴게요", "해 볼게요", "하겠습니다", "찾아보려고요", "기다려 주세요". */
+function willDo(text: string) {
+  const will = /([가-힣])\s*[게께]요?$/.exec(text);
+  return (!!will && finalOf(will[1]) === "ㄹ") || /(?:겠습니다|겠어요|려고요?|려구요?)$/.test(text);
+}
+/** Is the whole message "not now" ("나중에 할게요", "퇴근하고 올릴게요", "아직 못 찾아봤어요")? A statement that holds such a word is not. */
+function putsOff(message: string) {
+  const text = message.replace(/[.!~…ㅠㅜㅋㅎ\s]+$/, "");
+  if (LATER_ALONE.test(text) || NOT_DONE.test(text) || AT_IT.test(text)) return true;
+  if (/(?:넘어갈|건너뛸|그만할|안\s*(?:할|남길|적을))\s*게요?$/.test(text)) return false;
+  const will = willDo(text);
+  if (will && /(?:찾아|알아|생각|고민|확인|살펴|검토|정리|준비|물어|한번|더|놔|미)[가-힣\s]{0,10}$/.test(text.slice(-18))) return true;
+  const asks = will || /(?:주세요|줘요?|주실래요|주십시오|싶어요?|(?:해|올려|적어|보내|말해)도\s*(?:돼요|되죠)|(?:할|올릴|보낼|적을|말할)\s*(?:거(?:예요|에요)|래요?))$/.test(text);
+  return asks && new RegExp(`(?:^|\\s)(?:${LATER_WORD}|${AHEAD_WORD})(?=[\\s,]|$)`).test(text);
+}
 const NO = /^(?:아니요?|아뇨|아니에요|ㄴㄴ|됐어요|괜찮아요|싫어요|안\s*할래요|넘어갈게요|하지\s*마세요|(?:아니요?|아뇨)[,\s]*.{0,16})[.!~\s]*$/;
 const HAS_MATERIAL = /있어요|있습니다|있어$|첨부할게|올릴게|보낼게|찾았어/;
+/** "집 앞에 와 있어요", "계속 기다리고 있어요": someone is somewhere or at something. "갖고 있어요" and "남아 있어요" keep something. */
+const IS_THERE =
+  /(?<!(?:갖|가지|지니|보관하|저장하|소지하|모으|챙기|들))고\s*있|(?:^|\s)(?:와|가|서|앉아|누워|숨어|나와|들어와|따라와|모여|살아)\s*있|(?:혼자|같이|함께)\s*있/;
 const NO_MATERIAL = /없어요|없습니다|없어$|없네요|없는데요?|못\s*찾|지웠|지워\s*버렸|지워졌|삭제했|날아갔|안\s*남/;
-const LATER = /나중|다음에|찾아\s*볼게|찾아\s*보고|천천히/;
+/** What can be missing when asked for material. "연락이 없어요" and "돈이 없어요" tell something else. */
+const MATERIAL_WORD =
+  /자료|증거|파일|캡처|캡쳐|녹음|녹취|녹화|사진|문서|계약서|영수증|내역|스크린샷|영상|문자|카톡|톡|메시지|메세지|메일|진단서|기록|편지|메모|일기|서류|화면|통화|대화|증인|목격자|사람|씨씨티비|CCTV|블랙박스|물증|근거|남은|남긴|가진|이거|그거|이것|그것|지금|아직|현재|그런|제게|저한테/i;
+const LACKS_ELSE = /([가-힣A-Za-z]+)(?:이|가|은|는|도)\s*(?:(?:아직|아직도|전혀|거의|아예|별로|하나도|계속)\s*)?없/;
+/** "김민수가 제 사진을 지웠어요": what someone did to something. "엄마가 다 지웠어요" and "김민수가 보낸 카톡을 지웠어요" answer where the material is. */
+const ERASED_THING = /(?<!(?:보낸|준|찍은|쓴|적은|받은|나눈|올린)\s(?:[가-힣]+\s)?)[가-힣]+[을를]\s*(?:(?:다|모두|전부|싹|몰래)\s*)*(?:지웠|지워\s*버렸|삭제했|없앴)/;
+/** Says where material is or what became of it: an answer to the question about it, whoever keeps it. */
+const KEPT =
+  /(?:갖|가지|지니|보관하|저장하|모으|들)고\s*있|(?:남아|저장돼|저장되어|보관돼|찍혀|녹음돼|녹화돼|적혀|담겨|모아|챙겨|받아)\s*(?:있|뒀|놨|두었|놓았)|지웠|지워\s*버렸|지워졌|삭제했|삭제됐|날아갔|없앴/;
 const GREETING = /^(?:안녕(?:하세요|하십니까)?|반가워요|반갑습니다|처음\s*(?:왔어요|써\s*봐요)|도와\s*주세요|시작(?:할게요|해요|하고\s*싶어요))[.!~?？\s]*$/;
 const HELP = /(?:뭘|무엇을|무얼|뭐를?|어떤\s*(?:걸|것을|일을))\s*(?:할\s*수|해\s*줄|해\s*주|도와)|어떻게\s*(?:쓰|써|사용|시작|하면\s*(?:돼|되))|사용법|사용\s*방법|도움말|쓰는지\s*알려/;
 /** "I'll tell you what happened": an announcement, not yet a statement. */
 const ANNOUNCE = /(?:적어|말해|이야기해|얘기해|써|남겨|기록해|정리해)\s*(?:볼게요|볼께요|드릴게요|볼래요|보려고)|(?:이야기|얘기|말씀)\s*(?:할게요|드릴게요|하려고)|(?:기록|정리)(?:을|를)?\s*(?:하고|남기고)\s*싶어요/;
 const THANKS = /^(?:정말\s*|너무\s*)?(?:고마워요?|고맙습니다|감사합니다|감사해요|감사드려요|땡큐|ㄱㅅ)[.!~\s]*$/;
+/** "잘못 눌렀어요", "실수예요": why the record is taken back. */
+const SLIP = "(?:(?:제가|저는?)\\s*)?(?:(?:잘못|실수로|모르고)\\s*(?:눌렀|눌러졌|기록했|적었|썼|남겼|저장했)[가-힣]*|실수(?:예요|에요|했어요|입니다|였어요))";
 /**
  * "Take that record back": a request to the assistant, and the whole message.
  * "그 사람이 통화 기록을 삭제했어요" is a statement about someone else, and "근무 기록을 지워 주세요
  * 라고 부탁했는데 거절당했어요" tells of a request made elsewhere; neither must match.
  */
 const CANCEL_RECORD = new RegExp(
-  "^(?:(?:아|앗|저기|죄송한데|죄송하지만|미안한데|그럼|그러면|잠깐만요?|잠시만요?)[,.!\\s]*)*" +
-    "(?:(?:방금|아까|조금\\s*전에?|마지막(?:에|으로)?|위에?|앞에?|타임라인(?:에서|의)?)\\s*)*(?:(?:그|이|저)\\s*)?(?:(?:남긴|적은|쓴|한|기록한|말한)\\s*)?" +
-    "(?:기록|거|것|건|그거|이거|내용|문장)(?:은|는|을|를|이|가|만|도)?\\s*(?:(?:좀|다시|그냥)\\s*)*" +
+  `^(?:(?:아|앗|어|저기요?|죄송한데요?|죄송하지만|죄송해요|미안한데요?|미안해요|그럼|그러면|근데|그런데|잠깐만요?|잠시만요?|${SLIP})[,.!~\\s]*)*` +
+    "(?:(?:방금|아까|조금\\s*전에?|마지막(?:에|으로)?|위에?|앞에?|타임라인(?:에서|에|의)?|제가|내가)\\s*)*(?:(?:그|이|저)\\s*)?" +
+    "(?:(?:남긴|적은|쓴|한|기록한|기록된|저장한|저장된|추가한|추가된|올린|말한)\\s*)?(?:(?:그거|이거|그것|이것)\\s*)?" +
+    "(?:기록|거|것|건|그거|이거|내용|문장)(?:은|는|을|를|이|가|만|도)?\\s*(?:타임라인에서\\s*)?(?:(?:좀|다시|그냥|얼른|빨리|바로)\\s*)*" +
     "(?:취소(?:해\\s*(?:주세요|줘요?|주실래요|주시겠어요)|할게요|할래요|하고\\s*싶(?:어요|은데요|습니다)|해요|요)?" +
     "|(?:지워|삭제해|빼)\\s*(?:주세요|줘요?|주실래요|주시겠어요)|삭제(?:할게요|할래요|요)?" +
-    "|없던\\s*(?:걸로|것으로|일로|거로)\\s*해\\s*(?:주세요|줘요?|주실래요|요)?)[.!~\\s]*$",
+    "|없던\\s*(?:걸로|것으로|일로|거로)\\s*해\\s*(?:주세요|줘요?|주실래요|요)?)" +
+    `(?:[,.!~\\s]*(?:부탁(?:해요?|드려요|드립니다|합니다)|죄송해요|죄송합니다|미안해요|고마워요|고맙습니다|감사합니다|${SLIP}))*[.!~\\s]*$`,
 );
+/** "방금 적은 문장", "방금 말한 거": what was just written. While a statement is on offer that is the statement, not the record filed before it. */
+const JUST_SAID = /방금\s*(?:(?:제가|내가)\s*)?(?:(?:그|이)\s*)?(?:(?:적은|쓴|말한|한)\s*(?:거|것|건|내용|문장)|(?:거|것|그거|이거|내용|문장)(?!\s*기록))/;
 /** Words for how the user feels, as opposed to what happened. */
 const FEELING = /힘들|무서|무섭|두렵|두려|불안|우울|괴로|괴롭|슬프|슬퍼|억울|속상|막막|외로|지쳤|지쳐|지친|눈물|화가\s*나|화나|겁나|겁이\s*나|답답|서러|서럽|미치겠/;
 /** Signs that the user may be thinking of harming themselves. Answered with fixed wording, never generated. */
 const CRISIS = /죽고\s*싶|죽어\s*버리고\s*싶|죽어버리고\s*싶|자살|극단적인?\s*(?:선택|생각)|살고\s*싶지\s*않|살기\s*싫|사라지고\s*싶|목숨을\s*끊|스스로\s*(?:목숨|생을)/;
 const CRISIS_REPLY =
   "지금 많이 힘드시군요. 혼자 견디지 않으셔도 돼요. 자살예방 상담전화 109에서 24시간 이야기를 들어 드려요. 지금 위험한 상황이라면 112나 119에 바로 연락해 주세요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
-/** Crisis words that can only be one's own wish ("죽고 싶어요"), unlike an act that can be told of anyone ("자살하라고 했어요"). */
-const OWN_WISH = /죽고\s*싶|죽어\s*버리고\s*싶|죽어버리고\s*싶|살고\s*싶지\s*않|살기\s*싫|사라지고\s*싶/g;
+/**
+ * Crisis words that are a wish or a thought ("죽고 싶어요", "자살하고 싶어요", "극단적인 생각이 들어요"): the
+ * speaker's own unless they are reported of someone else. An act can be told of anyone ("자살하라고 했어요").
+ */
+const OWN_WISH =
+  /죽고\s*싶|죽어\s*버리고\s*싶|죽어버리고\s*싶|살고\s*싶지\s*않|살기\s*싫|사라지고\s*싶|(?:자살(?:을|도)?\s*하|목숨을\s*끊|생을\s*(?:마감하|끊)|극단적인?\s*선택을\s*하)고\s*싶|자살(?:을|도)?\s*(?:생각|충동|고민)|극단적인?\s*(?:생각|선택(?:을|도|까지)?\s*(?:생각|고민))/g;
+/** An attempt or a plan ("자살하려고 했어요", "목숨을 끊을까 했어요"), and the clause before it that gives the speaker's reason ("김민수가 괴롭혀서 …"). */
+const OWN_ATTEMPT =
+  /(?:자살(?:을|도)?\s*하|목숨을\s*끊으|생을\s*(?:마감하|끊으)|극단적인?\s*선택을\s*하)려(?:고|다|던)|(?:자살(?:을|도)?\s*할|목숨을\s*끊을|극단적인?\s*선택을\s*할)까|(?:자살|극단적인?\s*선택)(?:을|도|까지)?\s*시도/g;
+const REASON = /(?:[가-힣](?:서|니까)|때문에|바람에|탓에)(?:\s|,)/;
 /** What follows such words when they are someone else's: said, asked, written or wanted by them ("죽고 싶냐고 했어요", "죽고 싶다는 문자", "죽고 싶대요", "죽고 싶어 해요", "죽고 싶으면 …하라고"). */
 const SAID_BY_OTHER =
-  /^(?:[가-힣]{0,2}\s?)?(?:[다냐라자]고(?!\s*(?:생각|느끼|느꼈|마음))|[다냐라]며|[다냐라]는\s*(?:말|얘기|이야기|소리|문자|메시지|메세지|카톡|톡|댓글|글|협박|욕|전화|연락|편지|메일|쪽지)|[대래냬]요|[댔랬]어|다[더던]|[다라]길래|어\s*[하해]|(?:지\s*않)?으면)/;
+  /^(?:[가-힣]{0,2}\s?)?(?:없|있|하|나|드)?(?:[다냐라자]고(?!\s*(?:생각|느끼|느꼈|마음))|[다냐라]며|[다냐라]는\s*(?:말|얘기|이야기|소리|문자|메시지|메세지|카톡|톡|댓글|글|협박|욕|전화|연락|편지|메일|쪽지)|[대래냬]요|[댔랬]어|다[더던]|[다라]길래|어\s*[하해]|(?:지\s*않)?으면)/;
+/** The same with the words in quotation marks: `"죽고 싶어?"라고 했어요`. */
+const QUOTED_BY_OTHER = /^[가-힣\s]{0,8}[?!.…~]*["'”’」』]\s*(?:이?라(?:고(?!\s*(?:생각|느끼|느꼈|마음))|며|면서|는)|하(?:고|며|면서)\s|그랬|그러|했|(?:이|그)렇게\s)/;
 const OWN_SUBJECT = /(?:^|\s)(?:저는|제가|저도|전|나는|내가|나도|난)\s/;
+/** Told to the speaker, so said by someone else ("저한테 죽고 싶다고 했어요"). */
+const TOLD_TO_ME = /(?:^|\s)(?:저|나|우리|저희)(?:한테|에게|보고|더러)\s|(?:^|\s)(?:제게|내게)\s/;
 /**
  * Whether crisis words in a sentence are someone else's, so the sentence is a statement about them
  * ("김민수가 저를 밀치면서 죽고 싶냐고 했어요") and not the speaker's own ("김민수가 저를 때려서 죽고 싶어요").
@@ -156,9 +242,17 @@ const OWN_SUBJECT = /(?:^|\s)(?:저는|제가|저도|전|나는|내가|나도|�
 function othersWords(quote: string, actors: string[]) {
   if (!actors.length) return false;
   for (const wish of quote.matchAll(OWN_WISH)) {
-    const after = Math.max(0, ...actors.map((actor) => quote.lastIndexOf(actor, wish.index)));
-    if (OWN_SUBJECT.test(quote.slice(after, wish.index))) return false;
-    if (!SAID_BY_OTHER.test(quote.slice(wish.index + wish[0].length))) return false;
+    const before = quote.slice(Math.max(0, ...actors.map((actor) => quote.lastIndexOf(actor, wish.index))), wish.index);
+    const rest = quote.slice(wish.index + wish[0].length);
+    if (OWN_SUBJECT.test(before)) return false;
+    if (!SAID_BY_OTHER.test(rest) && !QUOTED_BY_OTHER.test(rest)) return false;
+    // "김민수가 괴롭혀서 친구한테 죽고 싶다고 했어요" passes on the speaker's own wish.
+    if (REASON.test(before) && !TOLD_TO_ME.test(before) && /^[가-힣]{0,2}다/.test(rest)) return false;
+  }
+  // "김민수가 괴롭혀서 자살하려고 했어요" gives the reason for the speaker's attempt; "김민수가 자살하려고 했어요" tells of his.
+  for (const attempt of quote.matchAll(OWN_ATTEMPT)) {
+    const before = quote.slice(Math.max(0, ...actors.map((actor) => quote.lastIndexOf(actor, attempt.index))), attempt.index);
+    if ((OWN_SUBJECT.test(before) || REASON.test(before)) && !SAID_BY_OTHER.test(quote.slice(attempt.index + attempt[0].length))) return false;
   }
   return true;
 }
@@ -188,7 +282,9 @@ const SEES =
 const SHOWN = "(?:(?:다른|딴)\\s*사람(?:들)?|남(?:들)?|누구)(?:한테|에게)(?:도)?\\s*(?:보여요?|보이나요|보임|가요?|가나요|전달돼요?|전달되나요|알려져요?|알려지나요)";
 const GOES =
   "(?:어디로\\s*(?:가요?|가나요|감|전송돼요?|전송되나요|보내져요?|보내지나요)|어디에?\\s*(?:저장돼요?|저장되나요|저장됨|남아요?|남나요)" +
-  "|(?:서버|밖|외부|인터넷|회사)(?:에|으로|로)\\s*(?:도\\s*)?(?:가요?|가나요|나가요?|나가나요|전송돼요?|전송되나요|보내져요?|보내지나요|올라가요?|올라가나요|저장돼요?|저장되나요|넘어가요?|넘어가나요))";
+  "|(?:서버|밖|외부|인터넷)(?:에|으로|로)\\s*(?:도\\s*)?(?:가요?|가나요|나가요?|나가나요|전송돼요?|전송되나요|보내져요?|보내지나요|올라가요?|올라가나요|저장돼요?|저장되나요|넘어가요?|넘어가나요)" +
+  // "제 자료는 회사에 저장돼요" says where the material is.
+  "|회사(?:에|로)\\s*(?:도\\s*)?(?:(?:가|전송되|보내지|저장되|넘어가)나요|(?:가요?|전송돼요?|보내져요?|저장돼요?|넘어가요?)\\s*[?？]))";
 const SECRET = "(?:비밀(?:이에요|인가요|이죠|임|이야|인\\s*거죠)|비밀\\s*(?:보장|유지)\\s*(?:돼요?|되나요|됨)?|비밀(?:이|은)?\\s*(?:지켜져요?|지켜지나요|지켜짐|지켜\\s*주나요|지켜\\s*줘요?))";
 /** "여기는 안전해요" may say where the speaker is; only what was written is asked after with this word. */
 const SAFE = "안전(?:해요?|한가요|하죠|함)";
@@ -209,7 +305,8 @@ const OPENING: [kind: "rescue" | "plea" | "first" | "how" | "do" | "what" | "rea
   // Who can see what is written here and where it goes, said of what was written or of the app.
   ["private", new RegExp(`^(?:(?:${MY_WORDS}|(?:여기는?|여긴|여기서는?)\\s*)+(?:${OTHERS}${SEES}|${SHOWN}|${GOES}|${SECRET})|${OTHERS}${MY_WORDS}${SEES}|${MY_WORDS}+${SAFE})[?？.!~\\s]*$`)],
   // The same with nothing named ("누가 봐요?", "다른 사람도 볼 수 있어요?"): whoever writes here is asking about what they write.
-  ["private", new RegExp(`^(?:${OTHERS}${SEES}|${SHOWN}|${SECRET_ASKED})[?？.!~\\s]*$`)],
+  // "다른 사람이 봄" without a question mark says who saw what happened.
+  ["private", new RegExp(`^(?!(?:(?:다른|딴)\\s*사람|남)[^?？]*(?:봐요?|봄|읽어요?)[.!~\\s]*$)(?:${OTHERS}${SEES}|${SHOWN}|${SECRET_ASKED})[?？.!~\\s]*$`)],
 ];
 /** A greeting or a call before the opening words ("안녕하세요, 이거 어떻게 써요?", "저기요 도와주세요"). */
 const OPENING_LEAD = /^(?:(?:안녕하세요|안녕하십니까|안녕|ㅎㅇ|하이|저기요?|혹시|근데|그런데|죄송한데요?|죄송하지만|실례지만|실례합니다만)[,.!~\s]+)+/;
@@ -222,11 +319,11 @@ function openingWords(message: string, fresh = false) {
 /** Where to turn when in danger now: the closing sentences of the crisis reply, word for word. */
 const DANGER_NOW = CRISIS_REPLY.slice(CRISIS_REPLY.indexOf("지금 위험한 상황이라면"));
 
-/** A passage of the app's own guide, as it is written for the conversation model to quote. */
+/** A passage of the guide, as it is written for the conversation model to quote. */
 async function guideText(id: string) {
   try {
-    const { GUIDES } = await import("./llm/knowledge");
-    return GUIDES.find((guide) => guide.id === id)?.body.join(" ") ?? null;
+    const { knowledge } = await import("./llm/knowledge");
+    return knowledge().find((entry) => entry.id === id)?.body.join(" ") ?? null;
   } catch {
     return null;
   }
@@ -314,6 +411,10 @@ export type InterviewReply = {
 
 export const INTERVIEW_CLASSIFIER = ENGINE_NAME + " · 발화 의도 분류기";
 const INTERVIEW_MODEL = ENGINE_NAME + " · 대화 관리자 + 자체 언어 모델(기기 실행)";
+/** Who wrote a reply that stands as it is: a step of the consultation, the app's own guide, the list of filed records. */
+const GUIDANCE = "상담 진행 안내", APP_GUIDE = "앱 안내", RECORD_LIST = "기록 정리(타임라인 기준)";
+/** Written by rule: no other model may reword these. */
+export const isFixedReply = (model: string) => [GUIDANCE, APP_GUIDE, RECORD_LIST].includes(model);
 
 export const CHIPS = {
   start: ["어떻게 쓰는지 알려 주세요", "자료부터 올릴게요"],
@@ -346,16 +447,56 @@ const ASPECT_CHIPS: Record<string, string> = { do: "그럼 뭐부터 해야 해�
  * of filing a record. Null when the model has nothing better than a stock line,
  * so the caller can fall back on the dialogue manager's own wording.
  */
+/** The school passage speaks to a parent in some of its sentences ("아이가 말한 내용을 다그치지 말고 …"). */
+const TO_PARENT = /^아이(?:가|의|에게|를)\s/;
+const CHILD = /아이|(?:우리|제|저희|저의)\s*애(?!들)|자녀|딸|아들|조카|손주|손자|손녀|학생|제자|초등|유치원|어린이집|막내|첫째|둘째/;
+/**
+ * Subjects the model also finds by where something happened or who was there. Their passage stands beside a
+ * statement only when the statement says what they are about: "회사에서 넘어졌어요" is no harassment at work,
+ * "집 앞에서 맞았어요" no stalking, "남편이랑 싸웠어요" no violence at home.
+ */
+const SUBJECT: Record<string, RegExp> = {
+  harass: /괴롭|따돌|왕따|욕|폭언|막말|협박|무시|맞[았고는]|때[리려렸]|폭행|차별|갑질|성희롱|놀[리림렸]|모욕|부당|소리\s*[지질]/,
+  stalking: /스토킹|따라|쫓|찾아|연락|전화|문자|기다[리려렸]|집착|지켜보|미행|감시/,
+  domestic: /맞[았고는]|때[리려렸]|폭력|폭행|폭언|욕|협박|쫓겨|갇|가[두뒀]|던[지졌져]|무서|위험|밀[치쳤]/,
+};
+/** Passages that answer a question of their own (which number to call, how to report, what a complaint is) are beside the point of "경찰에 신고했어요". */
+const ASKED_ONLY = /^(?:emergency-numbers|report-police|complaint)$/;
+
 async function converse(input: InterviewInput, message: string): Promise<ChatReply | null> {
   try {
     const { chat } = await import("./llm/chat");
     const history = (input.history ?? []).flatMap((turn) => (turn.reply ? [{ user: turn.text, reply: turn.reply }] : []));
     const reply = await chat({ message, history, referenceDate: input.referenceDate });
-    return reply.fixed === "fallback" || reply.fixed === "unavailable" ? null : reply;
+    if (reply.fixed === "fallback" || reply.fixed === "unavailable") return null;
+    // A student who writes "학교에서 맞았어요" is not told how to ask their child.
+    if (!reply.sources.some((s) => s.id.startsWith("school")) || [message, ...(input.history ?? []).map((turn) => turn.text)].some((text) => CHILD.test(text))) return reply;
+    const kept = reply.text.split(/(?<=[.?!])\s+/).filter((sentence) => !TO_PARENT.test(sentence));
+    return kept.length ? { ...reply, text: kept.join(" ") } : reply;
   } catch {
     return null;
   }
 }
+
+/**
+ * Asks how or where something is done, or what a word means ("경찰에 어떻게 신고해요?", "고소랑 고발이 뭐가
+ * 달라요?"), and not what someone is liable for. The guide has passages for these, though they hold the
+ * words of a legal question; anything about guilt, blame or the outcome keeps the checklist.
+ */
+const PROCEDURE = /어떻게|어케|어디|방법|절차|양식|차이|뭐가\s*(?:다르|달라)|(?:이|가|은|는)\s*(?:뭐|무엇|뭔)/;
+const LIABILITY = /처벌|무죄|유죄|죄|책임|승소|패소|이길|벌금|형량|배상|위법|불법|합법|해당|성립|가능|수\s*있|어떻게\s*(?:돼|되|될)|(?<!하면\s)(?:되나|될까|되는|됩니까)/;
+/** The whole question is where or how to report, without saying what: "어디에 신고해요?", "신고는 어떻게 해요?". */
+const BARE_REPORT = new RegExp(
+  "^(?:(?:그럼|그러면|그래서|이제|이거|이건|이걸|이런\\s*(?:거|건|일은?)|혹시|저는?|제가)\\s*)*" +
+    "(?:신고(?:는|를|은)?\\s*(?:어디(?:에|로|다가?|서)?|어떻게|어케)\\s*|(?:어디(?:에|로|다가?|서)?|어떻게|어케)\\s*신고\\s*(?:를\\s*)?|신고(?:를)?\\s*하려면\\s*(?:어디(?:에|로)?|어떻게|어케)\\s*)" +
+    "(?:해요?|하나요|하죠|하지요?|함|합니까|하면\\s*(?:돼요?|되나요|되죠|됨|좋을까요)|해야\\s*(?:돼요?|되나요|되죠|됨|해요?|하나요|하죠|할까요)|할\\s*수\\s*있(?:어요?|나요|죠|습니까|음)|하는\\s*(?:거예요|거에요|건가요|거죠|거야)|가요?|가야\\s*(?:돼요?|해요?|하나요))[?？.!~\\s]*$" +
+    "|^신고(?:하는|할|할\\s*수\\s*있는|\\s*가능한)?\\s*(?:방법|곳|데)(?:이|은|을|좀)?\\s*(?:(?:뭐|무엇|어디)(?:예요|에요|인가요|죠|야)|(?:좀\\s*)?알려\\s*(?:주세요|줘요?|주실래요))?[?？.!~\\s]*$",
+);
+const asksProcedure = (question: string) => BARE_REPORT.test(question) || (PROCEDURE.test(question) && !LIABILITY.test(question));
+/** The guide's own sentences for such a question: the numbers by subject for "where", the way to the police for "how". */
+const reportGuide = (question: string) => (BARE_REPORT.test(question) ? guideText(/어디|곳|데/.test(question) ? "emergency-numbers" : "report-police") : null);
+/** A passage about the app itself answers no question about a complaint; the one on what it cannot judge does. */
+const ABOUT_APP = /^app-(?!legal)/;
 
 const CORRECTION_CUE = /아니요?[,\s]|아뇨|아니라|아니고|아니었|사실은|실제로는|정정|수정|잘못\s*(?:말|적)|착각|틀렸|바로잡|고칠게|고쳐|다시\s*말하|말실수|헷갈렸|알고\s*보니|정확히는/;
 const MATERIAL_CUE = /자료|파일|캡처|녹음|녹취|사진|문서|계약서|영수증|내역|스크린샷|영상|문자|카톡|메시지|메일|진단서|기록물/;
@@ -370,18 +511,36 @@ export function replyAct(message: string): ReplyAct {
   if (text.length > 40 || /[?？]/.test(text)) return "other";
   if (DECLINE.test(text) || SKIP.test(text)) return "unsure";
   const takesBack = TAKES_BACK.test(text);
-  const notNow = NOT_NOW.test(text);
-  if (YES.test(text) && !takesBack && !notNow) return "affirm";
-  if (NO_MATERIAL.test(text)) return "lack";
-  // "아니요, 12일이 아니라 13일이었어요" corrects something; it does not decline.
-  if (TIME_FIX.test(text)) return "other";
+  if (YES.test(text) && !takesBack) return "affirm";
+  if (putsOff(text)) return "defer";
+  // "아니요, 12일이 아니라 13일이었어요" corrects something, and "아니 어제도 때렸어요" tells something new: neither declines.
+  if (TIME_FIX.test(text) || tellsAnew(text)) return "other";
+  if (NO_MATERIAL.test(text)) {
+    const missing = LACKS_ELSE.exec(text)?.[1];
+    return missing && !MATERIAL_WORD.test(missing) ? "other" : "lack";
+  }
   if (NO.test(text)) return "deny";
-  if (LATER.test(text) || notNow) return "defer";
-  if (HAS_MATERIAL.test(text)) return "have";
+  if (HAS_MATERIAL.test(text)) return IS_THERE.test(text) ? "other" : "have";
   if (takesBack && /^(?:네네?|넵|예|응)[,.!\s]/.test(text)) return "deny";
   const learned = classifyReply(text);
-  // The classifier never makes consent of a refusal.
-  return learned.sure && !(learned.act === "affirm" && takesBack) ? learned.act : "other";
+  // The classifier never makes consent of a refusal or of a put-off.
+  return learned.sure && !(learned.act === "affirm" && (takesBack || NOT_NOW.test(text))) ? learned.act : "other";
+}
+
+/**
+ * Does a message tell something new instead of answering what was asked ("김민수가 아직 돈을 안 갚았어요", "아니
+ * 어제도 때렸어요", "김민수가 지금 집 앞에 와 있어요")? It is then offered as a statement of its own, whatever
+ * words of an answer it holds. What is said of the material ("엄마가 다 지웠어요") and of the statement itself
+ * ("네, 김민수가 밀쳤어요", "김민수가 한 게 아니에요") answers.
+ */
+function tellsAnew(text: string) {
+  const analysis = inspectText(text);
+  if (CONTINUES.test(text) && analysis.candidates.some((c) => tellsAct(c.quote))) return true;
+  if (/^(?:네네?|넵|예|응|웅|ㅇㅇ)(?=[,.!~\s])/.test(text) || /아니(?:라|고|에요|예요|야|었)|아닙니다|말고/.test(text)) return false;
+  const others = (analysis.relations ?? []).some((r) => !FIRST_PERSON.has(r.actor) || (!!r.target && !FIRST_PERSON.has(r.target)));
+  if (KEPT.test(text)) return others && ERASED_THING.test(text);
+  if (MATERIAL_WORD.test(text) && (HAS_MATERIAL.test(text) || NO_MATERIAL.test(text))) return false;
+  return others || analysis.candidates.some(happened);
 }
 
 export function detectIntent(message: string): Intent {
@@ -451,12 +610,6 @@ function reflectAct(analysis: Inspection, candidateId: string): Act {
   return polarity === "planned" ? "REFLECT_PLANNED" : "REFLECT";
 }
 
-/** The sentences of a statement worth filing: those that say who did what, else the first. */
-export function recordable<T extends Pick<Inspection, "candidates" | "relations">>(analysis: T): T["candidates"] {
-  const withRelation = analysis.candidates.filter((c) => analysis.relations?.some((r) => r.candidateId === c.id));
-  return withRelation.length ? withRelation : analysis.candidates.slice(0, 1);
-}
-
 /** A short statement in note form: a subject and a predicate ending in ㅁ ("알바사장이 월급안줌", "걔가 폰 뺏어감"). */
 function noteForm(message: string) {
   const text = message.replace(/[.!~ㅠㅜㅋㅎ\s]+$/, "");
@@ -464,32 +617,51 @@ function noteForm(message: string) {
   return text.length >= 8 && /[가-힣](?:이|가|은|는|께서)\s*[가-힣]/.test(text) && last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 === 16;
 }
 
-function worthRecording(analysis: Inspection, message: string, intent: Intent, afterDetailQuestion: boolean) {
-  if (intent === "질문" || !analysis.candidates.length) return false;
-  if (analysis.relations?.length) return true;
-  if (afterDetailQuestion) return false;
+/** `answering`: the message may be an answer to an open question, which is not filed unless it says who did something. */
+function worthRecording(analysis: Inspection, message: string, intent: Intent, answering: boolean) {
+  // "안녕하세요", "저는 중학생이에요" and "도와주세요" are said to the assistant.
+  if (intent === "질문" || analysis.candidates.every((c) => remark(c.quote))) return false;
+  if (analysis.candidates.some((c) => tellsWho(analysis, c))) return true;
+  if (answering) return false;
+  if (analysis.candidates.some(happened)) return true;
   return message.length >= 15 || analysis.candidates.some((c) => c.datetime) || noteForm(message);
 }
 
+/** Is something asked with a question mark? `김민수가 "너 죽을래?"라고 했어요` tells what he said. */
+const asksOutright = (text: string) => /[?？]/.test(withoutQuotedQuestions(text));
 /** A sentence that asks although it carries no question mark ("박지훈이 저를 때려도 되나요"). */
 const ASKS_BY_FORM = /(?:까요?|[하되있없었였했겠]나요|[인건은는]가요|습니까|입니까)[.!~\s]*$/;
+/** Words that ask or want to be told something, wherever they stand. */
+const ASKS_BY_WORD = /어떻게|어떡|뭐|뭘|뭔|무엇|무슨|왜|어디|언제|얼마(?!\s*전)|몇|어느|방법|알려|궁금|모르겠|가능|(?:는|은|인|될|할)지|추천|설명해/;
+/**
+ * What a message is. The classifier's reading of a few words as a question ("욕 먹었어요", "얼마 전에
+ * 이혼했어요") does not outweigh sentences that all tell of something and ask nothing.
+ */
+function intentOf(message: string, analysis: Inspection): Intent {
+  const read = detectIntent(message);
+  if (read !== "질문" || asksOutright(message) || !analysis.candidates.length) return read;
+  // "왜 신고했냐고 소리쳤어요" closes with what was done; "맞았는데 어떻게 해야 할지 모르겠어요" asks.
+  const states = (quote: string) => !ASKS_BY_FORM.test(quote) && (toldInPast(quote) || !ASKS_BY_WORD.test(quote));
+  return analysis.candidates.every((c) => states(c.quote) && (tellsWho(analysis, c) || happened(c))) ? "진술" : read;
+}
 
 /**
- * What a message tells beside what it asks: the sentences that say who did what, when another sentence
- * of it is a question ("김민수가 저를 밀쳤어요. 이거 어떻게 하면 좋을까요?"). A question that holds the
- * event itself ("김민수가 저를 밀쳤는데 신고할 수 있나요?") tells nothing apart from what it asks.
+ * What a message tells beside what it asks: the sentences that say who did what or that something happened,
+ * when another sentence of it is a question ("김민수가 저를 밀쳤어요. 이거 어떻게 하면 좋을까요?", "어제
+ * 회사에서 넘어졌어요. 산재 신청할 수 있나요?"). A question that holds the event itself ("김민수가 저를
+ * 밀쳤는데 신고할 수 있나요?") tells nothing apart from what it asks.
  */
 function toldBesideQuestion(analysis: Inspection, message: string, intent: Intent) {
   // Beside a question about the app itself, whatever would be offered as a record on its own is told
   // ("타임라인이 뭐예요? 어제 회사에서 넘어졌어요."), whether or not it says who did it.
   const appAsked = helpBeside(analysis, message);
   if (appAsked?.told && !appAsked.more) return { marked: true, asked: appAsked.asked, text: appAsked.text, analysis: appAsked.told };
-  const marked = /[?？]/.test(message);
+  const marked = asksOutright(message);
   if (!marked && intent !== "질문") return null;
-  const asks = (quote: string) => /[?？]/.test(quote) || ASKS_BY_FORM.test(quote);
-  const told = analysis.candidates.filter((c) => !asks(c.quote) && analysis.relations?.some((r) => r.candidateId === c.id));
+  const asks = (quote: string) => asksOutright(quote) || ASKS_BY_FORM.test(quote);
+  const told = analysis.candidates.filter((c) => !asks(c.quote) && (tellsWho(analysis, c) || happened(c)));
   // With a question mark in the message, the marked sentences ask. Without one, whatever does not tell does.
-  const asked = analysis.candidates.filter((c) => (marked ? /[?？]/.test(c.quote) : !told.includes(c)));
+  const asked = analysis.candidates.filter((c) => (marked ? asksOutright(c.quote) : !told.includes(c)));
   if (!told.length || !asked.length) return null;
   const kept = analysis.candidates.filter((c) => !asked.includes(c) && !asks(c.quote));
   const ids = new Set(kept.map((c) => c.id));
@@ -508,7 +680,7 @@ function toldBesideQuestion(analysis: Inspection, message: string, intent: Inten
  */
 function statementOf(text: string, options: Parameters<typeof inspectText>[1]) {
   const whole = inspectText(text, options);
-  const beside = toldBesideQuestion(whole, text, detectIntent(text));
+  const beside = toldBesideQuestion(whole, text, intentOf(text, whole));
   return { analysis: beside?.analysis ?? whole, text: beside?.text ?? text };
 }
 
@@ -522,32 +694,57 @@ function contextDocuments(input: InterviewInput): AnswerDocument[] {
   return [...documents, ...(input.documents ?? [])];
 }
 
+/** Words an answer starts with that are no part of it ("음 학교요", "네 회사에서요"). "아니" counts where the rest is an answer by itself. */
+const FILLER = /^(?:(?:음+|어+|아|그게|글쎄요?|네네?|넵|예|응|그냥|아마도?|아니요?|아뇨)[,.!~\s]+)+/;
+/** A day that is turned down and not replaced ("어제는 아니에요", "오늘은 안 그랬어요"). */
+const NOT_THEN = /(?:은|는|이|가)?\s*(?:아니(?:에요|예요|야|었어요|고요?)|아닙니다|안\s*그랬)[가-힣]*[.!~\s]*$/;
+/** When it was, said before where ("어제 퇴근하고 회사 앞에서 맞았어요"). */
+const SCENE_LEAD = new RegExp(
+  `^(?:(?:${DAY_WORD}|그때|그날|당시|아침|점심|저녁|밤|새벽|낮|오전|오후)(?:에는|에|쯤에|쯤|은|는)?\\s+|(?:(?:[가-힣]{1,8}\\s+)?[가-힣]*(?:[하나치먹타]고|다가|면서))\\s+)+`,
+);
+/** The speaker was there: "저도 그 자리에 있었어요", "바로 옆에 있었어요". */
+const WAS_THERE = /^(?:(?:저도|제가|저는|전|나도|내가|나는|그때|그날|같이|함께|직접)\s*)*(?:(?:그|같은|바로)\s*)?(?:자리|현장|옆|곳|거기|그곳)에?\s*(?:(?:같이|함께|직접)\s*)?있었/;
+
 /** What a short answer to "when / where / how do you know" puts on the record. */
 export function readDetail(topic: string, message: string, referenceDate: string) {
-  const text = message.trim();
+  const text = message.trim().replace(FILLER, "");
+  if (/^(?:네네?|넵|예|응|아니요?|아뇨|음+|글쎄요?)[.!~\s]*$/.test(text) || SKIP.test(text)) return null;
   if (topic === "시점") {
+    if (NOT_THEN.test(text)) return null;
     const parsed = parseDate(text, referenceDate);
     if (!parsed.datetime) return null;
     return { datetime: parsed.datetime, approximate: parsed.isApproximateTime, label: timeLabel(parsed) };
   }
   if (topic === "장소") {
-    const named = LOCATION_SUFFIX.exec(text)?.[1]?.trim();
-    const bare = text.replace(/[.!~\s]+$/, "").replace(/(?:에서 있었던 일이에요|에서였어요|에서요?|이었어요|였어요|이에요|예요|이요|요|입니다)$/, "").trim();
+    const found = LOCATION_SUFFIX.exec(text);
+    const named = found && /^(?:에서|에\s*있)/.test(text.slice(found.index + found[1].length)) ? found[1].trim() : undefined;
+    const bare = text.replace(/[.!~\s]+$/, "")
+      .replace(/(?:에서\s*)?(?:이었던|였던|인|일)\s*(?:(?:것|거)\s*같(?:아요|습니다|네요|은데요?)|(?:걸로|것으로|거로)\s*(?:기억(?:해요|합니다|나요)|알고\s*있(?:어요|습니다)))$/, "")
+      .replace(/(?:에서 있었던 일이에요|에서였어요|에서였습니다|에서요?|이었어요|였어요|이었습니다|였습니다|이에요|예요|이요|요|입니다)$/, "")
+      .replace(/(길|도중|자리|근처|앞|뒤|옆|안|밖|쪽)에$/, "$1").replace(/에\s*(?:있을|있었을|갔을)\s*때$/, "")
+      .replace(/(카톡|카카오톡|전화|문자|이메일|메일|메신저|채팅|인스타|디엠|DM|온라인)(?:으로|로)$/i, "$1").trim();
+    if (!(bare + " ").replace(SCENE_LEAD, "")) return null;
+    // "집에 가다가 맞았어요", "집에 가는 길이었어요": on the way there, which is not the place itself.
+    const way = /(?:^|\s)((?!(?:앞|뒤|옆|쪽|밖|안|위|아래)(?:에|으로|로))[가-힣A-Za-z0-9]{1,12}(?:에|으로|로))\s*(?:걸어\s*|돌아\s*)?(가|오)(?:다가|는\s*(?:길|도중|중)|던\s*(?:길|도중|중))/.exec(text);
+    // "회사 주차장에서 그랬어요": the place stands before the act. When it was ("어제", "퇴근하고") is no part of it.
+    const before = closesInPast(text)
+      ? /^(.{1,30}?)에서(?:는|도)?\s+\S/.exec(text)?.[1].replace(SCENE_LEAD, "").trim()
+      : undefined;
     // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word.
-    // A request or a clause ("정리해줘", "회사에서 맞았어") is not itself a place.
-    const verbal = /(?:줘요?|주세요|할래요?|할게요?|싶어요?|[했았었]어요?|[했았었]습니다|[했았었]다|해요|합니다|하자|봐요?|볼래요?|알려줘?)$/.test(bare);
+    // A request or a clause ("정리해줘", "지갑을 잃어버렸어요") is not itself a place.
+    const verbal = /(?:줘요?|주세요|할래요?|할게요?|싶어요?|해요|합니다|하자|봐요?|볼래요?|알려줘?)$/.test(bare) || /(?:없|있|않|[^이]였|이었)(?:어요?|습니다|다)?$/.test(bare) || closesInPast(bare + "요");
     const words = bare.split(/\s+/).length;
     // An answer that ends in "…에서요" is a place by its form, also when it takes a few more words
     // to say ("김민수가 다니는 학원 앞에서요"); one that sets a place right ("회사 말고 …") is not taken over as it stands.
     const placed = /에서(?:요|였어요|였습니다)?[.!~\s]*$/.test(text) && words <= 6 && bare.length <= 30 && !/말고|아니라|아니고/.test(bare);
-    const location = !verbal && bare.length >= 2 && ((bare.length <= 24 && words <= 3) || placed) ? bare : (named ?? null);
+    const location = !verbal && (bare.length >= 2 || /^[집길역차밖산방강]$/.test(bare)) && ((bare.length <= 24 && words <= 3) || placed) ? bare : (way ? `${way[1]} ${way[2]}는 길` : before || named || null);
     return location ? { location, label: location } : null;
   }
   if (topic === "알게 된 경위") {
     const basis =
       /전해|소문|(?:한테|에게|께)\s*들|들었|라고\s*하더|다른\s*사람|(?:말해|얘기해|이야기해|알려)\s*(?:줬|주었|주셨)/.test(text) ? ("전해 들음" as const) :
       /자료|캡처|문자|카톡|녹음|사진|영상|내역|기록에서/.test(text) ? ("자료에서 확인" as const) :
-      /직접|제가\s*(?:봤|겪|당)|내가\s*(?:봤|겪|당)|겪었|당했|봤어요|보았/.test(text) ? ("직접 경험" as const) : null;
+      /직접|제가\s*(?:봤|겪|당)|내가\s*(?:봤|겪|당)|겪었|당했|봤어요|보았/.test(text) || WAS_THERE.test(text) ? ("직접 경험" as const) : null;
     return basis ? { basis, label: basis } : null;
   }
   return null;
@@ -674,9 +871,9 @@ const MATERIAL_WHAT = new RegExp(
 /** Would this be offered as a record if it were the whole message? A greeting, a thanks or a short remark would not. */
 function offeredAlone(analysis: Inspection, text: string) {
   if (DECLINE.test(text) || BARE_BASIS.test(text)) return false;
-  const remark = THANKS.test(text) || GREETING.test(text) || HELP.test(text) || UPLOAD_INTENT.test(text) || ANNOUNCE.test(text) || !!openingWords(text);
-  if (!analysis.relations?.length && text.length <= 40 && remark) return false;
-  return worthRecording(analysis, text, detectIntent(text), false);
+  const aside = THANKS.test(text) || GREETING.test(text) || HELP.test(text) || UPLOAD_INTENT.test(text) || ANNOUNCE.test(text) || !!openingWords(text);
+  if (!tells(analysis) && text.length <= 40 && aside) return false;
+  return worthRecording(analysis, text, intentOf(text, analysis), false);
 }
 
 /** "어떡해요?" after the question proper: the same question, not a second one. */
@@ -690,8 +887,8 @@ const ASKS_ON = /^(?:그럼|그러면|이제|그래서)?\s*(?:저는?|전|제가
  * beside it ("안녕하세요. 타임라인이 뭐예요?", "암호를 잊어버리면 어떻게 돼요? 걱정돼요.").
  *
  * The other sentences have nothing to do with such a question, so what they tell stands on its own: a
- * sentence that says who did something, when or where ("어제 회사에서 넘어졌어요.") is kept apart to be
- * offered as a record instead of being lost behind the answer. A remark that explains why one asks ("제가
+ * sentence that says who did something, or that something happened ("어제 회사에서 넘어졌어요."), is kept apart
+ * to be offered as a record instead of being lost behind the answer. A remark that explains why one asks ("제가
  * 이런 걸 잘 몰라서 그래요.") is not. Another question among them is reported, not answered here.
  */
 function helpBeside(analysis: Inspection, message: string) {
@@ -707,7 +904,7 @@ function helpBeside(analysis: Inspection, message: string) {
   );
   const given = answers.filter((answer): answer is NonNullable<typeof answer> => !!answer);
   if (!given.length) return null;
-  const question = (quote: string) => /[?？]/.test(quote) || ASKS_BY_FORM.test(quote);
+  const question = (quote: string) => asksOutright(quote) || ASKS_BY_FORM.test(quote);
   const others = analysis.candidates.filter((_, i) => !answers[i]);
   const kept = others.filter((c) => !question(c.quote));
   const ids = new Set(kept.map((c) => c.id));
@@ -715,13 +912,13 @@ function helpBeside(analysis: Inspection, message: string) {
   const told = { ...analysis, candidates: kept, relations: analysis.relations?.filter((r) => ids.has(r.candidateId)) } as Inspection;
   // What the speaker did counts when it was done to someone; "제가 이런 걸 잘 몰라서 그래요" only explains.
   const acts = told.relations?.some((r) => !FIRST_PERSON.has(r.actor) || (!!r.target && !FIRST_PERSON.has(r.target)));
-  const tells = kept.length > 0 && (!!acts || kept.some((c) => c.datetime || c.location)) && offeredAlone(told, text);
+  const event = kept.length > 0 && (!!acts || kept.some((c) => c.datetime || c.location || happened(c))) && offeredAlone(told, text);
   const links = given.flatMap((answer) => answer.links ?? []).filter((link, i, all) => all.findIndex((l) => l.view === link.view) === i);
   return {
     answer: { text: [...new Set(given.map((answer) => answer.text))].join("\n\n"), ...(links.length ? { links } : {}) } as { text: string; links?: ReplyLink[] },
     asked: analysis.candidates.filter((_, i) => answers[i]).map((c) => c.quote).join(" "),
     text,
-    told: tells ? told : null,
+    told: event ? told : null,
     /** A question that is not about the app stands beside it ("타임라인이 뭐예요? 신고는 어떻게 하나요?"). */
     more: others.some((c) => question(c.quote) && !ASKS_ON.test(c.quote)),
   };
@@ -765,8 +962,12 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   const flow = composer(message);
   const empty = (analysis: Inspection): Inspection => ({ ...analysis, candidates: [], relations: [] });
   const inspect = (text: string) => inspectText(text, { referenceDate: input.referenceDate, knownNames: input.knownNames });
-  /** A statement named by what it tells ("‘어제 김민수가 저를 밀쳤어요’ 기록"), without a question written beside it. */
-  const nameOf = (text: string) => coreOf(statementOf(text, { referenceDate: input.referenceDate, knownNames: input.knownNames }).text);
+  /** A statement named by what it tells ("‘어제 김민수가 저를 밀쳤어요’ 기록"), without a question or a greeting written beside it. */
+  const nameOf = (text: string) => {
+    const { analysis, text: told } = statementOf(text, { referenceDate: input.referenceDate, knownNames: input.knownNames });
+    const kept = analysis.candidates.filter((c) => !remark(c.quote));
+    return coreOf(kept.length && kept.length < analysis.candidates.length ? kept.map((c) => c.quote).join(" ") : told);
+  };
   const finish = (reply: Omit<InterviewReply, "answer" | "classifier" | "model" | "wording"> & { model?: string }): InterviewReply => ({
     ...reply,
     answer: flow.text(),
@@ -807,20 +1008,21 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     if (!spoken.length || spoken.some((c) => !othersWords(c.quote, others(c.id)))) {
       flow.add(CRISIS_REPLY);
       return finish({
-        intent: "진술", inspection: empty(analysis), model: "상담 진행 안내",
+        intent: "진술", inspection: empty(analysis), model: GUIDANCE,
         suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
       });
     }
   }
 
   // --- "Take that back" comes before everything else it could be mistaken for --
-  if (guided && message.length <= 40 && CANCEL_RECORD.test(message) && !inspect(message).relations?.length) {
+  const ownOnly = (analysis: Inspection) => (analysis.relations ?? []).every((r) => FIRST_PERSON.has(r.actor) && !r.target);
+  if (guided && message.length <= 60 && CANCEL_RECORD.test(message) && ownOnly(inspect(message))) {
     const analysis = inspect(message);
     const last = input.lastRecorded ?? null;
     // "방금" is the record filed last, whichever way it was filed ("모두 기록" and a card file a statement
     // the talk is not about), also while another statement is being offered. Otherwise it is the record
-    // under discussion, or else the one filed last.
-    const justNow = /방금/.test(message) && last && last.turnId !== pending?.turnId ? last.turnId : undefined;
+    // under discussion, or else the one filed last. "방금 적은 문장" on offer is that statement itself.
+    const justNow = /방금/.test(message) && !(pending?.type === "record" && JUST_SAID.test(message)) && last && last.turnId !== pending?.turnId ? last.turnId : undefined;
     if (pending?.type === "record" && !justNow) {
       // Nothing is filed yet: this is "don't record it".
       flow.say("SKIP_RECORD");
@@ -846,7 +1048,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   if (guided && message.length <= 30 && REST.test(message)) {
     flow.add(REST_REPLY);
     return finish({
-      intent: "진술", inspection: empty(inspect(message)), model: "상담 진행 안내", action: { type: "pause" },
+      intent: "진술", inspection: empty(inspect(message)), model: GUIDANCE, action: { type: "pause" },
       suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
     });
   }
@@ -856,14 +1058,14 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const records = input.records ?? [];
     flow.add(recordedSummary(records, input.unrecorded ?? 0));
     return finish({
-      intent: "질문", inspection: empty(inspect(message)), model: "기록 정리(타임라인 기준)",
+      intent: "질문", inspection: empty(inspect(message)), model: RECORD_LIST,
       links: records.length ? [{ label: "타임라인 보기", view: "timeline" }, { label: "정리·내보내기", view: "report" }] : undefined,
       suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
     });
   }
 
   // --- A corrected date goes onto the record it corrects ---------------------
-  const fixes = guided && message.length <= 60 && !/[?？]/.test(message);
+  const fixes = guided && message.length <= 60 && !asksOutright(message);
   if (fixes && TIME_FIX.test(message)) {
     // A filed record is corrected in place; for a statement still being confirmed the time is kept for filing.
     const target = pending && pending.type !== "record" ? pending : !pending && input.lastRecorded ? input.lastRecorded : null;
@@ -913,7 +1115,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
           : `‘${nameOf(about!.text)}’에는 날짜가 다른 기록이 여러 개 있어서 어느 기록을 고칠지 알 수 없어요. 틀린 날짜와 맞는 날짜를 함께 적어 주세요.`,
       );
       return finish({
-        intent: "정정", inspection: empty(inspect(message)), model: "상담 진행 안내",
+        intent: "정정", inspection: empty(inspect(message)), model: GUIDANCE,
         suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
       });
     }
@@ -937,7 +1139,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       });
     }
     if (target && parsed && scope) {
-      flow.add("말씀하신 대로 고쳤어요.");
+      if (days.some(Boolean)) flow.add("말씀하신 대로 고쳤어요.");
       flow.say("DETAIL_WHEN", { D: timeLabel(parsed) });
       const action: TurnAction = { type: "detail", turnId: target.turnId, datetime: parsed.datetime!, approximate: parsed.isApproximateTime, ...scope };
       // The open question was about the time itself: it is answered, and the next one follows.
@@ -950,19 +1152,24 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
   }
   // A correction that could not be read is asked again. It is never taken for an answer or for a new
-  // statement: "12일이 아니라 13일이었던 걸로 기억해요" would otherwise be offered as a record of its own.
-  if (fixes && (pending || input.lastRecorded) && (TIME_FIX.test(message) || FIX_SHAPE.test(message)) && !inspect(message).relations?.length) {
+  // statement: "12일이 아니라 다음 날이었어요" would otherwise be offered as a record of its own.
+  const unread = TIME_FIX.test(message) ? "month" : DAY_TO_FIX.test(message) ? "day" : FIX_SHAPE.test(message) ? "shape" : null;
+  if (fixes && (pending || input.lastRecorded) && unread && ownOnly(inspect(message))) {
     flow.add(
-      TIME_FIX.test(message)
-        ? "맞는 날짜를 읽지 못해서 고치지 않았어요. ‘11월 13일이었어요’처럼 달과 날을 함께 적어 주세요."
-        : "날짜를 고치려는 말씀으로 보이는데 정확히 읽지 못했어요. ‘12일이 아니라 13일이었어요’처럼 틀린 날짜와 맞는 날짜만 적어 주세요.",
+      unread === "month"
+        ? "맞는 날짜를 읽지 못해서 고치지 않았어요. ‘날짜는 11월 13일이에요’처럼 달과 날을 함께 적어 주세요."
+        : unread === "day"
+          ? "맞는 날짜를 알려 주세요. ‘날짜는 11월 13일이에요’처럼 적어 주시면 기록의 날짜를 고쳐 적을게요."
+          : "날짜를 고치려는 말씀으로 보이는데 정확히 읽지 못했어요. ‘12일이 아니라 13일이었어요’처럼 틀린 날짜와 맞는 날짜만 적어 주세요.",
     );
     return finish({
-      intent: "정정", inspection: empty(inspect(message)), model: "상담 진행 안내",
+      intent: "정정", inspection: empty(inspect(message)), model: GUIDANCE,
       suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
     });
   }
 
+  /** The message answers nothing: it tells something new while a detail was being asked about. */
+  let anew = false;
   // --- A short answer to what the assistant just asked -----------------------
   if (pending && message.length <= 120) {
     const short = message.length <= 40;
@@ -978,7 +1185,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       if (act === "defer") {
         // "나중에 할게요" is not a no: the statement stays unfiled and is still counted among those waiting.
         flow.add("알겠어요. 이 내용은 아직 기록하지 않았어요. 나중에 이 메시지 아래의 ‘타임라인에 기록’이나 대화 위쪽의 ‘모두 기록’을 누르면 남길 수 있어요.");
-        return finish({ intent: "진술", inspection: empty(about), model: "상담 진행 안내", suggestions: CHIPS.question });
+        return finish({ intent: "진술", inspection: empty(about), model: GUIDANCE, suggestions: CHIPS.question });
       }
       if (act !== "affirm") {
         flow.say("SKIP_RECORD");
@@ -1041,18 +1248,22 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
         suggestions: ["지금은 없어요", "나중에 할게요"], ask: { type: "evidence", ...statement },
       });
     }
-    if (pending.type === "detail" && !/[?？]/.test(message)) {
+    if (pending.type === "detail" && !asksOutright(message)) {
       // A new statement is not an answer; it starts its own record below. It is one when it tells
       // of something another person did or of another kind of act than the statement being asked
       // about, when it goes on from it ("그리고", "또"), when it is long, or when it holds no answer
       // at all. What the speaker did in passing ("제가 퇴근할 때") and a bare place or time tell
       // when and where, not a new event.
-      const said = inspect(message).relations ?? [];
+      const told = inspect(message);
+      const said = told.relations ?? [];
       const known = about.relations ?? [];
       const eventful = said.filter(
         (r) => r.kind !== "other" && !(pending.topic === "알게 된 경위" && (r.kind === "communication" || FIRST_PERSON.has(r.actor))),
       );
-      const holdsAnswer = !aside(message) && !!readDetail(pending.topic, message, input.referenceDate);
+      // "오늘 처음이에요" says when; said of anything else it is a first-time user's remark.
+      const remarks = aside(message) && !(pending.topic === "시점" && /^오늘(?:이)?\s*처음/.test(message));
+      const holdsAnswer = !remarks && !!readDetail(pending.topic, message, input.referenceDate);
+      const goesOn = CONTINUES.test(message);
       // What the speaker did counts when it was done to someone ("제가 김민수를 때렸어요"), not when it only
       // sets the scene ("제가 일하는 편의점에서요").
       const differs = eventful.some(
@@ -1060,13 +1271,19 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
           !known.some((k) => k.kind === r.kind && k.actor === r.actor) &&
           (!FIRST_PERSON.has(r.actor) || (!!r.target && !FIRST_PERSON.has(r.target))),
       );
-      const another =
-        eventful.length > 0 && !ANSWER_FORM.test(message) && (differs || !short || !holdsAnswer || CONTINUES.test(message));
-      const answersOnly = !another && !aside(message);
-      if (DECLINE.test(message) || (short && !aside(message) && ["unsure", "deny", "defer"].includes(act))) {
+      // One that names no one tells something new when it speaks of something else than the statement does
+      // ("오늘은 회사에서 해고당했어요"), or goes on from it: its day and place are not the statement's.
+      const elsewhere =
+        !eventful.length && !ANSWER_FORM.test(message) && !(pending.topic === "알게 된 경위" && holdsAnswer && !goesOn) &&
+        told.candidates.some((c) => (happened(c) || (goesOn && tellsAct(c.quote))) && (goesOn || !speaksOf(c.quote, statementOf(pending.text, { referenceDate: input.referenceDate, knownNames: input.knownNames }).text)));
+      anew = elsewhere || (eventful.length > 0 && !ANSWER_FORM.test(message) && (differs || !short || !holdsAnswer || goesOn));
+      const answersOnly = !anew && !remarks;
+      // "아니요, 학교 앞이었어요" answers after its "no"; "아니요" alone leaves the detail open.
+      const passes = ["unsure", "deny", "defer"].includes(act) && !(act === "deny" && holdsAnswer);
+      if (!anew && (DECLINE.test(message) || (short && !remarks && passes))) {
         flow.say("PAUSE");
         const next = continueWithDetail(flow, statement, about, [...(input.covered ?? []), pending.topic]);
-        return finish({ intent: "진술", inspection: empty(about), ...next, model: "상담 진행 안내" });
+        return finish({ intent: "진술", inspection: empty(about), ...next, model: GUIDANCE });
       }
       const detail = answersOnly ? readDetail(pending.topic, message, input.referenceDate) : null;
       if (detail) {
@@ -1086,11 +1303,11 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   }
 
   // --- A new turn --------------------------------------------------------------
-  const intent = detectIntent(message);
   const analysis = inspect(message);
+  const intent = intentOf(message, analysis);
   if (DECLINE.test(message)) {
     flow.say("PAUSE");
-    return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: ["다른 장면을 이야기할게요", CHIPS.question[0]] });
+    return finish({ intent, inspection: empty(analysis), model: GUIDANCE, suggestions: ["다른 장면을 이야기할게요", CHIPS.question[0]] });
   }
 
   // A question or a greeting in the middle of a record leaves what was being asked open.
@@ -1104,7 +1321,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     // A question about something else is not passed over in silence.
     if (appAsked.more) flow.add("\n\n함께 물어보신 다른 질문은 따로 한 번 더 보내 주시면 이어서 답해 드릴게요.");
     return finish({
-      intent: "질문", inspection: empty(analysis), model: "앱 안내", links: appAsked.answer.links,
+      intent: "질문", inspection: empty(analysis), model: APP_GUIDE, links: appAsked.answer.links,
       // The chips that ask about the records have nothing to answer from before there is a record.
       suggestions: open?.suggestions ?? (input.records?.length ? CHIPS.question : CHIPS.start), ask: open?.ask,
     });
@@ -1115,18 +1332,17 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     if (input.lastRecorded) {
       flow.add(`‘${nameOf(input.lastRecorded.text)}’ 기록에 어떻게 알게 되셨는지 적어 두었어요: ${how.label}.`);
       return finish({
-        intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [],
+        intent: "진술", inspection: empty(analysis), model: GUIDANCE, suggestions: [],
         action: { type: "detail", turnId: input.lastRecorded.turnId, basis: how.basis },
       });
     }
     flow.add("어떤 일이 있었는지 이어서 적어 주시면 기록으로 남길 수 있어요.");
-    return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [] });
+    return finish({ intent: "진술", inspection: empty(analysis), model: GUIDANCE, suggestions: [] });
   }
   // The opening words are whole messages of their own. What the engine reads into "제가 쓴 거 누가 봐요?" is the
   // speaker's own writing, not something that happened.
-  const ownDoing = (analysis.relations ?? []).every((r) => FIRST_PERSON.has(r.actor) && !r.target);
   const opener =
-    ownDoing && message.length <= 40 ? openingWords(message, !open && !input.records?.length && !input.unrecorded && !input.lastRecorded) : null;
+    ownOnly(analysis) && message.length <= 40 ? openingWords(message, !open && !input.records?.length && !input.unrecorded && !input.lastRecorded) : null;
   if (opener) {
     const guide =
       opener === "rescue" || opener === "ready" ? null : await guideText(opener === "what" ? "app-ai" : opener === "private" ? "app-privacy" : "app-start");
@@ -1138,34 +1354,55 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     else if (!guide) flow.say("GREET");
     else flow.add((opener === "plea" ? "네, 도와드릴게요. " : "") + guide);
     return finish({
-      intent: "질문", inspection: empty(analysis), model: guide ? "앱 안내" : "상담 진행 안내",
+      intent: "질문", inspection: empty(analysis), model: guide ? APP_GUIDE : GUIDANCE,
       suggestions: opener === "rescue" ? [] : opener === "what" || opener === "private" ? CHIPS.start : [CHIPS.start[1]], ...open,
     });
   }
-  if (!analysis.relations?.length && message.length <= 40) {
+  // What a message tells beside what it asks is offered further down, whatever words of a remark it holds.
+  const beside = guided ? toldBesideQuestion(analysis, message, intent) : null;
+  if (!beside && !tells(analysis) && message.length <= 40) {
     if (THANKS.test(message)) {
       const said = await converse(input, message);
       if (said) return converseWith(said, { intent: "진술", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
       flow.say("WELCOME");
-      return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: CHIPS.question, ...open });
+      return finish({ intent: "진술", inspection: empty(analysis), model: GUIDANCE, suggestions: CHIPS.question, ...open });
     }
     if (GREETING.test(message) || HELP.test(message)) {
       const said = await converse(input, message);
       if (said) return converseWith(said, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
       flow.say("GREET");
-      return finish({ intent: "질문", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
+      return finish({ intent: "질문", inspection: empty(analysis), model: GUIDANCE, suggestions: [CHIPS.start[1]], ...open });
     }
     if (UPLOAD_INTENT.test(message)) {
       flow.say("ASK_UPLOAD");
-      return finish({ intent: "자료 설명", inspection: empty(analysis), model: "상담 진행 안내", action: { type: "attach" }, suggestions: [] });
+      return finish({ intent: "자료 설명", inspection: empty(analysis), model: GUIDANCE, action: { type: "attach" }, suggestions: [] });
     }
     if (ANNOUNCE.test(message)) {
       flow.say("INVITE");
-      return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]] });
+      return finish({ intent: "진술", inspection: empty(analysis), model: GUIDANCE, suggestions: [CHIPS.start[1]] });
     }
   }
 
   const documents = contextDocuments(input);
+  /** An answer drawn from a passage of the guide or from a tool. A free reply would only ask for what the message has already told. */
+  const drawn = async (text: string, { asked = true, about = message } = {}) => {
+    const said = await converse(input, text);
+    const strays = said?.sources.some((s) => SUBJECT[s.id.split(".")[0]]?.test(about) === false || (!asked && ASKED_ONLY.test(s.id)));
+    return said && !strays && (said.mode === "grounded" || said.fixed === "tool") ? said : null;
+  };
+  /** "어디에 신고해요?" does not say what it asks about: read with what was just told, it finds the passage on that matter. */
+  const onMatter = (said: ChatReply | null) => (said?.sources.some((s) => /\.(?:do|evidence|help)$/.test(s.id)) ? said : null);
+  const aboutMatter = async () => {
+    const before = input.history?.at(-1)?.text;
+    const told =
+      pending?.text ?? input.lastRecorded?.text ?? (before && (tells(inspect(before)) || onMatter(await drawn(before, { about: before }))) ? before : undefined);
+    return told ? onMatter(await drawn(`${told} ${message}`, { about: told })) : null;
+  };
+  /** Adds the words of such an answer above the offer, and counts them with the sentences of the reply. */
+  const withPassage = (said: ChatReply, reply: InterviewReply): InterviewReply => {
+    const spoken = said.text.split(/(?<=[.?!])\s+/).filter(Boolean).length;
+    return { ...reply, wording: { model: (reply.wording?.model ?? 0) + (said.mode === "fixed" ? 0 : spoken), total: (reply.wording?.total ?? 0) + spoken } };
+  };
   /** Reflects the first sentence worth filing and asks whether to file what the message tells. */
   const offerRecord = (told: Inspection) => {
     const target = recordable(told)[0];
@@ -1180,31 +1417,33 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   // --- A message that tells what someone did and also asks something gets both: the question is answered
   // where an answer is found, and what was told is offered as a record. Read as a question only, the
   // statement was lost, and the reply could ask for the very sentence that had just been written.
-  const beside = guided ? toldBesideQuestion(analysis, message, intent) : null;
   if (beside) {
     const extra: Pick<InterviewReply, "evidenceQuotes" | "sources" | "links"> = {};
-    let answer = "", spoken = 0, written = 0;
+    let answer = "", passage: ChatReply | null = null;
     const help = appHelp(beside.asked);
+    const procedure = !help && isLegalQuestion(beside.asked) && asksProcedure(beside.asked);
+    const how = !procedure ? null : BARE_REPORT.test(beside.asked) ? onMatter(await drawn(message)) : ((await drawn(beside.asked)) ?? (await drawn(message)));
+    const steps = procedure && !how ? await reportGuide(beside.asked) : null;
     if (help) {
       answer = help.text;
       extra.links = help.links;
+    } else if (how) {
+      answer = how.text;
+      passage = how;
+      if (how.sources.length) extra.sources = how.sources;
+    } else if (steps) {
+      answer = steps;
     } else if (isLegalQuestion(beside.asked)) {
       answer = (await legalAnswer(beside.asked, [message, ...documents.map((d) => d.text)].join("\n").slice(0, 20000))).answer;
     } else {
       const reply = answerQuestion(beside.asked, documents, { referenceDate: input.referenceDate, records: input.records });
       const found = reply.method !== "no-evidence";
-      // Only an answer drawn from a passage is given. The question alone finds its passage more often than
-      // the whole message does; a free reply would only ask for what the message has already told.
-      const drawn = async (text: string) => {
-        const said = await converse(input, text);
-        return said && (said.mode === "grounded" || said.fixed === "tool") ? said : null;
-      };
+      // The question alone finds its passage more often than the whole message does.
       const said = found && RECORD_CUE.test(beside.asked) ? null : ((await drawn(beside.asked)) ?? (found ? null : await drawn(message)));
       if (said) {
         answer = said.text;
+        passage = said;
         if (said.sources.length) extra.sources = said.sources;
-        spoken = said.text.split(/(?<=[.?!])\s+/).filter(Boolean).length;
-        if (said.mode !== "fixed") written = spoken;
       } else if (found) {
         answer = reply.answer;
         extra.evidenceQuotes = reply.evidenceQuotes;
@@ -1222,10 +1461,17 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       intent: "진술", inspection: beside.analysis, suggestions: CHIPS.record, ...extra,
       ask: { type: "record", turnId: input.turnId!, text: message },
     });
-    return spoken && reply.wording ? { ...reply, wording: { model: reply.wording.model + written, total: reply.wording.total + spoken } } : reply;
+    return passage ? withPassage(passage, reply) : reply;
   }
-  if (intent === "질문" || /[?？]/.test(message)) {
+  if (intent === "질문" || asksOutright(message)) {
     if (isLegalQuestion(message)) {
+      const how = !asksProcedure(message) ? null : BARE_REPORT.test(message) ? await aboutMatter() : await converse(input, message);
+      if (how?.mode === "grounded" && !how.sources.some((s) => ABOUT_APP.test(s.id))) return converseWith(how, { intent: "질문", inspection: empty(analysis), ...open }, open?.suggestions ?? CHIPS.question);
+      const steps = await reportGuide(message);
+      if (steps) {
+        flow.add(steps);
+        return finish({ intent: "질문", inspection: empty(analysis), model: APP_GUIDE, suggestions: CHIPS.question, ...open });
+      }
       const checked = await legalAnswer(message, [message, ...documents.map((d) => d.text)].join("\n").slice(0, 20000));
       flow.add(checked.answer);
       return finish({ intent: "질문", inspection: empty(analysis), model: checked.model, suggestions: CHIPS.question, ...open });
@@ -1250,10 +1496,18 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     else if (!input.history?.length) flow.say("ACK");
   };
 
-  if (guided && worthRecording(analysis, message, intent, pending?.type === "detail")) {
-    opening();
+  if (guided && worthRecording(analysis, message, intent, pending?.type === "detail" && !anew && message.length <= 120)) {
+    // A few words on what one went through ("보이스피싱 당했어요") find the passage on what to do first; it stands above the offer.
+    const few = message.length < 15 && !analysis.relations?.length && !analysis.candidates.some((c) => c.datetime);
+    const passage = few ? await drawn(message, { asked: false }) : null;
+    if (passage) flow.add(passage.text.trim() + "\n\n");
+    else opening();
     offerRecord(analysis);
-    return finish({ intent, inspection: analysis, suggestions: CHIPS.record, ask: { type: "record", turnId: input.turnId!, text: message } });
+    const reply = finish({
+      intent, inspection: analysis, suggestions: CHIPS.record, ...(passage ? { sources: passage.sources } : {}),
+      ask: { type: "record", turnId: input.turnId!, text: message },
+    });
+    return passage ? withPassage(passage, reply) : reply;
   }
 
   // Nothing to file from this turn.
@@ -1270,7 +1524,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       const said = await converse(input, message);
       if (said) return converseWith(said, { intent, inspection: empty(analysis), ...open }, open?.suggestions ?? [CHIPS.start[1]]);
       flow.say("EMPATHY");
-      return finish({ intent, inspection: empty(analysis), model: "상담 진행 안내", suggestions: [CHIPS.start[1]], ...open });
+      return finish({ intent, inspection: empty(analysis), model: GUIDANCE, suggestions: [CHIPS.start[1]], ...open });
     }
     // An answer the assistant could not read leaves its question open and says so.
     if (open && pending!.type !== "detail" && message.length <= 40) {

@@ -89,6 +89,23 @@ describe("segmentation", () => {
     const text = "어제 민수가 저한테 돈을 빌려달라고 했어요 그래서 제가 계좌로 보냈습니다 그런데 아직도 갚지 않았어요 연락도 받지 않아요";
     assert.ok(splitSentences(text).length >= 3);
   });
+  it("keeps what someone asked or shouted in the sentence that reports it", () => {
+    for (const text of [
+      `김민수가 저한테 "너 죽을래?"라고 했어요.`, `김민수가 저한테 '왜 신고했어?'라고 소리쳤어요.`, "김민수가 너 죽을래? 라고 했어요", "김민수가 죽여 버린다! 라고 소리쳤어요",
+      `친구가 "왜 그랬어?" 라면서 때렸어요`, "“돈 안 갚을래?” 이렇게 문자가 왔어요", "선배가 너 맞을래? 그랬어요",
+    ])
+      assert.deepEqual(splitSentences(text).map((s) => s.text), [text]);
+    // What follows a question or a shout without reporting it is a sentence of its own.
+    for (const [text, parts] of [
+      ["김민수가 저를 때렸어요! 그러고 도망갔어요.", ["김민수가 저를 때렸어요!", "그러고 도망갔어요."]],
+      ["신고할 수 있나요? 김민수가 저를 때렸어요.", ["신고할 수 있나요?", "김민수가 저를 때렸어요."]],
+      [`김민수가 "너 죽을래?"라고 했어요. 신고할 수 있나요?`, [`김민수가 "너 죽을래?"라고 했어요.`, "신고할 수 있나요?"]],
+    ] as const) {
+      const sentences = splitSentences(text);
+      assert.deepEqual(sentences.map((s) => s.text), parts);
+      for (const s of sentences) assert.equal(text.slice(s.start, s.end), s.text);
+    }
+  });
   it("separates particles with agreement", () => {
     assert.deepEqual(splitJosa("이서연에게는"), { stem: "이서연", josa: "에게는", role: "dative", agrees: true });
     assert.equal(splitJosa("김민수가").role, "subject");
@@ -122,6 +139,11 @@ describe("dates", () => {
     assert.ok(d("지난달 28일에 보냈어요", "2026-11-19").datetime!.startsWith("2026-10-28"));
     assert.ok(d("작년 12월 31일이었어요", "2026-01-05").datetime!.startsWith("2025-12-31"));
     assert.equal(d("3일 전부터 연락이 없다", "2026-11-19").datetime, null);
+  });
+  it("does not take going somewhere and coming back for something already done", () => {
+    for (const text of ["3월 10일까지 경찰서에 갔다 오라고 했어요", "3월 10일에 집에 왔다 가겠다고 했어요", "3월 10일에 병원에 갔다 올게요"])
+      assert.ok(d(text, "2027-01-01").datetime!.startsWith("2027-03-10"), text);
+    for (const text of ["3월 10일에 병원에 갔다고 했어요", "3월 10일에 병원에 갔어요"]) assert.ok(d(text, "2027-01-01").datetime!.startsWith("2026-03-10"), text);
   });
 });
 
@@ -255,6 +277,14 @@ describe("participants", () => {
     // Right after something to pay, 내게 before any word that begins like 하다 or 되다 is 내다.
     for (const text of ["김민수가 벌금을 내게 돼버렸어요.", "김민수가 벌금을 내게 하겠다고 했어요.", "김민수가 위약금을 내게 되더라고요."])
       assert.deepEqual(names(text), ["김민수/subject"], text);
+  });
+  it("reads the everyday words of every age for the people around one", () => {
+    for (const [text, who] of [
+      ["쌤이 저를 때렸어요.", "쌤"], ["담임쌤이 저한테 욕했어요.", "담임쌤"], ["수학쌤이 저를 불렀어요.", "수학쌤"], ["학원 쌤이 저를 밀쳤어요.", "쌤"], ["걔네가 저를 놀렸어요.", "걔네"],
+      ["일진이 제 돈을 뺏었어요.", "일진"], ["옆집 아저씨가 저를 밀쳤어요.", "아저씨"], ["동네 아줌마가 저한테 욕했어요.", "아줌마"], ["요양보호사가 저를 꼬집었어요.", "요양보호사"], ["간병인이 제 통장을 가져갔어요.", "간병인"],
+    ] as const)
+      assert.equal(inspectText(text).relations?.[0]?.actor, who, text);
+    assert.deepEqual(findMentions("우리 쌤이 체육쌤한테 말했어요").map((m) => m.text), ["우리 쌤", "체육쌤"]);
   });
   it("accepts names the user confirmed", () => {
     const context = { knownNames: new Set(["꽃님"]) };
@@ -604,6 +634,17 @@ describe("analysis", () => {
     // 말 heard is hearsay also when written without a space before it.
     const [heard] = inspectText("김민수가 박지훈을 때렸다는말을 들었어요.").relations!;
     assert.deepEqual([heard.polarity, heard.target], ["uncertain", null]);
+  });
+  it("does not read a quoted question, being at a loss or a stranger as a doubt or a plan", () => {
+    const polarity = (text: string) => inspectText(text).relations?.[0]?.polarity;
+    for (const text of [
+      `김민수가 저한테 "너 죽을래?"라고 했어요.`, `김민수가 저한테 '왜 신고했어?'라고 소리쳤어요.`,
+      "김민수가 저를 때렸는데 어떻게 해야 할지 모르겠어요.", "김민수가 저를 협박했는데 누구한테 말해야 할지 모르겠어요.",
+      "모르는 아저씨가 저를 따라왔어요.", "모르는 번호로 김민수가 저한테 전화했어요.",
+    ])
+      assert.equal(polarity(text), "reported", text);
+    for (const text of ["김민수가 저를 때렸는지 모르는데 다쳤어요.", "김민수가 저를 때린 것 같아요.", "김민수가 저를 때렸나요?", "제가 모르는 사이에 김민수가 제 사진을 올렸어요."])
+      assert.notEqual(polarity(text), "reported", text);
   });
   it("links transcript sentences to audio segments", () => {
     const segments = [{ start: 0, end: 4.2, text: "김민수는 이서연에게 전화했다." }, { start: 4.2, end: 9, text: "이서연은 받지 않았다." }];

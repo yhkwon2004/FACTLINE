@@ -42,6 +42,8 @@ const GENERIC_PERSON = new Set(
 const NOT_HONORIFIC = new Set(
   "아저씨 아가씨 날씨 솜씨 말씨 글씨 마음씨 맵시 불씨 하나님 하느님 임금님 달님 해님 스님 주인님 도련님 마님".split(" "),
 );
+/** What pupils call a teacher, with the subject or the place before it: 담임쌤, 수학쌤, 학원쌤. */
+const TEACHER = /^[가-힣]{1,4}쌤$/;
 const KIN_HONORIFIC = new Set("형님 누님 따님 아드님 사모님 고객님 회원님 어르신 사부님 부모님 손님".split(" "));
 const GENERIC_ORGANIZATION = /^(?:회사|학교|센터|팀|기관|은행|병원|학원|가게|매장|본사|업체|카페|식당|편의점|마트|사무실|사무소|부동산)$/;
 /** Words that make the next noun the speaker's: 제 동생, 내 가방, 저희 아이, 우리 엄마. */
@@ -188,7 +190,10 @@ export function isOwnerWord(tokens: Eojeol[], index: number) {
 
 /** A bare word that names or points at a person: 친구, 아이, 그분, 김민수. */
 export function isPersonWord(word: string, context: MentionContext = {}) {
-  return ROLE_NOUNS.has(word) || GENERIC_PERSON.has(word) || KIN_HONORIFIC.has(word) || PRONOUNS.has(word) || isStrongName(word, context);
+  return (
+    ROLE_NOUNS.has(word) || GENERIC_PERSON.has(word) || KIN_HONORIFIC.has(word) || TEACHER.test(word) || PRONOUNS.has(word) ||
+    isStrongName(word, context)
+  );
 }
 
 /**
@@ -247,7 +252,7 @@ function classify(stem: string, context: MentionContext): Found | null {
   if (!/^[가-힣A-Za-z0-9·]+$/.test(stem)) return null;
   if (PRONOUNS.has(stem))
     return { surface: stem, kind: "person", ambiguous: true, firstPerson: FIRST_PERSON.has(stem) };
-  if (ROLE_NOUNS.has(stem) || KIN_HONORIFIC.has(stem))
+  if (ROLE_NOUNS.has(stem) || KIN_HONORIFIC.has(stem) || TEACHER.test(stem))
     return { surface: stem, kind: "person", ambiguous: true };
   if (ORGANIZATION_SUFFIX.test(stem))
     return { surface: stem, kind: "organization", ambiguous: GENERIC_ORGANIZATION.test(stem) };

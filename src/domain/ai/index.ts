@@ -7,7 +7,7 @@
  */
 export { inspectText, ENGINE_NAME, ENGINE_MODEL, type InspectOptions } from "./inspect";
 export {
-  interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, recordable, readDetail, INTENTS, CHIPS,
+  interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, isFixedReply, recordable, readDetail, INTENTS, CHIPS,
   type InterviewInput, type InterviewReply, type Intent, type Pending, type TurnAction,
 } from "./interview";
 export { answerQuestion, questionKind, particle, timeLabel, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";

@@ -66,6 +66,22 @@ function splitSpoken(out: Sentence[], text: string, start: number, end: number) 
   pushTrimmed(out, text, from, end);
 }
 
+/**
+ * What goes on after a quoted sentence and belongs to it: "너 죽을래?" 라고 했어요, "돈 갚아." 라며 소리쳤어요.
+ * Right after a quotation mark "그러면서" and "이렇게" do too, and after a bare question a closing "그랬어요".
+ */
+const REPORTS = /^\s+이?라(?:고|며|면서|는|던|더라)/;
+const REPORTS_QUOTE = /^\s+(?:그랬|그러(?:면서|더|길래|는|고)|했(?:어|습|다|는데|거든)|하(?:면서|더|길래|며|고\s)|(?:이|그)(?:렇게|런)\s|는\s)/;
+const REPORTS_QUESTION = /^\s+(?:그랬(?:어요?|습니다|거든요|는데요)|(?:그러|하)더라고요?)[.!~ㅠㅜ\s]*$/;
+function goesOnReporting(text: string, mark: string, end: number) {
+  const rest = text.slice(end, end + 24).split(/[\r\n]/)[0];
+  return REPORTS.test(rest) || (/["'”’」』]/.test(text[end - 1]) && REPORTS_QUOTE.test(rest)) || (/[?？]/.test(mark) && end + rest.length === text.length && REPORTS_QUESTION.test(rest));
+}
+
+const QUOTED_QUESTION = /["“][^"“”\n]*["”]|['‘][^'‘’\n]*['’]|[?？]+[!.~]*\s*(?=이?라(?:고|며|면서|는|던|더라)|그랬|그러(?:더|면서)|하(?:더라|면서))/g;
+/** The text without the questions it only quotes: in quotation marks, or with "라고 했어요" after them. */
+export const withoutQuotedQuestions = (text: string) => text.replace(QUOTED_QUESTION, (quoted) => quoted.replace(/[?？]/g, " "));
+
 export function splitSentences(text: string, limit = Infinity): Sentence[] {
   const out: Sentence[] = [];
   let start = 0;
@@ -82,6 +98,7 @@ export function splitSentences(text: string, limit = Infinity): Sentence[] {
     while (end < text.length && CLOSERS.has(text[end])) end++;
     if (end < text.length && !/\s/.test(text[end])) continue;
     if (char === "." && end === i + 1 && digitsBefore(text, i) && end < text.length) continue;
+    if (goesOnReporting(text, char, end)) continue;
     pushTrimmed(out, text, start, end);
     start = end;
     i = end - 1;

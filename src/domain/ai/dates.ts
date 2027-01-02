@@ -80,8 +80,8 @@ const jong = (ch = "") => {
 };
 /** "줬", "했", "었": a stem in the past tense. "있어요" and "-겠-" are not. */
 const isPast = (ch = "") => jong(ch) === 20 && !"있겠밌".includes(ch);
-/** What closes a predicate after its tense: "줬|어요", "했|는데", "이었|지만", "갔|다". */
-const CLOSES = /^었?(?:어|습니다|다|죠|지요|네요|거든요|는데|지만|으나|더라|던데|으니|고요?(?![가-힣]))/;
+/** What closes a predicate after its tense: "줬|어요", "했|는데", "이었|지만", "갔|다". "갔|다 오라고" joins the going to a coming back still ahead. */
+const CLOSES = /^었?(?:어|습니다|다(?!\s*(?:오|올|온|와|왔|가|갈|간|갔))|죠|지요|네요|거든요|는데|지만|으나|더라|던데|으니|고요?(?![가-힣]))/;
 /** Where the first predicate told in the past tense stands ("줬어요", "했는데"), or -1. */
 function pastAt(text: string, from = 0) {
   for (let i = from; i < text.length; i++) if (isPast(text[i]) && CLOSES.test(text.slice(i + 1))) return i;

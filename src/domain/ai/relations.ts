@@ -9,7 +9,7 @@ import type { SourceRelation } from "../services/RelationshipGraph";
 import { classifyRelation } from "./classifiers";
 import { conceptCounts, FIRST_PERSON, type Concept } from "./lexicon";
 import { findMentions, isOwnerWord, isPersonWord, type Mention, type MentionContext } from "./mentions";
-import { looksVerbal, tokenize, type Eojeol, type Sentence } from "./text";
+import { looksVerbal, tokenize, withoutQuotedQuestions, type Eojeol, type Sentence } from "./text";
 import { isVerbalWord } from "./vocabulary";
 
 export const RELATION_LABELS: Record<string, string> = {
@@ -40,6 +40,12 @@ const DENIED = /지\s*않|지\s*못|아니|(?:^|\s)안\s|없었다|부인(?:했|
 const HEARSAY = /전해\s*들|소문|전언|(?:[다라]고|(?:이야기|얘기|소식|말)(?:를|을)?)\s*들[었은으]|들은\s*바|(?:했|한)다더|(?:했|이)래요?(?:[\s.!?]|$)|[다라]던데/;
 const UNCERTAIN = /같다|같았다|같아요|같습니다|듯|의혹|추정|모르|몰라|확인되지|했는지|인가요|\?/;
 const PLANNED = /겠|예정|기로|달라|요청|부탁|할게|ㄹ게|을게|하려고|하자고/;
+/** "어떻게 해야 할지 모르겠어요" is at a loss about what to do next. It neither doubts nor plans what is told. */
+const AT_A_LOSS = /(?:어떻게|어떡|어찌|뭘|뭐|무엇|무얼|어디|누구)[가-힣\s]{0,14}(?:할지|할까|될지)(?:를|도)?\s*(?:잘\s*)?(?:모르|몰라)[가-힣]*/g;
+/** "모르는 사람이 따라왔어요", "모르는 번호로 전화가 왔어요": a stranger, not a doubt about what happened. */
+const STRANGER = /모르는\s*(?=(?:사람|남자|여자|남성|여성|아저씨|아줌마|아주머니|할아버지|할머니|학생|놈|분|애|형|누나|언니|오빠|번호|계좌|전화|사이(?!에)|곳|차|집)(?:[가-힣]{0,3}(?:\s|$)))/g;
+/** What marks a doubt or a plan: neither a question that is only quoted, nor being at a loss, nor a stranger. */
+const asTold = (text: string) => withoutQuotedQuestions(text).replace(AT_A_LOSS, " ").replace(STRANGER, " ");
 /**
  * "I will not leave you be": worded as a negation, but it is what the speaker vowed to do, not a
  * denial that something happened (가만두지 않겠다고 했어요, 가만 안 둘 거라고, 용서하지 않겠다고).
@@ -68,7 +74,7 @@ const relayedPast = (sentence: string) =>
 
 /** Is the sentence told second-hand or as a guess, as opposed to only having an unclear subject? */
 export function secondHand(sentence: string) {
-  return HEARSAY.test(sentence) || UNCERTAIN.test(sentence) || RELAYED.test(sentence) || relayedPast(sentence);
+  return HEARSAY.test(sentence) || UNCERTAIN.test(asTold(sentence)) || RELAYED.test(sentence) || relayedPast(sentence);
 }
 const SKIP_BEFORE_VERB = /^(?:다시|계속|직접|먼저|바로|이미|아직|또|다|잘|안|못|더|같이|함께|매우|너무|정말|진짜|그냥|갑자기|결국|자주|가끔|여러|몇|한|두|세|번|차례|세게|살짝|몰래|일부러|억지로|강제로|분명히|확실히|절대|전혀|별로)$/;
 
@@ -463,8 +469,8 @@ export function extractRelations(text: string, sentences: Sentence[], context: M
     )
       denied = false;
     const hearsay = HEARSAY.test(sentence);
-    const uncertain = UNCERTAIN.test(sentence);
-    const planned = PLANNED.test(action) && !denied;
+    const uncertain = UNCERTAIN.test(asTold(sentence));
+    const planned = PLANNED.test(asTold(action)) && !denied;
     const polarity: SourceRelation["polarity"] =
       hearsay || subjects.length > 1 ? "uncertain" : denied ? "denied" : planned ? "planned" : uncertain ? "uncertain" : "reported";
 

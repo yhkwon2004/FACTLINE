@@ -12,7 +12,7 @@
  * completes on the built-in engine.
  */
 import {
-  answerQuestion, guardAnswer, inspectText, interviewTurn, isLegalQuestion, legalAnswer, loadLegalCorpus,
+  answerQuestion, guardAnswer, inspectText, interviewTurn, isFixedReply, isLegalQuestion, legalAnswer, loadLegalCorpus,
   parseInterviewContext, reviewLegal, searchLegal, ENGINE_NAME,
 } from "../../domain/ai";
 import metrics from "../../domain/ai/models/metrics.json";
@@ -179,9 +179,9 @@ async function runInterview(input: TaskInput, hooks: TaskHooks) {
   if (!message || input.text.length > 8000) throw new Error("메시지 또는 대화 맥락 길이를 확인해 주세요.");
   const parsed = parseInterviewContext(input.text);
   const base = await interviewTurn({ message, referenceDate, ...parsed });
-  // Pauses and liability questions have fixed, reviewed wording.
-  // Pauses, liability questions and the conversation model's own replies are final: nothing rewords them.
-  const fixed = base.model === "상담 진행 안내" || (base.intent === "질문" && isLegalQuestion(message)) || base.model.startsWith("이음 대화 모델");
+  // Replies written by rule (pauses, crisis guidance, the app's own guide), liability questions and the
+  // conversation model's own replies are final: nothing rewords them.
+  const fixed = isFixedReply(base.model) || (base.intent === "질문" && isLegalQuestion(message)) || base.model.startsWith("이음 대화 모델");
   const { generated, note } = fixed
     ? { generated: null, note: undefined }
     : await generate(input.engine ?? "auto", hooks, [input.text, message], async (worker) => {
