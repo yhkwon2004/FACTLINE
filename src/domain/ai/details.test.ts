@@ -155,6 +155,30 @@ describe("a message that holds nothing but when and where", () => {
     assert.ok(sceneOf("장소는 회사예요")!.labelled && !sceneOf("회사에서요")!.labelled);
   });
 
+  it("reads them out of several sentences that say nothing else", () => {
+    for (const [message, read, basis] of [
+      ["어제요. 학교에서요.", "어제@학교", null], ["어제였어요.\n회사에서 그랬어요.", "어제@회사", null], ["네. 어제였어요. 제가 직접 겪었어요.", "어제@", "직접 경험"],
+      ["친구한테 들었어요. 학교에서 있었던 일이에요.", "@학교", "전해 들음"],
+    ] as const) {
+      assert.equal(scene(message), read, message);
+      assert.equal(sourceOf(message), basis, message);
+    }
+    for (const message of ["어제요. 김민수가 저를 때렸어요.", "학교에서요. 너무 무서웠어요.", "제가 직접 봤어요. 김민수가 때렸어요."]) {
+      assert.equal(scene(message), null, message);
+      assert.equal(sourceOf(message), null, message);
+    }
+  });
+
+  it("names the material and no place when asked how the speaker knows", () => {
+    for (const message of ["단톡방에서요", "카톡에서요", "인스타에서요"]) {
+      assert.equal(sceneOf(message, "알게 된 경위"), null, message);
+      assert.equal(readDetail("알게 된 경위", message, TODAY)?.basis, "자료에서 확인", message);
+    }
+    assert.equal(scene("학교에서요", "알게 된 경위"), "@학교");
+    for (const [message, basis] of [["카톡으로요", "자료에서 확인"], ["선생님께요", "전해 들음"], ["욕을 들었어요", "직접 경험"], ["소문으로 들었어요", "전해 들음"]] as const)
+      assert.equal(readDetail("알게 된 경위", message, TODAY)?.basis, basis, message);
+  });
+
   it("takes a place named without 에서 only where one can be expected", () => {
     for (const message of ["학교요", "집이요", "집 앞이요", "강남역이요", "회사 3층이요", "제 방이요", "어제 학교요"]) {
       for (const asked of ["record", "시점", "장소", "알게 된 경위"]) assert.ok(sceneOf(message, asked)?.where, `${message}, ${asked}`);

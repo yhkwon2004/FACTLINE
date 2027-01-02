@@ -10,7 +10,7 @@ export {
   interviewTurn, attachmentTurn, parseInterviewContext, detectIntent, followUpOptions, isFixedReply, recordable, readDetail, INTENTS, CHIPS,
   type InterviewInput, type InterviewReply, type Intent, type Pending, type TurnAction,
 } from "./interview";
-export { answerQuestion, questionKind, particle, timeLabel, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";
+export { answerQuestion, questionKind, particle, coreOf, type AnswerDocument, type GroundedAnswer, type EvidenceQuote, type RecordStatus } from "./answer";
 export { corroborate, SUPPORT_LABEL, type Corroboration, type Material, type SupportStatus } from "./corroborate";
 export { actionLabel, relationLabel } from "./labels";
 export { searchLegal, reviewLegal, legalAnswer, isLegalQuestion, loadLegalCorpus, type LegalReview } from "./legal";
@@ -18,7 +18,7 @@ export { caseBrief, briefText, type CaseBrief, type BriefEvent } from "./brief";
 export { summarize, rankSentences } from "./textrank";
 export { guardAnswer, verifyGrounding, removeLegalConclusions, type GroundingReport } from "./grounding";
 export { suggestNames, findMentions } from "./mentions";
-export { parseDate } from "./dates";
+export { parseDate, timeLabel } from "./dates";
 export { splitSentences } from "./text";
 export { classifyEvent, classifyIntent, classifyRelation } from "./classifiers";
 export { realize } from "./nn/generator";

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspectText } from "./inspect";
-import { closesInPast, happened, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
+import { closesInPast } from "./endings";
+import { happened, ofScene, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
 
 const inspect = (text: string) => inspectText(text, { referenceDate: "2027-01-01" });
 const first = (text: string) => inspect(text).candidates[0];
@@ -53,14 +54,40 @@ describe("sentences that tell what happened", () => {
       ["저는 중학생이에요. 학교에서 왕따를 당하고 있어요.", ["학교에서 왕따를 당하고 있어요."]],
       ["너무 힘들어요. 남편이랑 계속 다퉈요.", ["남편이랑 계속 다퉈요."]],
       ["안녕하세요. 요즘 층간소음이 심해요.", ["요즘 층간소음이 심해요."]],
+      // Who did what, with what the speaker went through and did about it. A feeling or a remark beside them is left.
       ["너무 무서워요. 김민수가 저를 때렸어요. 그래서 못 나가고 있어요.", ["김민수가 저를 때렸어요."]],
-      // Who did what comes first; without it, every event is kept.
+      ["남편이 저를 밀쳤어요. 손목을 다쳤어요. 병원에 갔어요. 너무 억울해요.", ["남편이 저를 밀쳤어요.", "손목을 다쳤어요.", "병원에 갔어요."]],
+      ["모르는 사람이 전화했어요. 300만 원을 보냈어요. 사기당했어요. 날씨가 추웠어요.", ["모르는 사람이 전화했어요.", "300만 원을 보냈어요.", "사기당했어요."]],
+      // When, where and how one knows, told in sentences of their own, belong to what happened.
+      ["김민수가 저를 때렸어요. 어제 일이에요. 제가 직접 봤어요.", ["김민수가 저를 때렸어요."]],
+      ["김민수가 제 욕을 했어요. 친구가 말해 줬어요.", ["김민수가 제 욕을 했어요."]],
+      ["지갑을 잃어버렸어요. 어제 그랬어요. 회사에서요.", ["지갑을 잃어버렸어요."]],
+      ["어제였어요.", ["어제였어요."]],
+      // Without who did it, every event is kept.
       ["어제 넘어졌어요. 오늘은 지갑을 잃어버렸어요.", ["어제 넘어졌어요.", "오늘은 지갑을 잃어버렸어요."]],
       // Nothing but a feeling is still kept as it was said.
       ["너무 힘들어요.", ["너무 힘들어요."]],
     ] as const)
       assert.deepEqual(recordable(inspect(text)).map((c) => c.quote), filed, text);
     assert.ok(tells(inspect("안녕하세요. 어제 길에서 맞았어요.")) && !tells(inspect("안녕하세요. 너무 힘들어요.")));
+  });
+
+  it("takes a short sentence that carries the story on for an event, and how it was for none", () => {
+    const events = (text: string) => inspect(text).candidates.filter(happened).length;
+    for (const text of [
+      "그리고 경찰을 불렀어요", "그 뒤에 이사했어요", "다시 찾아왔어요", "또 연락 왔어요", "그래서 돈을 보냈어요", "그러더니 나갔어요", "결국 그만뒀어요", "그리고 택시가 왔어요",
+      "응급실에 실려 갔어요", "112에 전화했어요", "돈을 빌려줬어요", "누가 차를 긁었어요", "모르는 번호에서 전화했어요", "저번에 문을 두드렸어요", "예전에 돈을 빌려줬어요",
+    ]) assert.equal(events(text), 1, text);
+    for (const text of ["근데 괜찮았어요", "그래서 무서웠어요", "다시 왔어요", "그래서 왔어요", "또 여기 들어왔어요", "그래서 찾아왔어요", "그리고 여쭤봤어요", "그리고 말했어요", "문을 열었어요"]) assert.equal(events(text), 0, text);
+  });
+
+  it("knows which sentences one time or place is said of", () => {
+    const of = (text: string) => ofScene(recordable(inspect(text))).map((c) => c.quote);
+    assert.deepEqual(of("김민수가 저를 때렸어요. 병원에 갔어요. 손목을 다쳤어요."), ["김민수가 저를 때렸어요.", "손목을 다쳤어요."]);
+    assert.deepEqual(of("병원에 갔어요. 경찰에 신고했어요."), ["병원에 갔어요.", "경찰에 신고했어요."]);
+    // Of some sentences, in the light of the whole statement.
+    const all = recordable(inspect("김민수가 저를 때렸어요. 병원에 갔어요."));
+    assert.deepEqual(ofScene([all[1]], all), []);
   });
 
   it("tells more about the thing already told from something new", () => {

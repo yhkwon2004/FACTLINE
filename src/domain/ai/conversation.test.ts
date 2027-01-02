@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { caseRecordStatuses, coveredTopics, lastFiledTurn, openQuestion, recordableCandidates } from "../../presentation/components/case-ai";
+import { caseTimeLabel, consultationRecord, indexCase } from "../services/CaseIndex";
 import { declineTurn, detailTurn, heldDetail, newCase, recordTurn, unrecordTurn, validateState, type DeviceCase } from "../services/DeviceWorkspaceState";
-import { interviewTurn } from "./interview";
+import { briefText, caseBrief } from "./brief";
+import { interviewTurn, recordedSummary } from "./interview";
 
 const TODAY = "2027-01-01";
 /** What words that count from the day they are written carry. */
@@ -80,7 +82,7 @@ describe("a story told in short messages", () => {
     assert.ok(talk.replies[0].includes("무슨 일이 있었는지"));
     assert.equal(talk.c.events.length, 0);
     const offer = await talk.say(HIT);
-    assert.ok(offer.answer.includes("앞에서 말씀하신 시점을 함께 적어 둘게요: 2026년 12월 31일."), offer.answer);
+    assert.ok(offer.answer.includes("말씀하신 시점을 함께 적어 둘게요: 2026년 12월 31일."), offer.answer);
     const held = await talk.say("학교에서요");
     assert.ok(held.answer.startsWith("장소를 함께 적어 둘게요: 학교."), held.answer);
     assert.deepEqual(held.ask, { type: "record", turnId: "t2", text: HIT, datetime: "2026-12-31T00:00:00+09:00", approximate: true, location: "학교" });
@@ -188,11 +190,125 @@ describe("a story told in short messages", () => {
     assert.deepEqual(own.records, ["작년에 김민수가 저를 때렸어요. | 작년" + BASE + " | - | -", "재작년에 박지훈이 저를 밀쳤어요. | 재작년" + BASE + " | - | -"]);
   });
 
+  it("takes a time, a place or a source told in a sentence of its own with the statement beside it", async () => {
+    const whole = [`${HIT}. | 2026-12-31 | 학교 | 직접 경험`];
+    for (const messages of [
+      [`${HIT}. 어제 일이에요. 학교에서요. 제가 직접 겪었어요.`, "네"],
+      [`어제였어요. ${HIT}. 학교에서 그랬어요. 제가 직접 봤어요.`, "네"],
+      // Two sentences that hold nothing else, before the statement and on the offer.
+      ["어제요. 학교에서요.", `${HIT}. 제가 당한 일이에요.`, "네"],
+      [`${HIT}.`, "어제였어요. 학교에서요. 제가 직접 겪었어요.", "네"],
+      // What stands beside the statement is nearer to it than what was told before.
+      ["그저께요", `${HIT}. 어제 일이에요. 학교에서요.`, "제가 직접 겪었어요", "네"],
+    ]) {
+      const talk = await chat(...messages);
+      assert.deepEqual(talk.records, whole, messages.join(" / "));
+      assert.ok(talk.replies.some((r) => r.includes("함께 적어 둘게요")), messages[0]);
+    }
+    // A sentence that tells its own time or place keeps it, and the day of a visit to the doctor is not that of the blow.
+    assert.deepEqual((await chat(`오늘 ${HIT}. 어제 일이에요.`, "네")).records, [`오늘 ${HIT}. | 2027-01-01 | - | -`]);
+    const visit = await chat(`${HIT}. 오늘 병원에 갔어요.`, "네", "없어요");
+    const asked = openQuestion(visit.c);
+    assert.ok(asked?.type === "detail" && asked.topic === "시점", "when it happened is still open");
+    await visit.say("어제요");
+    assert.deepEqual(visit.records, [`${HIT}. | 2026-12-31 | - | -`, "오늘 병원에 갔어요. | 2027-01-01 | 병원 | -"]);
+    // An hour goes with the day of what happened, not with the report that followed.
+    const hour = await chat(`어제 ${HIT}. 오늘 경찰에 신고했어요.`, "저녁 7시쯤이요", "네");
+    assert.deepEqual(hour.c.events.map((e) => e.datetime?.slice(0, 16)), ["2026-12-31T19:00", "2027-01-01T00:00"]);
+  });
+
+  it("writes one answer on when and where onto what happened, not onto what came of it", async () => {
+    const story = "김민수가 저를 때렸어요. 병원에 갔어요. 경찰에 신고했어요.";
+    const whole = ["김민수가 저를 때렸어요. | 2026-12-31 | 회사 | 직접 경험", "병원에 갔어요. | - | 병원 | 직접 경험", "경찰에 신고했어요. | - | - | 직접 경험"];
+    // Before filing and after it.
+    assert.deepEqual((await chat(story, "어제요", "회사에서요", "직접 겪었어요", "네")).records, whole);
+    const talk = await chat(story, "네", "없어요", "직접 겪었어요", "어제요", "회사에서요");
+    assert.deepEqual(talk.records, whole);
+    assert.equal(openQuestion(talk.c), null, "the answer is not asked for again");
+    // A day set right moves the record it stood on only, and words without a day go the same way.
+    await talk.say("어제가 아니라 그저께였어요");
+    assert.deepEqual(talk.records.map((r) => r.split(" | ")[1]), ["2026-12-30", "-", "-"]);
+    assert.deepEqual((await chat(story, "네", "작년 여름이요")).records.map((r) => r.split(" | ")[1]), ["작년 여름" + BASE, "-", "-"]);
+    // Told with nothing else, going to the police is what happened.
+    assert.deepEqual((await chat("경찰에 신고했어요.", "네", "어제요", "경찰서에서요")).records, ["경찰에 신고했어요. | 2026-12-31 | 경찰서 | -"]);
+  });
+
   it("puts what was held on the record when it is filed from its card", async () => {
     const talk = await chat(HIT, "어제요", "학교에서요", "직접 겪었어요");
     assert.deepEqual(heldDetail(talk.c, "t1"), { datetime: "2026-12-31T00:00:00+09:00", approximate: true, location: "학교", basis: "직접 경험" });
     assert.deepEqual(heldDetail(talk.c, "t2"), {});
     recordTurn(talk.c, "t1", file, recordableCandidates(talk.c.conversation![0].reply!.inspection).map((v) => v.id));
     assert.deepEqual(talk.records, [`${HIT} | 2026-12-31 | 학교 | 직접 경험`]);
+  });
+
+  it("asks no further about a record that is no longer there", async () => {
+    // Each question after the filing is about the record; taken back from its card, it has nothing to ask about.
+    for (const answers of [["네"], ["네", "없어요"]]) {
+      const talk = await chat(HIT, ...answers);
+      assert.equal(openQuestion(talk.c)?.turnId, "t1");
+      unrecordTurn(talk.c, "t1");
+      assert.equal(openQuestion(talk.c), null, answers.join(" / "));
+      assert.equal((await talk.say("학교에서요")).action, undefined);
+      assert.deepEqual(talk.records, []);
+    }
+    // The offer itself stands until it is answered, and a question is only ever about a statement of the talk.
+    const offered = await chat(HIT);
+    assert.equal(openQuestion(offered.c)?.type, "record");
+    offered.c.conversation![0].text = "다른 문장이에요.";
+    assert.equal(openQuestion(offered.c), null);
+  });
+});
+
+describe("a time without a day", () => {
+  /** The case as the report screen hands it to the summary. */
+  const reported = (c: DeviceCase) => {
+    const index = indexCase(c);
+    return {
+      index, row: index.rows.find((r) => r.reviewedId)!,
+      text: briefText(caseBrief({
+        title: c.title,
+        events: index.timeline.map((v) => ({ quote: v.quote, datetime: v.datetime, approximate: v.approximate, timeText: v.timeText, location: v.location, basis: v.basis, textOnly: true, supports: [] })),
+        documents: c.evidence.map((f) => ({ id: f.id, name: f.name, text: f.text, date: f.date, analysis: f.analysis })),
+      })),
+    };
+  };
+
+  it("stands in the same words on the timeline, in the report and in the talk until a day is known", async () => {
+    const talk = await chat(HIT, "네", "없어요", "작년 가을이요");
+    const words = "작년 가을" + BASE;
+    assert.deepEqual(talk.records, [`${HIT} | ${words} | - | -`]);
+    const before = reported(talk.c);
+    assert.equal(caseTimeLabel(before.row.datetime, before.row.dayOnly, before.row.timeText), words);
+    assert.ok(before.row.missing.includes("정확한 날짜") && !before.row.missing.includes("시점"), before.row.missing.join(", "));
+    assert.equal(consultationRecord(before.index).timeline[0].timeText, words);
+    // The line in the diagram has little room: the words alone.
+    assert.ok(JSON.stringify(before.index.graph).includes('"작년 가을"'));
+    assert.ok(before.text.includes(`1. ${words} — ${HIT}`), before.text);
+    assert.ok(before.text.includes("정확한 날짜를 알 수 있는지") && !before.text.includes("언제 있었던 일인지"), before.text);
+    const asked = (await talk.say("지금까지의 일을 정리해 주세요")).answer;
+    assert.ok(asked.includes("날짜를 아직 모르는 기록이에요.") && asked.includes(`· ${words} · ‘${HIT}’`), asked);
+
+    await talk.say("날짜는 작년 11월 3일이에요");
+    assert.deepEqual(talk.records, [`${HIT} | 2026-11-03 | - | -`]);
+    const after = reported(talk.c);
+    assert.equal(after.row.timeText, null);
+    assert.ok(!after.row.missing.some((m) => m === "정확한 날짜" || m === "시점"), after.row.missing.join(", "));
+    assert.ok(!after.text.includes("작년 가을") && !after.text.includes("정확한 날짜를 알 수 있는지"), after.text);
+  });
+
+  it("is read from the statement itself before it is filed, and is asked about when nothing tells it", async () => {
+    const told = await chat(`작년 여름에 ${HIT}.`);
+    const waiting = indexCase({ ...told.c, evidence: [] });
+    assert.equal(waiting.rows.length, 0, "nothing is on the timeline before it is filed");
+    await told.say("네");
+    assert.deepEqual(told.records, [`작년 여름에 ${HIT}. | 작년 여름${BASE} | - | -`]);
+    // A record that tells no time at all lacks one.
+    const silent = await chat(HIT, "네", "없어요", "몰라요");
+    const { row, text } = reported(silent.c);
+    assert.deepEqual([row.timeText, caseTimeLabel(row.datetime, row.dayOnly, row.timeText)], [null, "시점 미상"]);
+    assert.ok(row.missing.includes("시점") && !row.missing.includes("정확한 날짜"));
+    assert.ok(text.includes("언제 있었던 일인지"), text);
+    const list = recordedSummary(caseRecordStatuses(silent.c));
+    assert.ok(list.includes("시점을 아직 적지 않은 기록이에요.") && list.includes(`· ‘${HIT}’`), list);
   });
 });

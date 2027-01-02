@@ -10,7 +10,7 @@
 import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { buildIndex, searchIndex } from "./bm25";
-import { RECORD_ZONE } from "./dates";
+import { timeLabel } from "./dates";
 import { hasFinal } from "./hangul";
 import { actionLabel } from "./labels";
 import { ENGINE_NAME, inspectText } from "./inspect";
@@ -58,17 +58,6 @@ export function particle(word: string, pair: "이/가" | "은/는" | "을/를" |
   // Digits and Latin letters by how they are read aloud.
   if (/[013678]/.test(last) || /[lmnrLMNR]/.test(last)) return closed;
   return open;
-}
-
-const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
-const dayOnly = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, year: "numeric", month: "long", day: "numeric" });
-
-export function timeLabel(candidate: Pick<Candidate, "datetime" | "isApproximateTime" | "approximateTimeText" | "dateSource">) {
-  if (!candidate.datetime) return candidate.approximateTimeText ? candidate.approximateTimeText + " (날짜 미확인)" : "시점 미확인";
-  const date = new Date(candidate.datetime);
-  const midnight = /T00:00:00/.test(candidate.datetime);
-  const label = midnight ? dayOnly.format(date) : clock.format(date);
-  return label + (candidate.isApproximateTime && !midnight ? "쯤" : "") + (candidate.dateSource?.startsWith("year-from") ? " (연도 확인 필요)" : "");
 }
 
 const LEADING_STAMP =

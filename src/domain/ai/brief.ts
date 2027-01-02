@@ -4,7 +4,8 @@
  * or confirmed; nothing is inferred beyond them.
  */
 import type { Inspection } from "../../infrastructure/ai/local-worker";
-import { coreOf, missingInformation, timeLabel, type AnswerDocument } from "./answer";
+import { coreOf, missingInformation, type AnswerDocument } from "./answer";
+import { timeLabel } from "./dates";
 import { SUPPORT_LABEL } from "./support";
 import { ENGINE_NAME } from "./inspect";
 import { reviewLegal } from "./legal";

@@ -5,6 +5,8 @@
  * of statements still waiting to be filed all go by the same rule.
  */
 import type { Inspection } from "../../infrastructure/ai/local-worker";
+import { sceneOf, sourceOf } from "./details";
+import { bare, CLOSE, pastStem } from "./endings";
 import { finalOf } from "./hangul";
 import { FIRST_PERSON } from "./lexicon";
 import { tokenize } from "./text";
@@ -12,23 +14,8 @@ import { tokenize } from "./text";
 type Told = Pick<Inspection, "candidates" | "relations">;
 type Sentence = Inspection["candidates"][number];
 
-/** Marks and "ㅠㅠ", "ㅋㅋ" after the last word. */
-const bare = (sentence: string) => sentence.replace(/[.!?~…ㅠㅜㅋㅎ\s]+$/, "");
-/** What closes a predicate after its tense: "넘어졌|어요", "받았|는데요", "당했|음". */
-const CLOSE = "(?:어요?|습니다|다|음|네요?|는데요?|거든요?|죠|지요?|고요?|더라고요?|던데요?|단\\s*말이에요)?$";
-const CLOSED = new RegExp("^" + CLOSE);
 /** Past forms that tell no act of their own: "학교였어요", "회사에 있었어요", "그랬어요", "꿈 같았어요". "속였어요" and "보였어요" do. */
 const NO_ACT = /(?:있었|같았|[그이저]랬|이었|(?<![하속죽먹붙놓쌓벌줄들높보모섞치])였)$/;
-
-/** The sentence up to the past tense its predicate closes with ("어제 넘어졌|어요"), or null when it closes otherwise. */
-function pastStem(sentence: string) {
-  const text = bare(sentence);
-  for (let i = text.length - 1; i >= 0 && i >= text.length - 7; i--)
-    if (finalOf(text[i]) === "ㅆ" && !"있겠".includes(text[i])) return CLOSED.test(text.slice(i + 1)) ? text.slice(0, i + 1) : null;
-  return null;
-}
-/** Does a sentence close in the past, whatever it says ("길에서 그랬어요", "회사에 있었어요")? */
-export const closesInPast = (sentence: string) => pastStem(sentence) !== null;
 
 /** Does a sentence close with something done or undergone in the past ("넘어졌어요", "월급을 못 받았는데요")? */
 export function toldInPast(sentence: string) {
@@ -38,16 +25,28 @@ export function toldInPast(sentence: string) {
 
 /**
  * What people say in a few words that they went through ("맞았어요", "사기당했어요", "알바비 못 받았어요",
- * "왕따 당하고 있어요") or did about it ("경찰에 신고했어요", "회사 그만뒀어요"), whether or not the
- * sentence names who did it, when or where.
+ * "왕따 당하고 있어요"), whether or not the sentence names who did it, when or where.
  */
 const UNDERGONE = new RegExp(
-  "(?:맞았|당했|뺏겼|빼앗겼|뜯겼|털렸|떼였|잃었|잃어\\s*버렸|다쳤|넘어졌|쓰러졌|부러졌|치였|물렸|쫓겨\\s*났|[잘짤]렸|해고\\s*(?:됐|되었)|속았|갇혔|혼났|못\\s*(?:돌려\\s*)?받았" +
+  "(?:맞았|당했|뺏겼|빼앗겼|뜯겼|털렸|떼였|잃었|잃어\\s*버렸|다쳤|넘어졌|쓰러졌|부러졌|치였|물렸|속았|갇혔|혼났|못\\s*(?:돌려\\s*)?받았" +
     "|안\\s*(?:들어\\s*)?왔|안\\s*(?:(?:돌려|보내|해)\\s*)?(?:줬|주었)|안\\s*(?:갚았|지켰)|(?:유출|도용|결제|정지|차단|해지|파손|압류|징계|거절|거부)\\s*(?:됐|되었)|시비(?:가)?\\s*붙었" +
-    "|(?:욕|욕설|막말|폭언|협박|놀림|괴롭힘|따돌림|차별)(?:을|를|도)?\\s*(?:먹었|들었|받았)|사고(?:가|를)?\\s*났" +
-    "|(?:신고|고소|고발|퇴사|사직|이혼|파혼|입원|수술|자퇴|전학)(?:을|를)?\\s*했|그만\\s*(?:뒀|두었)|헤어졌|싸웠|도망\\s*(?:쳤|갔|나왔))" + CLOSE +
+    "|(?:욕|욕설|막말|폭언|협박|놀림|괴롭힘|따돌림|차별)(?:을|를|도)?\\s*(?:먹었|들었|받았)|사고(?:가|를)?\\s*났|싸웠|도망\\s*(?:쳤|갔|나왔))" + CLOSE +
     "|(?:당하|맞|못\\s*받|시달리|쫓기)고\\s*있(?:어요?|습니다|다|음|는데요?|네요?)$|당(?:해요?|합니다|함|하는\\s*중(?:이에요|입니다)?)$|(?:뺏김|[잘짤]림|못\\s*받음)$",
 );
+/**
+ * What came of it or was done about it: "해고됐어요", "경찰에 신고했어요", "병원에 갔어요", "300만 원을 보냈어요".
+ * Told beside what happened, it has a day and a place of its own.
+ */
+const CAME_OF_IT = new RegExp(
+  "(?:쫓겨\\s*났|[잘짤]렸|해고\\s*(?:됐|되었)|(?:신고|고소|고발|퇴사|사직|이혼|파혼|입원|수술|자퇴|전학|이사)(?:을|를)?\\s*했|그만\\s*(?:뒀|두었)|헤어졌" +
+    "|(?:병원|응급실|경찰서|파출소|지구대|노동청|법원)(?:에|을|를|으로|로)?\\s*(?:갔|다녀\\s*왔|실려\\s*갔)|(?:경찰|119|112|구급차)(?:을|를|에|이)?\\s*(?:불렀|전화했)" +
+    "|(?:돈|현금|[\\d천백만억]\\s*원)(?:을|를|도|이나)?\\s*(?:보냈|송금했|이체했|입금했|부쳤|빌려\\s*줬|뽑아\\s*줬|건넸))" + CLOSE,
+);
+/** The sentences of a statement that one "어제요" or "회사에서요" is said of. `all`: the statement's sentences, when only some of them are asked about. */
+export function ofScene<T extends { quote: string }>(sentences: T[], all: Array<{ quote: string }> = sentences): T[] {
+  const apart = (s: { quote: string }) => CAME_OF_IT.test(bare(s.quote));
+  return all.every(apart) ? sentences : sentences.filter((s) => !apart(s));
+}
 /** The same letters in another word: "황당했어요", "담당했어요", "제 말이 맞았어요". */
 const OTHER_WORD =
   /[황담감적온타합충]당(?:했|하|해|합|함)|(?:^|\s)[부해당정상배할]당(?:했|하|해(?!고)|합|함)|(?:말|답|예상|생각|느낌|추측|그게|그거)(?:이|가|은|는)?\s*맞았|잠(?:이|도)?\s*안\s*왔/;
@@ -65,6 +64,12 @@ const TO_SPEAKER = /(?:^|\s)(?:(?:저|나|저희|우리)(?:를|한테|에게|더
 const STRUCK = new RegExp("(?:때렸|밀쳤|걷어찼|꼬집었|할퀴었|깨물었|괴롭혔|따돌렸|협박했|폭행했|(?<!안\\s?)욕했|소리(?:를)?\\s*질렀|따라왔|쫓아왔)" + CLOSE);
 /** What did the speaker good or weighed on them, said of the talk or of a feeling: "저한테 도움이 됐어요". */
 const HELPED = /(?:도움|힘|위로|위안|부담|상처)(?:이|가|도)?\s*(?:많이\s*|정말\s*|너무\s*)*(?:됐|되었|났)/;
+/** Words that carry a story on ("그리고 경찰을 불렀어요", "그 뒤에 이사했어요", "결국 돈을 줬어요"). */
+export const CARRIES_ON = "(?:그리고|그러고|그러더니|그러자|그러다|그래서|그런데|근데|결국|그\\s*(?:뒤|후|다음|이후)|이후에|그런\\s*(?:다음|뒤|후))";
+const THEN = new RegExp(`^(?:${CARRIES_ON}[가-힣]*|또|다시|또다시)\\s`);
+/** How things were, and that the user is back here: "근데 괜찮았어요", "다시 왔어요", "그래서 찾아왔어요". */
+const AS_IT_WAS = new RegExp("(?:좋았|싫었|괜찮았|많았|적었|작았|컸|없었|몰랐|심했|이상했|비슷했|친했|늦었|바빴|추웠|더웠|아니었)" + CLOSE);
+const CAME_HERE = new RegExp("^(?:또|다시|또다시|그래서|그리고|근데|그런데)\\s+(?:(?:여기|이음로그|앱|상담|도움)\\S*\\s+)*(?:왔|들어왔|들렀|켰|깔았|시작했|문의했|(?:문의|연락)\\s*드렸|여쭤봤|물어봤)" + CLOSE + "|^그래서\\s+찾아왔" + CLOSE);
 /** Words that say when, also those no day can be read from ("지난주에", "저번에", "얼마 전에"). */
 const WHEN =
   /어제|그저께|엊그제|그제|오늘|방금|아까|지난|저번|작년|올해|예전|옛날|며칠|얼마\s*전|[\d한두세네몇]\s*(?:일|주|주일|달|개월|년)\s*전|\d{1,2}\s*월|[월화수목금토일]요일|주말|아침|점심|저녁|새벽|밤|낮에/;
@@ -72,20 +77,30 @@ const WHEN =
 const KNOWING = new RegExp("(?:알(?:게\\s*(?:됐|되었)|았)|(?:찾아|물어|알아)\\s*(?:봤|보았)|검색했|고민했|생각했|이해했|생각났|기억났)" + CLOSE);
 /** Said of the talk itself: "아까 말했어요", "방금 올렸어요", "이미 다 적었어요". */
 const HERE = new RegExp(
-  "^(?:(?:네|예|아니요?|아뇨|방금|아까|이미|벌써|앞에서?|위에|전에|어제|오늘|제가|저는|다|다시|여기에?|그건|그거|이건|이거)[,.!~\\s]+)*" +
+  "^(?:(?:네|예|아니요?|아뇨|방금|아까|이미|벌써|앞에서?|위에|전에|어제|오늘|제가|저는|다|또|다시|여기에?|그건|그거|이건|이거|그리고|그래서|근데|그런데)[,.!~\\s]+)*" +
     "(?:말했|말씀\\s*드렸|얘기했|이야기했|적었|썼|올렸|첨부했|보냈|기록했|저장했|눌렀|찾았|확인했|대답했|답했|했|해\\s*(?:뒀|놨)|보여\\s*(?:줬|드렸))" + CLOSE,
 );
 
 /** Does a sentence tell of an act in the past, other than finding out or speaking of the talk itself? */
 export const tellsAct = (quote: string) => toldInPast(quote) && !KNOWING.test(bare(quote)) && !HERE.test(bare(quote));
 
-/** Does a sentence tell of something that happened, though it may name no one: what one went through, or an act with its time, its place or "누가"? */
+/** What the speaker went through or did about it, and what was done to them, whoever did it. */
+const undergone = (text: string) =>
+  ((UNDERGONE.test(text) || CAME_OF_IT.test(text)) && !OTHER_WORD.test(text)) || STRUCK.test(text) || (TO_SPEAKER.test(text) && toldInPast(text) && !HELPED.test(text) && !FELT.test(text));
+
+/** Does a sentence tell what the speaker went through or did about it ("왕따 당했어요", "욕을 들었어요")? */
+export const wentThrough = (quote: string) => undergone(bare(quote));
+
+/** Does a sentence tell of something that happened, though it may name no one: what one went through, or an act with its time, its place, "누가" or "그리고"? */
 export function happened(sentence: Pick<Sentence, "quote" | "datetime" | "approximateTimeText" | "location">) {
   const text = bare(sentence.quote);
   if (KNOWING.test(text) || HERE.test(text)) return false;
-  if ((UNDERGONE.test(text) && !OTHER_WORD.test(text)) || GOES_ON.test(text) || STRUCK.test(text)) return true;
-  if (TO_SPEAKER.test(text) && toldInPast(text) && !HELPED.test(text) && !FELT.test(text)) return true;
-  return toldInPast(text) && (SOMEONE.test(text) || !!sentence.datetime || !!sentence.approximateTimeText || !!sentence.location || WHEN.test(text));
+  if (undergone(text) || GOES_ON.test(text)) return true;
+  if (!toldInPast(text)) return false;
+  return (
+    SOMEONE.test(text) || !!sentence.datetime || !!sentence.approximateTimeText || !!sentence.location || WHEN.test(text) ||
+    (THEN.test(text) && !CAME_HERE.test(text) && !AS_IT_WAS.test(text) && !FELT.test(text))
+  );
 }
 
 const GREETED = /^(?:(?:안녕하세요|안녕하십니까|안녕|ㅎㅇ|하이|저기요?|반가워요|반갑습니다|고마워요?|고맙습니다|감사합니다|감사해요)(?:[,.!~\s]+|$))+/;
@@ -112,21 +127,26 @@ export function tellsWho(analysis: Told, sentence: Pick<Sentence, "id" | "quote"
   return !!analysis.relations?.some((r) => r.candidateId === sentence.id && (!FIRST_PERSON.has(r.actor) || !!r.target || !remark(sentence.quote)));
 }
 
+/** Does a sentence only add when, where or how the speaker knows ("어제 일이에요", "제가 직접 봤어요")? It goes with the one beside it. */
+export const addsDetail = (quote: string) => !!(sceneOf(quote) || sourceOf(quote));
+
 /** Does any sentence tell who did something, or that something happened? */
 export const tells = (analysis: Told) => analysis.candidates.some((c) => tellsWho(analysis, c) || happened(c));
 
 /**
- * The sentences of a statement worth filing: those that say who did what, else those that tell of something
- * that happened, else the first that is more than a remark or a feeling. "안녕하세요. 어제 길에서
- * 맞았어요." is filed by its second sentence.
+ * The sentences of a statement worth filing: those that say who did what, with what the speaker went through
+ * beside them ("남편이 들어왔어요. 저를 밀쳤어요. 손목을 다쳤어요."), else those that tell of something that
+ * happened, else the first that is more than a remark or a feeling. "안녕하세요. 어제 길에서 맞았어요."
+ * is filed by its second sentence.
  */
 export function recordable<T extends Told>(analysis: T): T["candidates"] {
-  const acts = analysis.candidates.filter((c) => tellsWho(analysis, c));
-  if (acts.length) return acts;
-  const events = analysis.candidates.filter(happened);
+  const told = analysis.candidates.filter((c) => !addsDetail(c.quote));
+  const acts = told.filter((c) => tellsWho(analysis, c));
+  if (acts.length) return told.filter((c) => acts.includes(c) || wentThrough(c.quote));
+  const events = told.filter(happened);
   if (events.length) return events;
-  const rest = analysis.candidates.filter((c) => !remark(c.quote));
-  const first = rest.find((c) => !FELT.test(bare(c.quote))) ?? rest[0] ?? analysis.candidates[0];
+  const rest = told.filter((c) => !remark(c.quote));
+  const first = rest.find((c) => !FELT.test(bare(c.quote))) ?? rest[0] ?? told[0] ?? analysis.candidates[0];
   return first ? [first] : [];
 }
 
@@ -168,5 +188,5 @@ export function speaksOf(sentence: string, earlier: string) {
   if (things.length) return false;
   if (STANDS_FOR.test(predicate)) return true;
   if (/^(?:맞았|다쳤)/.test(predicate)) return HURT.test(earlier);
-  return !UNDERGONE.test(text) && !WENT.test(predicate);
+  return !UNDERGONE.test(text) && !CAME_OF_IT.test(text) && !WENT.test(predicate);
 }

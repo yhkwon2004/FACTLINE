@@ -1,5 +1,6 @@
 import { calendarDay } from "../ai/dates";
 import { heldOf, type Held } from "../ai/held";
+import { ofScene } from "../ai/told";
 import { toldWhen } from "../ai/when";
 import { z } from "zod";
 import { diagramSchema,emptyDiagram, type DiagramSnapshot } from "./DiagramDocument";
@@ -251,10 +252,11 @@ export function recordTurn(
   // What the user said of when, where and how they know before filing goes onto the records it was about,
   // whichever way they are filed: by the answer "네", from the card, or with the others at once.
   const fresh = turnEvents(c, turnId).filter((e) => !before.has(e.id)), { location, ...held } = heldDetail(c, turnId);
-  writeDetail(fresh, held);
+  const all = turnEvents(c, turnId);
+  writeDetail(fresh, held, all);
   // Of several sentences, one that names its own place keeps it.
-  if (location) for (const event of fresh) if (fresh.length === 1 || !event.location) event.location = location.slice(0, 80);
-  return turnEvents(c, turnId);
+  if (location) for (const event of ofScene(fresh, all)) if (fresh.length === 1 || !event.location) event.location = location.slice(0, 80);
+  return all;
 }
 
 /** What was said of a statement before it was filed, as the conversation last left it. */
@@ -329,20 +331,22 @@ export function detailTurn(
   if (c.locked) throw Error("잠긴 사건입니다.");
   return writeDetail(turnEvents(c, turnId), detail);
 }
-function writeDetail(events: DeviceEvent[], detail: Held) {
+function writeDetail(events: DeviceEvent[], detail: Held, all = events) {
+  // Beside what happened, "경찰에 신고했어요" has a day and a place of its own: one answer does not tell both.
+  const asked = ofScene(events, all);
   // Words without a day never take the place of one, and of several records each keeps the time it tells itself.
-  const undated = events.filter((e) => !e.datetime), silent = undated.filter((e) => !e.timeText);
+  const undated = asked.filter((e) => !e.datetime), silent = undated.filter((e) => !e.timeText);
   const loose = silent.length ? silent : undated.length === 1 ? undated : [];
   for (const event of events) {
     // A correction that names the day it takes back leaves the turn's other records as they are, and a day
     // that takes none back goes to the records without one.
-    if (detail.datetime && (detail.replaces ? calendarDay(event.datetime) === detail.replaces : !undated.length || loose.includes(event))) {
+    if (detail.datetime && (detail.replaces ? calendarDay(event.datetime) === detail.replaces : undated.length ? loose.includes(event) : asked.includes(event))) {
       event.datetime = detail.datetime;
       event.approximate = detail.approximate !== false;
       delete event.timeText;
     }
     if (detail.timeText && loose.includes(event)) event.timeText = detail.timeText.slice(0, 120);
-    if (detail.location) event.location = detail.location.slice(0, 80);
+    if (detail.location && asked.includes(event)) event.location = detail.location.slice(0, 80);
     if (detail.basis) event.basis = detail.basis;
   }
   return events;

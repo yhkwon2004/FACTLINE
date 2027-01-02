@@ -8,6 +8,8 @@ import {
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
 import { calendarDay, dayText } from "../../domain/ai/dates";
+import type { Held } from "../../domain/ai/held";
+import { addsDetail, ofScene } from "../../domain/ai/told";
 import { toldWhen } from "../../domain/ai/when";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
@@ -379,10 +381,11 @@ export function CaseConversation({ item, vault, commit }: {
       const state = !filed.length ? "draft" : left.length ? "partial" : "filed";
       const refused = left.length > 0 && turnedDown(item, t);
       // What was added to the statement before it is filed stands on the card, as it will on the record.
-      const told = left.length ? heldDetail(item, t.id) : {};
+      const told: Held = left.length ? heldDetail(item, t.id) : {};
       const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
       const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
-      const extra = candidates.length ? reply!.inspection.candidates.filter((v) => !candidates.some((c) => c.id === v.id) && !on(v.id)) : [];
+      // "어제 일이에요" goes onto the record beside it and is no sentence left out.
+      const extra = candidates.length ? reply!.inspection.candidates.filter((v) => !candidates.some((c) => c.id === v.id) && !on(v.id) && !addsDetail(v.quote)) : [];
       return <li key={t.id} id={"turn-" + t.id}>
         {t.date !== turns[at - 1]?.date && <p className={styles.day}><span>{dayLabel(t.date)}</span></p>}
         <div className={styles.user}><small>나</small>
@@ -404,7 +407,7 @@ export function CaseConversation({ item, vault, commit }: {
             <ul>{lines.map((v) => {
               const summary = statementSummary(reply.inspection, v);
               const event = on(v.id);
-              const held = event ? {} : told;
+              const held: Held = event ? {} : ofScene([v], lines).length ? told : { basis: told.basis };
               const moved = held.datetime && (held.replaces ? calendarDay(v.datetime) === held.replaces : !v.datetime) ? held.datetime : null;
               const when = event ? (event.datetime ? dayLabel(event.datetime) : event.timeText ?? "")
                 : moved ? dayLabel(moved) : v.datetime ? v.approximateTimeText || dayLabel(v.datetime) : held.timeText ?? toldWhen(v.quote, t.date) ?? "";

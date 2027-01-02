@@ -3,7 +3,7 @@ import type { Pending } from "../../domain/ai/interview";
 import { relationLabel } from "../../domain/ai/labels";
 import { deniesAct, secondHand } from "../../domain/ai/relations";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
-import { recordable } from "../../domain/ai/told";
+import { ofScene, recordable } from "../../domain/ai/told";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 
@@ -189,7 +189,8 @@ export function coveredTopics(item: Pick<DeviceCase, "conversation" | "events">,
     const ask = turn.reply?.ask;
     if (ask?.type === "detail" && ask.turnId === turnId && ask.topic) covered.add(ask.topic);
   }
-  const events = turnEvents(item, turnId);
+  // "오늘 병원에 갔어요" beside the blow does not tell when and where the blow was.
+  const events = ofScene(turnEvents(item, turnId));
   // Two records that each tell their own time ("작년", "재작년") have no one answer to when it was.
   if (events.length > 1 && events.every((e) => e.datetime || e.timeText)) covered.add("시점");
   for (const event of events) {

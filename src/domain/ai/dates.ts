@@ -6,6 +6,8 @@
  * relative to the date the user supplied. A bare clock time never becomes a
  * date. Inferred years stay marked as approximate.
  */
+import type { Candidate } from "../../infrastructure/ai/local-worker";
+
 export type DateSource =
   | "explicit"
   | "year-from-context"
@@ -88,6 +90,19 @@ export function dayText(value: string | null | undefined) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? value! : calendarDay(value);
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day ?? "");
   return m ? `${+m[1]}년 ${+m[2]}월 ${+m[3]}일` : "";
+}
+
+/** Times and days as they are shown, on the clock the records are written with. */
+const clockLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+const dayLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, year: "numeric", month: "long", day: "numeric" });
+
+/** When a sentence says something happened, in a few words: "2026년 12월 31일", "12월 31일 오후 7:00쯤", "시점 미확인". */
+export function timeLabel(candidate: Pick<Candidate, "datetime" | "isApproximateTime" | "approximateTimeText" | "dateSource">) {
+  if (!candidate.datetime) return candidate.approximateTimeText ? candidate.approximateTimeText + " (날짜 미확인)" : "시점 미확인";
+  const date = new Date(candidate.datetime);
+  const midnight = /T00:00:00/.test(candidate.datetime);
+  const label = midnight ? dayLabel.format(date) : clockLabel.format(date);
+  return label + (candidate.isApproximateTime && !midnight ? "쯤" : "") + (candidate.dateSource?.startsWith("year-from") ? " (연도 확인 필요)" : "");
 }
 
 /** The final consonant of a syllable as its index (ㄴ 4, ㄹ 8, ㅆ 20), or -1. */

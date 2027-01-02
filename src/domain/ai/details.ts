@@ -2,11 +2,10 @@
  * What a short answer to "when", "where" or "how do you know" puts on the record. Nothing is written that the
  * answer does not say: a place that is only turned down is no place, and someone who did not see it is no witness.
  */
-import { timeLabel } from "./answer";
-import { DAY_WORD, parseDate } from "./dates";
+import { DAY_WORD, parseDate, timeLabel } from "./dates";
+import { closesInPast } from "./endings";
 import { LOCATION_SUFFIX, STOP_WORDS } from "./lexicon";
 import { isPersonWord } from "./mentions";
-import { closesInPast } from "./told";
 import { anchorOf, answeredWhen, bareAnswer, HOUR_ALONE, INSTEAD, onlyWhen, TIME_LEAD, TURNED_DOWN, writtenOn } from "./when";
 
 /** "Skip this one": an answer to a question about a detail, not a wish to stop. */
@@ -95,7 +94,7 @@ function noPlace(bare: string, people: Iterable<string>) {
 /** "김민수가 집에서 때렸어요": who did it is no part of the place, unless the place is told by it ("김민수가 다니는 학원"). */
 const withoutDoer = (place: string) => (/[가-힣](?:는|은|던|한|운|된)\s/.test(place) ? place : place.replace(/^(?!어린이\s)(?:제|내|걔|쟤|[가-힣]{2,5})(?:이|가)\s+(?=\S)/, ""));
 function readWhere(answer: string, people: Iterable<string> = []) {
-  if (TURNED_DOWN.test(answer) || sourceOf(answer)) return null;
+  if (TURNED_DOWN.test(answer) || readSource(answer)) return null;
   const found = LOCATION_SUFFIX.exec(answer);
   const named = found && /^(?:에서|에\s*있)/.test(answer.slice(found.index + found[1].length)) ? withoutDoer(found[1].trim()) : undefined;
   const bare = bareAnswer(answer)
@@ -125,14 +124,14 @@ const NOT_FIRSTHAND =
 /** "직접 보진 못했는데 친구한테 들었어요": what follows such a clause says how the speaker knows. */
 const AFTER_DENIAL = /^.{0,30}?(?:못|않|없|아니|안\s?[가-힣])[가-힣]{0,4}(?:고|구|는데|은데|ㄴ데|지만|데)요?[,.\s]+(?=\S)/;
 const HEARD =
-  /전해|소문|(?:한테|에게|께|께서|로부터)(?:서)?\s*(?:직접\s*)?들|(?:한테|에게)(?:서)?$|라고\s*하더|(?:말해|얘기해|이야기해|알려|가르쳐|일러)\s*(?:줬|주었|주셨|줘서|주셔서|줌|주더)|[았었했봤랬렸졌쳤]대(?:요|서)?$|다른\s*사람(?:한테|에게|이\s*(?:직접\s*)?(?:말|얘기|이야기|알려|봤|본|봄|보았)|$)|들은\s*(?:거|것|건|얘기|이야기|말)/;
-/** What the speaker heard with their own ears: "소리만 들었어요". */
-const HEARD_IT = /(?:소리|비명|고함|목소리)(?:를|을|만|도|는|은)?\s*(?:직접\s*)?(?:듣|들었|들음|들은)/;
+  /전해|소문|(?:한테|에게|께|께서|로부터)(?:서)?\s*(?:직접\s*)?들|(?:한테|에게|께)(?:서)?$|라고\s*하더|(?:말해|얘기해|이야기해|알려|가르쳐|일러)\s*(?:줬|주었|주셨|줘서|주셔서|줌|주더)|[았었했봤랬렸졌쳤]대(?:요|서)?$|다른\s*사람(?:한테|에게|이\s*(?:직접\s*)?(?:말|얘기|이야기|알려|봤|본|봄|보았)|$)|들은\s*(?:거|것|건|얘기|이야기|말)/;
+/** What the speaker heard with their own ears: "소리만 들었어요", "욕을 들었어요". */
+const HEARD_IT = /(?:소리|비명|고함|목소리|욕|욕설|막말|폭언|협박|놀림|반말)(?:를|을|만|도|는|은)?\s*(?:직접\s*)?(?:듣|들었|들음|들은)/;
 const MATERIAL =
   "(?:자료|캡처|캡쳐|스크린샷|문자|메시지|메세지|카톡|카카오톡|톡|디엠|DM|메일|이메일|편지|녹음|녹취|사진|영상|동영상|CCTV|씨씨티비|시시티비|블랙박스|내역|기록|서류|문서|통장|진단서|뉴스|기사|인터넷|SNS|인스타|페북|유튜브|단톡방)";
 /** "CCTV로 봤어요", "카톡 보고 알았어요", "문자요". "사진도 찍었어요" and "기록했어요" say something else. */
 const SEEN_IN = new RegExp(
-  `${MATERIAL}(?:\\s*(?:메시지|내역|파일|기록|화면|내용))?(?:(?:에서|에|으로|로|을|를|이|가|은|는)?\\s*(?:직접\\s*)?(?:보고|봤|본|보니|보면|보았|통해|통해서|확인|알았|알게|나와|나왔|남아|찍혀|들었|듣고|들어\\s*보)|(?:에서)?$)`, "i",
+  `${MATERIAL}(?:\\s*(?:메시지|내역|파일|기록|화면|내용))?(?:(?:에서|에|으로|로|을|를|이|가|은|는)?\\s*(?:직접\\s*)?(?:보고|봤|본|보니|보면|보았|통해|통해서|확인|알았|알게|나와|나왔|남아|찍혀|들었|듣고|들어\\s*보)|(?:에서|으로|로)?$)`, "i",
 );
 /** The speaker was there: "저도 그 자리에 있었어요", "바로 옆에 있었어요", "같이 있었어요". */
 const WAS_THERE =
@@ -167,8 +166,7 @@ const ONLY_SOURCE = new RegExp(
     `${MATERIAL}(?:\\s*(?:메시지|내역|파일|기록|화면))?(?:으로|로|에서|에|을|를)?\\s*(?:보고\\s*)?(?:직접\\s*)?(?:봤|보았|들었|확인했|알았|나왔|나와\\s*있)[가-힣]*`,
   ].map((part) => `^${part}[.!~…\\s]*$`).join("|"), "i",
 );
-/** How the speaker knows, from a message that says nothing else ("제가 당한 거예요", "친구한테 들었어요"): no event of its own. */
-export const sourceOf = (message: string) => (ONLY_SOURCE.test(answerProper(message)) ? (readBasis(answerProper(message))?.basis ?? null) : null);
+const readSource = (sentence: string) => (ONLY_SOURCE.test(answerProper(sentence)) ? (readBasis(answerProper(sentence))?.basis ?? null) : null);
 
 /** What a message points back with before it says when or where: "그 일은", "그게", "날짜는", "장소는". */
 const POINTING = /^(?:(?:(?:그|이)\s?(?:일|거|건|게|것)(?:은|는|이|도)?|그때|그날)\s+|(날짜|시점|시기|시간|때|장소|곳|위치)(?:는|은|가|이)?\s+)+/;
@@ -188,17 +186,32 @@ export type Scene = {
 const WENT_THERE = /^(?:[가-힣]+\s+)?(?:[가-힣]+던|간|온|산|만난|들른|이사한|이사\s*온|묵은)\s/;
 /** A time that lies behind by its own words. Asked for material, "저녁에요" and "주말에요" may put the answer off. */
 const liesBehind = (when: string) => !HOUR_ALONE.test(when) && !/^(?:오늘|이번|올해|금년|주말|평일|[월화수목금토일]요일|새해|연말|연초)/.test(when);
+/** What each sentence of a message says of when, where and how the speaker knows; null when one of them says anything else. */
+function factsOf(message: string, asked?: string) {
+  const sentences = answerProper(message).split(/(?<=[.!~…])\s+|\n+/).filter((part) => part.trim());
+  const facts = (sentences.length > 1 ? sentences : [message]).map((part) => ({ scene: sceneIn(part, asked), basis: readSource(part) }));
+  return facts.every((f) => f.scene || f.basis) ? facts : null;
+}
+/** How the speaker knows, from a message that tells nothing else ("제가 당한 거예요", "친구한테 들었어요"): no event of its own. */
+export const sourceOf = (message: string) => factsOf(message)?.find((f) => f.basis)?.basis ?? null;
 /**
- * When and where, from a message that holds nothing else: "어제요", "작년 여름이었어요", "어제 회사에서요". Null for
+ * When and where, from a message that tells nothing else: "어제요", "작년 여름이었어요", "어제였어요. 회사에서요." Null for
  * every other message. `asked` is the question it was sent to ("record", "link", "evidence" or the topic of a
  * detail): a place without "에서" ("학교요") counts while a statement is offered or a detail is asked, asked for
- * material "카톡에서요" tells where that is, and asked when it was "퇴근하는 길이었어요" says when.
+ * material or how one knows "카톡에서요" names the material, and asked when it was "퇴근하는 길이었어요" says when.
  */
 export function sceneOf(message: string, asked?: string): Scene | null {
+  const scenes = (factsOf(message, asked) ?? []).flatMap((f) => f.scene ?? []);
+  if (!scenes.length) return null;
+  const when = scenes.find((s) => s.when)?.when, where = scenes.find((s) => s.where)?.where;
+  return { ...(when ? { when } : {}), ...(where ? { where } : {}), back: scenes.some((s) => s.back), labelled: scenes.some((s) => s.labelled) };
+}
+function sceneIn(message: string, asked?: string): Scene | null {
   const ofMaterial = asked === "evidence" || asked === "link";
   const scene = readScene(message, !!asked && !ofMaterial);
   if (asked === "시점" && !scene?.when && /[는던]\s*길$/.test(scene?.where ?? "")) return null;
-  return scene && !(ofMaterial && ((scene.when && !scene.back && !liesBehind(scene.when)) || (scene.where && new RegExp(MATERIAL, "i").test(scene.where)))) ? scene : null;
+  if ((ofMaterial || asked === "알게 된 경위") && scene?.where && new RegExp(MATERIAL, "i").test(scene.where)) return null;
+  return scene && !(ofMaterial && scene.when && !scene.back && !liesBehind(scene.when)) ? scene : null;
 }
 function readScene(message: string, named: boolean): Scene | null {
   if (message.length > 40 || /[?？]/.test(message) || TURNED_DOWN.test(message)) return null;
