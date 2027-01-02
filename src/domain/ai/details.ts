@@ -4,9 +4,10 @@
  */
 import { DAY_WORD, parseDate, timeLabel } from "./dates";
 import { closesInPast } from "./endings";
-import { LOCATION_SUFFIX, STOP_WORDS } from "./lexicon";
+import { STOP_WORDS } from "./lexicon";
 import { isPersonWord } from "./mentions";
-import { anchorOf, answeredWhen, bareAnswer, HOUR_ALONE, INSTEAD, onlyWhen, TIME_LEAD, TURNED_DOWN, writtenOn } from "./when";
+import { placeIn, PLACES } from "./places";
+import { anchorOf, answeredWhen, bareAnswer, HOUR_ALONE, INSTEAD, ofThatTime, onlyWhen, TIME_LEAD, toldWhen, TURNED_DOWN, writtenOn } from "./when";
 
 /** "Skip this one": an answer to a question about a detail, not a wish to stop. */
 export const SKIP =
@@ -24,7 +25,7 @@ export const HAS_ONE =
   /^(?:(?:네|넵|예|응)[,.!~\s]*)?(?:(?:잘|다|조금|좀|대충|어느\s*정도)\s*)?(?:기억(?:은|이|도)?\s*(?:나(?:요|네요|죠)?|납니다|남|있어요|해요)|떠올라요|생각나요|알아요|알죠|있(?:어요?|습니다|음|죠)|말할게요|(?:말씀|알려)\s*드릴게요)[.!~…\s]*$/;
 
 /** Words an answer starts with that are no part of it ("음 학교요", "네 회사에서요", "걍 집", "아직 학교에서요"). "아니" counts where the rest is an answer by itself. */
-const FILLER = /^(?:(?:음+|어+|아|그게(?!\s*아니)|글쎄요?|네네?|넵|예|응|그냥|걍|아마도?|아직도?|아니요?|아뇨|(?:근데|그런데)요?)[,.!~\s]+)+/;
+const FILLER = /^(?:(?:음+|어+|아|그게(?!\s*아니)|글쎄요?|네네?|넵|예|응|그냥|걍|아마도?|아직도?|아니요?|아뇨|(?:근데|그런데)요?|제\s*기억(?:으로는?|에는?|엔|상)|제가\s*(?:알기로는?|기억하기로는?))[,.!~\s]+)+/;
 /** "잘 모르겠는데 작년 여름쯤이요", "정확히는 기억 안 나는데 학교 근처였어요": what follows is the answer. */
 const HEDGE =
   /^(?:(?:정확(?:히는?|하게는?)|정확한\s*(?:날짜|시간|장소|때|곳)(?:는|은)|(?:날짜|시간|장소)(?:는|은|까지는)|확실히는|잘|저도|저는)\s*)*(?:모르겠(?:는데요?|지만|고요?|구)|모르(?:는데요?|지만|고)|(?:기억|생각)(?:은|이|도)?\s*(?:잘\s*)?(?:안\s*나(?:는데요?|지만|고요?)|나지(?:는|도)?\s*않(?:는데요?|지만|고요?)|없(?:는데요?|지만))|확실(?:하지|친|하진|하지는)\s*않(?:은데요?|지만))[,.\s]+/;
@@ -36,7 +37,7 @@ export const turnedDownFor = (message: string) => INSTEAD.exec(message.trim().re
 export const setsRight = (message: string) => turnedDownFor(message) !== null;
 
 /** A day that is turned down and not replaced ("어제는 아니에요", "오늘은 안 그랬어요"). */
-const NOT_THEN = /(?:은|는|이|가)?\s*(?:아니(?:에요|예요|야|었어요|고요?)|아닙니다|안\s*그랬)[가-힣]*[.!~\s]*$/;
+const NOT_THEN = /(?:은|는|이|가)?\s*(?:아니(?:에요|예요|야|었어요|고요?)|아닙니다|(?<!동)안\s*그랬)[가-힣]*[.!~\s]*$/;
 /** "12/3", "12.3" in answer to "when": a month and a day. Elsewhere such figures may be a share or a score. */
 const MONTH_AND_DAY = /^(1[0-2]|0?[1-9])\s*[/.\-]\s*(3[01]|[12]\d|0?[1-9])(?![\d./\-])일?/;
 /** "아까요", "방금 전에요": earlier today, when it is the whole answer. */
@@ -46,7 +47,8 @@ const JUST_NOW = /^(?:아까(?:\s*전)?|방금(?:\s*전)?|(?:조금|좀)\s*전|�
 const DAY_OF = /^(?:(?:1[0-2]|[1-9])월\s*\d{1,2}일|\d{1,2}일(?!\s*(?:전|동안|내내|뒤|후))|[월화수목금토일]요일)/;
 
 function readWhen(answer: string, referenceDate: string, told?: string | null) {
-  if (NOT_THEN.test(answer)) return null;
+  // "작년에 알게 된 사람이에요" tells of someone.
+  if (NOT_THEN.test(answer) || /알게\s*된\s+(?!건|거|것|때)/.test(answer)) return null;
   const now = JUST_NOW.exec(bareAnswer(answer));
   const day = now ? "오늘 " + (now[1] ?? "") : answer.replace(MONTH_AND_DAY, "$1월 $2일");
   const anchor = DAY_OF.test(day) ? anchorOf(told) : undefined;
@@ -54,7 +56,9 @@ function readWhen(answer: string, referenceDate: string, told?: string | null) {
   const parsed = anchored?.datetime ? anchored : parseDate(day, referenceDate);
   if (parsed.datetime) return { datetime: parsed.datetime, approximate: parsed.isApproximateTime, label: timeLabel(parsed) };
   // No day, but the question asked for no more than what comes to mind: the words are kept as they are.
-  const timeText = answeredWhen(answer, referenceDate);
+  // Of a whole sentence ("작년 봄에 빌려갔어요", "두 달 전에 시작됐어요") the time alone is kept.
+  // "작년에도 그랬어요" says that it was so once more, not when it was.
+  const timeText = /(?:에|작년)도\s/.test(answer) ? null : answeredWhen(answer, referenceDate) ?? (ofThatTime(answer) ? null : toldWhen(answer, referenceDate));
   return timeText ? { timeText, label: timeText } : null;
 }
 
@@ -66,10 +70,6 @@ const SCENE_LEAD = new RegExp(
 const NO_PLACE =
   /^(?:지금(?:은)?\s.+|진짜|정말|거짓말|글쎄|그냥|여기|거기|저기|그곳|그\s*자리|아무\s*데(?:나|도)?|어딘가|있음|없음|맞음|ㅇ+|ㄴ+|자료|증거|캡처|캡쳐|스크린샷|녹음|녹취|사진|영상|동영상|CCTV|블랙박스|(?:통장\s*|이체\s*|거래\s*)?내역|기록|서류|문서|통장|진단서|뉴스|기사)$/i;
 /** A place that takes more than three words to say still ends in a word for one ("우리 동네 슈퍼 앞"). */
-const PLACES =
-  "근처|건너편|맞은편|입구|정문|후문|골목|주차장|놀이터|벤치|화장실|복도|계단|옥상|현관|마당|거실|주방|부엌|베란다|정류장|터미널|사무실|회의실|휴게실|탈의실|창고|공장|현장|매장|가게|식당|술집|카페|편의점|마트|슈퍼" +
-  "|병원|병실|응급실|요양원|약국|학교|학원|교실|교무실|강당|체육관|운동장|급식실|도서관|독서실|기숙사|유치원|어린이집|회사|직장|일터|아파트|빌라|주택|고시원|원룸|공원|시장|교회|성당|은행|구청|시청|법원|경찰서|파출소" +
-  "|주민센터|복지관|경로당|노인정|마을회관|호텔|모텔|펜션|목욕탕|찜질방|노래방|피시방|PC방|헬스장|수영장|지하철|버스|택시|사거리|삼거리|도로|길가|길거리";
 const PLACE_END = new RegExp(`(?:${PLACES}|앞|뒤|옆|(?<![제동불보치미편방])안|밖|사이|쪽|층|(?<![고모수편])집|(?<![가처])방|(?<![번통무병현면])역)$`, "i");
 /** A place by its last word alone, with no "에서" to say so: "학교", "우리 집", "집 앞", "회사 3층". "가방" is none. */
 const PLACE_ALONE = new RegExp(`(?:(?:${PLACES}|(?<![가-힣])(?:집|방|길)|[가-힣]{2,4}역)\\s*(?:앞|뒤|옆|안|밖|쪽|근처|\\d\\s*층)?|(?<=\\s)(?:앞|뒤|옆|안|밖)|\\d\\s*층)$`, "i");
@@ -95,8 +95,7 @@ function noPlace(bare: string, people: Iterable<string>) {
 const withoutDoer = (place: string) => (/[가-힣](?:는|은|던|한|운|된)\s/.test(place) ? place : place.replace(/^(?!어린이\s)(?:제|내|걔|쟤|[가-힣]{2,5})(?:이|가)\s+(?=\S)/, ""));
 function readWhere(answer: string, people: Iterable<string> = []) {
   if (TURNED_DOWN.test(answer) || readSource(answer)) return null;
-  const found = LOCATION_SUFFIX.exec(answer);
-  const named = found && /^(?:에서|에\s*있)/.test(answer.slice(found.index + found[1].length)) ? withoutDoer(found[1].trim()) : undefined;
+  const named = /에서|에\s*있/.test(answer) ? placeIn(answer) : null;
   const bare = bareAnswer(answer)
     .replace(/에서(?:\s*있었던\s*일)?$/, "").replace(/에$/, "").replace(/에\s*(?:있을|있었을|갔을)\s*때$/, "")
     .replace(/(카톡|카카오톡|전화|문자|이메일|메일|메신저|채팅|인스타|디엠|DM|온라인)(?:으로|로)$/i, "$1").trim();
@@ -108,8 +107,8 @@ function readWhere(answer: string, people: Iterable<string> = []) {
     ? withoutDoer(/^(.{1,30}?)에서(?:는|도)?\s+\S/.exec(answer)?.[1].replace(SCENE_LEAD, "").trim() ?? "") || undefined
     : undefined;
   // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word.
-  // A request or a clause ("정리해줘", "지갑을 잃어버렸어요") is not itself a place.
-  const verbal = /(?:줘|주세|할래|할게|싶어|[가-힣]{2}해|합니다|하자|봐|볼래)요?$/.test(bare) || /(?:없|있|않|[^이]였|이었)(?:어요?|습니다|다)?$/.test(bare) || closesInPast(bare + "요");
+  // A request or a clause ("정리해줘", "지갑을 잃어버렸어요", "이거 회사로 가요") is not itself a place.
+  const verbal = /(?:으로|로|에|한테|에게|[을를])\s+[가-힣]*[가와돼져워해여려봐]$/.test(bare) || /(?:줘|주세|할래|할게|싶어|[가-힣]{2}해|합니다|하자|봐|볼래)요?$/.test(bare) || /(?:없|있|않|[^이]였|이었)(?:어요?|습니다|다)?$/.test(bare) || closesInPast(bare + "요");
   const words = bare.split(/\s+/).length;
   // An answer that ends in "…에서요", or in a word for a place, is a place by its form, also when it takes a
   // few more words to say ("김민수가 다니는 학원 앞에서요", "우리 동네 슈퍼 앞").
@@ -168,10 +167,13 @@ const ONLY_SOURCE = new RegExp(
 );
 const readSource = (sentence: string) => (ONLY_SOURCE.test(answerProper(sentence)) ? (readBasis(answerProper(sentence))?.basis ?? null) : null);
 
-/** What a message points back with before it says when or where: "그 일은", "그게", "날짜는", "장소는". */
-const POINTING = /^(?:(?:(?:그|이)\s?(?:일|거|건|게|것)(?:은|는|이|도)?|그때|그날)\s+|(날짜|시점|시기|시간|때|장소|곳|위치)(?:는|은|가|이)?\s+)+/;
+/** What a message points back with before it says when or where: "그 일은", "그게", "날짜는", "장소는", "제가 맞은 건", "때린 곳은". */
+const POINTING = new RegExp(
+  "^(?:(?:(?:그|이)\\s?(?:일|거|건|게|것)(?:은|는|이|도)?|그때|그날)\\s+|(날짜|시점|시기|시간|때|장소|곳|위치)(?:는|은|가|이)?\\s+" +
+    "|(?:(?:제|내|저희|[가-힣]{2,5})(?:이|가)\\s+)?(?:(?:처음|먼저)\\s+)?[가-힣]{0,4}(?:은|는|던|[한린친운된난진간온본])\\s*(?:건|거는|것은|게|것이|(?:곳|날|일)(?:은|이)|(?:데|때)(?:는|가))\\s+)+",
+);
 /** "회사에서 그랬어요", "어제 있었던 일이에요": that it was so, after when and where. */
-const IT_WAS = /\s+(?:(?:그랬|그런|일어났|벌어졌|생겼|있었|겪었|당했)(?:어요?|습니다|음|죠|지요?|네요?|는데요?|거예요|거에요|다)?)[.!~…\s]*$/;
+const IT_WAS = /\s+(?:(?:그랬|그런|일어났|벌어졌|생겼|있었|겪었|당했|시작(?:됐|되었|했))(?:어요?|습니다|음|죠|지요?|네요?|는데요?|거예요|거에요|다)?)[.!~…\s]*$/;
 const THE_MATTER = /(?:\s+(?:(?:있었던|생긴|벌어진|일어난|겪은|당한|그런)\s*)?|(?<=어제|그제|저께|오늘|작년|지난주|지난달))(?:일|거|것)$/;
 export type Scene = {
   /** The words for when, as they were written ("어제 저녁에"). */
@@ -247,5 +249,7 @@ export function readDetail(
 ): { label: string; datetime?: string; approximate?: boolean; timeText?: string; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인" } | null {
   const answer = answerProper(message);
   if (/^(?:네네?|넵|예|응|아니요?|아뇨|음+|글쎄요?)[.!~\s]*$/.test(answer) || HAS_ONE.test(answer) || leavesOpen(answer)) return null;
-  return topic === "시점" ? readWhen(answer, referenceDate, told) : topic === "장소" ? readWhere(answer, people) : topic === "알게 된 경위" ? readBasis(answer) : null;
+  // "제가 맞은 건 학교예요", "그 일은 작년 봄이에요": what points back at the matter is no part of the answer.
+  const said = answer.replace(POINTING, "");
+  return topic === "시점" ? readWhen(said, referenceDate, told) : topic === "장소" ? readWhere(said, people) : topic === "알게 된 경위" ? readBasis(answer) : null;
 }

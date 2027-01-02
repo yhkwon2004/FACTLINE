@@ -10,6 +10,7 @@ import { bare, CLOSE, pastStem } from "./endings";
 import { finalOf } from "./hangul";
 import { FIRST_PERSON } from "./lexicon";
 import { tokenize } from "./text";
+import { TIME_LEAD } from "./when";
 
 type Told = Pick<Inspection, "candidates" | "relations">;
 type Sentence = Inspection["candidates"][number];
@@ -38,7 +39,7 @@ const UNDERGONE = new RegExp(
  * Told beside what happened, it has a day and a place of its own.
  */
 const CAME_OF_IT = new RegExp(
-  "(?:쫓겨\\s*났|[잘짤]렸|해고\\s*(?:됐|되었)|(?:신고|고소|고발|퇴사|사직|이혼|파혼|입원|수술|자퇴|전학|이사)(?:을|를)?\\s*했|그만\\s*(?:뒀|두었)|헤어졌" +
+  "(?:쫓겨\\s*났|[잘짤]렸|해고\\s*(?:됐|되었)|(?:신고|고소|고발|입사|퇴사|사직|이직|취직|취업|결혼|이혼|파혼|입원|수술|입학|졸업|자퇴|전학|이사)(?:을|를)?\\s*했|그만\\s*(?:뒀|두었)|헤어졌" +
     "|(?:병원|응급실|경찰서|파출소|지구대|노동청|법원)(?:에|을|를|으로|로)?\\s*(?:갔|다녀\\s*왔|실려\\s*갔)|(?:경찰|119|112|구급차)(?:을|를|에|이)?\\s*(?:불렀|전화했)" +
     "|(?:돈|현금|[\\d천백만억]\\s*원)(?:을|를|도|이나)?\\s*(?:보냈|송금했|이체했|입금했|부쳤|빌려\\s*줬|뽑아\\s*줬|건넸))" + CLOSE,
 );
@@ -62,6 +63,9 @@ const GOES_ON = new RegExp(
 const TO_SPEAKER = /(?:^|\s)(?:(?:저|나|저희|우리)(?:를|한테|에게|더러|보고)|[제내]게|\S+(?:이|가)\s+(?:\S+\s+)*(?:제|내)\s+\S+(?:을|를))\s+\S/;
 /** What someone does to another: "그 새끼가 때렸어요", "또 협박했어요". */
 const STRUCK = new RegExp("(?:때렸|밀쳤|걷어찼|꼬집었|할퀴었|깨물었|괴롭혔|따돌렸|협박했|폭행했|(?<!안\\s?)욕했|소리(?:를)?\\s*질렀|따라왔|쫓아왔)" + CLOSE);
+/** The speaker's own blow or first move: "제가 먼저 밀었어요", "저도 때렸어요". Who began is never a mere answer. */
+export const ownBlow = (quote: string) =>
+  /(?:^|\s)(?:제가|저도|저는|내가|나도|나는)\s/.test(quote) && !UNDERGONE.test(bare(quote)) && (STRUCK.test(bare(quote)) || (/(?:^|\s)먼저\s/.test(quote) && toldInPast(quote)));
 /** What did the speaker good or weighed on them, said of the talk or of a feeling: "저한테 도움이 됐어요". */
 const HELPED = /(?:도움|힘|위로|위안|부담|상처)(?:이|가|도)?\s*(?:많이\s*|정말\s*|너무\s*)*(?:됐|되었|났)/;
 /** Words that carry a story on ("그리고 경찰을 불렀어요", "그 뒤에 이사했어요", "결국 돈을 줬어요"). */
@@ -167,7 +171,8 @@ const HURT = /맞|때[리렸려]|밀[치쳤쳐]|폭행|걷어|찼|차[였고]|�
  * 만났어요"). "오늘은 회사에서 해고당했어요" and "어제 지갑을 잃어버렸어요" are new.
  */
 export function speaksOf(sentence: string, earlier: string) {
-  const text = bare(sentence);
+  // When it was, at the head of the sentence, is no news whatever words say it ("작년 봄부터 시작됐어요").
+  const text = bare(sentence).replace(TIME_LEAD, "");
   const words = tokenize(text);
   const predicate = words.at(-1)?.text ?? "";
   // Where it was ("회사 주차장에서", "집 앞에서") and what went before ("학교 끝나고", "집에 가다가") are no news;

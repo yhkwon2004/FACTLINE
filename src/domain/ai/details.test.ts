@@ -30,6 +30,8 @@ describe("what a short answer puts on the record", () => {
       ["카톡으로요", "카톡"], ["전화로요", "전화"], ["인스타 디엠이요", "인스타 디엠"], ["집에 가다가 맞았어요", "집에 가는 길"], ["학교 끝나고 집에 오는 길에요", "집에 오는 길"],
       // Who did it and when it was are no part of the place.
       ["김민수가 집에서 때렸어요", "집"], ["어제 퇴근하고 회사 앞에서 맞았어요", "회사 앞"], ["회사 주차장에서 그랬어요", "회사 주차장"],
+      // Nor is what points back at the matter.
+      ["제가 맞은 건 학교예요", "학교"], ["때린 곳은 학교 앞이에요", "학교 앞"], ["장소는 학교예요", "학교"], ["제가 일하는 편의점에서요", "제가 일하는 편의점"],
     ] as const)
       assert.equal(where(answer), place, answer);
   });
@@ -47,7 +49,7 @@ describe("what a short answer puts on the record", () => {
 
   it("writes no place for an answer that names none", () => {
     for (const answer of [
-      "네", "아니요", "네 기억나요", "알아요", "있어요", "거기요", "그 자리요", "진짜요", "글쎄요", "아무 데나요", "자료에서요", "게임하다가요", "정리해 주세요", "지갑을 잃어버렸어요", "그때요", "어제요", "지금 집이에요", "정리해요", "알려 줘요",
+      "네", "아니요", "네 기억나요", "알아요", "있어요", "거기요", "그 자리요", "진짜요", "글쎄요", "아무 데나요", "자료에서요", "게임하다가요", "정리해 주세요", "지갑을 잃어버렸어요", "이거 회사로 가요", "이거 회사에 저장돼요", "그때요", "어제요", "지금 집이에요", "정리해요", "알려 줘요",
       "몰라요", "어딘지 모르겠어요", "기억이 안 나요", "말하기 싫어요", "비밀이에요", "딱히 없어요",
     ])
       assert.equal(where(answer), null, answer);
@@ -97,6 +99,11 @@ describe("what a short answer puts on the record", () => {
       ["아까요", "2027-01-01T00:00:00+09:00"], ["방금 전에요", "2027-01-01T00:00:00+09:00"], ["오늘 아침이요", "2027-01-01T00:00:00+09:00"],
       ["작년 여름이요", "작년 여름" + BASE], ["음 작년이요", "작년" + BASE], ["3시쯤이요", "3시쯤"], ["그때 퇴근하는 길이었어요", "퇴근하는 길"],
       ["어제는 아니에요", null], ["오늘은 안 그랬어요", null], ["잘 모르겠어요", null], ["그때요", null],
+      // Told in a sentence of its own, and only as far as it says when.
+      ["작년 봄에 빌려갔어요", "작년 봄" + BASE], ["두 달 전에 시작됐어요", "두 달 전" + BASE], ["얼마 전부터 시작됐어요", "얼마 전부터" + BASE], ["반년 동안 그랬어요", "반년 동안"], ["제 기억으로는 작년 여름이에요", "작년 여름" + BASE],
+      ["제가 맞은 건 작년 봄이에요", "작년 봄" + BASE], ["날짜는 작년 봄이에요", "작년 봄" + BASE], ["그 일은 어제예요", "2026-12-31T00:00:00+09:00"], ["맞은 날은 12월 3일이에요", "2026-12-03T00:00:00+09:00"],
+      // Once more, and something or someone of that time.
+      ["작년에도 그랬어요", null], ["여름에도 그랬어요", null], ["작년 봄에 산 거예요", null], ["작년에 알게 된 사람이에요", null],
     ] as const)
       assert.equal(when(answer), time, answer);
     // A day named afterwards is a day of the year, month or week that was told.

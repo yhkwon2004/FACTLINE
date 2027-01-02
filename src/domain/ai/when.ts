@@ -57,6 +57,19 @@ export function writtenOn(timeText: string | null | undefined) {
   const day = /\((\d{4})년 (\d{1,2})월 (\d{1,2})일 기준\)$/.exec(timeText ?? "");
   return day ? `${day[1]}-${day[2].padStart(2, "0")}-${day[3].padStart(2, "0")}` : null;
 }
+/**
+ * What is still worth asking of a time told in words: which part of it ("작년", "고등학교 때"), which day of the week
+ * ("지난주") or all of it ("예전에", "저녁 7시쯤", nothing). A season, a month or "두 달 전" is as much as the question
+ * about when asks for, so null.
+ */
+export function leftToAsk(timeText: string | null | undefined): "part" | "weekday" | "all" | null {
+  const words = roughly(timeText);
+  if (!words || /^(?:예전|옛날|최근|얼마\s*전|오래\s*전)$/.test(words) || HOUR_ALONE.test(words)) return "all";
+  if (new RegExp(`^(?:${YEAR}|${STAGE}|${COUNT}\\s*(?:년|해)\\s*전)$`).test(words)) return "part";
+  return new RegExp(`^(?:(?:지지난|지난|저번|이번)\\s*주|${COUNT}\\s*주\\s*전|며칠\\s*전)$`).test(words) ? "weekday" : null;
+}
+/** Such words without the day they count from and without a closing "쯤". */
+export const roughly = (timeText: string | null | undefined) => wordsOf(timeText ?? "").replace(/\s*(?:쯤|경|무렵|즈음)$/, "");
 /** The parts such a time is put together from, the widest first. */
 const PARTS = [YEAR, STAGE, `${WHICH}\\s*(?:해|달|주)`, `(?:${MONTH}|${SEASON}|${FEAST}|이맘때)`, "(?:[월화수목금토일]요일|주말|평일)", "(?:(?:오전|오후|아침|낮|점심|저녁|밤|새벽)(?:\\s*\\d{1,2}\\s*시)?|\\d{1,2}\\s*시)"];
 /**
@@ -87,7 +100,7 @@ export const anchorOf = (told: string | null | undefined) => new RegExp(`${YEAR}
 /** How a short answer is closed: "학교였어요", "어젯밤이요", "집이여ㅠㅠ", "작년인 것 같아요", "학교 앞이었던 걸로 기억해요". */
 const MARKS = /[.!?~…,\sㄱ-ㅎㅏ-ㅣ]+$/;
 const ABOUT =
-  /\s*(?:이었던|였던|인|일)\s*(?:(?:것|거)\s*같(?:아요?|습니다|네요|은데요?|음)|(?:걸로|것으로|거로)\s*(?:기억(?:해요?|합니다|나요?|함)|알고\s*있(?:어요?|습니다|음))|(?:듯(?:해요?|합니다|요)?|거\s*같음))$|(?:이었|였)나(?:\s*(?:봐요?|싶어요?))?$/;
+  /(?:\s*(?:이었던|였던|인|일)|\s(?:그랬던|있었던|일어났던|생겼던))\s*(?:(?:것|거)\s*같(?:아요?|습니다|네요|은데요?|음)|(?:걸로|것으로|거로)\s*(?:기억(?:해요?|합니다|나요?|함)|알고\s*있(?:어요?|습니다|음))|(?:듯(?:해요?|합니다|요)?|거\s*같음))$|(?:이었|였)나(?:\s*(?:봐요?|싶어요?))?$|(?<!걸|것|거)(?:으로|로)\s*(?:기억(?:해요?|합니다|함)|알고\s*있(?:어요?|습니다|음))$/;
 const COPULA =
   /(?:(?:이었|였)(?:어요?|습니다|지요?|죠|네요?|음|다|는데요?|구요|고요)|이에요|예요|에요|입니다|이(?:죠|지요?|네요|구요|고요|야|여|다)|이?요|죠)$/;
 /** "학교임", "학교여", "학교야": told from a name that ends the same way ("모임", "부여") by what stands before. */
@@ -107,11 +120,11 @@ export const TURNED_DOWN = /(?:(?:이|가|은|는)?\s*(?:아니(?:에요|예요|
 const DURING =
   "[가-힣\\d]\\s*(?:때|무렵|즈음|쯤|직후|직전|이후|당시|시절|동안|내내|기간)(?:에|에는|부터|마다)?|[가-힣]고\\s*나서|[가-힣](?:다가|자마자)" +
   "|(?:기|은|는|년|달|주|일|간)\\s*전(?:에|쯤)?|[은한된난간온본]\\s*(?:뒤|후|다음)(?:에|로|쯤)?" +
-  "|(?:끝나|마치|먹|자|나가|들어가|들어오|나오|(?:퇴근|출근|하교|등교|이사|결혼|이혼|입사|퇴사|입학|졸업|전학|제대)하)(?:고|면서)" +
+  "|(?:끝나|마치|먹|마시|자|나가|들어가|들어오|나오|낳|태어나|돌아가시|헤어지|그만두|이사\\s*(?:오|가)|(?:퇴근|출근|하교|등교|이사|결혼|이혼|입사|퇴사|입학|졸업|전학|제대)하)(?:고|면서)" +
   "|(?:입사|퇴사|입학|졸업|결혼|이혼|이사|전학|출산|임신|개업|계약|제대|퇴근|출근|하교|등교|수업|회식)\\s*(?:후|뒤|전|날)(?:에|쯤)?" +
   "|(?:결혼|신혼|입사|임신|연애|동거|사업|학기)\\s*(?:초기?|초반|중반|후반|말기?)|(?:쉬는|점심|저녁|식사|수업|자습|조회|종례|청소|체육|근무|회의)\\s*시간|\\d\\s*교시|방과\\s*후" +
-  "|(?:퇴근|출근|하교|등교)하는\\s*길|[퇴출]근길|[하등][교굣]길|야자|자율\\s*학습|야간\\s*근무";
-const CLOSES_TIME = new RegExp(`(?:${DURING})$`);
+  "|(?:갔다|다녀)\\s*와서|(?:퇴근|출근|하교|등교)하는\\s*길|[퇴출]근길|[하등][교굣]길|야자|자율\\s*학습|야간\\s*근무";
+const CLOSES_TIME = new RegExp(`(?:${DURING})(?:부터)?(?:\\s*(?:쭉|계속))?$`);
 /** Words that say when, wherever they stand in an answer to "언제쯤이었나요?". */
 const SAYS_WHEN = new RegExp(
   `(?:19|20)\\d{2}(?!\\d)|\\d{1,3}\\s*(?:년|월|일|주|개월|달|시|학년|살)|${YEAR}|(?<![가-힣])${SEASON}|(?<![가-힣])(?:설(?![가-힣])|${FEAST})` +
@@ -122,11 +135,20 @@ const SAYS_WHEN = new RegExp(
 /** "그때요", "그날": points back at the matter itself and says nothing new. */
 const POINTS_BACK = /^(?:그|이)\s*(?:때|날|무렵|즈음|당시)(?:쯤)?$|^당시$/;
 /** Said about the answer instead of giving one ("아까 말했잖아요", "언젠지 모르겠어요"). */
-const ABOUT_ANSWERING = /말했|말씀|얘기|이야기|모르|몰라|글쎄|기억|생각|언젠|언제|아니|없|[말말씀답]할/;
+const ABOUT_ANSWERING = /말했|말씀|얘기|이야기|모르|몰라|글쎄|기억|생각|언젠|언제|아니(?!면)|없|[말말씀답]할/;
 /** A sentence of its own ("주말에 보여요", "저녁에 적을게요"), and something done to something ("술을 마시고"). */
 const TELLS_ON = /(?:(?<![새올그난번음])해|[어아와워겨려여네]|[습합입]니다|는데|거든|잖아)요?$|(?:[었았했됐갔왔봤줬렸졌겼났셨쳤켰]|겠)[가-힣]*$|[할볼갈올줄릴낼적을]\s*[게께]$/;
-const LONG_AGO =
-  /^(?:벌써|이미|꽤|좀|아주)?\s*(?:한참|오래|꽤|얼마|좀|조금|며칠|하루|이틀|사흘|나흘|열흘|보름|일주일|반년|몇\s*(?:년|달|개월|주|일)|\d+\s*(?:년|달|개월|주일?|일)|[한두세네]\s*(?:달|해|주))(?:은|는|도|쯤|정도)?\s*(?:안\s*)?(?:됐|되었|지났|넘었)(?:어요?|습니다|음|네요|죠|다)?$/;
+const LONG_AGO = new RegExp(
+  "^(?:(?:벌써|이미|꽤|좀|아주|이제|한|약|거의|대략|대충)\\s*)*" +
+    `(?:한참|오래|꽤|얼마|좀|조금|며칠|하루|이틀|사흘|나흘|열흘|보름|일주일|반년|(?:${COUNT}|\\d+)\\s*(?:년|해|달|개월|주일?|일))(?:\\s*반)?` +
+    "(?:은|는|도|이|가|이?나|쯤)?(?:\\s*(?:정도|쯤|가까이))?\\s*(?:안\\s*)?(?:(?:됐|되었|지났|넘었)(?:어요?|습니다|음|네요|죠|다|는데요?)?|(?:다\\s*)?(?:돼|되어)\\s*가(?:요|네요|는데요?)?|(?:된|지난|넘은)\\s*(?:것|거)\\s*같(?:아요?|습니다|네요|은데요?|음))$",
+);
+/** The matter itself named after its time: "작년 일", "며칠 전 거", "작년 여름에 있었던 일". */
+const MATTER = /(?:(?<=[전때쯤경년해달주월봄]|여름|가을|겨울|방학|무렵|즈음)|에)\s+(?:(?:있었던|생긴|벌어진|일어난|겪은|당한|그런|그랬던)\s*)?(?:일|거|것|얘기|이야기)$/;
+/** Something or someone of that time, not a time: "작년 봄에 산 거", "작년에 알게 된 사람". */
+const OF_THAT_TIME = /[가-힣]\s+(?:거|것|사람|분|애|친구|물건|일|얘기|이야기)$/;
+/** Tells of something from back then and not of when it happened ("작년 봄에 산 거예요"). */
+export const ofThatTime = (text: string) => OF_THAT_TIME.test(bareAnswer(text).replace(MATTER, ""));
 
 const HOUR = "(?:\\d{1,2}|열\\s*한|열\\s*두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\\s*시(?!간|작)(?:\\s*(?:\\d{1,2}\\s*분|반))?";
 const PART_OF_DAY = `(?:(?:늦은\\s*|이른\\s*|한)?(?:오전|오후|아침|점심|저녁|밤|새벽|낮)(?:\\s*늦게)?(?:\\s*${HOUR})?|${HOUR})`;
@@ -150,7 +172,7 @@ export function answeredWhen(text: string, written?: string | null): string | nu
   const plain = text.replace(MARKS, "");
   if (LONG_AGO.test(plain)) return counted(plain, written);
   // "자주 그래요": how often, and not a sentence about it.
-  const words = bareAnswer(text.replace(/\s그(?:래|랬어)요?[.!~\s]*$/, "").replace(/^그때\s+(?=\S)/, "")).replace(/(?<=[가-힣\d])에$/, "");
-  if (!words || words.length > 30 || words.split(/\s+/).length > 7 || POINTS_BACK.test(words) || ABOUT_ANSWERING.test(words)) return null;
+  const words = bareAnswer(text.replace(/\s그(?:래|랬어)요?[.!~\s]*$/, "").replace(/^그때(?:가|는)?\s+(?=\S)/, "")).replace(MATTER, "").replace(/(?<=[가-힣\d])에$/, "");
+  if (!words || OF_THAT_TIME.test(words) || words.length > 30 || words.split(/\s+/).length > 7 || POINTS_BACK.test(words) || ABOUT_ANSWERING.test(words)) return null;
   return CLOSES_TIME.test(words) || (SAYS_WHEN.test(words) && !TELLS_ON.test(words) && !/[을를]\s/.test(words)) ? kept(words, written) : null;
 }

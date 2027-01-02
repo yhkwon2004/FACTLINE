@@ -4,6 +4,7 @@ import { relationLabel } from "../../domain/ai/labels";
 import { deniesAct, secondHand } from "../../domain/ai/relations";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
 import { ofScene, recordable } from "../../domain/ai/told";
+import { leftToAsk } from "../../domain/ai/when";
 import { isChatRecord, turnEvents, type DeviceCase, type DeviceEvidence, type DeviceEvent, type InterviewTurn } from "../../domain/services/DeviceWorkspaceState";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 
@@ -182,6 +183,12 @@ export function caseRecordStatuses(item: Pick<DeviceCase, "evidence" | "events" 
   });
 }
 
+/** When the one record of a statement says it happened, in words; null when it names a day or nothing. */
+export function toldTime(item: Pick<DeviceCase, "events">, turnId: string) {
+  const events = ofScene(turnEvents(item, turnId));
+  return events.length === 1 ? (events[0].timeText ?? null) : null;
+}
+
 /** Topics already settled for one statement, so the assistant does not ask again. */
 export function coveredTopics(item: Pick<DeviceCase, "conversation" | "events">, turnId: string) {
   const covered = new Set<string>();
@@ -194,7 +201,8 @@ export function coveredTopics(item: Pick<DeviceCase, "conversation" | "events">,
   // Two records that each tell their own time ("작년", "재작년") have no one answer to when it was.
   if (events.length > 1 && events.every((e) => e.datetime || e.timeText)) covered.add("시점");
   for (const event of events) {
-    if (event.datetime) covered.add("시점");
+    // "작년 봄" is as much as the question asks for; "작년" and "지난주" leave something to ask.
+    if (event.datetime || !leftToAsk(event.timeText)) covered.add("시점");
     if (event.location) covered.add("장소");
     if (event.basis) covered.add("알게 된 경위");
   }

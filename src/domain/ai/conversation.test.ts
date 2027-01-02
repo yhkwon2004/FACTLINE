@@ -110,6 +110,70 @@ describe("a story told in short messages", () => {
     assert.equal((await (await chat(HIT, "네")).say("카톡에 남아 있어요")).action?.type, "attach");
   });
 
+  it("does not ask for what the statement tells itself", async () => {
+    for (const [statement, record] of [
+      ["어제 지하철에서 모르는 사람이 저를 만졌어요", "어제 지하철에서 모르는 사람이 저를 만졌어요 | 2026-12-31 | 지하철 | -"],
+      ["작년 봄에 군대에서 선임이 저를 때렸어요", `작년 봄에 군대에서 선임이 저를 때렸어요 | 작년 봄${BASE} | 군대 | -`],
+      ["어제 팀장이 전화로 욕을 했어요", "어제 팀장이 전화로 욕을 했어요 | 2026-12-31 | 전화 | -"],
+    ]) {
+      const talk = await chat(statement, "네");
+      assert.equal((await talk.say("없어요")).topic, "알게 된 경위", statement);
+      assert.deepEqual(talk.records, [record]);
+    }
+    // Of a time told in part the rest is asked for, whether the statement tells it or an answer did.
+    for (const [messages, question] of [
+      [["작년에 " + HIT, "네", "없어요"], "작년 언제쯤이었는지 기억나시나요?"], [[HIT, "작년이요", "네", "없어요"], "작년 언제쯤이었는지 기억나시나요?"], [["고등학교 때 " + HIT, "네", "없어요"], "고등학교 때 언제쯤이었는지"],
+      [["지난주에 " + HIT, "네", "없어요"], "지난주 무슨 요일이었는지 기억나시나요?"], [["며칠 전에 " + HIT, "네", "없어요"], "며칠 전 무슨 요일이었는지"],
+    ] as const) {
+      const talk = await chat(...messages);
+      assert.ok(talk.replies.at(-1)!.includes(question), talk.replies.at(-1));
+      assert.equal(openQuestion(talk.c)?.type === "detail" && (openQuestion(talk.c) as { topic: string }).topic, "시점");
+    }
+    for (const messages of [["작년 여름에 " + HIT, "네", "없어요"], ["두 달 전에 " + HIT, "네", "없어요"], [HIT, "작년 여름이요", "네", "없어요"]])
+      assert.equal((openQuestion((await chat(...messages)).c) as { topic?: string } | null)?.topic, "장소", messages.join(" / "));
+    for (const messages of [["예전에 " + HIT, "네", "없어요"], ["저녁 7시쯤 " + HIT, "네", "없어요"]])
+      assert.ok(!/언제쯤이었는지 기억나시나요\? 대략이어도/.test((await chat(...messages)).replies.at(-1)!), messages[0]);
+    // Where someone is from, or what one left, is not where it happened.
+    assert.equal((await (await chat("어제 학교에서 돌아오는 길에 모르는 사람이 저를 때렸어요", "네")).say("없어요")).topic, "장소");
+  });
+
+  it("writes a time told in a whole sentence, but not when it was found out or who began", async () => {
+    assert.deepEqual((await chat("남편이 생활비를 안 줬어요", "네", "없어요", "작년 봄부터 안 줬어요")).records, [`남편이 생활비를 안 줬어요 | 작년 봄부터${BASE} | - | -`]);
+    assert.deepEqual((await chat("김민수가 저를 괴롭혀요", "네", "없어요", "두 달 전에 시작됐어요")).records, [`김민수가 저를 괴롭혀요 | 두 달 전${BASE} | - | -`]);
+    const found = await chat("김민수가 제 사진을 올렸어요", "네", "없어요", "어제 알게 됐어요");
+    assert.ok(found.replies[3].startsWith("그 일을 알게 되신 때군요."), found.replies[3]);
+    assert.deepEqual(found.records, ["김민수가 제 사진을 올렸어요 | - | - | -"]);
+    await found.say("지난주예요");
+    assert.deepEqual(found.records, [`김민수가 제 사진을 올렸어요 | 지난주${BASE} | - | -`]);
+    for (const answer of ["어제 제가 먼저 밀었어요", "어제 저도 때렸어요", "작년에 입사했어요"]) {
+      const talk = await chat(HIT, "네", "없어요");
+      const reply = await talk.say(answer);
+      assert.equal(reply.ask?.type, "record", answer);
+      assert.deepEqual(talk.records, [`${HIT} | - | - | -`], answer);
+    }
+  });
+
+  it("goes on when there is material but none to attach now, and tells what counts and how to attach it", async () => {
+    for (const answer of ["지금은 못 올려요", "진단서는 아직 못 받았어요", "찾아봐야 할 것 같아요", "경찰에 냈어요", "동생이 갖고 있어요"]) {
+      const reply = await (await chat(HIT, "네")).say(answer);
+      assert.equal(reply.topic, "시점", answer);
+      assert.equal(reply.action, undefined, answer);
+    }
+    // Footage is erased soon, so what can be asked for now is told with it.
+    const footage = await (await chat(HIT, "네")).say("cctv는 아직 못 봤어요");
+    assert.ok(footage.answer.includes("CCTV 영상은 보관 기간이 짧아서") && footage.answer.includes("영상을 지우지 말아 달라고 먼저 부탁하세요."), footage.answer);
+    assert.equal(footage.topic, "시점");
+    const counts = await (await chat(HIT, "네")).say("영수증도 돼요?");
+    assert.ok(counts.answer.startsWith("자료는 그 일을 보여 주는 캡처나 사진, 문서, 녹음 같은 것이에요."), counts.answer);
+    assert.equal(counts.ask?.type, "evidence");
+    // Whatever is being asked stays open.
+    for (const [messages, open] of [[[HIT], "record"], [[HIT, "네"], "evidence"], [[HIT, "네", "없어요"], "detail"], [[], undefined]] as const) {
+      const reply = await (await chat(...messages)).say("파일이 안 올라가요");
+      assert.ok(reply.answer.startsWith("입력창 옆의 자료 첨부를 누르면") && reply.answer.includes("20MB"), reply.answer);
+      assert.equal(reply.ask?.type, open);
+    }
+  });
+
   it("counts a word like yesterday from the day it was written", async () => {
     assert.deepEqual((await chat("어제요@2026-12-29", HIT, "네")).records, [`${HIT} | 2026-12-28 | - | -`]);
     assert.deepEqual((await chat("작년 여름이요@2026-12-29", HIT, "네")).records, [`${HIT} | 작년 여름 (2026년 12월 29일 기준) | - | -`]);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseDate } from "./dates";
-import { anchorOf, answeredWhen, bareAnswer, onlyWhen, togetherWhen, toldWhen, wordsOf, writtenOn } from "./when";
+import { anchorOf, answeredWhen, bareAnswer, leftToAsk, onlyWhen, roughly, togetherWhen, toldWhen, wordsOf, writtenOn } from "./when";
 
 const TODAY = "2027-01-01";
 /** What words that count from the day they are written carry. */
@@ -36,11 +36,15 @@ describe("a time in the user's own words", () => {
       ["작년 여름이요", "작년 여름" + BASE], ["작년", "작년" + BASE], ["저번주", "저번주" + BASE], ["한 달 전쯤", "한 달 전쯤" + BASE], ["작년 이맘때", "작년 이맘때" + BASE], ["추석 때", "추석 때" + BASE],
       ["몇 달 전부터요", "몇 달 전부터" + BASE], ["5월 말", "5월 말" + BASE], ["월요일이요", "월요일" + BASE], ["3일이요", "3일" + BASE], ["요즘 계속요", "요즘 계속" + BASE], ["작년 5월부터 지금까지요", "작년 5월부터 지금까지" + BASE],
       ["작년인 것 같아요", "작년" + BASE], ["작년 가을이었던 걸로 기억해요", "작년 가을" + BASE], ["가을쯤이었나 봐요", "가을쯤" + BASE], ["작년 여름ㅠㅠ", "작년 여름" + BASE],
+      ["작년 여름으로 기억해요", "작년 여름" + BASE], ["작년에 그랬던 것 같아요", "작년" + BASE], ["그때가 겨울이었어요", "겨울" + BASE],
+      // The matter named after its time.
+      ["작년 일이에요", "작년" + BASE], ["며칠 전 거예요", "며칠 전" + BASE], ["작년 여름에 있었던 일이에요", "작년 여름" + BASE],
       // How long ago, and how often.
-      ["한참 됐어요", "한참 됐어요" + BASE], ["얼마 안 됐어요", "얼마 안 됐어요" + BASE], ["3년 됐어요", "3년 됐어요" + BASE], ["매일이요", "매일"], ["자주 그래요", "자주"], ["주말마다요", "주말마다"],
+      ["한참 됐어요", "한참 됐어요" + BASE], ["얼마 안 됐어요", "얼마 안 됐어요" + BASE], ["3년 됐어요", "3년 됐어요" + BASE], ["한 3년 됐어요", "한 3년 됐어요" + BASE], ["일주일 정도 됐어요", "일주일 정도 됐어요" + BASE],
+      ["벌써 2년이 넘었어요", "벌써 2년이 넘었어요" + BASE], ["1년 반 됐어요", "1년 반 됐어요" + BASE], ["한 3년 된 것 같아요", "한 3년 된 것 같아요" + BASE], ["3개월이나 됐어요", "3개월이나 됐어요" + BASE], ["두 달 다 돼 가요", "두 달 다 돼 가요" + BASE], ["매일이요", "매일"], ["자주 그래요", "자주"], ["주말마다요", "주말마다"],
       // What was going on then.
       ["퇴근하고요", "퇴근하고"], ["퇴근할 때쯤이었어요", "퇴근할 때쯤"], ["그때 퇴근하는 길이었어요", "퇴근하는 길"], ["수업 끝나고요", "수업 끝나고"], ["점심시간이요", "점심시간"], ["방과 후에요", "방과 후"],
-      ["아이 낳고 나서요", "아이 낳고 나서"], ["이혼한 뒤로요", "이혼한 뒤로"], ["결혼하고 얼마 안 돼서", "결혼하고 얼마 안 돼서"], ["방학 시작하자마자요", "방학 시작하자마자" + BASE], ["박지훈이 퇴근할 때쯤이었어요", "박지훈이 퇴근할 때쯤"],
+      ["아이 낳고 나서요", "아이 낳고 나서"], ["아이 낳고요", "아이 낳고"], ["시장 갔다 와서요", "시장 갔다 와서"], ["이사 온 뒤부터 쭉이요", "이사 온 뒤부터 쭉"], ["이혼한 뒤로요", "이혼한 뒤로"], ["결혼하고 얼마 안 돼서", "결혼하고 얼마 안 돼서"], ["방학 시작하자마자요", "방학 시작하자마자" + BASE], ["박지훈이 퇴근할 때쯤이었어요", "박지훈이 퇴근할 때쯤"],
       ["3시쯤이요", "3시쯤"], ["밤늦게요", "밤늦게"], ["새벽이었어요", "새벽"], ["2020년", "2020년"], ["초등학교 3학년 때", "초등학교 3학년 때"], ["군대 있을 때요", "군대 있을 때"], ["70년대요", "70년대"],
     ] as const)
       assert.equal(answeredWhen(answer, TODAY), words, answer);
@@ -52,6 +56,8 @@ describe("a time in the user's own words", () => {
       "네", "아니요", "회사에서요", "학교요", "전화로요", "엄마요", "김민수하고요", "연설 때문에요", "운전하다가 들었어요", "그때 김민수가 술을 마시고 있었어요", "제가 말했는데요",
       // A plan, not a time it was.
       "주말에 다시 말할게요", "저녁에 적을게요", "주말에 올릴게요", "주말에 보여요", "전에요", "후에요",
+      // Something or someone of that time.
+      "작년 봄에 산 거예요", "작년에 알게 된 사람이에요",
     ])
       assert.equal(answeredWhen(answer, TODAY), null, answer);
   });
@@ -76,6 +82,17 @@ describe("a time in the user's own words", () => {
       assert.equal(togetherWhen(told, now, true), answered, `${told} + ${now}, asked`);
       assert.equal(togetherWhen(told, now), alone, `${told} + ${now}`);
     }
+  });
+
+  it("knows what is left to ask of a time told in words", () => {
+    for (const [told, left] of [
+      ["작년" + BASE, "part"], ["작년쯤" + BASE, "part"], ["2024년", "part"], ["3년 전" + BASE, "part"], ["몇 년 전" + BASE, "part"], ["고등학교 때", "part"],
+      ["지난주" + BASE, "weekday"], ["저번 주" + BASE, "weekday"], ["2주 전" + BASE, "weekday"], ["며칠 전" + BASE, "weekday"],
+      ["예전" + BASE, "all"], ["얼마 전" + BASE, "all"], ["저녁 7시쯤", "all"], ["3시", "all"], [null, "all"], [undefined, "all"],
+      ["작년 봄" + BASE, null], ["두 달 전" + BASE, null], ["지난달" + BASE, null], ["추석 때" + BASE, null], ["작년 3월쯤" + BASE, null], ["고등학교 2학년 여름", null],
+    ] as const)
+      assert.equal(leftToAsk(told), left, String(told));
+    assert.equal(roughly("작년쯤" + BASE), "작년");
   });
 
   it("knows the words alone, the day they count from and the year, month or week they name", () => {

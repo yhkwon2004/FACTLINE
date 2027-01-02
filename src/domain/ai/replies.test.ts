@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { keptAsText, materialReply, mayHave, offerReply, takesAway } from "./replies";
+import { asksWhatCounts, cannotAttach, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
 
 describe("a yes or a no to an offer", () => {
   it("reads a yes in the words of every age", () => {
@@ -70,6 +70,38 @@ describe("an answer to whether there is material", () => {
       assert.equal(materialReply(message), "lack", message);
     for (const message of ["있을 거예요", "찾아보면 있을 것 같아요", "있을걸요", "있을지도 몰라요", "CCTV가 있을 거예요", "아마 집에 있을 거예요"]) assert.equal(materialReply(message), "defer", message);
     assert.ok(mayHave("찾아보면 있을 것 같아요") && !mayHave("걔가 또 집 앞에 있을 거예요"));
+  });
+
+  it("knows that there is some, but none to attach now", () => {
+    for (const message of [
+      // It cannot be done here and now.
+      "지금은 못 올려요", "지금은 안 돼요", "지금은 올리기 어려워요", "지금은 올릴 수 없어요", "여기선 못 올려요", "지금 밖이라서 못 올려요", "회사에 있어서 지금은 안 돼요", "지금 회사라 안 돼요", "차단당해서 못 봐요", "비밀번호를 몰라서 못 열어요",
+      // It is not there yet.
+      "진단서는 아직 못 받았어요", "cctv는 아직 못 봤어요", "아직 안 찍었어요", "아직 확인 못 했어요", "아직 준비가 안 됐어요", "아직 못 구했어요", "아직 못 찾았어요", "네 근데 지금은 못 올려요",
+      // It has to be looked for, asked for or fetched.
+      "찾아봐야 해요", "찾아봐야 할 것 같아요", "cctv 확인해 봐야 해요", "병원에 물어봐야 해요", "찾는 중이에요", "모으고 있어요", "준비 중이에요", "진단서 신청했어요", "신청해 뒀어요", "병원에 요청해 놨어요", "진단서 끊으려고요", "진단서는 내일 뗄 거예요",
+      // Someone else has it, or it lies somewhere else.
+      "경찰에 냈어요", "사진은 경찰서에 제출했어요", "변호사한테 줬어요", "경찰이 가지고 있어요", "동생이 갖고 있어요", "집에 있어요", "사진은 회사에 있어요", "동생 폰에 있어요", "집에 두고 왔어요",
+    ])
+      assert.ok(notYet(message) && materialReply(message) === "defer", message);
+    for (const message of [
+      // A matter of its own, whatever has not come yet.
+      "아직 돈을 못 받았어요", "월급은 아직 못 받았어요", "근로계약서는 아직 못 받았어요", "아직 못 받았어요", "김민수가 아직 안 갚았어요", "아직도 괴롭혀요", "아직 안 잡혔어요", "경찰이 안 왔어요",
+      // Someone and not something, and what was asked of whom.
+      "김민수가 집에 있어요", "김민수가 제 휴대폰을 가지고 있어요", "산재 신청했어요", "회사에 휴가를 요청했어요", "경찰에 신고했어요", "진단서를 회사에 제출했어요", "김민수한테 줬어요",
+      "무서워서 못 나가요", "어두워서 못 봤어요", "지금은 안 해요", "지금은 학교에 못 가요", "무서워서 잠을 못 자요",
+      // At hand.
+      "제가 갖고 있어요", "폰에 있어요", "컴퓨터에 있어요", "진단서를 끊었어요", "사진 있어요",
+    ])
+      assert.ok(!notYet(message), message);
+  });
+
+  it("knows a question about what counts as material, and that attaching does not work", () => {
+    for (const message of ["영수증도 돼요?", "통장 내역도 되나요?", "이런 것도 증거가 돼요?", "사진도 돼요?", "카톡도 되나요", "어떤 게 자료예요?", "동영상도 올릴 수 있어요?", "이것도 돼요?", "카톡 캡처도 증거로 쓸 수 있어요?", "손글씨도 되나요?"])
+      assert.ok(asksWhatCounts(message), message);
+    for (const message of ["신고하면 돼요?", "이거 해도 돼요?", "고소할 수 있어요?", "사진을 지워도 돼요?", "녹음하면 불법이에요?", "증거는 뭐가 필요해요?", "사진", "카톡이요"]) assert.ok(!asksWhatCounts(message), message);
+    for (const message of ["올릴 줄 몰라요", "어떻게 올리는지 몰라요", "첨부하는 방법을 모르겠어요", "파일이 안 올라가요", "용량이 커서 안 올라가요", "첨부가 안 돼요"]) assert.ok(cannotAttach(message), message);
+    for (const message of ["사진을 안 보내 줬어요", "김민수가 영상을 안 올려요", "월급이 안 올라가요", "연락이 안 돼요", "김민수가 사진을 올렸어요"]) assert.ok(!cannotAttach(message), message);
   });
 
   it("takes what someone did with a message or a picture for a statement, not for material", () => {

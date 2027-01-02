@@ -6,8 +6,9 @@
 import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
 import { classifyEvent } from "./classifiers";
 import { parseDate } from "./dates";
-import { LOCATION_SUFFIX, PRONOUNS } from "./lexicon";
+import { PRONOUNS } from "./lexicon";
 import { findMentions, looksLikeName } from "./mentions";
+import { placeIn } from "./places";
 import { extractRelations } from "./relations";
 import { characterMix, sentenceLanguage, splitSentences, tokenize } from "./text";
 import { isVerbalWord } from "./vocabulary";
@@ -86,7 +87,7 @@ export function inspectText(source: string, options: InspectOptions = {}): Inspe
       isApproximateTime: parsed.isApproximateTime,
       dateSource: parsed.dateSource,
       approximateTimeText: parsed.approximateTimeText,
-      location: LOCATION_SUFFIX.exec(sentence.text)?.[1].trim() ?? null,
+      location: placeIn(sentence.text),
       actor: relation?.actor ?? subject?.text ?? null,
       action: relation?.action ?? sentence.text,
       damage: null,

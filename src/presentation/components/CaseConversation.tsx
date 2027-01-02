@@ -16,7 +16,7 @@ import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
   caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, lastFiledTurn, openQuestion, recordableCandidates, statementSummary,
-  textRecordName, turnedDown, unfiledSentences, waitingTurns,
+  textRecordName, toldTime, turnedDown, unfiledSentences, waitingTurns,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
 import { Button, Field, Input, Textarea } from "./UI";
@@ -229,7 +229,7 @@ export function CaseConversation({ item, vault, commit }: {
     }
     const reply = engine.attachmentTurn({
       fileName: shortName(material.name), referenceDate: statement?.date ?? date, knownNames,
-      statement: statement && recorded ? { turnId: statement.id, text: statement.text } : null,
+      statement: statement && recorded ? { turnId: statement.id, text: statement.text, when: toldTime(item, statement.id) } : null,
       outcome, unread: !material.text.trim(), covered: statement ? coveredTopics(item, statement.id) : [],
     });
     return { reply, outcome, recorded };

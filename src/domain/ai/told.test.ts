@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspectText } from "./inspect";
 import { closesInPast } from "./endings";
-import { happened, ofScene, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
+import { happened, ofScene, ownBlow, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
 
 const inspect = (text: string) => inspectText(text, { referenceDate: "2027-01-01" });
 const first = (text: string) => inspect(text).candidates[0];
@@ -90,12 +90,19 @@ describe("sentences that tell what happened", () => {
     assert.deepEqual(ofScene([all[1]], all), []);
   });
 
+  it("knows the speaker's own blow or first move", () => {
+    for (const text of ["제가 먼저 밀었어요", "어제 저도 때렸어요", "내가 먼저 욕했어요", "저도 밀쳤어요"]) assert.ok(ownBlow(text), text);
+    for (const text of ["제가 맞았어요", "저도 맞았어요", "김민수가 먼저 밀었어요", "제가 퇴근할 때요", "제가 먼저 갈게요", "저는 집에 있었어요", "제가 먼저 맞았어요"]) assert.ok(!ownBlow(text), text);
+  });
+
   it("tells more about the thing already told from something new", () => {
     const PUSHED = "김민수가 저를 밀쳤어요.", WAGES = "사장님이 월급을 안 줬어요.", PHONE = "김민수가 제 휴대폰을 가져갔어요.";
     // The same word, the same act, a word that stands for it, or only a time or a place.
     for (const [text, earlier] of [
       ["어제 저녁에 밀쳤어요", PUSHED], ["어제 맞았어요", PUSHED], ["길에서 맞았어요", PUSHED], ["어제 그랬어요", PUSHED], ["지난주에 당했어요", PUSHED],
       ["회사 주차장에서 만났어요", PUSHED], ["학교 끝나고 맞았어요", PUSHED], ["지난달에 월급을 못 받았어요", WAGES], ["작년부터 안 줬어요", WAGES], ["어제 휴대폰을 뺏겼어요", PHONE],
+      // However many words say when it was.
+      ["작년 봄부터 시작됐어요", PUSHED], ["두 달 전에 시작됐어요", WAGES], ["작년 봄에 가져갔어요", PHONE],
     ])
       assert.ok(speaksOf(text, earlier), text);
     for (const [text, earlier] of [
