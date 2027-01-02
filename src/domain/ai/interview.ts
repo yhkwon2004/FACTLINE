@@ -162,8 +162,79 @@ function othersWords(quote: string, actors: string[]) {
   }
   return true;
 }
+/**
+ * The words a person opens with, each the whole message. They are answered in the app's own words: a
+ * generated reply has turned a plea for help down ("그 일은 제가 할 수 없어요"), taken "시작할게요" for a
+ * goodbye and answered "이거 어떻게 써요?" with a note on legal judgement. Short and plain wordings count
+ * too ("이거 뭐임", "이거 어케 씀").
+ */
+const THIS_APP = "(?:(?:이거|이건|이게|이것은?|이것이|이\\s*앱은?|이\\s*앱이|이음로그는?|이음로그가|여기는?|여기서는?|여기가|여긴)\\s*)";
+/** The close of "…는 거예요", "…는 거야", "…는 건데", "…는 거임". */
+const IS_IT = "(?:거|건)\\s*(?:예요|에요|가요|죠|야|지|임|데요?|냐)?";
+/** The close of "…어야 해요" and of "…면 돼요". */
+const HAS_TO = "\\s*(?:해요?|하나요|하죠|돼요?|되나요|되죠|할까요|함|됨)";
+const WILL_DO = "\\s*(?:돼요?|되나요|될까요|되죠|됨|되냐)";
+const HOW = "(?:어떻게|어케|어떠케)\\s*";
+const WHAT_WORDS = "(?:뭘|뭐를?|무엇을|뭐라고|어떤\\s*(?:걸|내용을|말을)|무슨\\s*(?:말|얘기|이야기)(?:을|를)?)\\s*";
+/** What one has written here, asked after before the app is trusted with it ("이거", "여기 쓴 거", "제 기록은"). */
+const MY_WORDS =
+  "(?:(?:이거|이건|이게|이걸|이것은?|이것이|이것을|(?:여기|여기에|여기다|여기다가)\\s*(?:쓴|적은|올린|말한)\\s*(?:거|건|게|걸|것은?|것이|것을|내용은?|내용이|내용을|글은?|글이|글을)" +
+  "|제가\\s*(?:쓴|적은|올린|말한)\\s*(?:거|건|게|걸|것은?|것이|것을|내용은?|내용이|내용을)|(?:제|내|이)\\s*(?:기록|얘기|이야기|대화|내용|글|자료|정보)(?:은|는|이|가|도|을|를)?|이\\s*앱은?|이음로그는?)\\s*)";
+/** Anyone but the writer. Someone named ("엄마가 볼 수 있어요?") may be part of the matter itself. */
+const OTHERS = "(?:누가|누구나|아무나|(?:다른|딴)\\s*사람(?:들)?(?:이|도|은)?|남(?:이|들이|도|들도))\\s*";
+const SEES =
+  "(?:봐요?|보나요|보죠|봄|보냐|보는\\s*(?:거|건)\\s*(?:예요|에요|가요|죠|야|지|임)?|볼\\s*수\\s*(?:도\\s*)?(?:있어요?|있나요|있죠|있음|있냐|있는\\s*(?:거|건)\\s*(?:예요|에요|가요|죠|야|임)?)" +
+  "|읽어요?|읽나요|읽을\\s*수\\s*(?:있어요?|있나요|있죠|있음))";
+const SHOWN = "(?:(?:다른|딴)\\s*사람(?:들)?|남(?:들)?|누구)(?:한테|에게)(?:도)?\\s*(?:보여요?|보이나요|보임|가요?|가나요|전달돼요?|전달되나요|알려져요?|알려지나요)";
+const GOES =
+  "(?:어디로\\s*(?:가요?|가나요|감|전송돼요?|전송되나요|보내져요?|보내지나요)|어디에?\\s*(?:저장돼요?|저장되나요|저장됨|남아요?|남나요)" +
+  "|(?:서버|밖|외부|인터넷|회사)(?:에|으로|로)\\s*(?:도\\s*)?(?:가요?|가나요|나가요?|나가나요|전송돼요?|전송되나요|보내져요?|보내지나요|올라가요?|올라가나요|저장돼요?|저장되나요|넘어가요?|넘어가나요))";
+const SECRET = "(?:비밀(?:이에요|인가요|이죠|임|이야|인\\s*거죠)|비밀\\s*(?:보장|유지)\\s*(?:돼요?|되나요|됨)?|비밀(?:이|은)?\\s*(?:지켜져요?|지켜지나요|지켜짐|지켜\\s*주나요|지켜\\s*줘요?))";
+/** "여기는 안전해요" may say where the speaker is; only what was written is asked after with this word. */
+const SAFE = "안전(?:해요?|한가요|하죠|함)";
+/** With nothing named, "비밀이에요" may decline to answer; asked outright ("비밀이에요?", "비밀 지켜져요?") it is about the app. */
+const SECRET_ASKED = "(?:비밀(?:인가요|이죠|인\\s*거죠)|비밀(?:이에요|임|이야)\\s*[?？]|비밀\\s*(?:보장|유지)\\s*(?:돼요?|되나요|됨)?|비밀(?:이|은)?\\s*(?:지켜져요?|지켜지나요|지켜짐|지켜\\s*주나요|지켜\\s*줘요?))";
+const OPENING: [kind: "rescue" | "plea" | "first" | "how" | "do" | "what" | "ready" | "private", pattern: RegExp][] = [
+  ["rescue", /^(?:(?:저|저를|절|제발|누가|좀)\s*)*(?:살려\s*(?:주세요|줘요?)|구해\s*(?:주세요|줘요?))[.!~?？\s]*$/],
+  ["plea", /^(?:(?:저|저를|절|제발|누가|여기)\s*)*(?:좀\s*)?(?:도와\s*(?:주세요|줘요?|주실래요|줄래요?|주실\s*수\s*있(?:나요|어요|을까요)|줄\s*수\s*있(?:나요|어요?|을까요?|니|냐))|도움이?\s*필요(?:해요?|합니다)|도움\s*좀\s*(?:주세요|줘요?))[.!~?？\s]*$/],
+  ["first", /^(?:(?:저는?|전|제가|오늘|지금|이거|여기|이\s*앱|이음로그)\s*)*처음\s*(?:왔어요?|와\s*봐요|와\s*봤어요|써\s*봐요?|써\s*보는데요?|써\s*봅니다|써\s*봄|이에요|이야|인데요?|입니다|임|이라서요?)[.!~\s]*$/],
+  // How to use it, said of the app ("이거", "여기").
+  ["how", new RegExp(`^${THIS_APP}+${HOW}(?:써요?|쓰나요|쓰죠|씀|쓰냐|쓰는\\s*${IS_IT}|(?:써야|사용해야)${HAS_TO}|(?:쓰면|사용하면)${WILL_DO}|사용해요?|사용하나요|사용함|사용하는\\s*${IS_IT})[?？.!~\\s]*$`)],
+  // "이거 어떻게 해요?" asks how to use it before anything is told, and may ask about the matter itself after.
+  ["do", new RegExp(`^${THIS_APP}+${HOW}(?:해요?|하나요|하죠|함|하냐|하는\\s*${IS_IT}|해야${HAS_TO}|하면${WILL_DO})[?？.!~\\s]*$`)],
+  // What to write or say here; "뭘 해야 하나요?" asks about the matter itself and is left to the question path.
+  ["how", new RegExp(`^(?:(?:여기|여기에|여기서|이제|그럼|그러면|저는|전|제가)\\s*)*(?:${WHAT_WORDS}(?:(?:적으면|쓰면|말하면|얘기하면)${WILL_DO}|(?:적어야|써야|말해야|얘기해야)${HAS_TO}|적어요|적나요|써요|쓰나요)|(?:어떤\\s*말을|무슨\\s*(?:말|얘기|이야기)(?:을|를)?)\\s*(?:하면${WILL_DO}|해야${HAS_TO}))[?？.!~\\s]*$`)],
+  ["what", new RegExp(`^${THIS_APP}+(?:뭐(?:예요|에요|야|죠|지요?|임|냐|니)|뭔가요|뭔데요?|뭡니까|무엇인가요|뭐\\s*하는\\s*(?:앱|곳|데|거)(?:이에요|예요|에요|이야|야|이죠|죠|인가요|임|냐|지)|무슨\\s*(?:앱|곳)(?:이에요|인가요|이죠|이야|임))[?？.!~\\s]*$|^(?:뭐|뭘|무엇을)\\s*하는\\s*(?:앱|곳|데)(?:이에요|예요|에요|이야|야|이죠|죠|인가요|임|냐)[?？.!~\\s]*$`)],
+  ["ready", /^(?:(?:이제|그럼|그러면|지금|바로|네,?|자,?)\s*)*시작(?:할게요?|해요|하고\s*싶어요|합니다|하겠습니다|해\s*볼게요?|할래요?|하자|함)[.!~\s]*$/],
+  // Who can see what is written here and where it goes, said of what was written or of the app.
+  ["private", new RegExp(`^(?:(?:${MY_WORDS}|(?:여기는?|여긴|여기서는?)\\s*)+(?:${OTHERS}${SEES}|${SHOWN}|${GOES}|${SECRET})|${OTHERS}${MY_WORDS}${SEES}|${MY_WORDS}+${SAFE})[?？.!~\\s]*$`)],
+  // The same with nothing named ("누가 봐요?", "다른 사람도 볼 수 있어요?"): whoever writes here is asking about what they write.
+  ["private", new RegExp(`^(?:${OTHERS}${SEES}|${SHOWN}|${SECRET_ASKED})[?？.!~\\s]*$`)],
+];
+/** A greeting or a call before the opening words ("안녕하세요, 이거 어떻게 써요?", "저기요 도와주세요"). */
+const OPENING_LEAD = /^(?:(?:안녕하세요|안녕하십니까|안녕|ㅎㅇ|하이|저기요?|혹시|근데|그런데|죄송한데요?|죄송하지만|실례지만|실례합니다만)[,.!~\s]+)+/;
+/** `fresh`: nothing has been told yet, so "이거 어떻게 해요?" can only be about the app. */
+function openingWords(message: string, fresh = false) {
+  const said = message.trim().replace(OPENING_LEAD, "");
+  const kind = OPENING.find(([, pattern]) => pattern.test(said))?.[0] ?? null;
+  return kind === "do" ? (fresh ? "how" : null) : kind;
+}
+/** Where to turn when in danger now: the closing sentences of the crisis reply, word for word. */
+const DANGER_NOW = CRISIS_REPLY.slice(CRISIS_REPLY.indexOf("지금 위험한 상황이라면"));
+
+/** A passage of the app's own guide, as it is written for the conversation model to quote. */
+async function guideText(id: string) {
+  try {
+    const { GUIDES } = await import("./llm/knowledge");
+    return GUIDES.find((guide) => guide.id === id)?.body.join(" ") ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** A remark made alongside the conversation rather than an answer to what was asked. */
-const aside = (message: string) => THANKS.test(message) || GREETING.test(message) || HELP.test(message) || FEELING.test(message) || CRISIS.test(message);
+const aside = (message: string) =>
+  THANKS.test(message) || GREETING.test(message) || HELP.test(message) || FEELING.test(message) || CRISIS.test(message) || !!openingWords(message);
 const UPLOAD_INTENT = /(?:자료|파일|캡처|녹음|녹취|사진|문서|영상|문자|카톡)[^.?!]{0,12}(?:올릴게|올릴께|첨부할게|보낼게|올리고\s*싶|올려도|부터\s*올)/;
 
 /** A button under a reply that opens one of the case's result screens. */
@@ -576,7 +647,7 @@ export function recordedSummary(records: RecordStatus[], unrecorded = 0) {
 
 /** What may stand before the question in its sentence: a greeting, a call, a courtesy, a filler word ("저기요,", "죄송한데", "혹시"). */
 const HELP_LEAD =
-  "^(?:(?:안녕하세요|안녕하십니까|안녕|그런데|근데|혹시|만약에?|그럼|그러면|여기서?|저기요?|저|아|참|음|죄송한데요?|죄송하지만|죄송합니다만|실례지만|실례합니다만|궁금한\\s*게\\s*있는데요?|질문이?\\s*있는데요?)[,.!\\s]+)*";
+  "^(?:(?:안녕하세요|안녕하십니까|안녕|ㅎㅇ|하이|그런데|근데|혹시|만약에?|그럼|그러면|여기서?|저기요?|저|아|참|음|죄송한데요?|죄송하지만|죄송합니다만|실례지만|실례합니다만|궁금한\\s*게\\s*있는데요?|질문이?\\s*있는데요?)[,.!\\s]+)*";
 /** The vault's own password, lost: not someone's account elsewhere ("제 인스타 비밀번호를 재설정해서"). */
 const PASSWORD_LOST = new RegExp(
   `${HELP_LEAD}(?:(?:제|내|저의|나의|이|보관함|앱|여기|이음로그|잠금)\\s*)*(?:의\\s*)?(?:암호|비밀번호|비번|패스워드)(?:을|를|가|이|는|은|도)?\\s*` +
@@ -587,11 +658,23 @@ const whatIs = (term: string) =>
   new RegExp(`${HELP_LEAD}${term}(?:이|가|은|는|이란|란|(?:이)?라는\\s*(?:게|것이|건|거))?\\s*(?:뭐|무엇|뭔|무슨|어떤)`);
 const TIMELINE_WHAT = whatIs("타임라인");
 const DIAGRAM_WHAT = whatIs("관계도");
+/**
+ * "자료가 뭐예요?", "어떤 자료요?": the word the assistant's own question uses ("함께 볼 자료가 있나요?"). The
+ * whole sentence asks it; "자료는 어떤 사람이 보낸 문자예요" describes the material instead.
+ */
+const MATERIAL_WHAT = new RegExp(
+  `${HELP_LEAD}(?:자료(?:이|가|은|는|이란|란|(?:이)?라는\\s*(?:게|것이|건|거))?\\s*(?:` +
+    "뭐(?:예요|에요|야|죠|지요?|임|냐|니)?|뭔가요|뭔데요?|뭡니까|뭔지(?:\\s*(?:잘\\s*)?(?:모르겠어요?|몰라요?|모르겠는데요?))?|무엇(?:인가요|이에요|이죠|입니까)?" +
+    "|무슨\\s*(?:뜻|말|의미)(?:이에요|인가요|이죠|예요|에요|이야|임|인지\\s*(?:잘\\s*)?(?:모르겠어요?|몰라요?))?" +
+    "|어떤\\s*(?:걸|것을|거를?)\\s*(?:말해요|말하나요|말하는\\s*(?:거|건)\\s*(?:예요|에요|죠|가요)?|말씀하시는\\s*(?:거|건)\\s*(?:예요|에요|죠|가요)?)" +
+    ")|(?:어떤|무슨)\\s*자료(?:요|인가요|예요|에요|죠|인데요|를\\s*(?:말하는|말씀하시는)\\s*(?:거|건)\\s*(?:예요|에요|죠|가요)?)?)[?？.!~\\s]*$" +
+    `|${HELP_LEAD}자료(?:요|라뇨|라니요)?\\s*[?？]+\\s*$`,
+);
 
 /** Would this be offered as a record if it were the whole message? A greeting, a thanks or a short remark would not. */
 function offeredAlone(analysis: Inspection, text: string) {
   if (DECLINE.test(text) || BARE_BASIS.test(text)) return false;
-  const remark = THANKS.test(text) || GREETING.test(text) || HELP.test(text) || UPLOAD_INTENT.test(text) || ANNOUNCE.test(text);
+  const remark = THANKS.test(text) || GREETING.test(text) || HELP.test(text) || UPLOAD_INTENT.test(text) || ANNOUNCE.test(text) || !!openingWords(text);
   if (!analysis.relations?.length && text.length <= 40 && remark) return false;
   return worthRecording(analysis, text, detectIntent(text), false);
 }
@@ -669,6 +752,8 @@ function helpFor(asked: (pattern: RegExp) => boolean): { text: string; links?: R
       text: "관계도는 기록에 나온 사람들과 그 사이에 있었던 일을 선으로 이어 보여 주는 그림이에요.",
       links: [{ label: "자료·관계도 보기", view: "evidence" }],
     };
+  if (asked(MATERIAL_WHAT))
+    return { text: "자료는 그 일을 보여 주는 캡처나 사진, 문서, 녹음 같은 것이에요. 자료가 없어도 글 기록은 남길 수 있고, 나중에 연결해도 돼요." };
   return null;
 }
 
@@ -1018,7 +1103,11 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     flow.add(appAsked.answer.text);
     // A question about something else is not passed over in silence.
     if (appAsked.more) flow.add("\n\n함께 물어보신 다른 질문은 따로 한 번 더 보내 주시면 이어서 답해 드릴게요.");
-    return finish({ intent: "질문", inspection: empty(analysis), model: "앱 안내", links: appAsked.answer.links, suggestions: open?.suggestions ?? CHIPS.question, ask: open?.ask });
+    return finish({
+      intent: "질문", inspection: empty(analysis), model: "앱 안내", links: appAsked.answer.links,
+      // The chips that ask about the records have nothing to answer from before there is a record.
+      suggestions: open?.suggestions ?? (input.records?.length ? CHIPS.question : CHIPS.start), ask: open?.ask,
+    });
   }
   // With no question open, how the speaker knows goes onto the record just filed instead of becoming a record itself.
   const how = !pending && BARE_BASIS.test(message) ? readDetail("알게 된 경위", message, input.referenceDate) : null;
@@ -1032,6 +1121,26 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
     flow.add("어떤 일이 있었는지 이어서 적어 주시면 기록으로 남길 수 있어요.");
     return finish({ intent: "진술", inspection: empty(analysis), model: "상담 진행 안내", suggestions: [] });
+  }
+  // The opening words are whole messages of their own. What the engine reads into "제가 쓴 거 누가 봐요?" is the
+  // speaker's own writing, not something that happened.
+  const ownDoing = (analysis.relations ?? []).every((r) => FIRST_PERSON.has(r.actor) && !r.target);
+  const opener =
+    ownDoing && message.length <= 40 ? openingWords(message, !open && !input.records?.length && !input.unrecorded && !input.lastRecorded) : null;
+  if (opener) {
+    const guide =
+      opener === "rescue" || opener === "ready" ? null : await guideText(opener === "what" ? "app-ai" : opener === "private" ? "app-privacy" : "app-start");
+    // A greeting is returned before the answer.
+    const hello = /안녕|ㅎㅇ|하이/.test(OPENING_LEAD.exec(message.trim())?.[0] ?? "");
+    if (hello && (guide || opener === "ready")) flow.add("안녕하세요.");
+    if (opener === "rescue") flow.add(DANGER_NOW);
+    else if (opener === "ready") flow.say("INVITE");
+    else if (!guide) flow.say("GREET");
+    else flow.add((opener === "plea" ? "네, 도와드릴게요. " : "") + guide);
+    return finish({
+      intent: "질문", inspection: empty(analysis), model: guide ? "앱 안내" : "상담 진행 안내",
+      suggestions: opener === "rescue" ? [] : opener === "what" || opener === "private" ? CHIPS.start : [CHIPS.start[1]], ...open,
+    });
   }
   if (!analysis.relations?.length && message.length <= 40) {
     if (THANKS.test(message)) {

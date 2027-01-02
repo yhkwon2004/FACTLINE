@@ -317,6 +317,14 @@ describe("record-keeping conversation", () => {
     // What is asked for after a yes has to be the filing itself.
     for (const message of ["네, 기록해 주세요", "네", "넵", "네 남겨 주세요", "네 그렇게 해 주세요", "네 부탁해요", "기록해 주세요", "네 글 기록으로 남겨 주세요"])
       assert.equal((await turn(message, first.ask)).action?.type, "record", message);
+    // A word the classifier knows as a yes does not make consent of a taking back: it is asked again.
+    for (const message of ["좋아요, 취소해 주세요", "좋아요 그만할래요"]) {
+      assert.notEqual(replyAct(message), "affirm", message);
+      const unclear = await turn(message, first.ask);
+      assert.equal(unclear.action, undefined, message + " → " + unclear.answer);
+      assert.deepEqual(unclear.ask, first.ask, message);
+    }
+    assert.equal(replyAct("좋아요"), "affirm");
   });
   it("writes answers about when, where and how onto the record", async () => {
     const pending = (topic: string): Pending => ({ type: "detail", topic, turnId: "s1", text: "김민수가 저를 밀쳤어요." });
@@ -936,6 +944,10 @@ describe("requests, rests and corrections in the conversation", () => {
       ["암호를 잊어버리면 어떻게 돼요? 걱정돼요.", PASSWORD], ["암호를 잊어버렸어요. 어떡해요?", PASSWORD],
       // Why one asks is a remark, not something that happened.
       ["타임라인이 뭐예요? 제가 이런 걸 잘 몰라서 그래요.", TIMELINE], ["타임라인이 뭐예요? 넘어져서 손목을 다쳤어요.", TIMELINE],
+      // Nor is a plan for later, though it names a day.
+      ["타임라인이 뭐예요? 자료는 내일 올릴게요.", TIMELINE],
+      // Nor are the words of someone new to the app, though they name today.
+      ["타임라인이 뭐예요? 오늘 처음 써 봐요.", TIMELINE],
     ] as const) {
       const reply = await turn(message);
       assert.equal(reply.model, "앱 안내", message + " → " + reply.answer);
@@ -977,6 +989,154 @@ describe("requests, rests and corrections in the conversation", () => {
     // A sentence about what someone did is a statement, whatever app word it opens with.
     assert.equal(appHelp("관계도가 뭔지 김민수가 저한테 물어봤어요."), null);
     assert.equal(appHelp(""), null);
+    // A short greeting as a teenager writes it.
+    assert.ok((await turn("ㅎㅇ 타임라인이 뭐예요?")).answer.startsWith(TIMELINE));
+    // Before there is a record, the chips under the answer start the conversation instead of asking about records.
+    assert.deepEqual((await turn("타임라인이 뭐예요?")).suggestions, ["어떻게 쓰는지 알려 주세요", "자료부터 올릴게요"]);
+    assert.deepEqual((await turn("타임라인이 뭐예요?", null, { records })).suggestions, ["지금까지의 일을 정리해 주세요", "근거 자료가 부족한 기록이 있나요?"]);
+  });
+
+  it("says what material is when the word of its own question is asked back", async () => {
+    const MATERIAL = "자료는 그 일을 보여 주는 캡처나 사진, 문서, 녹음 같은 것이에요. 자료가 없어도 글 기록은 남길 수 있고, 나중에 연결해도 돼요.";
+    const asked: Pending = { type: "evidence", ...statement };
+    // Asked back while the material question is open, with or without a question mark: the word is explained,
+    // the question stays open and the file chooser is not opened.
+    for (const message of [
+      "자료가 뭐예요?", "자료가 뭔데요", "자료가 뭐죠", "자료요?", "어떤 자료요?", "무슨 자료요", "자료가 뭔지 모르겠어요", "자료가 무슨 뜻이에요",
+      "자료는 어떤 걸 말하는 거예요?", "죄송한데 자료가 뭐예요?",
+    ]) {
+      const reply = await turn(message, asked);
+      assert.equal(reply.answer, MATERIAL, message + " → " + reply.answer);
+      assert.equal(reply.model, "앱 안내", message);
+      assert.deepEqual(reply.ask, asked, message);
+      assert.equal(reply.action, undefined, message);
+      assert.deepEqual(reply.suggestions, ["자료 첨부할게요", "지금은 없어요", "나중에 할게요"], message);
+    }
+    // The same at any other time.
+    assert.equal((await turn("자료가 뭐예요?")).answer, MATERIAL);
+    assert.ok(appHelp("자료가 뭐예요?"));
+    // Having material, lacking it and describing it are answers, not questions about the word.
+    assert.deepEqual((await turn("자료 있어요", asked)).action, { type: "attach", turnId: "s1" });
+    assert.deepEqual((await turn("캡처가 있어요", asked)).action, { type: "attach", turnId: "s1" });
+    assert.deepEqual((await turn("자료가 없어요", asked)).action, { type: "text-only", turnId: "s1" });
+    for (const message of ["자료는 김민수가 보낸 문자예요", "자료는 어떤 사람이 보낸 문자예요", "자료가 뭐가 있더라"]) {
+      assert.notEqual((await turn(message, asked)).answer, MATERIAL, message);
+      assert.equal(appHelp(message), null, message);
+    }
+  });
+
+  it("answers a first-time user's opening words in the app's own words", async () => {
+    const HOW = "있었던 일을 한 문장씩 편하게 말씀해 주세요. 제가 누가 누구에게 무엇을 했는지 정리해서 기록 카드로 보여 드려요.";
+    const WHAT = "있었던 일을 말씀해 주시면 시간순 기록으로 정리해 드려요.";
+    const DANGER = "지금 위험한 상황이라면 112나 119에 바로 연락해 주세요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
+    // A plea for help is taken up, never turned down; how to use the app and what it is are answered from its own guide.
+    for (const [message, opens] of [
+      ["도와주세요", "네, 도와드릴게요. " + HOW], ["저 좀 도와주세요", "네, 도와드릴게요. " + HOW], ["도와줘", "네, 도와드릴게요. " + HOW],
+      ["도움이 필요해요", "네, 도와드릴게요. " + HOW],
+      ["처음 써 봐요.", HOW], ["오늘 처음 써 봐요.", HOW], ["처음 왔어요.", HOW],
+      ["이거 어떻게 써요?", HOW], ["이거 어떻게 하는 거예요?", HOW], ["뭘 적으면 돼요?", HOW], ["뭐라고 써야 해요?", HOW], ["무슨 말을 해야 하나요?", HOW],
+      ["이게 뭐예요?", WHAT], ["뭐 하는 앱이에요?", WHAT],
+      // Short and plain wordings, as a teenager or someone in a hurry writes them.
+      ["이거 뭐임", WHAT], ["이게 뭔데", WHAT], ["여기 뭐 하는 데예요?", WHAT], ["이거 어케 씀", HOW], ["이거 어떻게 쓰는 거야?", HOW], ["처음임", HOW],
+      ["뭐 적으면 됨?", HOW], ["이거 어떻게 써야 해요?", HOW], ["제가 처음 써 봐요", HOW], ["제가 뭘 적으면 돼요?", HOW], ["도와줄 수 있어?", "네, 도와드릴게요. " + HOW], ["도움이 필요합니다", "네, 도와드릴게요. " + HOW],
+      // A greeting or a call before them; the greeting is returned.
+      ["안녕하세요, 이거 어떻게 써요?", "안녕하세요. " + HOW], ["안녕하세요 처음 써봐요", "안녕하세요. " + HOW], ["ㅎㅇ 이거 뭐임", "안녕하세요. " + WHAT],
+      ["안녕하세요. 도와주세요.", "안녕하세요. 네, 도와드릴게요. " + HOW], ["저기요 도와주세요", "네, 도와드릴게요. " + HOW], ["혹시 이게 뭐예요?", WHAT],
+      // Before anything has been told, "이거 어떻게 해요?" can only be about the app.
+      ["이거 어떻게 해요?", HOW], ["이거 어떻게 하는 거예요?", HOW], ["이거 어떻게 하면 돼요?", HOW],
+    ] as const) {
+      const reply = await turn(message);
+      assert.ok(reply.answer.startsWith(opens), message + " → " + reply.answer);
+      assert.equal(reply.model, "앱 안내", message);
+      assert.equal(reply.ask, undefined, message);
+      assert.equal(reply.action, undefined, message);
+      assert.equal(reply.inspection.candidates.length, 0, message);
+    }
+    // Once something is on the timeline or waiting to be filed, the same words may ask about the matter itself.
+    const told = { turnId: "s1", text: "어제 회사 주차장에서 김민수가 저를 밀쳤어요." };
+    for (const state of [{ records }, { lastRecorded: told }, { unrecorded: 1 }])
+      for (const message of ["이거 어떻게 해요?", "이거 어떻게 하면 돼요?"])
+        assert.notEqual((await turn(message, null, state)).model, "앱 안내", message + " " + Object.keys(state)[0]);
+    assert.ok((await turn("이거 어떻게 써요?", null, { records })).answer.startsWith(HOW), "how to use it is about the app at any time");
+    // Nor is it taken for the app while a statement is on offer; the offer stays.
+    const onOffer: Pending = { type: "record", ...told };
+    const unsure = await turn("이거 어떻게 해요?", onOffer);
+    assert.notEqual(unsure.model, "앱 안내", unsure.answer);
+    assert.deepEqual(unsure.ask, onOffer);
+    assert.equal(unsure.action, undefined);
+    // "시작할게요" is met with an invitation to go on, not with a goodbye.
+    for (const message of ["시작할게요", "이제 시작할게요", "시작하고 싶어요", "시작하자", "안녕하세요. 시작할게요"]) {
+      const reply = await turn(message);
+      assert.equal(reply.model, "상담 진행 안내", message + " → " + reply.answer);
+      assert.ok(/적어 주세요/.test(reply.answer) && !/다음에 또/.test(reply.answer), message + " → " + reply.answer);
+      assert.equal(reply.answer.startsWith("안녕하세요. "), message.startsWith("안녕"), message + " → " + reply.answer);
+    }
+    // A call for rescue is pointed to 112 and 119 in the closing words of the crisis reply.
+    for (const message of ["살려주세요", "제발 살려 주세요", "안녕하세요. 살려주세요"]) assert.equal((await turn(message)).answer, DANGER, message);
+    assert.ok((await turn("죽고 싶어요")).answer.endsWith(DANGER));
+    // A question left open stays open, and these words neither file nor turn down what was offered.
+    const offer: Pending = { type: "record", ...statement };
+    for (const message of ["도와주세요", "이게 뭐예요?", "시작할게요", "살려주세요", "처음 써 봐요."]) {
+      const reply = await turn(message, offer);
+      assert.deepEqual(reply.ask, offer, message + " → " + reply.answer);
+      assert.equal(reply.action, undefined, message);
+    }
+    const where = asking("장소");
+    const during = await turn("이거 어떻게 써요?", where);
+    assert.ok(during.answer.startsWith(HOW), during.answer);
+    assert.deepEqual(during.ask, where);
+    assert.equal(during.action, undefined);
+    // Nor are they written onto the record as the place, the time or the source being asked for.
+    for (const topic of ["장소", "시점", "알게 된 경위"])
+      for (const message of ["살려주세요", "처음이에요", "뭘 적으면 돼요", "이게 뭐예요", "도움이 필요해요", "시작하겠습니다"]) {
+        const reply = await turn(message, asking(topic));
+        assert.equal(reply.action, undefined, topic + ": " + message + " → " + reply.answer);
+        assert.deepEqual(reply.ask, asking(topic), topic + ": " + message);
+      }
+    // Who can see what is written here and where it goes: the guide's passage on where records are kept.
+    const PRIVATE = "기록과 자료는 이 기기의 암호화 보관함에만 저장돼요. 대화 분석도 이 기기 안에서 이루어지고 내용을 밖으로 보내지 않아요.";
+    for (const message of [
+      "이거 누가 봐요?", "이거 누가 봄?", "여기 쓴 거 누가 봐요?", "이거 다른 사람이 볼 수 있나요?", "제가 쓴 거 다른 사람도 봐요?", "누가 제 기록을 볼 수 있어요?",
+      "내 얘기 어디로 가요?", "이거 서버로 가요?", "제 얘기가 밖으로 나가나요?", "이거 비밀이에요?", "이거 비밀 보장돼요?", "이거 안전한가요?", "내 기록 남한테 보여요?",
+      // With nothing named, whoever writes here is asking about what they write.
+      "누가 봐요?", "다른 사람도 볼 수 있어요?", "비밀 지켜져요?", "비밀이에요?", "근데 이거 누가 봐요?",
+    ]) {
+      for (const state of [{}, { records }]) {
+        const reply = await turn(message, null, state);
+        assert.ok(reply.answer.startsWith(PRIVATE), message + " → " + reply.answer);
+        assert.equal(reply.model, "앱 안내", message);
+        assert.equal(reply.action, undefined, message);
+        assert.equal(reply.inspection.candidates.length, 0, message);
+      }
+    }
+    assert.ok((await turn("안녕하세요. 이거 비밀이에요?")).answer.startsWith("안녕하세요. " + PRIVATE));
+    assert.deepEqual((await turn("이거 누가 봐요?")).suggestions, ["어떻게 쓰는지 알려 주세요", "자료부터 올릴게요"]);
+    // Asked before answering, it leaves the question open and is not written down as the answer.
+    for (const ask of [offer, asking("장소"), asking("알게 된 경위")])
+      for (const message of ["이거 누가 봐요?", "이거 누가 봐요", "다른 사람도 볼 수 있어요?", "비밀 지켜져요"]) {
+        const reply = await turn(message, ask);
+        assert.ok(reply.answer.startsWith(PRIVATE), message + " → " + reply.answer);
+        assert.deepEqual(reply.ask, ask, message);
+        assert.equal(reply.action, undefined, message);
+      }
+    // What someone saw, what someone named may see, where the speaker is and a secret kept from the assistant are not about the app.
+    for (const message of [
+      "누가 봤어요?", "엄마가 볼 수 있어요?", "다른 사람도 그 사진을 볼 수 있어요?", "제 통화 기록을 볼 수 있나요?", "여기는 안전해요", "저 안전한 건가요?",
+      "비밀이에요", "비밀로 해 달라고 했어요", "누가 볼까 봐 무서워요", "이거 신고하면 누가 봐요?", "제 돈은 어디로 갔나요?", "이거 어디로 신고해요?",
+    ]) {
+      const reply = await turn(message);
+      assert.notEqual(reply.model, "앱 안내", message + " → " + reply.answer);
+    }
+    assert.equal((await turn("김민수가 제 기록을 봤어요")).ask?.type, "record");
+    // The same words about someone else or about the matter itself are left to the question path.
+    for (const message of ["김민수를 도와주세요", "어떻게 해요?", "뭘 해야 하나요?", "사장한테 뭐라고 해야 하나요?"]) {
+      const reply = await turn(message);
+      assert.notEqual(reply.model, "앱 안내", message + " → " + reply.answer);
+      assert.ok(!reply.answer.includes(HOW), message + " → " + reply.answer);
+    }
+    // A statement that holds such words is a statement.
+    const quoted = await turn("어제 김민수가 저한테 도와주세요라고 소리쳤어요.");
+    assert.equal(quoted.ask?.type, "record", quoted.answer);
   });
   it("tells an answer from a new statement by what it says, not by the speaker being named", async () => {
     const filedOnce = [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }];
