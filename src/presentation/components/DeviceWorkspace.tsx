@@ -66,6 +66,7 @@ import { Button, Card, Input, Textarea, Field } from "./UI";
 import { digest, engineStatus, privateStream, type EngineStatus, type Verification } from "../../infrastructure/ai/private-analysis";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { CaseBrief } from "../../domain/ai/brief";
+import { RECORD_ZONE, clockTime, fromClockTime } from "../../domain/ai/dates";
 import { CaseConversation } from "./CaseConversation";
 import { caseKnownNames, eventBacking, eventSupports, eventTitle, pendingAnalysis } from "./case-ai";
 import { TimelineSupports } from "./TimelineSupports";
@@ -1614,7 +1615,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                         <p>{c.quote}</p>
                         <small>
                           {c.datetime
-                            ? new Date(c.datetime).toLocaleString("ko-KR") +
+                            ? new Date(c.datetime).toLocaleString("ko-KR", { timeZone: RECORD_ZONE }) +
                               (c.isApproximateTime ? " · 대략" : "")
                             : "시점 확인 필요"}
                         </small>
@@ -1711,7 +1712,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
 }
 function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; timeline: CaseIndex["timeline"]; reviewedRows: Map<string,CaseIndex["rows"][number]> }) {
   const { commit } = useVault(),
-    [error, setError] = useState(""),
+    [error, setError] = useState<{ id: string; text: string } | null>(null),
     [bareOnly, setBareOnly] = useState(false);
   const scenes = caseScenes(item);
   // A record rests on words alone when it was filed from the chat and no file is linked to it.
@@ -1754,44 +1755,52 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
               className="device-form"
               onSubmit={async (e) => {
                 e.preventDefault();
-                const data = new FormData(e.currentTarget),
-                  date = String(data.get("datetime") ?? "");
+                const form = e.currentTarget,
+                  data = new FormData(form),
+                  day = String(data.get("day") ?? ""),
+                  time = String(data.get("time") ?? "");
+                // The fields hold the record's own clock time: the device's time zone does not move it.
+                const when = day ? fromClockTime(`${day}T${time || "00:00"}`) : null;
+                setError(null);
                 try {
-                  if (date && !Number.isFinite(Date.parse(date)))
+                  if (!day && time)
+                    throw Error("날짜를 먼저 골라 주세요.");
+                  if (day && !when)
                     throw Error("시점을 확인해 주세요.");
                   await commit((s) => {
                     const c = s.cases.find((c) => c.id === item.id)!;
                     if (c.locked) throw Error("잠긴 사건입니다.");
                     const target = c.events.find((v) => v.id === ev.id)!;
-                    target.datetime = date
-                      ? new Date(date).toISOString()
-                      : null;
-                    target.approximate = data.get("approximate") === "on";
+                    target.datetime = when;
+                    // A day without a time is a day only: the record does not claim midnight.
+                    target.approximate = data.get("approximate") === "on" || (!!day && !time);
                     target.basis = knowledgeSources.find(b=>b===data.get("basis"));
                     const scene = String(data.get("scene") ?? "");
                     if (scene===ev.id || caseScenes(c).has(scene)) target.sceneId = scene;
                     target.location =
                       String(data.get("location") ?? "") || null;
                   });
+                  // The box shows what was saved: a day without a time is marked approximate.
+                  if (day && !time) (form.elements.namedItem("approximate") as HTMLInputElement).checked = true;
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : "저장 실패");
+                  setError({ id: ev.id, text: err instanceof Error ? err.message : "저장 실패" });
                 }
               }}
             >
-              <Field label="사건 시점">
+              {/* Two short fields, not one long one: a date and time in one field is cut off on a narrow phone at the larger text sizes. */}
+              <Field label="사건 날짜">
                 <Input
-                  type="datetime-local"
-                  name="datetime"
-                  defaultValue={
-                    ev.datetime
-                      ? new Date(
-                          new Date(ev.datetime).getTime() -
-                            new Date().getTimezoneOffset() * 60000,
-                        )
-                          .toISOString()
-                          .slice(0, 16)
-                      : ""
-                  }
+                  type="date"
+                  name="day"
+                  max="9999-12-31"
+                  defaultValue={clockTime(ev.datetime).slice(0, 10)}
+                />
+              </Field>
+              <Field label="시각 (모르면 비워 두세요)">
+                <Input
+                  type="time"
+                  name="time"
+                  defaultValue={dayOnlyEvent(ev) ? "" : clockTime(ev.datetime).slice(11)}
                 />
               </Field>
               <label>
@@ -1814,12 +1823,13 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
                   {[...scenes].map(([id,label],i)=><option key={id} value={id}>{i+1}. {label.slice(0,45)}</option>)}
                 </select>
               </Field>
+              {/* Shown in the form that raised it: at the end of a long timeline it would not be seen. */}
+              {error?.id === ev.id && <p role="alert" className="notice error">{error.text}</p>}
               <Button disabled={item.locked}>기기에 저장</Button>
             </form>
           </details>
         </Card>
       ))}
-      {error && <p role="alert">{error}</p>}
     </div>
   );
 }

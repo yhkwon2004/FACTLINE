@@ -43,33 +43,113 @@ const MONTH_OFFSETS: Record<string, number> = { 지난: -1, 저번: -1, 이번: 
 
 type Day = { year: number; month: number; day: number };
 
-const seoulDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" });
+/**
+ * Stored times are written at +09:00 and are read back at that same fixed offset. The Asia/Seoul zone
+ * was +08:30 until 1961 and ran an hour ahead in the summers of 1987 and 1988, which moved the day
+ * or the hour of a record from those years.
+ */
+export const RECORD_ZONE = "Etc/GMT-9";
 /** The calendar day in Korea of a stored time, however it was written ("…+09:00" or "…Z"). */
 export function calendarDay(datetime: string | null | undefined): string | null {
   if (!datetime) return null;
-  const at = new Date(datetime);
-  return Number.isNaN(at.getTime()) ? null : seoulDay.format(at);
+  const at = new Date(datetime).getTime();
+  return Number.isNaN(at) ? null : new Date(at + 9 * 3600000).toISOString().slice(0, 10);
+}
+/** A stored time as the clock time it was written with ("2026-12-30T20:00"), for a date-and-time field. */
+export function clockTime(datetime: string | null | undefined) {
+  const at = datetime ? new Date(datetime).getTime() : NaN;
+  return Number.isNaN(at) ? "" : new Date(at + 9 * 3600000).toISOString().slice(0, 16);
+}
+/** What a date-and-time field holds ("2026-12-30T20:00"), as a stored time. Not moved by the device's time zone. */
+export function fromClockTime(value: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2})?/.exec(value.trim());
+  const at = m ? Date.parse(m[1] + (m[2] ?? ":00") + "+09:00") : NaN;
+  return Number.isNaN(at) ? null : new Date(at).toISOString();
+}
+/** "2026년 11월 12일" for a stored time or a plain day ("2026-11-12"), on the day it was written with. */
+export function dayText(value: string | null | undefined) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? value! : calendarDay(value);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day ?? "");
+  return m ? `${+m[1]}년 ${+m[2]}월 ${+m[3]}일` : "";
+}
+
+/** The final consonant of a syllable as its index (ㄴ 4, ㄹ 8, ㅆ 20), or -1. */
+const jong = (ch = "") => {
+  const code = ch.charCodeAt(0) - 0xac00;
+  return code >= 0 && code <= 11171 ? code % 28 : -1;
+};
+/** "줬", "했", "었": a stem in the past tense. "있어요" and "-겠-" are not. */
+const isPast = (ch = "") => jong(ch) === 20 && !"있겠밌".includes(ch);
+/** What closes a predicate after its tense: "줬|어요", "했|는데", "이었|지만", "갔|다". */
+const CLOSES = /^었?(?:어|습니다|다|죠|지요|네요|거든요|는데|지만|으나|더라|던데|으니|고요?(?![가-힣]))/;
+/** Where the first predicate told in the past tense stands ("줬어요", "했는데"), or -1. */
+function pastAt(text: string, from = 0) {
+  for (let i = from; i < text.length; i++) if (isPast(text[i]) && CLOSES.test(text.slice(i + 1))) return i;
+  return -1;
+}
+/** Where a clause in the present tense turns ("마감인데", "내야 하는데", "있지만"), or -1. */
+function presentTurn(text: string) {
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] === "데" && jong(text[i - 1]) === 4 && !isPast(text[i - 2]) && text.slice(i - 2, i) !== "가운") return i;
+    if (text.startsWith("지만", i) && !isPast(text[i - 1])) return i;
+  }
+  return -1;
+}
+/** Where a promise, an order or a plan for the day is told, or a day something was set for; or -1. */
+const DECIDES = "(?:했|하였|하고|하자|정했|약속|결정|합의|마음)";
+function pledgeAt(text: string) {
+  const fixed = new RegExp(`겠(?:다|대|답|습|어)|기로\\s*${DECIDES}|잡혔|잡혀|정해졌|정해져|미뤄|연기|변경|바뀌|옮겨|랬`).exec(text);
+  let at = fixed ? fixed.index : -1;
+  // "준다고", "갚으라고", "만나자고" (not "줬다고", which tells of the past), and "갚을 거라고".
+  for (const m of text.matchAll(/([가-힣])(?:(?:다|라|자)(?:고|며|면서)(?![가-힣])|댔)|([가-힣])\s*(?:거|것)(?:라고|래요?)/g)) {
+    const said = m[1] ? !isPast(m[1]) : jong(m[2]) === 8;
+    if (said && (at < 0 || m.index < at)) at = m.index;
+  }
+  return at;
+}
+/**
+ * Does what follows the date tell of the day as gone by? A plain past does ("3월 10일까지 월급을 안
+ * 줬어요", "3월 10일이 마감이었는데"). After a promise, an order, a plan or a day that was set, only
+ * what came of it does ("만나기로 했는데 안 나왔어요"); "갚으라고 했어요" still looks ahead. A clause in
+ * the present tense before the first past keeps the day open ("마감인데 아직 못 냈어요").
+ */
+function goneBy(rest: string) {
+  const past = pastAt(rest);
+  if (past < 0) return false;
+  const turn = presentTurn(rest);
+  if (turn >= 0 && turn < past) return false;
+  const pledge = pledgeAt(rest.slice(0, past + 1));
+  if (pledge < 0) return true;
+  for (const then of rest.slice(pledge).matchAll(/는데|지만|으나|더니/g)) {
+    const at = pledge + then.index;
+    if ((then[0] === "더니" || isPast(rest[at - 1])) && pastAt(rest, at + then[0].length) >= 0) return true;
+  }
+  return false;
 }
 
 /**
  * Does the wording around a date without a year look ahead to it: a deadline ("3월 10일까지"), a day
  * something is set for ("다음 재판은 4월 2일로", "3월 10일에 기일이 잡혔어요"), something someone
- * said they would do that day ("12월 24일에 찾아오겠다고", "3월 10일에 갚을 거라고")?
+ * said they would do that day ("12월 24일에 찾아오겠다고", "3월 10일에 갚을 거라고")? A sentence that
+ * tells of the day in the past does not, whatever words it holds.
  */
 function looksAhead(before: string, rest: string) {
-  // "다음 재판은 4월 2일로", "오는 3월 10일에": not "그 다음 날인 3월 10일에", which tells on.
-  if (/(?:(?<!그\s?)다음(?!\s*날|에|부터)[^.!?]{0,10}|(?<![가-힣])(?:돌아)?오는\s+)$/.test(before)) return true;
+  // "오는 3월 10일에" names the coming one outright.
+  if (/(?<![가-힣])(?:돌아)?오는\s+$/.test(before)) return true;
+  if (goneBy(rest)) return false;
+  // "다음 재판은 4월 2일로": not "그 다음 날인 3월 10일에", which tells on.
+  if (/(?<!그\s?)다음(?!\s*날|에|부터)[^.!?]{0,10}$/.test(before)) return true;
   if (/^\s*(?:까지|이전|전까지|안에|안으로|내로)/.test(rest)) return true;
   // A day something was set for or moved to.
   if (/^\s*(?:으로|로)\s*(?:잡혔|잡혀|정해졌|정해져|미뤄|연기|변경|바뀌|옮겨)/.test(rest)) return true;
-  if (/(?:기일|일정|약속|재판|조사|상담|면담|조정|심리|변론|예약)(?:이|가|은|는|도)?\s*(?:잡혔|잡혀|정해졌|정해져|있어요|있습니다|있대요)/.test(rest)) return true;
+  if (/(?:기일|일정|약속|재판|조사|상담|면담|조정|심리|변론|예약)(?:이|가|은|는|도)?\s*(?:잡혔|잡혀|정해졌|정해져|있어요|있습니다|있대요|있는데|있어서|있다고|있거든요)/.test(rest)) return true;
   if (/기일|기한|마감|만기|예정/.test(rest)) return true;
-  // What someone said they would do: "찾아오겠다고", "만나기로", and a verb in ㄹ before 거 or 게
-  // ("갚을 거라고", "갈게요"). With its own subject between ("3월 10일에 김민수가 …겠다고 했어요")
-  // the day is when it was said, and that is told of the past.
-  const vow = /겠다(?:고|며|면서|는)|겠대|겠답|기로\s/.exec(rest);
-  const will = /([가-힣])\s*(?:(?:거|것)(?:라고|래요?|예요|에요|이에요|입니다)|게요?(?=[\s.!?~,]|$))/.exec(rest);
-  const said = vow ?? (will && (will[1].charCodeAt(0) - 0xac00) % 28 === 8 ? will : null);
+  // What someone said they would do: "찾아오겠다고", "만나기로 했어요", and a verb in ㄹ before 거 or
+  // a closing 게 ("갚을 거라고", "갈게요"; not "알게 됐어요"). With its own subject between ("3월 10일에
+  // 김민수가 …겠다고 했어요") the day is when it was said, and that is told of the past.
+  const vow = new RegExp(`겠다(?:고|며|면서|는)|겠대|겠답|기로\\s*${DECIDES}`).exec(rest);
+  const will = /([가-힣])\s*(?:(?:거|것)(?:라고|래요?|예요|에요|이에요|입니다)|게요?(?=[~\s]*$|\s*(?:라고|하고)))/.exec(rest);
+  const said = vow ?? (will && jong(will[1]) === 8 ? will : null);
   return !!said && !/(?<![가-힣])(?!제가|내가|저희가|우리가)[가-힣A-Za-z]{2,10}(?:이|가|께서)\s/.test(rest.slice(0, said.index));
 }
 

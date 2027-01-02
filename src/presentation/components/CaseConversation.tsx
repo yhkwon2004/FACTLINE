@@ -8,12 +8,13 @@ import {
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
 import type { Pending } from "../../domain/ai/interview";
+import { dayText } from "../../domain/ai/dates";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
   caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, lastFiledTurn, recordableCandidates, statementSummary, textRecordName,
-  unfiledSentences, waitingTurns,
+  turnedDown, unfiledSentences, waitingTurns,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
 import { Button, Field, Input, Textarea } from "./UI";
@@ -60,7 +61,8 @@ function toPending(ask: Reply["ask"]): Pending | null {
     return { type: "link", ...base, evidenceId: ask.evidenceId, evidenceName: ask.evidenceName, quote: ask.quote, status: ask.status, notes: ask.notes ?? [] };
   return null;
 }
-const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+/** The day of a turn ("2027-01-01") or of a record's time, as it was written: not moved by the device's time zone. */
+const dayLabel = dayText;
 const shortName = (name: string) => (name.length > 60 ? name.slice(0, 57) + "…" : name);
 
 export function CaseConversation({ item, vault, commit }: {
@@ -75,8 +77,8 @@ export function CaseConversation({ item, vault, commit }: {
   const [nudge, setNudge] = useState(false);
   /** The record whose removal is waiting for a second tap. */
   const [undoing, setUndoing] = useState("");
-  /** The day chosen in the date picker, before it is sent as the answer. */
-  const [picked, setPicked] = useState("");
+  /** The day chosen in the date picker before it is sent, and the question it was chosen for. */
+  const [chosen, setChosen] = useState({ for: "", day: "" });
   const input = useRef<HTMLTextAreaElement>(null);
   const running = useRef(false);
   const end = useRef<HTMLDivElement>(null);
@@ -112,6 +114,24 @@ export function CaseConversation({ item, vault, commit }: {
   const reminders = waiting.filter((t) => !(pending?.type === "record" && pending.turnId === t.id));
   /** How many sentences a list of turns would put on the timeline. */
   const sentences = (list: InterviewTurn[]) => list.reduce((n, t) => n + unfiledSentences(item, t).length, 0);
+  // A day picked for one question is not carried over to the next one, which may be about another record.
+  const asked = pending ? [pending.turnId, pending.type, pending.type === "detail" ? pending.topic : ""].join("|") : "";
+  const picked = chosen.for === asked ? chosen.day : "";
+  const setPicked = (day: string) => setChosen({ for: asked, day });
+  /**
+   * When the quick replies were last drawn, and where one was last pressed. A second press on the same spot
+   * just after the next replies appear was aimed at the ones before: it must not answer the next question.
+   */
+  const drawn = useRef(0);
+  const pressed = useRef({ x: -100, y: -100 });
+  const replies = (last?.reply?.suggestions ?? []).join("|");
+  useEffect(() => { drawn.current = performance.now(); }, [last?.id, replies, busy]);
+  function meant(at: { clientX: number; clientY: number }) {
+    const same = Math.abs(at.clientX - pressed.current.x) < 40 && Math.abs(at.clientY - pressed.current.y) < 40;
+    if (same && performance.now() - drawn.current < 700) return false;
+    pressed.current = { x: at.clientX, y: at.clientY };
+    return true;
+  }
   /** A file attached now is linked to the record under discussion, if there is one. */
   const attachTo = pending && turnEvents(item, pending.turnId).length ? pending.turnId : null;
 
@@ -376,6 +396,7 @@ export function CaseConversation({ item, vault, commit }: {
       const lines = candidates.length ? reply!.inspection.candidates.filter((v) => candidates.some((c) => c.id === v.id) || on(v.id)) : [];
       const left = candidates.filter((v) => !on(v.id));
       const state = !filed.length ? "draft" : left.length ? "partial" : "filed";
+      const refused = left.length > 0 && turnedDown(item, t);
       const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
       const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
       const extra = candidates.length ? reply!.inspection.candidates.filter((v) => !candidates.some((c) => c.id === v.id) && !on(v.id)) : [];
@@ -395,14 +416,14 @@ export function CaseConversation({ item, vault, commit }: {
             {reply.evidenceQuotes.map((q, i) => <blockquote key={i}>{q.text}<small>{q.name}</small></blockquote>)}</details>}
           {candidates.length > 0 && <section className={styles.record} data-state={state} aria-label="기록 카드">
             <h3><FileText size={15} aria-hidden />{state === "filed" ? "타임라인에 기록됨" : state === "partial" ? "일부만 기록됨" : "기록할 내용"}
-              <span>{state === "draft" ? (t.declined ? "기록하지 않음" : "아직 기록 전")
-                : state === "partial" ? `기록 전 문장 ${left.length}개` : supports.length ? `자료 ${supports.length}개 연결` : "자료 아직 없음"}</span></h3>
+              <span>{state === "draft" ? (refused ? "기록하지 않음" : "아직 기록 전")
+                : state === "partial" ? (refused ? `남은 문장 ${left.length}개는 기록하지 않음` : `기록 전 문장 ${left.length}개`) : supports.length ? `자료 ${supports.length}개 연결` : "자료 아직 없음"}</span></h3>
             <ul>{lines.map((v) => {
               const summary = statementSummary(reply.inspection, v);
               const event = on(v.id);
               const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
               const where = (event ? event.location : v.location) ?? "";
-              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}{state === "partial" && !event && <em data-unfiled>아직 기록 전</em>}
+              return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}{state === "partial" && !event && <em data-unfiled>{refused ? "기록하지 않음" : "아직 기록 전"}</em>}
                 <span className={styles.facts}>
                   <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
                   <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
@@ -460,9 +481,9 @@ export function CaseConversation({ item, vault, commit }: {
               onChange={(e) => setPicked(e.target.value)}
               // Enter in the date field sends the day, not whatever is in the message box.
               onKeyDown={(e) => { if (e.key !== "Enter") return; e.preventDefault(); if (pickable && !busy && !item.locked) submit(pickedDay(picked)); }} /></label>
-          <button type="button" disabled={!pickable || !!busy || item.locked} onClick={() => submit(pickedDay(picked))}>이 날짜였어요</button>
+          <button type="button" disabled={!pickable || !!busy || item.locked} onClick={(e) => { if (meant(e)) submit(pickedDay(picked)); }}>이 날짜였어요</button>
           {!!picked && !pickable && <small role="status">{picked > date ? "기준 날짜보다 뒤의 날짜는 고를 수 없어요." : "1900년 이후의 날짜를 골라 주세요."}</small>}</span>
-        : <button type="button" key={text} disabled={!!busy || item.locked} onClick={() => (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text))}>
+        : <button type="button" key={text} disabled={!!busy || item.locked} onClick={(e) => { if (meant(e)) (ATTACH_CHIPS.has(text) ? pick(attachTo) : submit(text)); }}>
           {ATTACH_CHIPS.has(text) && <Paperclip size={14} aria-hidden />}{text}</button>)}
         {!turns.length && <button type="button" disabled={!!busy || item.locked} onClick={useExample}><PenLine size={14} aria-hidden />예시 문장으로 시작하기</button>}</div>}
       <Field label="내 메시지"><Textarea ref={input} value={draft} maxLength={1000} required rows={1} disabled={item.locked}

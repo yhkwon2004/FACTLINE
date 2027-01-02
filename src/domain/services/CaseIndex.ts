@@ -1,6 +1,7 @@
 import type { Candidate } from "../../infrastructure/ai/local-worker";
 import type { DeviceEvent, DeviceEvidence } from "./DeviceWorkspaceState";
 import { orderedEvents } from "./DeviceWorkspaceState";
+import { RECORD_ZONE } from "../ai/dates";
 import {
   participantId,
   relationshipGraph,
@@ -37,11 +38,11 @@ type CaseRow = {
   audioRange: {start:number; end:number} | null;
 };
 const unknown = "unknown";
-const koreanDay = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium"});
-const koreanClock = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"});
+const koreanDay = new Intl.DateTimeFormat("ko-KR", {timeZone:RECORD_ZONE, dateStyle:"medium"});
+const koreanClock = new Intl.DateTimeFormat("ko-KR", {timeZone:RECORD_ZONE, dateStyle:"medium", timeStyle:"short"});
 export const caseTimeLabel = (value:string|null, dayOnly=false) =>
   value ? (dayOnly ? koreanDay : koreanClock).format(new Date(value)) : "시점 미상";
-const seoulClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const seoulClock = new Intl.DateTimeFormat("en-GB", { timeZone: RECORD_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 /** A day given without a time of day is kept at midnight and marked approximate; show it as a day. */
 export const dayOnlyEvent = (event: { datetime: string | null; approximate: boolean }) =>
   !!event.datetime && event.approximate && seoulClock.format(new Date(event.datetime)) === "00:00";
@@ -167,7 +168,7 @@ export function indexCase(item: {
         Date.parse(reviewed.datetime ?? "") ===
           Date.parse(candidate.datetime ?? ""));
     const time = dayOnly
-      ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
+      ? new Intl.DateTimeFormat("sv-SE", { timeZone: RECORD_ZONE }).format(
           new Date(datetime!),
         )
       : datetime;

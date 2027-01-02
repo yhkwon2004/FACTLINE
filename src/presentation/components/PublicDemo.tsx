@@ -5,6 +5,7 @@ import { ArrowRight, ShieldCheck, Check, Mic } from "lucide-react";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import { Card, Button } from "./UI";
 import { indexCase, selectCaseRows } from "../../domain/services/CaseIndex";
+import { RECORD_ZONE } from "../../domain/ai/dates";
 import { CaseIndexInspector } from "./CaseIndexInspector";
 import { LiveAnalysis } from "./LiveAnalysis";
 import {
@@ -145,7 +146,7 @@ export function PublicDemo({mobile=false}:{mobile?:boolean}) {
                         day: "numeric",
                         hour: "numeric",
                         minute: "numeric",
-                        timeZone: "Asia/Seoul",
+                        timeZone: RECORD_ZONE,
                       }).format(new Date(e.datetime))
                     : "시점 확인 필요"}
                 </p>

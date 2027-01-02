@@ -1202,7 +1202,11 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .phone-main .device-status a{display:inline-flex;align-items:center;min-height:44px;padding-inline:8px}
 .phone-main .profile-link{width:44px;height:44px;flex:none}
 .phone-main details>summary{padding-block:12px;font-size:14px}
-.phone-main select{min-height:44px;font-size:15px}
+.phone-main select{min-height:44px;font-size:15px;max-width:100%}
+.phone-main .device-form select,.phone-main .device-model-options select{width:100%;min-width:0}
+/* A field wider than the phone (the scene list, a date and time at the largest text size) must not widen the page. */
+.phone-main .device-timeline,.phone-main .device-form{grid-template-columns:minmax(0,1fr)}
+.phone-main .device-form input:not([type=checkbox]){max-width:100%;min-width:0}
 .phone-main input[type=checkbox],.phone-main input[type=radio]{width:20px;height:20px;flex:none;accent-color:#0b57d0}
 .phone-main .device-form label,.phone-main .device-consent{font-size:14px}
 .phone-main .device-timeline-bar{font-size:14px}
@@ -1235,6 +1239,8 @@ details.privacy-review{display:block;margin-top:8px;padding-top:18px}details.pri
 .phone-main .diagram-header-actions>button.diagram-mode,.phone-main .diagram-header-actions>button{min-height:44px;min-width:44px;justify-content:center}
 .phone-main .section-heading a{min-width:44px;justify-content:center}
 .phone-main .device-case small.block{font-size:14px}
+/* A message about what went wrong or what was done is read at the size of the text around it. */
+.phone-main .notice{font-size:14px;line-height:1.7}
 /* Text size: the whole workspace is drawn larger, so text, controls and spacing grow together. */
 /* On a narrow phone with larger text the two buttons go onto two lines whole, and the name stays on one. */
 .phone-top-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0 14px}

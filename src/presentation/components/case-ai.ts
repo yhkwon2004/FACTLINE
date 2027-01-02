@@ -54,10 +54,30 @@ export function unfiledSentences(item: Pick<DeviceCase, "events">, turn: Intervi
   return recordableCandidates(turn.reply.inspection).filter((v) => !item.events.some((e) => e.evidenceId === turn.id && e.candidateId === v.id));
 }
 
+/** How an offer to record was answered, in conversations stored before a turn kept the answer itself: the whole message. */
+const SAID_NO =
+  /^(?:아니요?|아뇨|아니에요|ㄴㄴ|됐어요|괜찮아요|싫어요|안\s*할래요|넘어갈게요|하지\s*마세요|패스|건너뛰기)[,.!\s]*(?:넘어갈게요|괜찮아요|됐어요|안\s*할래요|하지\s*마세요|기록하지\s*(?:마세요|말아\s*주세요|않을게요))?[.!~\s]*$/;
+const SAID_YES = /^(?=\S)(?:네네?|넵|예|응|좋아요|그래요)?[,.!\s]*(?:(?:기록|남겨|저장)해?\s*(?:주세요|줘요?))?[.!~\s]*$/;
+
+/**
+ * Did the user turn down filing this statement, or take its record back? A turn keeps that itself.
+ * One stored before it did is read from the message that answered the offer: a no, or a yes whose
+ * record is no longer on the timeline. Such a statement is never counted as waiting or filed with the
+ * others. A statement that merely follows ("아니 근데 오늘은 …") answers nothing.
+ */
+export function turnedDown(item: Pick<DeviceCase, "events" | "conversation">, turn: InterviewTurn) {
+  if (turn.declined !== undefined) return turn.declined;
+  const offer = turn.reply?.ask;
+  if (offer?.type !== "record" || offer.turnId !== turn.id) return false;
+  const all = item.conversation ?? [];
+  const answer = all[all.indexOf(turn) + 1]?.text.trim() ?? "";
+  return SAID_NO.test(answer) || (SAID_YES.test(answer) && !item.events.some((e) => e.evidenceId === turn.id));
+}
+
 /** Statements with such sentences that the user has neither filed nor turned down: what the chat counts as "아직 기록 전". */
 export function waitingTurns(item: Pick<DeviceCase, "events" | "conversation">) {
   return (item.conversation ?? []).filter(
-    (t) => !!t.reply && !t.attachment && !t.declined && (t.reviewedIntent ?? t.reply.intent) !== "질문" && unfiledSentences(item, t).length > 0,
+    (t) => !!t.reply && !t.attachment && (t.reviewedIntent ?? t.reply.intent) !== "질문" && unfiledSentences(item, t).length > 0 && !turnedDown(item, t),
   );
 }
 

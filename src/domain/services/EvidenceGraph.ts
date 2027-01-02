@@ -1,3 +1,5 @@
+import { RECORD_ZONE } from "../ai/dates";
+
 export type GraphNode = {
   id: string;
   label: string;
@@ -96,7 +98,7 @@ export function evidenceGraph(files: InputFile[], facts: Fact[]) {
     addEntity(id, "person", c.actor, confirmed, evidenceId);
     addEntity(id, "place", c.location, confirmed, evidenceId);
     const date = c.datetime
-      ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
+      ? new Intl.DateTimeFormat("sv-SE", { timeZone: RECORD_ZONE }).format(
           new Date(c.datetime),
         )
       : c.approximateTimeText;

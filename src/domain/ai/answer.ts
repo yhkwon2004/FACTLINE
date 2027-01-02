@@ -10,6 +10,7 @@
 import type { Candidate, Inspection, LocalReference } from "../../infrastructure/ai/local-worker";
 import type { SourceRelation } from "../services/RelationshipGraph";
 import { buildIndex, searchIndex } from "./bm25";
+import { RECORD_ZONE } from "./dates";
 import { hasFinal } from "./hangul";
 import { actionLabel } from "./labels";
 import { ENGINE_NAME, inspectText } from "./inspect";
@@ -55,8 +56,8 @@ export function particle(word: string, pair: "이/가" | "은/는" | "을/를" |
   return open;
 }
 
-const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
-const dayOnly = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric" });
+const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+const dayOnly = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, year: "numeric", month: "long", day: "numeric" });
 
 export function timeLabel(candidate: Pick<Candidate, "datetime" | "isApproximateTime" | "approximateTimeText" | "dateSource">) {
   if (!candidate.datetime) return candidate.approximateTimeText ? candidate.approximateTimeText + " (날짜 미확인)" : "시점 미확인";

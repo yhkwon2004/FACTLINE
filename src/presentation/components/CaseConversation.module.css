@@ -42,7 +42,7 @@
 .welcome p {max-width:34em; line-height:1.8;}
 .steps {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:18px 0 0; padding:0; list-style:none;}
 .steps li {display:flex; align-items:flex-start; gap:10px; padding:12px 14px; border-radius:14px; background:#f6f8fa;}
-.steps b {display:grid; place-items:center; flex:none; width:24px; height:24px; border-radius:50%; background:#0b57d0; color:#fff; font-size:12px;}
+.steps b {display:grid; place-items:center; flex:none; width:24px; height:24px; border-radius:50%; background:#0b57d0; color:#fff; font-size:14px;}
 .steps span {font-size:14px; font-weight:600; line-height:1.4;}
 .steps small {font-weight:400; margin-top:2px;}
 .day {display:flex; align-items:center; gap:12px; margin:0 0 4px; color:#6b7889; font-size:12px; line-height:1 !important;}
@@ -99,7 +99,8 @@
 .dateChip {display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px;}
 .dateChip label {display:inline-flex; align-items:center; gap:8px; min-height:44px; margin:0; padding:4px 6px 4px 14px; border:1px solid #c7d7ee; border-radius:22px; background:#fff; color:#0b57d0; font-size:15px;}
 .dateChip input {min-height:36px; border:0; background:transparent; color:#253549; font:inherit;}
-.dateChip small {flex-basis:100%; color:#a23b2d; font-size:14px;}
+/* ".chat [role=status]" sets a colour of its own: this one has to outrank it. */
+.chat .dateChip small {flex-basis:100%; color:#a23b2d; font-size:14px;}
 .rest {display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:8px 14px; border:1px solid #dbe3ed; border-radius:12px; background:#fff; color:#435b7d; font-size:14px;}
 .rest:hover {background:#f3f6fa;}
 .actions>button[type="submit"] {margin-left:auto;}

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Cpu, Send } from "lucide-react";
 import { relationLabel } from "../../domain/ai/labels";
+import { RECORD_ZONE } from "../../domain/ai/dates";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { Button, Textarea } from "./UI";
@@ -91,7 +92,7 @@ export function LiveAnalysis() {
                   <p>{c.quote}</p>
                   <p className="mt-1 text-xs text-slate-600">
                     {c.datetime
-                      ? new Date(c.datetime).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: /T00:00/.test(c.datetime) ? undefined : "short" }) +
+                      ? new Date(c.datetime).toLocaleString("ko-KR", { timeZone: RECORD_ZONE, dateStyle: "medium", timeStyle: /T00:00/.test(c.datetime) ? undefined : "short" }) +
                         (c.isApproximateTime ? " · 대략" : "")
                       : "시점 미확인"}
                     {c.location ? " · " + c.location : ""}
