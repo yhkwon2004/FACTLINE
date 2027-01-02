@@ -1,4 +1,4 @@
-import { calendarDay, keepingHour } from "../ai/dates";
+import { calendarDay, hourText, keepingHour } from "../ai/dates";
 import { heldOf, takesPlace, type Held } from "../ai/held";
 import { ofScene } from "../ai/told";
 import { toldWhen } from "../ai/when";
@@ -342,7 +342,8 @@ function writeDetail(events: DeviceEvent[], detail: Held, all = events) {
     // that takes none back goes to the records without one.
     if (detail.datetime && (detail.replaces ? calendarDay(event.datetime) === detail.replaces && (!hourOnly || asked.includes(event)) : undated.length ? loose.includes(event) : asked.includes(event))) {
       const at = keepingHour(detail.datetime, event.datetime);
-      if (at === detail.datetime) event.approximate = detail.approximate !== false;
+      // Only the day changed: an hour set exactly stays exact.
+      if (!hourText(event.datetime) || hourText(at) !== hourText(event.datetime)) event.approximate = detail.approximate !== false;
       event.datetime = at;
       delete event.timeText;
     }

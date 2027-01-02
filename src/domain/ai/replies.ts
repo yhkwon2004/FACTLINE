@@ -129,6 +129,18 @@ const NOT_YET = [
 ].map((answer) => new RegExp(`^${answer}$`, "i"));
 export const notYet = (message: string) => NOT_YET.some((answer) => answer.test(answerOf(message)));
 
+/**
+ * Says what the material is by who made it or sent it: "김민수가 보낸 문자예요", "엄마가 찍어 준 사진이요",
+ * "병원에서 받은 진단서예요". One that is gone ("지운 문자예요") is none to attach.
+ */
+const MADE_BY = new RegExp(
+  "^(?!.*(?:(?:^|\\s)(?:못|안)\\s|지운|지워|삭제|없|잃어버|(?:무슨|어떤|뭔|어느)\\s+\\S+$))(?:\\S+\\s+){1,6}(?:" +
+    "(?:자료|증거|파일|캡처|캡쳐|스샷|스크린샷|녹음|녹취록?|녹화|사진|문서|서류|계약서|영수증|내역서?|명세서|영상|동영상|비디오|문자|카톡|카카오톡|톡|메시지|메세지|디엠|DM|메일|이메일|진단서|소견서|처방전|편지|쪽지|메모|일기|CCTV|씨씨티비|블랙박스|차용증|각서|확인서|장부)+(?:본|파일|내용|내역|들)?" +
+    "|(?:보낸|찍은|쓴|적은|녹음한|녹화한|캡처한|캡쳐한|받은|저장한|(?:보내|찍어|써|적어)\\s*준)\\s*(?:거|것)(?:들)?" +
+  ")(?:이에요|예요|에요|입니다|이요|요|임|이야|야|인데요?|이고요?)$", "i",
+);
+export const describesMaterial = (message: string) => MADE_BY.test(answerOf(message));
+
 /** "영수증도 돼요?", "이런 것도 증거가 돼요?", "어떤 게 자료예요?": asks what may be attached. */
 const WHAT_COUNTS = new RegExp(
   "^(?:(?:혹시|그럼|그러면|근데)\\s+)*(?:" +

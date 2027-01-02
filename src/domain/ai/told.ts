@@ -133,6 +133,13 @@ export function remark(quote: string) {
   const text = bare(quote).replace(GREETED, "");
   return !text || ADDRESSED.test(text) || INTRODUCED.test(text);
 }
+/** A plea that runs into what is told without a full stop: "살려주세요 김민수가 저를 때리고 있어요", "도와주세요 월급을 못 받았어요". */
+const PLEA = /^(?:(?:저|저를|절|좀|제발|누가)\s+)*(?:도와|살려|구해)\s*(?:주세요|줘요?|주십시오)[,.!~\s]+(?=\S)/;
+/** Does a sentence say more than a plea, rather than only plead ("도와주세요 오늘 처음 왔어요")? Whether that tells of something is for the analysis to say. */
+export function pleadsFor(quote: string) {
+  const text = bare(quote).replace(GREETED, "");
+  return PLEA.test(text) && !remark(text.replace(PLEA, ""));
+}
 
 /** Does a sentence say who did something? One that only says who the speaker is does not. */
 export function tellsWho(analysis: Told, sentence: Pick<Sentence, "id" | "quote">) {

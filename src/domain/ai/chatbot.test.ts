@@ -1033,6 +1033,56 @@ describe("requests, rests and corrections in the conversation", () => {
       assert.notEqual((await turn(message, asked)).answer, MATERIAL, message);
       assert.equal(appHelp(message), null, message);
     }
+    // Told by who made or sent it, it is the material asked for and not a record of its own; at any other time it is offered.
+    for (const message of ["자료는 김민수가 보낸 문자예요", "김민수가 보낸 문자예요", "엄마가 찍어 준 사진이에요"]) {
+      const reply = await turn(message, asked);
+      assert.deepEqual(reply.action, { type: "attach", turnId: "s1" }, message + " → " + reply.answer);
+      assert.deepEqual(reply.ask, asked, message);
+    }
+    assert.equal((await turn("김민수가 보낸 문자예요")).ask?.type, "record");
+    // "이거 어떻게 해요?" asks how to do what has just been asked for.
+    for (const message of ["이거 어떻게 해요?", "어떻게 하면 돼요?", "그럼 어떻게 해요"]) {
+      const reply = await turn(message, asked);
+      assert.ok(/자료 첨부를 누르면/.test(reply.answer), message + " → " + reply.answer);
+      assert.deepEqual(reply.ask, asked, message);
+      assert.equal(reply.action, undefined, message);
+    }
+  });
+
+  it("offers what a plea is about, and says first where to turn when it calls for rescue", async () => {
+    const DANGER = "지금 위험한 상황이라면 112나 119에 바로 연락해 주세요. 기록은 준비되실 때 언제든 이어서 할 수 있어요.";
+    // Without a full stop after the plea, the whole is one sentence; it still tells what happened.
+    for (const [message, filed] of [
+      ["도와주세요 김민수가 저를 때려요", "도와주세요 김민수가 저를 때려요"], ["도와주세요 월급을 못 받았어요", "도와주세요 월급을 못 받았어요"],
+      ["도와주세요. 어제 김민수가 저를 때렸어요.", "어제 김민수가 저를 때렸어요."],
+    ]) {
+      const reply = await turn(message);
+      assert.equal(reply.ask?.type, "record", message + " → " + reply.answer);
+      assert.deepEqual(recordable(reply.inspection).map((c) => c.quote), [filed], message);
+      assert.ok(!reply.answer.includes(DANGER), message);
+    }
+    for (const message of [
+      "살려주세요 김민수가 저를 때리고 있어요", "살려주세요. 김민수가 저를 때리고 있어요.", "김민수가 저를 때리고 있어요 살려주세요", "살려줘 아빠가 때려", "살려주세요 어제 맞았어요",
+      "살려주세요. 김민수가 저를 때려요. 어떻게 해요?",
+    ])
+      for (const open of [null, asking("장소")]) {
+        const reply = await turn(message, open);
+        assert.ok(reply.answer.startsWith(DANGER + "\n\n"), message + " → " + reply.answer);
+        assert.equal(reply.ask?.type, "record", message);
+        assert.equal(reply.ask?.text, message);
+        assert.ok(!/답을 찾지 못했어요/.test(reply.answer), message + " → " + reply.answer);
+      }
+    // Nothing to file: where to turn is the whole reply, and a question left open stays open.
+    for (const message of ["구해 주세요 지금 갇혀 있어요", "살려주세요 너무 무서워요", "살려주세요 여기 어떻게 나가요?", "살려주세요 김민수가 저를 때리는데 어떻게 해요?"])
+      for (const open of [null, asking("시점"), { type: "evidence", ...statement } satisfies Pending]) {
+        const reply = await turn(message, open);
+        assert.equal(reply.answer, DANGER, message);
+        assert.deepEqual(reply.ask ?? null, open, message);
+        assert.equal(reply.action, undefined, message);
+      }
+    // Words that someone said, and someone else who is looked for, are no call for rescue.
+    for (const message of ["살려주세요 라고 김민수가 소리쳤어요", "어제 김민수가 저한테 살려주세요라고 했어요", "변호사 좀 구해 주세요", "도와주세요 저는 중학생이에요"])
+      assert.ok(!(await turn(message)).answer.includes(DANGER), message);
   });
 
   it("answers a first-time user's opening words in the app's own words", async () => {
@@ -1042,7 +1092,7 @@ describe("requests, rests and corrections in the conversation", () => {
     // A plea for help is taken up, never turned down; how to use the app and what it is are answered from its own guide.
     for (const [message, opens] of [
       ["도와주세요", "네, 도와드릴게요. " + HOW], ["저 좀 도와주세요", "네, 도와드릴게요. " + HOW], ["도와줘", "네, 도와드릴게요. " + HOW],
-      ["도움이 필요해요", "네, 도와드릴게요. " + HOW],
+      ["도움이 필요해요", "네, 도와드릴게요. " + HOW], ["도와주세요 제발ㅠㅠ", "네, 도와드릴게요. " + HOW], ["이거 좀 도와주세요 부탁드려요", "네, 도와드릴게요. " + HOW],
       ["처음 써 봐요.", HOW], ["오늘 처음 써 봐요.", HOW], ["처음 왔어요.", HOW],
       ["이거 어떻게 써요?", HOW], ["이거 어떻게 하는 거예요?", HOW], ["뭘 적으면 돼요?", HOW], ["뭐라고 써야 해요?", HOW], ["무슨 말을 해야 하나요?", HOW],
       ["이게 뭐예요?", WHAT], ["뭐 하는 앱이에요?", WHAT],
@@ -1082,7 +1132,7 @@ describe("requests, rests and corrections in the conversation", () => {
       assert.equal(reply.answer.startsWith("안녕하세요. "), message.startsWith("안녕"), message + " → " + reply.answer);
     }
     // A call for rescue is pointed to 112 and 119 in the closing words of the crisis reply.
-    for (const message of ["살려주세요", "제발 살려 주세요", "안녕하세요. 살려주세요"]) assert.equal((await turn(message)).answer, DANGER, message);
+    for (const message of ["살려주세요", "제발 살려 주세요", "안녕하세요. 살려주세요", "살려주세요ㅠㅠ", "살려주세요 제발요", "도와주세요 살려주세요"]) assert.equal((await turn(message)).answer, DANGER, message);
     assert.ok((await turn("죽고 싶어요")).answer.endsWith(DANGER));
     // A question left open stays open, and these words neither file nor turn down what was offered.
     const offer: Pending = { type: "record", ...statement };
@@ -1287,11 +1337,18 @@ describe("requests, rests and corrections in the conversation", () => {
         assert.deepEqual([reply.ask, reply.action], [asking(topic), undefined], `${topic} / ${message}`);
         assert.ok(reply.answer.includes(words), reply.answer);
       }
-      for (const message of ["비밀이에요", "몰?루", "없어요", "말하기 싫어요", "다음 질문이요"]) {
+      for (const message of ["비밀이에요", "몰?루", "없어요", "말하기 싫어요", "다음 질문이요", "말씀드리기 어려워요", "할 말 없어요"]) {
         const reply = await turn(message, asking(topic));
         assert.equal(reply.action, undefined, `${topic} / ${message}`);
         assert.ok(reply.ask?.type !== "detail" || reply.ask.topic !== topic, `${topic} / ${message}`);
+        assert.ok(/^괜찮아요\. /.test(reply.answer) && !/못했어요/.test(reply.answer), `${topic} / ${message} → ${reply.answer}`);
       }
+    }
+    // What the statement tells of the time is not asked for again, also of a record that does not hold it in words.
+    for (const [text, topic, words] of [["작년 여름에 김민수가 저를 때렸어요.", "장소", ""], ["작년에 김민수가 저를 때렸어요.", "시점", "작년 언제쯤이었는지"]] as const) {
+      const reply = await turn("없어요", { type: "evidence", turnId: "s1", text }, { records: [{ quote: text, datetime: null, textOnly: true, supports: [], turnId: "s1" }] });
+      assert.equal(reply.ask?.type === "detail" && reply.ask.topic, topic, text + " → " + reply.answer);
+      assert.ok(reply.answer.includes(words), reply.answer);
     }
     // Only turned down, the right one is asked for; someone who did not see it is asked how they know.
     for (const [topic, message, words] of [["장소", "거기 아니에요", "그렇군요. 그럼 어디에서"], ["시점", "어제는 아니에요", "그렇군요. 그럼 언제쯤"], ["알게 된 경위", "직접 본 건 아니에요", "직접 보신 일은 아니군요."]] as const) {
@@ -1817,6 +1874,12 @@ describe("stored records", () => {
     const kept = second.datetime;
     detailTurn(c, "turn-1", { datetime: "2026-11-28T00:00:00+09:00", approximate: true, replaces: first.datetime!.slice(0, 10) });
     assert.deepEqual([first.datetime, second.datetime], ["2026-11-28T00:00:00+09:00", kept]);
+    // An hour set in the edit form stays, and stays exact, when the day is set right; an hour told anew is as sure as it is told.
+    Object.assign(first, { datetime: "2026-11-28T19:30:00+09:00", approximate: false });
+    detailTurn(c, "turn-1", { datetime: "2026-11-27T19:30:00+09:00", approximate: true, replaces: "2026-11-28" });
+    assert.deepEqual([first.datetime, first.approximate], ["2026-11-27T19:30:00+09:00", false]);
+    detailTurn(c, "turn-1", { datetime: "2026-11-27T20:00:00+09:00", approximate: true, replaces: "2026-11-27" });
+    assert.deepEqual([first.datetime, first.approximate], ["2026-11-27T20:00:00+09:00", true]);
     c.conversation[0].reply!.ask = { type: "record", turnId: "turn-1", text: TWO, datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" };
     validateState({ version: 1, cases: [c] });
     c.conversation[0].reply!.ask = { type: "record", turnId: "turn-1", text: TWO, replaces: "어제" };
@@ -1867,6 +1930,12 @@ describe("stored records", () => {
     detailTurn(c, "turn-1", { datetime: "2026-11-27T00:00:00+09:00", approximate: true, replaces: "2026-11-28" });
     recordTurn(c, "turn-1", file, [shove.id, swear.id]);
     assert.deepEqual([first.datetime, second.datetime], ["2026-11-27T00:00:00+09:00", swear.datetime]);
+    // Nor is how the user knows, set on the first record in the edit form, when the second sentence is filed.
+    c.conversation.push({ id: "turn-6", sceneId: "turn-6", text: TWO, date: DATE, createdAt: new Date().toISOString(), reply: { ...reply, ask: { type: "record", turnId: "turn-6", text: TWO, basis: "직접 경험" } } });
+    const [seen] = recordTurn(c, "turn-6", file, [shove.id]);
+    assert.equal(seen.basis, "직접 경험");
+    seen.basis = "전해 들음";
+    assert.deepEqual(recordTurn(c, "turn-6", file, [swear.id]).map((e) => e.basis), ["전해 들음", "직접 경험"]);
     // A record the timeline screen stored in UTC is matched by its day in Korea.
     second.datetime = "2026-11-11T15:00:00.000Z";
     detailTurn(c, "turn-1", { datetime: "2026-11-13T00:00:00+09:00", approximate: true, replaces: "2026-11-12" });

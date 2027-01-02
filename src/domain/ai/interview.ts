@@ -26,9 +26,9 @@ import { isLegalQuestion, legalAnswer } from "./legal";
 import { FIRST_PERSON } from "./lexicon";
 import { realize, seedFrom, type SlotValues } from "./nn/generator";
 import { deniesAct, secondHand } from "./relations";
-import { asksWhatCounts, cannotAttach, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
+import { asksWhatCounts, cannotAttach, describesMaterial, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
 import { withoutQuotedQuestions } from "./text";
-import { CARRIES_ON, happened, ofScene, ownBlow, recordable, remark, speaksOf, tells, tellsAct, tellsWho, toldInPast, wentThrough } from "./told";
+import { CARRIES_ON, happened, ofScene, ownBlow, pleadsFor, recordable, remark, speaksOf, tells, tellsAct, tellsWho, toldInPast, wentThrough } from "./told";
 import type { Act } from "./nn/utterances";
 import { HOUR_ALONE, leftToAsk, roughly, togetherWhen, toldWhen, TURNED_DOWN, WITHIN_DAY } from "./when";
 
@@ -285,6 +285,8 @@ const IS_IT = "(?:거|건)\\s*(?:예요|에요|가요|죠|야|지|임|데요?|�
 const HAS_TO = "\\s*(?:해요?|하나요|하죠|돼요?|되나요|되죠|할까요|함|됨)";
 const WILL_DO = "\\s*(?:돼요?|되나요|될까요|되죠|됨|되냐)";
 const HOW = "(?:어떻게|어케|어떠케)\\s*";
+/** "이거 어떻게 해요?", "어떻게 하면 돼요?": how to do what has just been asked for. */
+const HOW_TO_DO = new RegExp(`^(?:(?:이거|이건|이걸|그거|그건|그걸|그럼|그러면|근데|그런데)\\s*)*${HOW}(?:해요?|하나요|하죠|함|하냐|하는\\s*${IS_IT}|해야${HAS_TO}|하면${WILL_DO})[?？.!~\\s]*$`);
 const WHAT_WORDS = "(?:뭘|뭐를?|무엇을|뭐라고|어떤\\s*(?:걸|내용을|말을)|무슨\\s*(?:말|얘기|이야기)(?:을|를)?)\\s*";
 /** What one has written here, asked after before the app is trusted with it ("이거", "여기 쓴 거", "제 기록은"). */
 const MY_WORDS =
@@ -306,9 +308,11 @@ const SECRET = "(?:비밀(?:이에요|인가요|이죠|임|이야|인\\s*거죠)
 const SAFE = "안전(?:해요?|한가요|하죠|함)";
 /** With nothing named, "비밀이에요" may decline to answer; asked outright ("비밀이에요?", "비밀 지켜져요?") it is about the app. */
 const SECRET_ASKED = "(?:비밀(?:인가요|이죠|인\\s*거죠)|비밀(?:이에요|임|이야)\\s*[?？]|비밀\\s*(?:보장|유지)\\s*(?:돼요?|되나요|됨)?|비밀(?:이|은)?\\s*(?:지켜져요?|지켜지나요|지켜짐|지켜\\s*주나요|지켜\\s*줘요?))";
+/** What only presses a plea, after it: "도와주세요 제발", "살려주세요 빨리요ㅠㅠ". */
+const PRESSED = "(?:[,.!~ㅠㅜ\\s]+(?:제발|좀|빨리|얼른|지금|당장|바로|부탁(?:드려요|드립니다|드릴게요|해요|합니다)?|급해요|급합니다|진짜|정말)(?:로?요)?)*[.!~?？ㅠㅜ\\s]*$";
 const OPENING: [kind: "rescue" | "plea" | "first" | "how" | "do" | "what" | "ready" | "private", pattern: RegExp][] = [
-  ["rescue", /^(?:(?:저|저를|절|제발|누가|좀)\s*)*(?:살려\s*(?:주세요|줘요?)|구해\s*(?:주세요|줘요?))[.!~?？\s]*$/],
-  ["plea", /^(?:(?:저|저를|절|제발|누가|여기)\s*)*(?:좀\s*)?(?:도와\s*(?:주세요|줘요?|주실래요|줄래요?|주실\s*수\s*있(?:나요|어요|을까요)|줄\s*수\s*있(?:나요|어요?|을까요?|니|냐))|도움이?\s*필요(?:해요?|합니다)|도움\s*좀\s*(?:주세요|줘요?))[.!~?？\s]*$/],
+  ["rescue", new RegExp(`^(?:(?:저|저를|절|제발|누가|좀)\\s*)*(?:살려|구해)\\s*(?:주세요|줘요?)${PRESSED}`)],
+  ["plea", new RegExp("^(?:(?:저|저를|절|제발|누가|여기|이거|이것)\\s*)*(?:좀\\s*)?(?:도와\\s*(?:주세요|줘요?|주실래요|줄래요?|주실\\s*수\\s*있(?:나요|어요|을까요)|줄\\s*수\\s*있(?:나요|어요?|을까요?|니|냐))|도움이?\\s*필요(?:해요?|합니다)|도움\\s*좀\\s*(?:주세요|줘요?))" + PRESSED)],
   ["first", /^(?:(?:저는?|전|제가|오늘|지금|이거|여기|이\s*앱|이음로그)\s*)*처음\s*(?:왔어요?|와\s*봐요|와\s*봤어요|써\s*봐요?|써\s*보는데요?|써\s*봅니다|써\s*봄|이에요|이야|인데요?|입니다|임|이라서요?)[.!~\s]*$/],
   // How to use it, said of the app ("이거", "여기").
   ["how", new RegExp(`^${THIS_APP}+${HOW}(?:써요?|쓰나요|쓰죠|씀|쓰냐|쓰는\\s*${IS_IT}|(?:써야|사용해야)${HAS_TO}|(?:쓰면|사용하면)${WILL_DO}|사용해요?|사용하나요|사용함|사용하는\\s*${IS_IT})[?？.!~\\s]*$`)],
@@ -334,6 +338,9 @@ function openingWords(message: string, fresh = false) {
 }
 /** Where to turn when in danger now: the closing sentences of the crisis reply, word for word. */
 const DANGER_NOW = CRISIS_REPLY.slice(CRISIS_REPLY.indexOf("지금 위험한 상황이라면"));
+/** A call for rescue beside what is told ("살려주세요 김민수가 저를 때리고 있어요"), not one that is quoted ("살려주세요 라고 했어요"). */
+const RESCUE_BESIDE =
+  /^(?:(?:저|저를|절|제발|누가|좀)\s*)*(?:살려|구해)\s*(?:주세요|줘요?)(?=[,.!~?\s]+\S)(?!\s*(?:이?라고|하고|하면서|라며))|(?:^|[,.!~?\s])살려\s*(?:주세요|줘요?)[,.!~?ㅠㅜ\s]*$/;
 
 /** A passage of the guide, as it is written for the conversation model to quote. */
 async function guideText(id: string, sentences?: number[]) {
@@ -555,6 +562,8 @@ export function replyAct(message: string, asked: Pending["type"] = "record"): Re
   // Asked for material, "그대로 적어 주세요" and "글로만 남길게요" say that there is none to add.
   if (asked === "evidence" && keptAsText(text)) return "lack";
   if (asked === "evidence" && (mayHave(text) || notYet(text))) return "defer";
+  // "김민수가 보낸 문자예요" names who did something, and still only says what the material is.
+  if (asked === "evidence" && describesMaterial(text)) return "have";
   const said = offerReply(text);
   if (said === "affirm") return "affirm";
   if (putsOff(text)) return "defer";
@@ -672,9 +681,10 @@ function noteForm(message: string) {
 
 /** `answering`: the message may be an answer to an open question, which is offered only when it tells of something that happened. */
 function worthRecording(analysis: Inspection, message: string, intent: Intent, answering: boolean) {
-  // "안녕하세요", "저는 중학생이에요" and "도와주세요" are said to the assistant.
-  if (intent === "질문" || analysis.candidates.every((c) => remark(c.quote))) return false;
-  if (analysis.candidates.some((c) => tellsWho(analysis, c) || happened(c))) return true;
+  const telling = (c: Inspection["candidates"][number]) => tellsWho(analysis, c) || happened(c);
+  // "안녕하세요", "저는 중학생이에요" and "도와주세요" are said to the assistant; "도와주세요 김민수가 저를 때려요" tells as well.
+  if (intent === "질문" || analysis.candidates.every((c) => remark(c.quote) && !(pleadsFor(c.quote) && telling(c)))) return false;
+  if (analysis.candidates.some(telling)) return true;
   return !answering && (message.length >= 15 || analysis.candidates.some((c) => c.datetime) || noteForm(message));
 }
 
@@ -1036,6 +1046,17 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
   }
 
+  // A call for rescue with more beside it ("살려주세요 김민수가 저를 때리고 있어요"): where to turn stands above
+  // the offer, and is the whole reply when nothing is told that could be filed ("구해 주세요 지금 갇혀 있어요").
+  const rescue = guided && RESCUE_BESIDE.test(message);
+  if (rescue) {
+    const analysis = inspect(message), intent = intentOf(message, analysis);
+    if (!worthRecording(analysis, message, intent, true) && !toldBesideQuestion(analysis, message, intent)) {
+      flow.add(DANGER_NOW);
+      return finish({ intent, inspection: empty(analysis), model: GUIDANCE, suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask });
+    }
+  }
+
   /** No one but the speaker is said to have done anything. */
   const ownOnly = (analysis: Inspection) => (analysis.relations ?? []).every((r) => FIRST_PERSON.has(r.actor));
 
@@ -1137,15 +1158,17 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     if (corrects && !scope) {
       // Nothing is changed on a guess.
       const wrong = parsed!.replaces ? koreanDay(parsed!.replaces) : parsed!.named;
-      const holds = [...new Set(days.filter((d): d is string => !!d))].map(koreanDay).join(", ");
+      const known = [...new Set(days.filter((d): d is string => !!d))], holds = known.map(koreanDay).join(", ");
+      // Of one day the right one is enough, and the one just told can be tapped.
+      const right = wrong && known.length === 1 ? `날짜는 ${isIt(koreanDay(parsed!.datetime!))}` : "";
       flow.add(
         wrong
-          ? `‘${nameOf(about!.text)}’의 기록 가운데 ${wrong}로 적힌 것이 없어서 고치지 않았어요. 지금 적혀 있는 날짜는 ${holds}이에요. 틀린 날짜와 맞는 날짜를 함께 적어 주세요.`
+          ? `‘${nameOf(about!.text)}’의 기록 가운데 ${wrong}로 적힌 것이 없어서 고치지 않았어요. 지금 적혀 있는 날짜는 ${holds}이에요. ${right ? `바꾸려면 ‘${right}’처럼` : "틀린 날짜와 맞는 날짜를 함께"} 적어 주세요.`
           : `‘${nameOf(about!.text)}’에는 날짜가 다른 기록이 여러 개 있어서 어느 기록을 고칠지 알 수 없어요. 틀린 날짜와 맞는 날짜를 함께 적어 주세요.`,
       );
       return finish({
         intent: "정정", inspection: empty(inspect(message)), model: GUIDANCE,
-        suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask,
+        suggestions: [...(right ? [right] : []), ...(stillOpen?.suggestions ?? [])], ask: stillOpen?.ask,
       });
     }
     if (unfiled && parsed && scope) {
@@ -1324,7 +1347,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   }
 
   // "파일이 안 올라가요", "올릴 줄 몰라요": how to attach is told whatever is being asked, which stays open.
-  const toAttach = cannotAttach(message) ? await guideText("app-attach") : null;
+  // Asked for material, "이거 어떻게 해요?" can mean nothing else.
+  const toAttach = cannotAttach(message) || (pending?.type === "evidence" && HOW_TO_DO.test(message)) ? await guideText("app-attach") : null;
   if (toAttach) {
     flow.add(toAttach);
     return finish({ intent: "질문", inspection: empty(inspect(message)), model: GUIDANCE, suggestions: stillOpen?.suggestions ?? [], ask: stillOpen?.ask });
@@ -1659,6 +1683,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   // where an answer is found, and what was told is offered as a record. Read as a question only, the
   // statement was lost, and the reply could ask for the very sentence that had just been written.
   if (beside) {
+    if (rescue) flow.add(DANGER_NOW + "\n\n");
     const extra: Pick<InterviewReply, "evidenceQuotes" | "sources" | "links"> = {};
     let answer = "", passage: ChatReply | null = null;
     const help = appHelp(beside.asked);
@@ -1692,7 +1717,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     }
     // The answer stands in a paragraph of its own, above the offer the quick replies belong to.
     if (answer.trim()) flow.add(answer.trim() + "\n\n");
-    else {
+    else if (!rescue) {
       if (!input.history?.length) flow.say("ACK");
       // A question that was asked outright and found no answer is not passed over in silence.
       if (beside.marked) flow.add("물어보신 것에는 제가 답을 찾지 못했어요.\n\n");
@@ -1741,8 +1766,9 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     // A few words on what one went through ("보이스피싱 당했어요") find the passage on what to do first; it stands above the offer.
     const few = message.length < 15 && !analysis.relations?.length && !analysis.candidates.some((c) => c.datetime);
     const passage = few ? await drawn(message, { asked: false }) : null;
+    if (rescue) flow.add(DANGER_NOW + "\n\n");
     if (passage) flow.add(passage.text.trim() + "\n\n");
-    else opening();
+    else if (!rescue) opening();
     const held = offerRecord(analysis);
     const reply = finish({
       intent, inspection: analysis, suggestions: CHIPS.record, ...(passage ? { sources: passage.sources } : {}),

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspectText } from "./inspect";
 import { closesInPast } from "./endings";
-import { happened, ofScene, ownBlow, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
+import { takesPlace } from "./held";
+import { happened, ofScene, ownBlow, pleadsFor, recordable, remark, speaksOf, tells, tellsAct, toldInPast } from "./told";
 
 const inspect = (text: string) => inspectText(text, { referenceDate: "2027-01-01" });
 const first = (text: string) => inspect(text).candidates[0];
@@ -48,6 +49,9 @@ describe("sentences that tell what happened", () => {
   it("knows what is said to the assistant or about oneself", () => {
     for (const text of ["안녕하세요", "도와주세요", "저는 중학생이에요", "제 이름은 이서연이에요", "여기 처음 왔어요", "드릴 말씀이 있어요", "궁금한 게 있어요"]) assert.ok(remark(text), text);
     for (const text of ["안녕하세요 어제 맞았어요", "저는 어제 맞았어요", "김민수가 저를 도와줬어요", "요즘 층간소음이 심해요"]) assert.ok(!remark(text), text);
+    // A plea written without a full stop before what it is about, and one that says nothing more.
+    for (const text of ["살려주세요 김민수가 저를 때리고 있어요", "도와주세요 월급을 못 받았어요", "안녕하세요 저 좀 도와주세요 친구가 돈을 안 갚아요"]) assert.ok(pleadsFor(text), text);
+    for (const text of ["도와주세요", "도와주세요 저는 중학생이에요", "도와주세요 오늘 처음 왔어요", "김민수가 저를 도와줬어요"]) assert.ok(!pleadsFor(text), text);
   });
 
   it("files the sentence that tells what happened, not the greeting, the introduction or the feeling beside it", () => {
@@ -102,6 +106,9 @@ describe("sentences that tell what happened", () => {
     // Of some sentences, in the light of the whole statement.
     const all = recordable(inspect("김민수가 저를 때렸어요. 병원에 갔어요."));
     assert.deepEqual(ofScene([all[1]], all), []);
+    // One place goes to the sentences that tell none, to all that share one, and to none when each tells its own.
+    const at = (...places: Array<string | null>) => takesPlace(places.map((location) => ({ location }))).map((s) => s.location);
+    assert.deepEqual([at("회사", null), at("회사", "회사"), at("회사", "집")], [[null], ["회사", "회사"], []]);
   });
 
   it("knows the speaker's own blow or first move", () => {

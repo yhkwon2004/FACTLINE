@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { asksWhatCounts, cannotAttach, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
+import { asksWhatCounts, cannotAttach, describesMaterial, keptAsText, materialReply, mayHave, notYet, offerReply, takesAway } from "./replies";
 
 describe("a yes or a no to an offer", () => {
   it("reads a yes in the words of every age", () => {
@@ -96,10 +96,23 @@ describe("an answer to whether there is material", () => {
       assert.ok(!notYet(message), message);
   });
 
+  it("takes what the material is, told by who made or sent it, for the answer", () => {
+    for (const message of [
+      "김민수가 보낸 문자예요", "자료는 김민수가 보낸 문자예요", "엄마가 찍어 준 사진이에요", "친구가 찍은 영상이요", "사장님이 보낸 카톡이요", "김민수가 쓴 각서예요", "저한테 온 협박 문자예요", "병원에서 받은 진단서예요",
+      "그동안 받은 문자들이요", "네 김민수가 저를 때린 영상이에요", "김민수가 보낸 거예요", "제가 찍은 거요", "엄마가 써 준 거예요",
+    ])
+      assert.ok(describesMaterial(message), message);
+    for (const message of [
+      // An act, a place and a person are not material, and what is gone cannot be attached.
+      "김민수가 문자를 보냈어요", "김민수가 한 거예요", "거기가 병원이에요", "김민수가 일하는 회사예요", "김민수가 지운 문자예요", "지금은 못 보는 영상이에요", "문자예요", "무슨 자료요", "이건 어떤 사진이에요", "제가 아는 형이에요",
+    ])
+      assert.ok(!describesMaterial(message), message);
+  });
+
   it("knows a question about what counts as material, and that attaching does not work", () => {
     for (const message of ["영수증도 돼요?", "통장 내역도 되나요?", "이런 것도 증거가 돼요?", "사진도 돼요?", "카톡도 되나요", "어떤 게 자료예요?", "동영상도 올릴 수 있어요?", "이것도 돼요?", "카톡 캡처도 증거로 쓸 수 있어요?", "손글씨도 되나요?"])
       assert.ok(asksWhatCounts(message), message);
-    for (const message of ["신고하면 돼요?", "이거 해도 돼요?", "고소할 수 있어요?", "사진을 지워도 돼요?", "녹음하면 불법이에요?", "증거는 뭐가 필요해요?", "사진", "카톡이요"]) assert.ok(!asksWhatCounts(message), message);
+    for (const message of ["신고하면 돼요?", "이거 해도 돼요?", "고소할 수 있어요?", "사진을 지워도 돼요?", "녹음하면 불법이에요?", "증거는 뭐가 필요해요?", "사진", "카톡이요", "카톡도 자료예요"]) assert.ok(!asksWhatCounts(message), message);
     for (const message of ["올릴 줄 몰라요", "어떻게 올리는지 몰라요", "첨부하는 방법을 모르겠어요", "파일이 안 올라가요", "용량이 커서 안 올라가요", "첨부가 안 돼요"]) assert.ok(cannotAttach(message), message);
     for (const message of ["사진을 안 보내 줬어요", "김민수가 영상을 안 올려요", "월급이 안 올라가요", "연락이 안 돼요", "김민수가 사진을 올렸어요"]) assert.ok(!cannotAttach(message), message);
   });

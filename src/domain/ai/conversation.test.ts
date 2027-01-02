@@ -94,6 +94,31 @@ describe("a story told in short messages", () => {
     assert.deepEqual(talk.records, [`${HIT} | 2026-12-31 | 학교 | -`]);
     await talk.say("장소는 운동장이에요");
     assert.deepEqual(talk.records, [`${HIT} | 2026-12-31 | 운동장 | -`]);
+    // A word inside the name of a place is not that place: the car is not the car park ("차" in "주차장").
+    for (const [place, note] of [["차에서요", "장소는 지금 ‘회사 주차장’으로 적혀 있어요. 바꾸려면 ‘장소는 차예요’처럼 적어 주세요."], ["주차장이요", "장소는 ‘회사 주차장’으로 적혀 있어요."]]) {
+      const park = await chat("어제 회사 주차장에서 " + HIT, place);
+      assert.ok(park.replies[1].includes(note), park.replies[1]);
+    }
+    // A day set right is that of every sentence that held the wrong one, what was done about it included.
+    const both = await chat(`어제 ${HIT}. 어제 병원에 갔어요.`, "네", "어제가 아니라 그저께였어요");
+    assert.deepEqual(both.records, [`어제 ${HIT}. | 2026-12-30 | - | -`, "어제 병원에 갔어요. | 2026-12-30 | 병원 | -"]);
+    // Asked for the right day, one that takes back a day no record holds changes none.
+    const none = await chat("어제 " + HIT, "네", "날짜가 틀렸어요");
+    assert.ok(none.replies[2].includes("맞는 날짜"), none.replies[2]);
+    const right = await none.say("12일이 아니라 13일이었어요");
+    assert.ok(right.answer.includes("12일로 적힌 것이 없어서 고치지 않았어요. 지금 적혀 있는 날짜는 2026년 12월 31일이에요. 바꾸려면 ‘날짜는 2026년 12월 13일이에요’처럼 적어 주세요."), right.answer);
+    assert.equal(right.suggestions[0], "날짜는 2026년 12월 13일이에요");
+    assert.deepEqual(none.records, [`어제 ${HIT} | 2026-12-31 | - | -`]);
+    // The right day is then enough, typed alone or tapped.
+    await none.say("그저께요");
+    assert.deepEqual(none.records, [`어제 ${HIT} | 2026-12-30 | - | -`]);
+    await none.say(right.suggestions[0]);
+    assert.deepEqual(none.records, [`어제 ${HIT} | 2026-12-13 | - | -`]);
+    // "아니요, 그저께 회사에서요" sets the day right and keeps the hour told with it.
+    const hour = await chat("어제 저녁 7시에 " + HIT);
+    await hour.say("아니요, 그저께 회사에서요");
+    await hour.say("네");
+    assert.deepEqual(hour.records, [`어제 저녁 7시에 ${HIT} | 2026-12-30T19:00 | 회사 | -`]);
     // With no question open the reply names the record it speaks of.
     const rest = await chat(HIT, "네", "없어요", "몰라요", "몰라요", "몰라요", "회사에서 그랬어요");
     assert.ok(rest.replies.at(-1)!.includes(`‘${HIT}’ 기록에 장소를 적어 두었어요: 회사.`), rest.replies.at(-1));
@@ -153,6 +178,8 @@ describe("a story told in short messages", () => {
     assert.deepEqual(found.records, ["김민수가 제 사진을 올렸어요 | - | - | -"]);
     await found.say("지난주예요");
     assert.deepEqual(found.records, [`김민수가 제 사진을 올렸어요 | 지난주${BASE} | - | -`]);
+    // Where finding out is what the statement tells, its day is the one asked for.
+    assert.deepEqual((await chat("남편이 바람피운 걸 알게 됐어요", "네", "없어요", "지난주 금요일에 알게 됐어요")).records, ["남편이 바람피운 걸 알게 됐어요 | 2026-12-25 | - | -"]);
     for (const answer of ["어제 제가 먼저 밀었어요", "어제 저도 때렸어요", "작년에 입사했어요"]) {
       const talk = await chat(HIT, "네", "없어요");
       const reply = await talk.say(answer);
