@@ -1,4 +1,6 @@
 import { calendarDay } from "../ai/dates";
+import { heldOf, type Held } from "../ai/held";
+import { toldWhen } from "../ai/when";
 import { z } from "zod";
 import { diagramSchema,emptyDiagram, type DiagramSnapshot } from "./DiagramDocument";
 import { IncidentEvent } from "../entities/IncidentEvent";
@@ -44,6 +46,8 @@ export type DeviceEvent = {
   quote: string;
   datetime: string | null;
   approximate: boolean;
+  /** When it was, in the user's own words, while no day is known ("작년 여름"). Gone as soon as a day is set. */
+  timeText?: string;
   actor: string | null;
   location: string | null;
   /** Files that back this record up. A record can exist first and gain these later. */
@@ -77,7 +81,7 @@ export type InterviewTurn = {
     ask?: {
       type: string; turnId: string; text: string; topic?: string; evidenceId?: string; evidenceName?: string; quote?: string; status?: string; notes?: string[];
       /** A corrected time to put on the record when the user agrees to file it, and the day it takes back. */
-      datetime?: string; approximate?: boolean; replaces?: string;
+      datetime?: string; approximate?: boolean; replaces?: string; timeText?: string; location?: string; basis?: Held["basis"];
     };
     wording?: { model: number; total: number };
     evidenceQuotes?: Array<{ name: string; text: string }>;
@@ -160,11 +164,12 @@ const workspaceSchema = z.object({
           evidenceId: id.optional(), evidenceName: text.max(300).optional(), quote: text.max(2000).optional(),
           status: z.enum(supportStatuses).optional(), notes: z.array(text.max(200)).max(12).optional(),
           datetime: date.optional(), approximate: z.boolean().optional(), replaces: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          timeText: text.max(120).optional(), location: text.max(80).optional(), basis: z.enum(knowledgeSources).optional(),
         }).optional(),
       }).optional(),
     })).refine(uniqueIds).optional(),
     events: z.array(z.object({
-      id, sceneId:id.optional(), basis:z.enum(knowledgeSources).optional(), evidenceId: text, candidateId: id, quote:text, datetime: date.nullable(), approximate: z.boolean(),
+      id, sceneId:id.optional(), basis:z.enum(knowledgeSources).optional(), evidenceId: text, candidateId: id, quote:text, datetime: date.nullable(), approximate: z.boolean(), timeText: text.max(120).optional(),
       actor: text.nullable(), location: text.nullable(), createdAt: date,
       supports: z.array(support).max(20).optional(),
     })).refine(uniqueIds),
@@ -190,7 +195,8 @@ export function confirmCandidate(
     !c.events.some(
       (x) => x.evidenceId === evidenceId && x.candidateId === candidate.id,
     )
-  )
+  ) {
+    const timeText = candidate.datetime ? null : toldWhen(candidate.quote, e.date);
     c.events.push({
       id: crypto.randomUUID(),
       sceneId: c.conversation?.find(t => t.id === evidenceId)?.sceneId,
@@ -199,10 +205,12 @@ export function confirmCandidate(
       quote: candidate.quote,
       datetime: candidate.datetime,
       approximate: candidate.isApproximateTime !== false,
+      ...(timeText ? { timeText } : {}),
       actor: candidate.actor,
       location: candidate.location,
       createdAt: new Date().toISOString(),
     });
+  }
 }
 /** Is this piece of evidence a text record written in the conversation? */
 export const isChatRecord = (c: Pick<DeviceCase, "conversation">, evidence: Pick<DeviceEvidence, "id" | "origin">) =>
@@ -240,22 +248,19 @@ export function recordTurn(
     if (!candidate) throw Error("원문을 다시 확인해 주세요.");
     confirmCandidate(c, evidence.id, candidate);
   }
-  // A time the user corrected before filing goes onto the records it was about, whichever way
-  // they are filed: by the answer "네", from the card, or with the others at once.
-  const time = settledTime(c, turnId);
-  if (time)
-    for (const event of turnEvents(c, turnId)) {
-      if (before.has(event.id) || (time.replaces && calendarDay(event.datetime) !== time.replaces)) continue;
-      event.datetime = time.datetime;
-      event.approximate = time.approximate !== false;
-    }
+  // What the user said of when, where and how they know before filing goes onto the records it was about,
+  // whichever way they are filed: by the answer "네", from the card, or with the others at once.
+  const fresh = turnEvents(c, turnId).filter((e) => !before.has(e.id)), { location, ...held } = heldDetail(c, turnId);
+  writeDetail(fresh, held);
+  // Of several sentences, one that names its own place keeps it.
+  if (location) for (const event of fresh) if (fresh.length === 1 || !event.location) event.location = location.slice(0, 80);
   return turnEvents(c, turnId);
 }
 
-/** The time the user corrected for a statement before it was filed, as the conversation last left it. */
-function settledTime(c: DeviceCase, turnId: string) {
+/** What was said of a statement before it was filed, as the conversation last left it. */
+export function heldDetail(c: Pick<DeviceCase, "conversation">, turnId: string): Held {
   const ask = (c.conversation ?? []).map((t) => t.reply?.ask).filter((a) => a?.type === "record" && a.turnId === turnId).at(-1);
-  return ask?.datetime ? { datetime: ask.datetime, approximate: ask.approximate, replaces: ask.replaces } : null;
+  return ask ? heldOf(ask) : {};
 }
 
 /**
@@ -319,16 +324,24 @@ export function setEventSupport(c: DeviceCase, eventId: string, link: Omit<Suppo
 export function detailTurn(
   c: DeviceCase,
   turnId: string,
-  detail: { datetime?: string; approximate?: boolean; location?: string; basis?: typeof knowledgeSources[number]; replaces?: string },
+  detail: Held,
 ) {
   if (c.locked) throw Error("잠긴 사건입니다.");
-  const events = turnEvents(c, turnId);
+  return writeDetail(turnEvents(c, turnId), detail);
+}
+function writeDetail(events: DeviceEvent[], detail: Held) {
+  // Words without a day never take the place of one, and of several records each keeps the time it tells itself.
+  const undated = events.filter((e) => !e.datetime), silent = undated.filter((e) => !e.timeText);
+  const loose = silent.length ? silent : undated.length === 1 ? undated : [];
   for (const event of events) {
-    // A correction that names the day it takes back leaves the turn's other records as they are.
-    if (detail.datetime && (!detail.replaces || calendarDay(event.datetime) === detail.replaces)) {
+    // A correction that names the day it takes back leaves the turn's other records as they are, and a day
+    // that takes none back goes to the records without one.
+    if (detail.datetime && (detail.replaces ? calendarDay(event.datetime) === detail.replaces : !undated.length || loose.includes(event))) {
       event.datetime = detail.datetime;
       event.approximate = detail.approximate !== false;
+      delete event.timeText;
     }
+    if (detail.timeText && loose.includes(event)) event.timeText = detail.timeText.slice(0, 120);
     if (detail.location) event.location = detail.location.slice(0, 80);
     if (detail.basis) event.basis = detail.basis;
   }

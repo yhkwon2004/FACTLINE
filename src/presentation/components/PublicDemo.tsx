@@ -148,7 +148,7 @@ export function PublicDemo({mobile=false}:{mobile?:boolean}) {
                         minute: "numeric",
                         timeZone: RECORD_ZONE,
                       }).format(new Date(e.datetime))
-                    : "시점 확인 필요"}
+                    : e.timeText ?? "시점 확인 필요"}
                 </p>
                 <h2>{e.quote}</h2>
                 <p className="device-help">근거 · {e.fileName}</p>

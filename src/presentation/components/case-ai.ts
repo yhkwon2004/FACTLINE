@@ -153,6 +153,8 @@ export function caseRecordStatuses(item: Pick<DeviceCase, "evidence" | "events" 
     return {
       quote: event.quote,
       datetime: event.datetime,
+      ...(event.timeText ? { timeText: event.timeText } : {}),
+      ...(event.location ? { location: event.location } : {}), ...(event.basis ? { basis: event.basis } : {}),
       turnId: source && isChatRecord(item, source) ? source.id : undefined,
       textOnly: !source || isChatRecord(item, source),
       supports: eventSupports(item, event).map((s) => ({ name: s.name, label: s.label })),
@@ -167,7 +169,10 @@ export function coveredTopics(item: Pick<DeviceCase, "conversation" | "events">,
     const ask = turn.reply?.ask;
     if (ask?.type === "detail" && ask.turnId === turnId && ask.topic) covered.add(ask.topic);
   }
-  for (const event of turnEvents(item, turnId)) {
+  const events = turnEvents(item, turnId);
+  // Two records that each tell their own time ("작년", "재작년") have no one answer to when it was.
+  if (events.length > 1 && events.every((e) => e.datetime || e.timeText)) covered.add("시점");
+  for (const event of events) {
     if (event.datetime) covered.add("시점");
     if (event.location) covered.add("장소");
     if (event.basis) covered.add("알게 된 경위");

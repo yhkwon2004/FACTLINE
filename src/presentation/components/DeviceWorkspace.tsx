@@ -67,6 +67,7 @@ import { digest, engineStatus, privateStream, type EngineStatus, type Verificati
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { CaseBrief } from "../../domain/ai/brief";
 import { RECORD_ZONE, clockTime, fromClockTime } from "../../domain/ai/dates";
+import { toldWhen } from "../../domain/ai/when";
 import { CaseConversation } from "./CaseConversation";
 import { caseKnownNames, eventBacking, eventSupports, eventTitle, pendingAnalysis } from "./case-ai";
 import { TimelineSupports } from "./TimelineSupports";
@@ -884,6 +885,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
               quote: v.quote,
               datetime: v.datetime,
               approximate: v.approximate,
+              timeText: v.timeText,
               location: v.location,
               basis: v.basis,
               evidenceName: item.evidence.find((f) => f.id === v.evidenceId)?.name,
@@ -1190,7 +1192,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
           <div className="my-6 space-y-4">
             {index.timeline.map((v) => (
               <p key={v.id}>
-                {caseTimeLabel(v.datetime,reviewedRows.get(v.id)?.dayOnly || dayOnlyEvent(v))}{v.approximate && v.datetime ? " · 대략" : ""}{" "}
+                {caseTimeLabel(v.datetime,reviewedRows.get(v.id)?.dayOnly || dayOnlyEvent(v),v.timeText)}{v.approximate && v.datetime ? " · 대략" : ""}{" "}
                 · {v.quote}
                 <small className="block text-slate-600">{eventBacking(item, v)}{v.location ? " · "+v.location : ""} · {v.basis ?? "알게 된 경위 미확인"}</small>
                 {!!reviewedRows.get(v.id)?.missing.length && <small className="block text-slate-600">상담에서 확인 · {reviewedRows.get(v.id)!.missing.join(", ")}</small>}
@@ -1617,7 +1619,7 @@ function DeviceCasePage({ item, tab, mobile }: { item: DeviceCase; tab: string; 
                           {c.datetime
                             ? new Date(c.datetime).toLocaleString("ko-KR", { timeZone: RECORD_ZONE }) +
                               (c.isApproximateTime ? " · 대략" : "")
-                            : "시점 확인 필요"}
+                            : toldWhen(c.quote, e.date) ?? "시점 확인 필요"}
                         </small>
                         <Button
                           variant="outline"
@@ -1741,7 +1743,7 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
       {shown.map((ev) => (
         <Card key={ev.id}>
           <p className="device-date">
-            {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly || dayOnlyEvent(ev))}
+            {caseTimeLabel(ev.datetime,reviewedRows.get(ev.id)?.dayOnly || dayOnlyEvent(ev),ev.timeText)}
             {ev.approximate && ev.datetime ? " · 대략" : ""}
             {ev.location ? " · " + ev.location : ""}
             {ev.basis ? " · " + ev.basis : ""}
@@ -1772,6 +1774,9 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
                     if (c.locked) throw Error("잠긴 사건입니다.");
                     const target = c.events.find((v) => v.id === ev.id)!;
                     target.datetime = when;
+                    const words = String(data.get("timeText") ?? "").trim();
+                    if (!when && words) target.timeText = words;
+                    else delete target.timeText;
                     // A day without a time is a day only: the record does not claim midnight.
                     target.approximate = data.get("approximate") === "on" || (!!day && !time);
                     target.basis = knowledgeSources.find(b=>b===data.get("basis"));
@@ -1780,8 +1785,9 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
                     target.location =
                       String(data.get("location") ?? "") || null;
                   });
-                  // The box shows what was saved: a day without a time is marked approximate.
+                  // The fields show what was saved: a day without a time is marked approximate, and a day takes the place of the words.
                   if (day && !time) (form.elements.namedItem("approximate") as HTMLInputElement).checked = true;
+                  if (day) (form.elements.namedItem("timeText") as HTMLInputElement).value = "";
                 } catch (err) {
                   setError({ id: ev.id, text: err instanceof Error ? err.message : "저장 실패" });
                 }
@@ -1802,6 +1808,9 @@ function DeviceTimeline({ item, timeline, reviewedRows }: { item: DeviceCase; ti
                   name="time"
                   defaultValue={dayOnlyEvent(ev) ? "" : clockTime(ev.datetime).slice(11)}
                 />
+              </Field>
+              <Field label="날짜를 모르면 기억나는 때">
+                <Input name="timeText" maxLength={100} placeholder="기억나는 대로 적어 주세요" defaultValue={ev.timeText ?? ""} />
               </Field>
               <label>
                 <input

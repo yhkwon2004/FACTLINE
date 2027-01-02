@@ -36,6 +36,10 @@ export type GroundedAnswer = {
 export type RecordStatus = {
   quote: string;
   datetime: string | null;
+  /** When it was in the user's own words, while no day is known. */
+  timeText?: string;
+  location?: string;
+  basis?: string;
   /** The conversation turn a text record was filed from. */
   turnId?: string;
   /** True when the record was written in the chat rather than taken from a file. */
@@ -83,6 +87,8 @@ type Row = {
   relation?: SourceRelation;
   /** The sentence without the leading date and the final full stop. */
   core: string;
+  /** When it was in the user's own words, for a confirmed record without a day. */
+  timeText?: string;
 };
 
 function rowsOf(documents: AnswerDocument[], referenceDate?: string) {
@@ -178,7 +184,7 @@ export function missingInformation(rows: Row[]) {
   for (const row of rows) {
     const { candidate, relation } = row;
     if (!relation) continue;
-    if (!candidate.datetime) add("시점", "언제 있었던 일인지", row);
+    if (!candidate.datetime) add("시점", row.timeText ? "정확한 날짜를 알 수 있는지" : "언제 있었던 일인지", row);
     if (relation.polarity === "uncertain") add("알게 된 경위", "누구에게서 어떻게 들었는지, 직접 확인할 자료가 있는지", row);
     if (relation.polarity === "denied") add("서로 다른 진술", "부인하는 내용과 맞서는 다른 자료나 진술이 있는지", row);
     if (relation.polarity === "planned") add("약속의 이행", "그 뒤 실제로 이행되었는지", row);

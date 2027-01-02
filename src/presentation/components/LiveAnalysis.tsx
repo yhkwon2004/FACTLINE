@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Cpu, Send } from "lucide-react";
 import { relationLabel } from "../../domain/ai/labels";
 import { RECORD_ZONE } from "../../domain/ai/dates";
+import { toldWhen } from "../../domain/ai/when";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import type { Inspection } from "../../infrastructure/ai/local-worker";
 import { Button, Textarea } from "./UI";
@@ -94,7 +95,7 @@ export function LiveAnalysis() {
                     {c.datetime
                       ? new Date(c.datetime).toLocaleString("ko-KR", { timeZone: RECORD_ZONE, dateStyle: "medium", timeStyle: /T00:00/.test(c.datetime) ? undefined : "short" }) +
                         (c.isApproximateTime ? " · 대략" : "")
-                      : "시점 미확인"}
+                      : toldWhen(c.quote) ?? "시점 미확인"}
                     {c.location ? " · " + c.location : ""}
                     {relation
                       ? ` · ${polarity[relation.polarity]} · ${relation.actor}${relation.target ? " → " + relation.target : ""} · ${relationLabel(relation)}${relation.amount ? " · " + relation.amount : ""} · ${relation.typeLabel}`

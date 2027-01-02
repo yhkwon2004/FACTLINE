@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUp, BookOpen, CalendarDays, Check, Coffee, Cpu, Eye, FileText, Link2, MapPin, MessageCircle, Paperclip, PenLine, Undo2 } from "lucide-react";
 import {
-  caseScenes, declineTurn, detailTurn, linkSupport, recordTurn, turnEvents, unrecordTurn,
+  caseScenes, declineTurn, detailTurn, heldDetail, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
 import type { Pending } from "../../domain/ai/interview";
-import { dayText } from "../../domain/ai/dates";
+import { calendarDay, dayText } from "../../domain/ai/dates";
+import { heldOf } from "../../domain/ai/held";
+import { toldWhen } from "../../domain/ai/when";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { digest } from "../../infrastructure/ai/private-analysis";
@@ -54,7 +56,7 @@ function toPending(ask: Reply["ask"]): Pending | null {
   if (!ask) return null;
   const base = { turnId: ask.turnId, text: ask.text };
   if (ask.type === "record")
-    return { type: "record", ...base, ...(ask.datetime ? { datetime: ask.datetime, approximate: ask.approximate, ...(ask.replaces ? { replaces: ask.replaces } : {}) } : {}) };
+    return { type: "record", ...base, ...heldOf(ask) };
   if (ask.type === "evidence") return { type: "evidence", ...base };
   if (ask.type === "detail" && ask.topic) return { type: "detail", topic: ask.topic, ...base };
   if (ask.type === "link" && ask.evidenceId && ask.evidenceName && ask.quote && (ask.status === "supports" || ask.status === "partial" || ask.status === "conflict"))
@@ -191,7 +193,7 @@ export function CaseConversation({ item, vault, commit }: {
       const result = await engine.interviewTurn({
         message: value, referenceDate: date, turnId: id, pending, statementDate: about?.date, knownNames,
         covered: pending ? coveredTopics(item, pending.turnId) : [],
-        history: preceding.map((t) => ({ text: t.text, reply: t.reply?.answer })),
+        history: preceding.map((t) => ({ text: t.text, reply: t.reply?.answer, date: t.date })),
         confirmed: item.events.filter((e) => (e.sceneId ?? e.id) === sceneId).slice(-5).map((e) => e.quote),
         documents: item.evidence.filter((e) => e.text && !preceding.some((t) => t.id === e.id)).slice(0, 40)
           .map((e) => ({ id: e.id, name: e.name, text: e.text, date: e.date, analysis: e.analysis })),
@@ -397,6 +399,8 @@ export function CaseConversation({ item, vault, commit }: {
       const left = candidates.filter((v) => !on(v.id));
       const state = !filed.length ? "draft" : left.length ? "partial" : "filed";
       const refused = left.length > 0 && turnedDown(item, t);
+      // What was added to the statement before it is filed stands on the card, as it will on the record.
+      const told = left.length ? heldDetail(item, t.id) : {};
       const supports = filed.flatMap((e) => eventSupports(item, e)).reduce<SupportView[]>((all, s) => (all.some((v) => v.evidenceId === s.evidenceId) ? all : [...all, s]), []);
       const unlinked = materials.filter((m) => !supports.some((s) => s.evidenceId === m.id));
       const extra = candidates.length ? reply!.inspection.candidates.filter((v) => !candidates.some((c) => c.id === v.id) && !on(v.id)) : [];
@@ -421,13 +425,16 @@ export function CaseConversation({ item, vault, commit }: {
             <ul>{lines.map((v) => {
               const summary = statementSummary(reply.inspection, v);
               const event = on(v.id);
-              const when = event ? (event.datetime ? dayLabel(event.datetime) : "") : v.approximateTimeText || (v.datetime ? dayLabel(v.datetime) : "");
-              const where = (event ? event.location : v.location) ?? "";
+              const held = event ? {} : told;
+              const moved = held.datetime && (held.replaces ? calendarDay(v.datetime) === held.replaces : !v.datetime) ? held.datetime : null;
+              const when = event ? (event.datetime ? dayLabel(event.datetime) : event.timeText ?? "")
+                : moved ? dayLabel(moved) : v.datetime ? v.approximateTimeText || dayLabel(v.datetime) : held.timeText ?? toldWhen(v.quote, t.date) ?? "";
+              const where = (event ? event.location : held.location && (candidates.length === 1 || !v.location) ? held.location : v.location) ?? "";
               return <li key={v.id}><b>{summary.title}</b>{summary.tag && <em>{summary.tag}</em>}{state === "partial" && !event && <em data-unfiled>{refused ? "기록하지 않음" : "아직 기록 전"}</em>}
                 <span className={styles.facts}>
                   <span data-empty={!when || undefined}><CalendarDays size={13} aria-hidden />{when || "시점 미확인"}</span>
                   <span data-empty={!where || undefined}><MapPin size={13} aria-hidden />{where || "장소 미확인"}</span>
-                  {event && <span data-empty={!event.basis || undefined}><Eye size={13} aria-hidden />{event.basis ?? "알게 된 경위 미확인"}</span>}
+                  {(event || held.basis) && <span data-empty={!(event ?? held).basis || undefined}><Eye size={13} aria-hidden />{(event ?? held).basis ?? "알게 된 경위 미확인"}</span>}
                 </span></li>;
             })}</ul>
             {supports.map((s) => <p className={styles.support} data-status={s.status} key={s.evidenceId}>

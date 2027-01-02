@@ -30,18 +30,35 @@ const FULL = /((?:19|20)\d{2})[년./-]\s*(\d{1,2})[월./-]\s*(\d{1,2})일?/;
 const PARTIAL = /(?<!\d)(\d{1,2})월\s*(\d{1,2})일/;
 const YEAR_WORD = /(재작년|작년|지난해|올해|금년|내년)\s*(\d{1,2})월\s*(\d{1,2})일/;
 const MONTH_WORD = /(지난|저번|이번|다음)\s*달\s*(\d{1,2})일/;
-const RELATIVE_DAY = /그끄저께|그저께|엊그제|그제|어제|오늘|내일|모레|글피/;
-const DAYS_AGO = /(\d{1,3})\s*(일|주|주일)\s*(전|뒤|후)(?!\s*부터)/;
+const RELATIVE_DAY = /그끄저께|그저께|엊그제|그제|어젯밤|엊저녁|간밤|지난\s?밤|어제|오늘|내일|모레|글피/;
+/** What closes "3일 전": a particle or nothing. "3일 전화를 안 받았어요" and "3일 전부터" are not a day. */
+const DAY_CLOSES = "(?=$|[^가-힣]|에(?![가-힣])|에[는도만]|쯤|이(?:에|었|요|고|라)|요|인)";
+const DAYS_AGO = new RegExp(`(\\d{1,3})\\s*(일|주|주일)\\s*(전|뒤|후)${DAY_CLOSES}`);
+/** Days counted in native words ("사흘 전", "일주일 전"), as many older speakers count them. */
+const COUNTED_DAYS: Record<string, number> = {
+  이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5, 엿새: 6, 이레: 7, 여드레: 8, 아흐레: 9, 열흘: 10, 보름: 15,
+  일주일: 7, 이주일: 14, 한주: 7, 두주: 14, 세주: 21, 네주: 28, 한주일: 7, 두주일: 14, 세주일: 21, 네주일: 28,
+};
+const COUNTED_AGO = new RegExp(`(?<![가-힣])(이틀|사흘|나흘|닷새|엿새|이레|여드레|아흐레|열흘|보름|[일이]주일|[한두세네]\\s*주(?:일)?)\\s*전${DAY_CLOSES}`);
+/** "생일 3일 전", "사건 이틀 전": counted back from that day, not from the day it is told. */
+const FROM_ANOTHER_DAY =
+  /(?:생일|시험|설날?|추석|명절|결혼식?|장례식?|재판|선고|기일|퇴사|입사|이사|사건|사고|출산|면접|마감|만기|수능|개학|방학|크리스마스|행사|여행|수술|졸업식?|입학식?|휴가|월급날|급여일|계약일?|그(?:날|때|일|로부터)?)\s*$/;
 const WEEKDAY = /(지지난|지난|저번|이번|다음)\s*주\s*([월화수목금토일])요일/;
 
 const DAY_OFFSETS: Record<string, number> = {
-  그끄저께: -3, 그저께: -2, 엊그제: -2, 그제: -2, 어제: -1, 오늘: 0, 내일: 1, 모레: 2, 글피: 3,
+  그끄저께: -3, 그저께: -2, 엊그제: -2, 그제: -2, 어젯밤: -1, 엊저녁: -1, 간밤: -1, 지난밤: -1, 어제: -1, 오늘: 0, 내일: 1, 모레: 2, 글피: 3,
 };
 const YEAR_OFFSETS: Record<string, number> = { 재작년: -2, 작년: -1, 지난해: -1, 올해: 0, 금년: 0, 내년: 1 };
 const WEEK_OFFSETS: Record<string, number> = { 지지난: -14, 지난: -7, 저번: -7, 이번: 0, 다음: 7 };
 const MONTH_OFFSETS: Record<string, number> = { 지난: -1, 저번: -1, 이번: 0, 다음: 1 };
 
 type Day = { year: number; month: number; day: number };
+
+/** A day as it may be written in an answer or a correction, for patterns that look for one. */
+export const DAY_WORD =
+  "(?:(?:(?:19|20)\\d{2}년\\s*)?\\d{1,2}월\\s*\\d{1,2}일|(?:19|20)\\d{2}[./-]\\s*\\d{1,2}[./-]\\s*\\d{1,2}일?|(?:재작년|작년|지난해|올해|금년)\\s*\\d{1,2}월\\s*\\d{1,2}일" +
+  "|(?:지난|저번|이번)\\s*달\\s*\\d{1,2}일|\\d{1,2}일|그끄저께|그저께|엊그제|그제|어젯밤|엊저녁|간밤|지난\\s?밤|어제|오늘|(?:지지난|지난|저번|이번)\\s*주\\s*[월화수목금토일]요일" +
+  "|\\d{1,3}\\s*(?:일|주|주일)\\s*전|(?:이틀|사흘|나흘|닷새|엿새|열흘|보름|[일이]주일)\\s*전)";
 
 /**
  * Stored times are written at +09:00 and are read back at that same fixed offset. The Asia/Seoul zone
@@ -133,7 +150,7 @@ function goneBy(rest: string) {
  * said they would do that day ("12월 24일에 찾아오겠다고", "3월 10일에 갚을 거라고")? A sentence that
  * tells of the day in the past does not, whatever words it holds.
  */
-function looksAhead(before: string, rest: string) {
+export function looksAhead(before: string, rest: string) {
   // "오는 3월 10일에" names the coming one outright.
   if (/(?<![가-힣])(?:돌아)?오는\s+$/.test(before)) return true;
   if (goneBy(rest)) return false;
@@ -175,6 +192,21 @@ function shift(day: Day, days: number): Day {
 const weekday = (day: Day) => (new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() + 6) % 7;
 
 const pad = (value: number) => String(value).padStart(2, "0");
+
+/**
+ * "3일 전", "이틀 전", "일주일 전": the days counted from the day it is told. Counted from another day
+ * ("생일 3일 전"), or onward in a story ("3일 뒤에 다시 찾아왔어요"), they name no day by themselves.
+ */
+function countedBack(text: string) {
+  const digits = DAYS_AGO.exec(text);
+  const words = digits ? null : COUNTED_AGO.exec(text);
+  const found = digits ?? words;
+  if (!found || FROM_ANOTHER_DAY.test(text.slice(0, found.index))) return null;
+  const back = !digits || digits[3] === "전";
+  if (!back && goneBy(text.slice(found.index + found[0].length).split(/[.!?\n]/)[0])) return null;
+  const count = digits ? +digits[1] * (digits[2] === "일" ? 1 : 7) : COUNTED_DAYS[words![1].replace(/\s/g, "")];
+  return { days: back ? -count : count, raw: found[0] };
+}
 
 export function parseDate(text: string, reference?: string | null, contextYear?: number | null): ParsedDate {
   const clock = CLOCK.exec(text);
@@ -220,9 +252,9 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     const relative = RELATIVE_DAY.exec(text);
     const week = WEEKDAY.exec(text);
     const month = MONTH_WORD.exec(text);
-    const ago = DAYS_AGO.exec(text);
+    const ago = countedBack(text);
     if (relative) {
-      day = shift(ref, DAY_OFFSETS[relative[0]]);
+      day = shift(ref, DAY_OFFSETS[relative[0].replace(/\s/g, "")]);
       raw = relative[0];
     } else if (week) {
       day = shift(ref, -weekday(ref) + "월화수목금토일".indexOf(week[2]) + WEEK_OFFSETS[week[1]]);
@@ -233,9 +265,8 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
       if (!day) return result;
       raw = month[0];
     } else if (ago) {
-      const unit = ago[2] === "일" ? 1 : 7;
-      day = shift(ref, +ago[1] * unit * (ago[3] === "전" ? -1 : 1));
-      raw = ago[0];
+      day = shift(ref, ago.days);
+      raw = ago.raw;
     }
     if (day) source = "relative-to-user-date";
   }
@@ -263,15 +294,19 @@ export function parseDate(text: string, reference?: string | null, contextYear?:
     // Midnight closes the night it is told with: the last minute of that day, not its noon.
     if ((half === "밤" || half === "저녁") && hour === 12) [hour, minute] = [23, 59];
     if (hour > 23 || minute > 59) return result;
+    // "어젯밤 1시", "간밤 새벽 2시": the night began the day before, its small hours are of the next day.
+    if (/젯밤|간밤|지난\s?밤/.test(raw) && hour < 6) day = shift(day, 1);
     precise = Boolean(clock[3] || clock[4] || clock[5]);
   }
   const inferredYear = source === "year-from-context" || source === "year-from-reference";
+  // "어젯밤 11시": the night is already named by the day.
+  const clockText = clock && (clock[1] && raw.endsWith(clock[1]) ? clock[0].slice(clock[1].length).trim() : clock[0]);
   return {
     datetime: `${day.year}-${pad(day.month)}-${pad(day.day)}T${pad(hour)}:${pad(minute)}:00+09:00`,
     isApproximateTime: !precise || inferredYear,
     dateSource: source,
     approximateTimeText:
-      raw + (clock ? " " + clock[0] : "") + (inferredYear ? " · 기준일/문맥으로 연도 확인 필요" : ""),
+      raw + (clockText ? " " + clockText : "") + (inferredYear ? " · 기준일/문맥으로 연도 확인 필요" : ""),
     year: day.year,
   };
 }

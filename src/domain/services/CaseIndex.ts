@@ -2,6 +2,7 @@ import type { Candidate } from "../../infrastructure/ai/local-worker";
 import type { DeviceEvent, DeviceEvidence } from "./DeviceWorkspaceState";
 import { orderedEvents } from "./DeviceWorkspaceState";
 import { RECORD_ZONE } from "../ai/dates";
+import { toldWhen, wordsOf } from "../ai/when";
 import {
   participantId,
   relationshipGraph,
@@ -11,7 +12,7 @@ import {
 type File = Pick<
   DeviceEvidence,
   "id" | "name" | "text" | "analysis" | "versions" | "segments"
->;
+> & Partial<Pick<DeviceEvidence, "date">>;
 type Span = { start: number; end: number };
 type Person = {
   id: string;
@@ -30,6 +31,8 @@ type CaseRow = {
   datetime: string | null;
   approximate: boolean;
   dayOnly: boolean;
+  /** When it was in the user's own words, while no day is known. */
+  timeText: string | null;
   location: string | null;
   reviewedId: string | null;
   sceneId: string | null;
@@ -40,8 +43,8 @@ type CaseRow = {
 const unknown = "unknown";
 const koreanDay = new Intl.DateTimeFormat("ko-KR", {timeZone:RECORD_ZONE, dateStyle:"medium"});
 const koreanClock = new Intl.DateTimeFormat("ko-KR", {timeZone:RECORD_ZONE, dateStyle:"medium", timeStyle:"short"});
-export const caseTimeLabel = (value:string|null, dayOnly=false) =>
-  value ? (dayOnly ? koreanDay : koreanClock).format(new Date(value)) : "시점 미상";
+export const caseTimeLabel = (value:string|null, dayOnly=false, timeText?:string|null) =>
+  value ? (dayOnly ? koreanDay : koreanClock).format(new Date(value)) : timeText || "시점 미상";
 const seoulClock = new Intl.DateTimeFormat("en-GB", { timeZone: RECORD_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 /** A day given without a time of day is kept at midnight and marked approximate; show it as a day. */
 export const dayOnlyEvent = (event: { datetime: string | null; approximate: boolean }) =>
@@ -167,6 +170,7 @@ export function indexCase(item: {
       (!reviewed ||
         Date.parse(reviewed.datetime ?? "") ===
           Date.parse(candidate.datetime ?? ""));
+    const timeText = datetime ? null : reviewed ? (reviewed.timeText ?? null) : toldWhen(quote, file?.date);
     const time = dayOnly
       ? new Intl.DateTimeFormat("sv-SE", { timeZone: RECORD_ZONE }).format(
           new Date(datetime!),
@@ -189,7 +193,7 @@ export function indexCase(item: {
             candidate?.sourceSpan ?? relations[0]?.sourceSpan,
           );
     const missing: string[] = [];
-    if (!datetime) missing.push("시점");
+    if (!datetime) missing.push(timeText ? "정확한 날짜" : "시점");
     if (!matches(actor) && !relations.length) missing.push("행위자");
     if (relations.some((r) => r.actorAmbiguous || r.targetAmbiguous))
       missing.push("인물 식별");
@@ -225,6 +229,7 @@ export function indexCase(item: {
       datetime,
       approximate,
       dayOnly,
+      timeText,
       relations,
       reviewedId: reviewed?.id ?? null,
       sceneId: reviewed?.sceneId ?? reviewed?.id ?? null,
@@ -283,8 +288,8 @@ export function indexCase(item: {
       }
       add(file, candidate, reviewed, relations, file.text, false);
       const row = rows[rows.length-1];
-      const revised = reviewed && (reviewed.datetime !== candidate.datetime || reviewed.approximate !== (candidate.isApproximateTime !== false));
-      const reviewedTime = revised ? (row.datetime ? caseTimeLabel(row.datetime,row.dayOnly)+(row.approximate ? " 무렵" : "") : "") : undefined;
+      const revised = reviewed && (reviewed.datetime !== candidate.datetime || reviewed.approximate !== (candidate.isApproximateTime !== false) || row.timeText);
+      const reviewedTime = revised ? (row.datetime ? caseTimeLabel(row.datetime,row.dayOnly)+(row.approximate ? " 무렵" : "") : wordsOf(row.timeText ?? "")) : undefined;
       validCandidates.push({...candidate, reviewedTime, audioRange:row.audioRange ?? undefined});
     }
     graphFiles.push({

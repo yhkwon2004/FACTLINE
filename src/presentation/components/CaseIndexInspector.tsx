@@ -141,7 +141,7 @@ export function CaseIndexInspector({
       {rows.slice(0, limit).map((row) => (
         <Card key={row.id}>
           <p className="device-date">
-            {caseTimeLabel(row.datetime,row.dayOnly)}
+            {caseTimeLabel(row.datetime,row.dayOnly,row.timeText)}
             {row.datetime && row.approximate ? " · 대략" : ""} ·{" "}
             {row.reviewedId ? "기록 확인됨" : "검토 전"}
           </p>

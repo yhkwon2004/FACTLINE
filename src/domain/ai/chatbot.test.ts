@@ -701,8 +701,8 @@ describe("requests, rests and corrections in the conversation", () => {
       assert.equal(reply.ask?.type, "record", message);
       assert.equal(reply.ask?.text, message, message);
     }
-    // A place set right is not a time: nothing is written on a guess.
-    assert.equal((await turn("회사 말고 어제 갔던 카페 앞에서요", asking("장소"), { records: filedOnce })).action, undefined);
+    // A place set right is not a time: the place goes onto the record, and its day stays as it is.
+    assert.deepEqual((await turn("회사 말고 어제 갔던 카페 앞에서요", asking("장소"), { records: filedOnce })).action, { type: "detail", turnId: "s1", location: "어제 갔던 카페 앞" });
   });
 
   it("answers someone who may be in danger before any rule for requests or corrections", async () => {
@@ -1151,9 +1151,9 @@ describe("requests, rests and corrections in the conversation", () => {
     // So does what someone else does there or then: the form of the answer settles it.
     assert.deepEqual((await turn("사장님이 일하는 편의점에서요", asking("장소"), { records: filedOnce })).action, { type: "detail", turnId: "s1", location: "사장님이 일하는 편의점" });
     assert.deepEqual((await turn("김민수가 다니는 학원 앞에서요", asking("장소"), { records: filedOnce })).action, { type: "detail", turnId: "s1", location: "김민수가 다니는 학원 앞" });
-    // An answer that cannot be read is kept in the conversation, not offered as a record of its own.
+    // An answer that names no day goes onto the record in its own words, and is not offered as a record of its own.
     const vague = await turn("박지훈이 퇴근할 때쯤이었어요", asking("시점"), { records: filedOnce });
-    assert.equal(vague.action, undefined);
+    assert.deepEqual(vague.action, { type: "detail", turnId: "s1", timeText: "박지훈이 퇴근할 때쯤" });
     assert.equal(vague.ask?.type === "detail" && vague.ask.topic, "알게 된 경위", "the next open question follows");
     assert.equal(vague.inspection.candidates.length, 0);
     // Another day's event, and a long account, are records of their own even when they hold a date or a place.
@@ -1476,7 +1476,7 @@ describe("requests, rests and corrections in the conversation", () => {
       ["집이요", "집"], ["길에서요", "길"], ["차 안이요", "차 안"], ["길에서 그랬어요", "길"], ["학교였습니다", "학교"], ["회사 앞이었던 것 같아요", "회사 앞"], ["학교 앞이었던 걸로 기억해요", "학교 앞"],
       ["어제 퇴근하고 회사 앞에서 맞았어요", "회사 앞"], ["12월 3일에 회사에서 그랬어요", "회사"], ["회사에 있을 때요", "회사"], ["집에 가다가 맞았어요", "집에 가는 길"],
       ["학원 끝나고 집에 가다가 맞았어요", "집에 가는 길"], ["카톡으로요", "카톡"], ["김민수가 다니는 학원 앞에서요", "김민수가 다니는 학원 앞"],
-      ["어제는 지갑을 잃어버렸어요", null], ["병원에 갔어요", null], ["정리해줘", null], ["어제 저녁이요", null], ["기억이 안 나요", null], ["네", null], ["회사 말고 어제 갔던 카페 앞에서요", null],
+      ["어제는 지갑을 잃어버렸어요", null], ["병원에 갔어요", null], ["정리해줘", null], ["어제 저녁이요", null], ["기억이 안 나요", null], ["네", null], ["회사 말고 어제 갔던 카페 앞에서요", "어제 갔던 카페 앞"],
     ] as const)
       assert.equal(readDetail("장소", answer, NEW_YEAR)?.location ?? null, place, answer);
     // A day that is only turned down is not when it was.

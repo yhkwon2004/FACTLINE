@@ -14,6 +14,8 @@ export type BriefEvent = {
   quote: string;
   datetime: string | null;
   approximate: boolean;
+  /** When it was in the user's own words, while no day is known. */
+  timeText?: string;
   actor?: string | null;
   location?: string | null;
   basis?: string;
@@ -60,7 +62,7 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
         : event.textOnly ? "근거 자료 미연결" : "",
     ].filter(Boolean);
     return {
-      when: timeLabel({ datetime: event.datetime, isApproximateTime: event.approximate, approximateTimeText: null, dateSource: undefined }),
+      when: (!event.datetime && event.timeText) || timeLabel({ datetime: event.datetime, isApproximateTime: event.approximate, approximateTimeText: null, dateSource: undefined }),
       quote: coreOf(event.quote),
       note: notes.join(" · "),
     };
@@ -84,6 +86,7 @@ export function caseBrief(input: { title: string; events: BriefEvent[]; document
         candidate: event
           ? { ...candidate, datetime: candidate.datetime ?? event.datetime, location: candidate.location ?? event.location ?? null }
           : candidate,
+        timeText: event?.timeText,
         relation: document.analysis?.relations?.find((r) => r.candidateId === candidate.id),
         core: coreOf(candidate.quote),
       };
