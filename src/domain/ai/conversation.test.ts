@@ -109,6 +109,14 @@ describe("a story told in short messages", () => {
     assert.ok(right.answer.includes("12일로 적힌 것이 없어서 고치지 않았어요. 지금 적혀 있는 날짜는 2026년 12월 31일이에요. 바꾸려면 ‘날짜는 2026년 12월 13일이에요’처럼 적어 주세요."), right.answer);
     assert.equal(right.suggestions[0], "날짜는 2026년 12월 13일이에요");
     assert.deepEqual(none.records, [`어제 ${HIT} | 2026-12-31 | - | -`]);
+    // With more than one day on the records the right day alone would not say which of them it is for.
+    const several = await chat(`12월 20일에 ${HIT}. 12월 22일에 박지훈이 제 가방을 던졌어요.`, "네", "12월 25일이 아니라 12월 24일이었어요");
+    assert.ok(several.replies[2].includes("2026년 12월 20일, 2026년 12월 22일이에요. 틀린 날짜와 맞는 날짜를 함께"), several.replies[2]);
+    // The reply tells the record as it is now, its hour included.
+    for (const right of ["어제가 아니라 그저께였어요", "날짜는 그저께예요", "아니요, 그저께 회사에서요"]) {
+      const kept = (await chat("어제 저녁 7시쯤 " + HIT, "네", right)).replies[2];
+      assert.ok(kept.includes("12월 30일 오후 7:00쯤"), right + " → " + kept);
+    }
     // The right day is then enough, typed alone or tapped.
     await none.say("그저께요");
     assert.deepEqual(none.records, [`어제 ${HIT} | 2026-12-30 | - | -`]);

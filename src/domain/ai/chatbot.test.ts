@@ -1040,6 +1040,10 @@ describe("requests, rests and corrections in the conversation", () => {
       assert.deepEqual(reply.ask, asked, message);
     }
     assert.equal((await turn("김민수가 보낸 문자예요")).ask?.type, "record");
+    for (const ask of [{ type: "record", ...statement }, { type: "link", ...statement, evidenceId: "e1" }] as const) {
+      const reply = await turn("김민수가 보낸 문자예요", ask as Pending);
+      assert.deepEqual([reply.ask?.type, reply.ask?.text, reply.action], ["record", "김민수가 보낸 문자예요", undefined], ask.type);
+    }
     // So is a paper one had made out; at any other time that is told as something done.
     for (const message of ["진단서를 끊었어요", "병원에서 진단서를 끊었어요"]) {
       assert.deepEqual((await turn(message, asked)).action, { type: "attach", turnId: "s1" }, message);
@@ -1075,8 +1079,10 @@ describe("requests, rests and corrections in the conversation", () => {
         assert.ok(reply.answer.startsWith(DANGER + "\n\n"), message + " → " + reply.answer);
         assert.equal(reply.ask?.type, "record", message);
         assert.equal(reply.ask?.text, message);
-        assert.ok(!/답을 찾지 못했어요/.test(reply.answer), message + " → " + reply.answer);
+        assert.ok(!/답을 찾지 못했어요|고마워요/.test(reply.answer), message + " → " + reply.answer);
       }
+    // A plea beside something that is no event asks for help with it.
+    for (const message of ["도와주세요 손가락이 아파서 못 쓰겠어요", "도와주세요 오늘 처음 왔어요"]) assert.equal((await turn(message)).ask, undefined, message);
     // Nothing to file: where to turn is the whole reply, and a question left open stays open.
     for (const message of ["구해 주세요 지금 갇혀 있어요", "살려주세요 너무 무서워요", "살려주세요 여기 어떻게 나가요?", "살려주세요 김민수가 저를 때리는데 어떻게 해요?"])
       for (const open of [null, asking("시점"), { type: "evidence", ...statement } satisfies Pending]) {
