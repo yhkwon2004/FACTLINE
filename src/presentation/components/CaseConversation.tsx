@@ -7,16 +7,14 @@ import {
   caseScenes, declineTurn, detailTurn, heldDetail, linkSupport, recordTurn, turnEvents, unrecordTurn,
   type DeviceCase, type DeviceEvidence, type DeviceState, type InterviewTurn,
 } from "../../domain/services/DeviceWorkspaceState";
-import type { Pending } from "../../domain/ai/interview";
 import { calendarDay, dayText } from "../../domain/ai/dates";
-import { heldOf } from "../../domain/ai/held";
 import { toldWhen } from "../../domain/ai/when";
 import type { DeviceVault } from "../../infrastructure/storage/DeviceVault";
 import { deviceEngine } from "../../infrastructure/ai/device-engine";
 import { digest } from "../../infrastructure/ai/private-analysis";
 import {
-  caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, lastFiledTurn, recordableCandidates, statementSummary, textRecordName,
-  turnedDown, unfiledSentences, waitingTurns,
+  caseKnownNames, caseMaterials, caseRecordStatuses, coveredTopics, eventSupports, lastFiledTurn, openQuestion, recordableCandidates, statementSummary,
+  textRecordName, turnedDown, unfiledSentences, waitingTurns,
   type CaseMaterial as Material, type SupportView,
 } from "./case-ai";
 import { Button, Field, Input, Textarea } from "./UI";
@@ -51,18 +49,6 @@ const NO_ANALYSIS: Reply["inspection"] = {
   candidates: [], relations: [], associations: [], references: [], model: "", notice: "",
 };
 
-/** The stored question, checked back into the shape the dialogue manager expects. */
-function toPending(ask: Reply["ask"]): Pending | null {
-  if (!ask) return null;
-  const base = { turnId: ask.turnId, text: ask.text };
-  if (ask.type === "record")
-    return { type: "record", ...base, ...heldOf(ask) };
-  if (ask.type === "evidence") return { type: "evidence", ...base };
-  if (ask.type === "detail" && ask.topic) return { type: "detail", topic: ask.topic, ...base };
-  if (ask.type === "link" && ask.evidenceId && ask.evidenceName && ask.quote && (ask.status === "supports" || ask.status === "partial" || ask.status === "conflict"))
-    return { type: "link", ...base, evidenceId: ask.evidenceId, evidenceName: ask.evidenceName, quote: ask.quote, status: ask.status, notes: ask.notes ?? [] };
-  return null;
-}
 /** The day of a turn ("2027-01-01") or of a record's time, as it was written: not moved by the device's time zone. */
 const dayLabel = dayText;
 const shortName = (name: string) => (name.length > 60 ? name.slice(0, 57) + "…" : name);
@@ -97,14 +83,7 @@ export function CaseConversation({ item, vault, commit }: {
   const knownNames = useMemo(() => caseKnownNames(item), [item]);
   const materials = useMemo(() => caseMaterials(item), [item]);
   const records = useMemo(() => caseRecordStatuses(item), [item]);
-  /** What the assistant is waiting for. It only stays live while its statement is still in the conversation. */
-  const pending = useMemo(() => {
-    const ask = toPending(last?.reply?.ask);
-    if (!ask || !turns.some((t) => t.id === ask.turnId && t.text === ask.text && t.reply)) return null;
-    // Questions about linking and details presuppose a filed record; they lapse when it is taken back.
-    if (ask.type !== "record" && !item.events.some((e) => e.evidenceId === ask.turnId)) return null;
-    return ask;
-  }, [last, turns, item.events]);
+  const pending = useMemo(() => openQuestion(item), [item]);
   /** The statement filed last, whichever way it was filed, so "방금 기록 취소해 주세요" and a corrected time have something to refer to. */
   const lastRecorded = useMemo(() => {
     const turn = lastFiledTurn(item);

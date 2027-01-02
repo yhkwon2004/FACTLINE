@@ -4,13 +4,14 @@
  */
 import { timeLabel } from "./answer";
 import { DAY_WORD, parseDate } from "./dates";
-import { LOCATION_SUFFIX } from "./lexicon";
+import { LOCATION_SUFFIX, STOP_WORDS } from "./lexicon";
+import { isPersonWord } from "./mentions";
 import { closesInPast } from "./told";
 import { anchorOf, answeredWhen, bareAnswer, HOUR_ALONE, INSTEAD, onlyWhen, TIME_LEAD, TURNED_DOWN, writtenOn } from "./when";
 
 /** "Skip this one": an answer to a question about a detail, not a wish to stop. */
 export const SKIP =
-  /^(?:(?:잘|전혀|진짜|솔직히|그건|그게|지금은?)\s*)*(?:몰라요?|모름|몰?겠어요?|모르겠(?:음|네요?|는데요?|습니다)|몰\s*\??\s*루+|(?:ㅁㄹ)+|패스|스킵|넘어가(?:요|줘요?|주세요|자)?|넘어갈게요?|다음(?:으로)?(?:\s*(?:요|질문))?|(?:기억|생각)\s*(?:(?:이|은)\s*)?(?:(?:잘|전혀)\s*)?안\s*(?:나|남|나네|납니다)요?|기억\s*(?:(?:이|은)\s*)?(?:전혀\s*)?없(?:어요?|음)|기억\s*(?:을\s*)?못\s*(?:해요?|함|하겠어요?)|(?:까먹|잊어\s*버렸|잊어먹)(?:었)?(?:어요?|음|네요?|습니다)?|가물가물(?:해요?|함|하네요?|합니다))[.!?~…\sㄱ-ㅎㅏ-ㅣ]*$/;
+  /^(?:(?:잘|전혀|진짜|솔직히|그건|그게|지금은?)\s*)*(?:몰라요?|모름|몰?겠어요?|모르겠(?:음|네요?|는데요?|습니다)|몰\s*\??\s*루+|(?:ㅁㄹ)+|패스|스킵|넘어가(?:요|줘요?|주세요|자)?|넘어갈게요?|다음(?:\s*질문)?(?:으로)?(?:이?요)?|(?:기억|생각)\s*(?:(?:이|은)\s*)?(?:(?:잘|전혀)\s*)?안\s*(?:나|남|나네|납니다)요?|기억\s*(?:(?:이|은)\s*)?(?:전혀\s*)?없(?:어요?|음)|기억\s*(?:을\s*)?못\s*(?:해요?|함|하겠어요?)|(?:까먹|잊어\s*버렸|잊어먹)(?:었)?(?:어요?|음|네요?|습니다)?|가물가물(?:해요?|함|하네요?|합니다))[.!?~…\sㄱ-ㅎㅏ-ㅣ]*$/;
 /** "비밀이에요", "말 못 해요": asked where or how one knows, the speaker keeps it to themselves. */
 const KEEPS_IT = /^(?:그건\s*)?(?:비밀(?:이에요|이야|임|요)?|말\s*못\s*(?:해요?|하겠어요?)|말할\s*수\s*없어요?|말하기\s*(?:좀\s*)?(?:그래요|그렇네요|그런데요|어려워요|곤란해요|힘들어요)|안\s*알려\s*줄(?:래요?|게요?)|노코멘트)[.!~…\s]*$/;
 /** "어딘지 모르겠어요", "정확한 날짜는 기억이 잘 안 나요": the speaker cannot say, in a few words. */
@@ -24,7 +25,7 @@ export const HAS_ONE =
   /^(?:(?:네|넵|예|응)[,.!~\s]*)?(?:(?:잘|다|조금|좀|대충|어느\s*정도)\s*)?(?:기억(?:은|이|도)?\s*(?:나(?:요|네요|죠)?|납니다|남|있어요|해요)|떠올라요|생각나요|알아요|알죠|있(?:어요?|습니다|음|죠)|말할게요|(?:말씀|알려)\s*드릴게요)[.!~…\s]*$/;
 
 /** Words an answer starts with that are no part of it ("음 학교요", "네 회사에서요", "걍 집", "아직 학교에서요"). "아니" counts where the rest is an answer by itself. */
-const FILLER = /^(?:(?:음+|어+|아|그게(?!\s*아니)|글쎄요?|네네?|넵|예|응|그냥|걍|아마도?|아직도?|아니요?|아뇨)[,.!~\s]+)+/;
+const FILLER = /^(?:(?:음+|어+|아|그게(?!\s*아니)|글쎄요?|네네?|넵|예|응|그냥|걍|아마도?|아직도?|아니요?|아뇨|(?:근데|그런데)요?)[,.!~\s]+)+/;
 /** "잘 모르겠는데 작년 여름쯤이요", "정확히는 기억 안 나는데 학교 근처였어요": what follows is the answer. */
 const HEDGE =
   /^(?:(?:정확(?:히는?|하게는?)|정확한\s*(?:날짜|시간|장소|때|곳)(?:는|은)|(?:날짜|시간|장소)(?:는|은|까지는)|확실히는|잘|저도|저는)\s*)*(?:모르겠(?:는데요?|지만|고요?|구)|모르(?:는데요?|지만|고)|(?:기억|생각)(?:은|이|도)?\s*(?:잘\s*)?(?:안\s*나(?:는데요?|지만|고요?)|나지(?:는|도)?\s*않(?:는데요?|지만|고요?)|없(?:는데요?|지만))|확실(?:하지|친|하진|하지는)\s*않(?:은데요?|지만))[,.\s]+/;
@@ -62,22 +63,39 @@ function readWhen(answer: string, referenceDate: string, told?: string | null) {
 const SCENE_LEAD = new RegExp(
   `^(?:(?:${DAY_WORD}|그때|그날|당시|아침|점심|저녁|밤|새벽|낮|오전|오후)(?:에는|에|쯤에|쯤|은|는)?\\s+|(?:(?:[가-힣]{1,8}\\s+)?[가-힣]*(?:[하나치먹타]고|다가|면서))\\s+)+`,
 );
-/** Said instead of a place: "진짜요", "거기요" (which points back), "있음", "자료에서요". */
+/** Said instead of a place: "진짜요", "거기요" (which points back), "있음", "자료에서요", "지금 집이에요" (where the speaker is now). */
 const NO_PLACE =
-  /^(?:진짜|정말|거짓말|글쎄|그냥|여기|거기|저기|그곳|그\s*자리|아무\s*데(?:나|도)?|어딘가|있음|없음|맞음|ㅇ+|ㄴ+|자료|증거|캡처|캡쳐|스크린샷|녹음|녹취|사진|영상|동영상|CCTV|블랙박스|(?:통장\s*|이체\s*|거래\s*)?내역|기록|서류|문서|통장|진단서|뉴스|기사)$/i;
+  /^(?:지금(?:은)?\s.+|진짜|정말|거짓말|글쎄|그냥|여기|거기|저기|그곳|그\s*자리|아무\s*데(?:나|도)?|어딘가|있음|없음|맞음|ㅇ+|ㄴ+|자료|증거|캡처|캡쳐|스크린샷|녹음|녹취|사진|영상|동영상|CCTV|블랙박스|(?:통장\s*|이체\s*|거래\s*)?내역|기록|서류|문서|통장|진단서|뉴스|기사)$/i;
 /** A place that takes more than three words to say still ends in a word for one ("우리 동네 슈퍼 앞"). */
 const PLACES =
   "근처|건너편|맞은편|입구|정문|후문|골목|주차장|놀이터|벤치|화장실|복도|계단|옥상|현관|마당|거실|주방|부엌|베란다|정류장|터미널|사무실|회의실|휴게실|탈의실|창고|공장|현장|매장|가게|식당|술집|카페|편의점|마트|슈퍼" +
   "|병원|병실|응급실|요양원|약국|학교|학원|교실|교무실|강당|체육관|운동장|급식실|도서관|독서실|기숙사|유치원|어린이집|회사|직장|일터|아파트|빌라|주택|고시원|원룸|공원|시장|교회|성당|은행|구청|시청|법원|경찰서|파출소" +
   "|주민센터|복지관|경로당|노인정|마을회관|호텔|모텔|펜션|목욕탕|찜질방|노래방|피시방|PC방|헬스장|수영장|지하철|버스|택시|사거리|삼거리|도로|길가|길거리";
-const PLACE_END = new RegExp(`(?:${PLACES}|앞|뒤|옆|안|밖|사이|쪽|층|집|방|역)$`, "i");
+const PLACE_END = new RegExp(`(?:${PLACES}|앞|뒤|옆|(?<![제동불보치미편방])안|밖|사이|쪽|층|(?<![고모수편])집|(?<![가처])방|(?<![번통무병현면])역)$`, "i");
 /** A place by its last word alone, with no "에서" to say so: "학교", "우리 집", "집 앞", "회사 3층". "가방" is none. */
 const PLACE_ALONE = new RegExp(`(?:(?:${PLACES}|(?<![가-힣])(?:집|방|길)|[가-힣]{2,4}역)\\s*(?:앞|뒤|옆|안|밖|쪽|근처|\\d\\s*층)?|(?<=\\s)(?:앞|뒤|옆|안|밖)|\\d\\s*층)$`, "i");
 
+/** Said online, which is a place here although the words name a means. */
+const ONLINE = /(?:전화|문자|메시지|메세지|메일|카톡|카카오톡|톡|채팅|디엠|DM|인스타|온라인)$/i;
+/**
+ * Who, what, how often or why, said where a place was asked: "엄마요", "혼자요", "세 번이요", "주먹으로요",
+ * "무서워서요". What ends in a word for a place ("엄마 집", "강남역") is one whatever stands before it.
+ */
+function noPlace(bare: string, people: Iterable<string>) {
+  if (PLACE_END.test(bare) || ONLINE.test(bare)) return false;
+  const last = (bare.split(/\s+/).at(-1) ?? "").replace(/(?<=..)들$/, "");
+  return (
+    isPersonWord(last, { knownNames: new Set(people) }) || /(?:사람|친구|애)$/.test(last) || (STOP_WORDS.has(last) && !/^(?:자동차|차|길|거리|주변|주위)$/.test(last)) ||
+    /(?:(?:이?랑|하고)(?:\s*(?:같|함께|둘이))?|한테|에게|까지|부터|으로)$/.test(bare) || /(?:[워해아어여려져겨와]서|[하시먹가오치]고)$/.test(bare) ||
+    /(?:\d|(?<![가-힣])(?:한|두|세|네|몇|여러|첫|다섯|여섯|일곱|여덟|아홉|열))\s*(?:번째?|명|분|원|만\s*원|회|차례|살|개|시쯤?|분쯤?)$/.test(bare) ||
+    /^(?:이름|날짜|시간|시각|금액|번호|이유|내용)(?:은|는|이|가)\s/.test(bare) ||
+    /^(?:언제|매일|맨날|날마다|매주|매달|몰래|짜증\s*나|화\s*나|맞아|싫어|좋아|아파|무서워|힘들어|제\s*(?:잘못|탓|얘기|이야기|일))$/.test(bare)
+  );
+}
 /** "김민수가 집에서 때렸어요": who did it is no part of the place, unless the place is told by it ("김민수가 다니는 학원"). */
 const withoutDoer = (place: string) => (/[가-힣](?:는|은|던|한|운|된)\s/.test(place) ? place : place.replace(/^(?!어린이\s)(?:제|내|걔|쟤|[가-힣]{2,5})(?:이|가)\s+(?=\S)/, ""));
-function readWhere(answer: string) {
-  if (TURNED_DOWN.test(answer)) return null;
+function readWhere(answer: string, people: Iterable<string> = []) {
+  if (TURNED_DOWN.test(answer) || sourceOf(answer)) return null;
   const found = LOCATION_SUFFIX.exec(answer);
   const named = found && /^(?:에서|에\s*있)/.test(answer.slice(found.index + found[1].length)) ? withoutDoer(found[1].trim()) : undefined;
   const bare = bareAnswer(answer)
@@ -92,12 +110,12 @@ function readWhere(answer: string) {
     : undefined;
   // A short answer is the place itself ("회사 사무실에서요"); a longer one is searched for a place word.
   // A request or a clause ("정리해줘", "지갑을 잃어버렸어요") is not itself a place.
-  const verbal = /(?:줘요?|주세요|할래요?|할게요?|싶어요?|해요|합니다|하자|봐요?|볼래요?|알려줘?)$/.test(bare) || /(?:없|있|않|[^이]였|이었)(?:어요?|습니다|다)?$/.test(bare) || closesInPast(bare + "요");
+  const verbal = /(?:줘|주세|할래|할게|싶어|[가-힣]{2}해|합니다|하자|봐|볼래)요?$/.test(bare) || /(?:없|있|않|[^이]였|이었)(?:어요?|습니다|다)?$/.test(bare) || closesInPast(bare + "요");
   const words = bare.split(/\s+/).length;
   // An answer that ends in "…에서요", or in a word for a place, is a place by its form, also when it takes a
   // few more words to say ("김민수가 다니는 학원 앞에서요", "우리 동네 슈퍼 앞").
   const placed = (/에서(?:요|였어요|였습니다)?[.!~\s]*$/.test(answer) || PLACE_END.test(bare)) && words <= 6 && bare.length <= 30;
-  const location = !verbal && (bare.length >= 2 || /^[집길역차밖산방강]$/.test(bare)) && ((bare.length <= 24 && words <= 3) || placed) ? bare : (way ? `${way[1]} ${way[2]}는 길` : before || named || null);
+  const location = !verbal && !noPlace(bare, people) && (bare.length >= 2 || /^[집길역차밖산방강밭논절섬]$/.test(bare)) && ((bare.length <= 24 && words <= 3) || placed) ? bare : (way ? `${way[1]} ${way[2]}는 길` : before || named || null);
   return location ? { location, label: location } : null;
 }
 
@@ -133,6 +151,25 @@ function readBasis(answer: string) {
     : FIRSTHAND.test(bare) || WAS_THERE.test(bare) ? ("직접 경험" as const) : null;
   return basis ? { basis, label: basis } : null;
 }
+const SELF = "(?:(?:제가|저는|저도|전|내가|나는|나도|난)\\s*)?", ONLY_I = "(?:(?:제가|저는|전|내가|나는|난)\\s*)?";
+const THAT = "(?:(?:그건|그거|그게|그\\s*일은|이건|이거)\\s*)?", IS = "(?:예요|에요|이에요|이예요|이야|야|입니다|임|이죠|죠|이고요|요)?";
+const ONLY_SOURCE = new RegExp(
+  [
+    // "제가 직접 겪었어요", "봤어요". "저도 당했어요" tells that it happened to the speaker as well.
+    `${THAT}(?:${SELF}(?:(?:직접|제\\s*눈으로|바로\\s*옆에서)\\s*)?(?:봤|보았|목격했)|${ONLY_I}(?:직접\\s*)?(?:겪었|경험했|당했))[가-힣]*`,
+    `${THAT}${SELF}(?:직접\\s*)?(?:겪은|경험한|당한|본|목격한)\\s*(?:거|것|일|얘기|이야기)${IS}`,
+    `${THAT}(?:${SELF}(?:본인|당사자|피해자|목격자)|(?:제|내)\\s*(?:일|얘기|이야기|경험))${IS}`,
+    `${SELF}(?:(?:그때|그날)\\s*)?(?:(?:(?:그|같은|바로)\\s*)?(?:자리|현장|옆|거기)에?\\s*(?:(?:저도|제가|같이|함께|직접)\\s*)?|(?:같이|함께)\\s*)있었[가-힣]*`,
+    // "친구한테 들었어요", "전해 들은 얘기예요", "엄마가 말해 줬어요"
+    `${THAT}${SELF}(?:[가-힣]{1,8}\\s?[가-힣]{0,4}(?:한테|에게|께)(?:서)?\\s*)?(?:(?:직접|전해)\\s*)?(?:들었[가-힣]*|들은\\s*(?:거|것|일|얘기|이야기|말)${IS})`,
+    `(?:[가-힣]{1,6}\\s)?[가-힣]{1,8}(?:이|가|께서)\\s*(?:(?:저한테|저에게|제게|나한테|내게)\\s*)?(?:말해|얘기해|이야기해|알려)\\s*(?:줬|주었|주셨|줌)[가-힣]*`,
+    // "CCTV로 봤어요", "자료에서 확인했어요", "카톡 보고 알았어요"
+    `${MATERIAL}(?:\\s*(?:메시지|내역|파일|기록|화면))?(?:으로|로|에서|에|을|를)?\\s*(?:보고\\s*)?(?:직접\\s*)?(?:봤|보았|들었|확인했|알았|나왔|나와\\s*있)[가-힣]*`,
+  ].map((part) => `^${part}[.!~…\\s]*$`).join("|"), "i",
+);
+/** How the speaker knows, from a message that says nothing else ("제가 당한 거예요", "친구한테 들었어요"): no event of its own. */
+export const sourceOf = (message: string) => (ONLY_SOURCE.test(answerProper(message)) ? (readBasis(answerProper(message))?.basis ?? null) : null);
+
 /** What a message points back with before it says when or where: "그 일은", "그게", "날짜는", "장소는". */
 const POINTING = /^(?:(?:(?:그|이)\s?(?:일|거|건|게|것)(?:은|는|이|도)?|그때|그날)\s+|(날짜|시점|시기|시간|때|장소|곳|위치)(?:는|은|가|이)?\s+)+/;
 /** "회사에서 그랬어요", "어제 있었던 일이에요": that it was so, after when and where. */
@@ -153,12 +190,14 @@ const WENT_THERE = /^(?:[가-힣]+\s+)?(?:[가-힣]+던|간|온|산|만난|들�
 const liesBehind = (when: string) => !HOUR_ALONE.test(when) && !/^(?:오늘|이번|올해|금년|주말|평일|[월화수목금토일]요일|새해|연말|연초)/.test(when);
 /**
  * When and where, from a message that holds nothing else: "어제요", "작년 여름이었어요", "어제 회사에서요". Null for
- * every other message. `asked` is the question it was sent to: a place without "에서" ("학교요") counts while a
- * statement is offered or a detail is asked, and asked for material "카톡에서요" tells where that is.
+ * every other message. `asked` is the question it was sent to ("record", "link", "evidence" or the topic of a
+ * detail): a place without "에서" ("학교요") counts while a statement is offered or a detail is asked, asked for
+ * material "카톡에서요" tells where that is, and asked when it was "퇴근하는 길이었어요" says when.
  */
-export function sceneOf(message: string, asked?: "record" | "link" | "evidence" | "detail"): Scene | null {
-  const scene = readScene(message, asked === "record" || asked === "detail");
+export function sceneOf(message: string, asked?: string): Scene | null {
   const ofMaterial = asked === "evidence" || asked === "link";
+  const scene = readScene(message, !!asked && !ofMaterial);
+  if (asked === "시점" && !scene?.when && /[는던]\s*길$/.test(scene?.where ?? "")) return null;
   return scene && !(ofMaterial && ((scene.when && !scene.back && !liesBehind(scene.when)) || (scene.where && new RegExp(MATERIAL, "i").test(scene.where)))) ? scene : null;
 }
 function readScene(message: string, named: boolean): Scene | null {
@@ -188,12 +227,12 @@ export const leavesOpen = (answer: string) => SKIP.test(answer) || KEEPS_IT.test
 
 /**
  * What a short answer to "when / where / how do you know" puts on the record. `told` is the time the statement
- * tells itself: a day without a year is a day of that year.
+ * tells itself: a day without a year is a day of that year. `people` are those it names: none of them is a place.
  */
 export function readDetail(
-  topic: string, message: string, referenceDate: string, told?: string | null,
+  topic: string, message: string, referenceDate: string, told?: string | null, people?: Iterable<string>,
 ): { label: string; datetime?: string; approximate?: boolean; timeText?: string; location?: string; basis?: "직접 경험" | "전해 들음" | "자료에서 확인" } | null {
   const answer = answerProper(message);
   if (/^(?:네네?|넵|예|응|아니요?|아뇨|음+|글쎄요?)[.!~\s]*$/.test(answer) || HAS_ONE.test(answer) || leavesOpen(answer)) return null;
-  return topic === "시점" ? readWhen(answer, referenceDate, told) : topic === "장소" ? readWhere(answer) : topic === "알게 된 경위" ? readBasis(answer) : null;
+  return topic === "시점" ? readWhen(answer, referenceDate, told) : topic === "장소" ? readWhere(answer, people) : topic === "알게 된 경위" ? readBasis(answer) : null;
 }

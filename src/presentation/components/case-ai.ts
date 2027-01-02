@@ -1,3 +1,5 @@
+import { heldOf } from "../../domain/ai/held";
+import type { Pending } from "../../domain/ai/interview";
 import { relationLabel } from "../../domain/ai/labels";
 import { deniesAct, secondHand } from "../../domain/ai/relations";
 import { SUPPORT_LABEL } from "../../domain/ai/support";
@@ -77,6 +79,24 @@ export function waitingTurns(item: Pick<DeviceCase, "events" | "conversation">) 
   return (item.conversation ?? []).filter(
     (t) => !!t.reply && !t.attachment && (t.reviewedIntent ?? t.reply.intent) !== "질문" && unfiledSentences(item, t).length > 0 && !turnedDown(item, t),
   );
+}
+
+/**
+ * What the assistant is waiting for, in the shape the dialogue manager expects. It stays live only while its
+ * statement is still in the conversation.
+ */
+export function openQuestion(item: Pick<DeviceCase, "events" | "conversation">): Pending | null {
+  const turns = item.conversation ?? [], ask = turns.at(-1)?.reply?.ask;
+  if (!ask || !turns.some((t) => t.id === ask.turnId && t.text === ask.text && t.reply)) return null;
+  const base = { turnId: ask.turnId, text: ask.text };
+  if (ask.type === "record") return { type: "record", ...base, ...heldOf(ask) };
+  // Questions about linking and details presuppose a filed record; they lapse when it is taken back.
+  if (!item.events.some((e) => e.evidenceId === ask.turnId)) return null;
+  if (ask.type === "evidence") return { type: "evidence", ...base };
+  if (ask.type === "detail" && ask.topic) return { type: "detail", topic: ask.topic, ...base };
+  if (ask.type === "link" && ask.evidenceId && ask.evidenceName && ask.quote && (ask.status === "supports" || ask.status === "partial" || ask.status === "conflict"))
+    return { type: "link", ...base, evidenceId: ask.evidenceId, evidenceName: ask.evidenceName, quote: ask.quote, status: ask.status, notes: ask.notes ?? [] };
+  return null;
 }
 
 /** The statement filed last, whichever way it was filed: by an answer, from its card, or with the others at once. */

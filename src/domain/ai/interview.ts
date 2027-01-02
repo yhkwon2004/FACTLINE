@@ -18,7 +18,7 @@ import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
 import { calendarDay, clockTime, DAY_WORD, parseDate } from "./dates";
-import { answerProper, HAS_ONE, leavesOpen, notFirsthand, readDetail, sceneOf, setsRight, SKIP, turnedDownFor, type Scene } from "./details";
+import { answerProper, HAS_ONE, leavesOpen, notFirsthand, readDetail, sceneOf, setsRight, SKIP, sourceOf, turnedDownFor, type Scene } from "./details";
 import { finalOf } from "./hangul";
 import { heldOf, holding, type Held } from "./held";
 import { ENGINE_NAME, inspectText } from "./inspect";
@@ -750,13 +750,6 @@ function continueWithDetail(flow: Flow, statement: { turnId: string; text: strin
   };
 }
 
-const SPEAKER = "(?:(?:제가|저는|저도|전|내가|나는|난)\\s*)?";
-/** A message that only says how the speaker knows ("제가 직접 겪었어요", "친구한테 들었어요"): an answer, not an event. */
-const BARE_BASIS = new RegExp(
-  `^${SPEAKER}(?:(?:그건|그거|그\\s*일은|이건)\\s*)?(?:(?:직접|제\\s*눈으로|바로\\s*옆에서)\\s*)?(?:겪었|겪은|봤|보았|목격했)[가-힣]*[.!~\\s]*$` +
-    `|^${SPEAKER}(?:[가-힣]{1,8}\\s?[가-힣]{0,4}(?:한테|에게|께)(?:서)?\\s*)?(?:(?:직접|전해)\\s*)?들었[가-힣]*[.!~\\s]*$` +
-    `|^자료에서\\s*확인했[가-힣]*[.!~\\s]*$`,
-);
 
 /**
  * The time a correction gives ("어제가 아니라 그저께", "12일이 아니라 13일") and the day it takes
@@ -850,7 +843,7 @@ const MATERIAL_WHAT = new RegExp(
 
 /** Would this be offered as a record if it were the whole message? A greeting, a thanks or a short remark would not. */
 function offeredAlone(analysis: Inspection, text: string) {
-  if (DECLINE.test(text) || BARE_BASIS.test(text)) return false;
+  if (DECLINE.test(text) || sourceOf(text)) return false;
   const aside = THANKS.test(text) || GREETING.test(text) || HELP.test(text) || UPLOAD_INTENT.test(text) || ANNOUNCE.test(text) || !!openingWords(text);
   if (!tells(analysis) && text.length <= 40 && aside) return false;
   return worthRecording(analysis, text, intentOf(text, analysis), false);
@@ -1179,8 +1172,10 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
   // --- A message that is nothing but when, where or how the speaker knows ("어제요", "회사에서요", "제가 직접
   // 봤어요") belongs to the statement being talked about, whatever was being asked. It is no record of its own.
   // A day set right that could not be read ("12일이 아니라 13일이었어요" of a record without a month) is asked again below.
-  const scene = guided && !(TIME_FIX.test(message) && (pending || input.lastRecorded)) ? sceneOf(message, pending?.type) : null;
-  const basis = guided && pending && BARE_BASIS.test(message) ? readDetail("알게 된 경위", message, input.referenceDate)?.basis : undefined;
+  const scene = guided && !(TIME_FIX.test(message) && (pending || input.lastRecorded)) ? sceneOf(message, pending?.type === "detail" ? pending.topic : pending?.type) : null;
+  // Asked for material, "카톡에 나와 있어요" says where that is.
+  const ofMaterial = (pending?.type === "evidence" || pending?.type === "link") && replyAct(message, pending.type) !== "other";
+  const basis = (guided && !ofMaterial && sourceOf(message)) || undefined;
   const topics = [...(scene?.when ? ["시점"] : []), ...(scene?.where ? ["장소"] : []), ...(basis ? ["알게 된 경위"] : [])];
   // An answer to what was asked, and nothing beside it, is read below.
   if (topics.length && !(pending?.type === "detail" && topics.every((t) => t === pending.topic))) {
@@ -1192,7 +1187,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       flow.say("ASK_RECORD");
       return finish({ intent: "진술", inspection: empty(inspect(message)), suggestions: CHIPS.record, ask: holding(pending, patch) });
     }
-    const filed = pending ?? (scene && (scene.back || scene.labelled || setsRight(message)) ? input.lastRecorded : null);
+    const filed = pending ?? (basis || (scene && (scene.back || scene.labelled || setsRight(message))) ? input.lastRecorded : null);
     if (filed) {
       const rows = (input.records ?? []).filter((r) => r.turnId === filed.turnId);
       const { patch, labels, kept } = adds({ scene, basis }, { text: filed.text, written: pending ? written : (input.lastRecorded?.date ?? written) }, rows, null);
@@ -1211,7 +1206,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       return finish({ intent: "진술", inspection: empty(about), action, suggestions: stillOpen?.suggestions ?? CHIPS.question, ask: stillOpen?.ask });
     }
     // Nothing to belong to yet: it is kept for the statement that follows.
-    const { labels } = adds({ scene }, { text: "", written }, [], null);
+    const { labels } = adds({ scene, basis }, { text: "", written }, [], null);
     flow.add(`다음 문장과 함께 적어 둘게요: ${labels.map(([, label]) => label).join(", ")}.`);
     flow.add(GO_ON);
     return finish({ intent: "진술", inspection: empty(inspect(message)), model: GUIDANCE, suggestions: [] });
@@ -1355,7 +1350,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       );
       // "오늘 처음이에요" says when; said of anything else it is a first-time user's remark.
       const remarks = aside(message) && !(pending.topic === "시점" && /^오늘(?:이)?\s*처음/.test(message));
-      const holdsAnswer = !remarks && !!readDetail(pending.topic, message, input.referenceDate);
+      const people = [...(input.knownNames ?? []), ...known.flatMap((r) => [r.actor, r.target].filter((name): name is string => !!name))];
+      const holdsAnswer = !remarks && !!readDetail(pending.topic, message, input.referenceDate, null, people);
       const goesOn = CONTINUES.test(message);
       // What the speaker did counts when it was done to someone ("제가 김민수를 때렸어요"), not when it only
       // sets the scene ("제가 일하는 편의점에서요").
@@ -1382,7 +1378,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       // What one record already tells of its time goes with the answer: the year a day is of, or "작년" before "여름이요".
       const filed = (input.records ?? []).filter((r) => r.turnId === pending.turnId);
       const toldTime = pending.topic !== "시점" ? null : filed.length === 1 ? filed[0].timeText : recordable(about).length === 1 ? toldWhen(pending.text, input.statementDate ?? input.referenceDate) : null;
-      const detail = answersOnly ? readDetail(pending.topic, message, input.referenceDate, toldTime) : null;
+      const detail = answersOnly ? readDetail(pending.topic, message, input.referenceDate, toldTime, people) : null;
       if (detail) {
         if (detail.timeText) detail.timeText = detail.label = togetherWhen(toldTime, detail.timeText, true);
         const { label, ...patch } = detail;
@@ -1436,19 +1432,6 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       // The chips that ask about the records have nothing to answer from before there is a record.
       suggestions: open?.suggestions ?? (input.records?.length ? CHIPS.question : CHIPS.start), ask: open?.ask,
     });
-  }
-  // With no question open, how the speaker knows goes onto the record just filed instead of becoming a record itself.
-  const how = !pending && BARE_BASIS.test(message) ? readDetail("알게 된 경위", message, input.referenceDate) : null;
-  if (how?.basis) {
-    if (input.lastRecorded) {
-      flow.add(`‘${nameOf(input.lastRecorded.text)}’ 기록에 어떻게 알게 되셨는지 적어 두었어요: ${how.label}.`);
-      return finish({
-        intent: "진술", inspection: empty(analysis), model: GUIDANCE, suggestions: [],
-        action: { type: "detail", turnId: input.lastRecorded.turnId, basis: how.basis },
-      });
-    }
-    flow.add("어떤 일이 있었는지 이어서 적어 주시면 기록으로 남길 수 있어요.");
-    return finish({ intent: "진술", inspection: empty(analysis), model: GUIDANCE, suggestions: [] });
   }
   // The opening words are whole messages of their own. What the engine reads into "제가 쓴 거 누가 봐요?" is the
   // speaker's own writing, not something that happened.
@@ -1514,18 +1497,19 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
     const spoken = said.text.split(/(?<=[.?!])\s+/).filter(Boolean).length;
     return { ...reply, wording: { model: (reply.wording?.model ?? 0) + (said.mode === "fixed" ? 0 : spoken), total: (reply.wording?.total ?? 0) + spoken } };
   };
-  /** When and where, told just before this statement with nothing to belong to yet ("어제요", then "학교에서요"). */
+  /** When, where and how the speaker knows, told just before this statement with nothing to belong to yet ("어제요", then "학교에서요"). */
   const ahead = () => {
     const said: Scene = { back: false, labelled: false };
-    let on: string | undefined;
+    let on: string | undefined, basis: Held["basis"];
     for (const turn of [...(input.history ?? [])].reverse()) {
-      const earlier = turn.reply?.includes(GO_ON) ? sceneOf(turn.text) : null;
+      const kept = !!turn.reply?.includes(GO_ON), earlier = kept ? sceneOf(turn.text) : null;
       // It waits through a greeting or a question, and went with the first statement after it.
-      if (!earlier && tells(inspect(turn.text))) break;
+      if (!kept && tells(inspect(turn.text))) break;
       if (!said.when && earlier?.when) [said.when, on] = [earlier.when, turn.date];
       said.where ??= earlier?.where;
+      if (kept) basis ??= sourceOf(turn.text) ?? undefined;
     }
-    return adds({ scene: said }, { text: message, written: input.referenceDate }, [], null, on);
+    return adds({ scene: said, basis }, { text: message, written: input.referenceDate }, [], null, on);
   };
   /** Reflects the first sentence worth filing and asks whether to file what the message tells. Returns what goes onto the record with it. */
   const offerRecord = (told: Inspection): Held => {

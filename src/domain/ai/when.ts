@@ -72,7 +72,11 @@ export function togetherWhen(told: string | null | undefined, answer: string, an
   const wider = PARTS.some((p, i) => (part < 0 || i < part) && new RegExp(p).test(before));
   const [then, today] = [BASE.exec(told!)?.[0], BASE.exec(answer)?.[0]];
   const base = (wider ? then ?? today : today ?? then) ?? "";
-  if (part < 0) return answers && !PARTS.some((p) => new RegExp(p).test(now)) ? `${before} ${now}${base}` : answer;
+  if (part < 0) {
+    // "작년" and then "퇴근할 때쯤이요": what was going on then goes after the year, in the place of what stood there.
+    const lead = answers && !PARTS.some((p) => new RegExp(p).test(now)) ? TIME_LEAD.exec(before)?.[0].trim() : null;
+    return lead ? `${lead} ${now}${base}` : answer;
+  }
   const same = new RegExp(PARTS[part]);
   if (same.test(before)) return before.replace(same, now) + base;
   return (PARTS.some((p, i) => i > part && new RegExp(p).test(before)) ? `${now} ${before}` : `${before} ${now}`) + base;
