@@ -309,6 +309,15 @@ describe("a story told in short messages", () => {
       if (!before.length) await talk.say("네");
       assert.deepEqual(talk.records, [`그저께 저녁 7시에 회사에서 ${HIT} | 2026-12-31T20:00 | 학교 | ${before.length > 2 ? "직접 경험" : "-"}`], before.join(" / "));
     }
+    // So is either of two that the reply before told how to change.
+    for (const [right, records] of [["8시요", ["2026-12-31T20:00 | 회사"]], ["집이요", ["2026-12-31T19:00 | 집"]], ["저녁 8시에 집에서요", ["2026-12-31T20:00 | 집"]]] as const) {
+      const both = await chat(`어제 저녁 7시에 회사에서 ${HIT}`, "저녁 9시에 학교에서요", right, "네");
+      assert.deepEqual(both.records.map((r) => r.split(" | ").slice(1, 3).join(" | ")), records, right);
+    }
+    // An hour that may be of either half of the day is not taken on a guess: its half is asked for, and then it is.
+    const open = await chat(`어제 저녁 7시에 ${HIT}`, "시간은 12시예요", "낮 12시요", "네");
+    assert.ok(open.replies[1].startsWith("이 문장의 시각은 지금 오후 7시로 적혀 있어요. 바꾸려면 ‘시간은 저녁 8시예요’처럼 오전·오후를 함께 적어 주세요. "), open.replies[1]);
+    assert.deepEqual(open.records, [`어제 저녁 7시에 ${HIT} | 2026-12-31T12:00 | - | -`]);
     // Only what was asked for is read that way, and a new statement is one.
     const talk = await chat(`그저께 회사에서 ${HIT}`, "네", "없어요", "직접 겪었어요", "날짜가 틀렸어요", "저녁 8시요");
     assert.deepEqual(talk.records, [`그저께 회사에서 ${HIT} | 2026-12-30 | 회사 | 직접 경험`]);
@@ -316,6 +325,20 @@ describe("a story told in short messages", () => {
     // The words of a statement are not changed in the talk.
     const name = await chat(HIT, "네", "이름을 박지훈으로 바꿔 주세요");
     assert.ok(name.replies[2].includes("문장은 대화에서 바꿔 쓸 수 없어요"), name.replies[2]);
+  });
+
+  it("takes a place that tells more of the one there, and a time of the day told with a place", async () => {
+    for (const [message, place] of [["회사 주차장이요", "회사 주차장"], ["회사 지하 주차장이요", "회사 지하 주차장"], ["회사 앞에서요", "회사 앞"]] as const)
+      assert.deepEqual((await chat(`어제 회사에서 ${HIT}`, message, "네")).records, [`어제 회사에서 ${HIT} | 2026-12-31 | ${place} | -`]);
+    const less = await chat(`어제 회사 주차장에서 ${HIT}`, "회사요");
+    assert.ok(less.replies[1].startsWith("이 문장의 장소는 ‘회사 주차장’으로 적혀 있어요. "), less.replies[1]);
+    assert.deepEqual(less.c.conversation![1].reply!.suggestions, ["네, 기록해 주세요", "아니요, 넘어갈게요"]);
+    assert.deepEqual((await chat(`어제 ${HIT}`, "저녁 7시에 집에서요", "네")).records, [`어제 ${HIT} | 2026-12-31T19:00 | 집 | -`]);
+    assert.deepEqual((await chat(HIT, "쉬는 시간에 교실에서요", "네")).records, [`${HIT} | 쉬는 시간 | 교실 | -`]);
+    // A record with a day takes an hour, not what was going on then, and says how to add one.
+    const noon = await chat(`어제 ${HIT}`, "점심시간에 회사 옥상에서요", "네");
+    assert.ok(noon.replies[1].includes("시각도 남기려면 ‘저녁 7시쯤’처럼 적어 주세요."), noon.replies[1]);
+    assert.deepEqual(noon.records, [`어제 ${HIT} | 2026-12-31 | 회사 옥상 | -`]);
   });
 
   it("keeps an hour that was told before its day, and gives one answer its hour and its day", async () => {

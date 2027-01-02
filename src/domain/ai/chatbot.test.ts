@@ -1548,17 +1548,15 @@ describe("requests, rests and corrections in the conversation", () => {
     const offered: Pending = { type: "record", turnId: "s3", text: "박지훈이 제 가방을 던졌어요." };
     const filedOnce = { lastRecorded: statement, records: [{ quote: statement.text, datetime: "2026-12-31T00:00:00+09:00", turnId: "s1", textOnly: true, supports: [] }] };
     for (const message of [
-      "나중에 할게요", "네 나중에 할게요", "잠깐만요", "아직요", "네 잠깐만 기다려 주세요", "네 아직은 안 해요", "찾고 있어요", "정리 중이에요",
+      "나중에 할게요", "네 나중에 할게요", "네 좋아요 나중에 해요", "그래요 다음에 해요", "좋아요 근데 나중에요", "잠깐만요", "아직요", "네 잠깐만 기다려 주세요", "네 아직은 안 해요", "찾고 있어요", "정리 중이에요",
       "퇴근하고 할게요", "주말에 올릴게요", "저녁에 올리려고요", "내일 적겠습니다", "알아볼게요", "엄마한테 물어볼게요", "오늘은 안 할게요", "일단 넘어갈게요", "이번엔 넘어갈게요",
     ]) {
       const reply = await turn(message, offered);
       assert.equal(reply.action, undefined, message);
       assert.ok(reply.answer.includes("아직 기록하지 않았어요"), message + " → " + reply.answer);
     }
-    // Without a word that keeps it to now, passing is a no. A yes that puts it off files nothing.
+    // Without a word that keeps it to now, passing is a no.
     for (const message of ["안 할게요", "넘어갈게요"]) assert.deepEqual((await turn(message, offered)).action, { type: "skip", turnId: "s3" }, message);
-    const both = await turn("네 좋아요 나중에 해요", offered);
-    assert.deepEqual([both.action, both.ask], [undefined, offered]);
     // Asked when it was, "오늘은 안 할게요" and "내일 할게요" name no day of the event.
     for (const message of ["오늘은 안 할게요", "내일 할게요"]) {
       const reply = await turn(message, asking("시점"), filedOnce);

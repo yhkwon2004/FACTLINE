@@ -17,7 +17,7 @@ import { answerQuestion, coreOf, particle, type AnswerDocument, type EvidenceQuo
 import type { ChatReply } from "./llm/chat";
 import { classifyIntent, classifyReply, type ReplyAct } from "./classifiers";
 import { corroborate, type Material, type SupportStatus } from "./corroborate";
-import { calendarDay, clockTime, DAY_WORD, hourText, keepingHour, parseDate, timeLabel, withHour } from "./dates";
+import { calendarDay, clockTime, DAY_WORD, halfOpen, hourText, keepingHour, parseDate, timeLabel, withHour } from "./dates";
 import { answerProper, HAS_ONE, leavesOpen, notFirsthand, readDetail, sceneOf, seenByOther, setsRight, SKIP, sourceOf, turnedDownFor, type Scene } from "./details";
 import { finalOf } from "./hangul";
 import { heldOf, holding, takesPlace, type Held } from "./held";
@@ -30,7 +30,7 @@ import { asksWhatCounts, cannotAttach, keptAsText, materialReply, mayHave, notYe
 import { withoutQuotedQuestions } from "./text";
 import { CARRIES_ON, happened, ofScene, ownBlow, recordable, remark, speaksOf, tells, tellsAct, tellsWho, toldInPast, wentThrough } from "./told";
 import type { Act } from "./nn/utterances";
-import { HOUR_ALONE, leftToAsk, roughly, togetherWhen, toldWhen, TURNED_DOWN } from "./when";
+import { HOUR_ALONE, leftToAsk, roughly, togetherWhen, toldWhen, TURNED_DOWN, WITHIN_DAY } from "./when";
 
 export { readDetail, recordable };
 
@@ -132,7 +132,7 @@ const TAKES_BACK = /말아|말고|하지\s*마|안\s*(?:해|할|남|적|올)|않
 const NOT_NOW = /나중|다음에|이따|기다려|잠깐|잠시|아직|천천히|생각해\s*보/;
 /** What may stand before the answer proper: "네", "아니요", "글쎄요", "일단", "지금은". */
 const ANSWER_LEAD =
-  "(?:(?:네네?|넵|넹|예|응|웅|아니요?|아뇨|글쎄요?|음+|그럼|그러면|그냥|일단은?|우선은?|지금은?|오늘은|이건|그건|이거|죄송해요|죄송한데요?|미안해요|미안한데|괜찮아요)[,.!~\\s]*)*";
+  "(?:(?:네네?|넵|넹|예|응|웅|아니요?|아뇨|글쎄요?|음+|그럼|그러면|그냥|일단은?|우선은?|지금은?|오늘은|이건|그건|이거|죄송해요|죄송한데요?|미안해요|미안한데|괜찮아요|그래요?|좋아요|알겠어요|알겠습니다|근데|그런데)[,.!~\\s]*)*";
 const LATER_WORD =
   "(?:나중에?|다음(?:에|번에?)|이따(?:가)?|있다가|잠깐만?|잠시만?|잠시\\s*(?:후|뒤)에?|(?:좀|조금)(?:만|\\s*(?:있다가?|이따가?|뒤에|후에|더))|아직(?:은|도)?|천천히)";
 /** When the speaker means to get to it. "저녁에요" alone may say when something happened, so these need the close of a put-off. */
@@ -800,11 +800,13 @@ function fixedTime(message: string, days: string[], referenceDate: string) {
  * After a reply that told how to set a day, an hour or a place right ("‘날짜는 11월 13일이에요’처럼 적어 주세요"), one that
  * comes alone ("어제요", "회사예요") is the right one: it is read under the name it was asked for by.
  */
-function underItsName(message: string, replied?: string) {
-  const name = /‘(날짜는|시간은|장소는)\s[^’]+’처럼/.exec(replied ?? "")?.[1];
-  const said = name && !TIME_FIX.test(message) ? sceneOf(message, name === "장소는" ? "장소" : "시점") : null;
-  const fits = name === "장소는" ? said?.where : said?.when && HOUR_ALONE.test(said.when) === (name === "시간은");
-  return fits && !said!.labelled ? `${name} ${answerProper(message)}` : message;
+function underItsName(message: string, replied = "") {
+  for (const [, name] of TIME_FIX.test(message) ? [] : replied.matchAll(/‘(날짜는|시간은|장소는)\s[^’]+’처럼/g)) {
+    const said = sceneOf(message, name === "장소는" ? "장소" : "시점");
+    const fits = name === "장소는" ? said?.where : said?.when && HOUR_ALONE.test(said.when) === (name === "시간은");
+    if (fits && !said!.labelled) return `${name} ${answerProper(message)}`;
+  }
+  return message;
 }
 
 /**
@@ -1201,7 +1203,7 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       const undated = times.filter((t) => !t.datetime), silent = undated.filter((t) => !t.timeText);
       // "저녁 7시쯤이요" adds the hour to a day that has none, for all that happened on that day; so does "어제 저녁 7시요" of yesterday.
       const clocks = new Set(times.map((t) => clockTime(t.datetime))), day = parseDate(when, on);
-      const alone = HOUR_ALONE.test(when) || (known.length === 1 && calendarDay(day.datetime) === known[0] && !!hourText(day.datetime));
+      const alone = HOUR_ALONE.test(when) || WITHIN_DAY.test(when) || (known.length === 1 && calendarDay(day.datetime) === known[0] && !!hourText(day.datetime));
       const hour = alone && known.length && clocks.size === 1 ? withHour(times[0].datetime!, when, wrong, setRight) : null;
       // "아니요, 어제 회사에서요" sets the day right along with the place.
       const other = !alone && setRight && known.length === 1 && !undated.length && day.datetime && calendarDay(day.datetime) !== known[0] ? day : null;
@@ -1221,7 +1223,8 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       } else if (alone && hourText(times[0].datetime)) {
         const now = `시각은 지금 ${hourText(times[0].datetime)}로 적혀 있어요.`, read = withHour(times[0].datetime!, when, null, true);
         if (read && clockTime(read.datetime) !== clockTime(times[0].datetime)) keep(now, `시간은 ${isIt(when)}`);
-        else kept.push(now);
+        // "1시" of a record at nine in the evening may be either one.
+        else kept.push(!read && halfOpen(when) ? `${now} 바꾸려면 ‘시간은 저녁 8시예요’처럼 오전·오후를 함께 적어 주세요.` : now);
       } else if (calendarDay(day.datetime) !== known[0]) {
         const now = `날짜는 지금 ${known.map(koreanDay).join(", ")}로 적혀 있어요.`;
         if (known.length === 1 && day.datetime) keep(now, `날짜는 ${isIt(when)}`);
@@ -1232,10 +1235,13 @@ export async function interviewTurn(input: InterviewInput): Promise<InterviewRep
       const at: Array<{ location?: string | null }> = held?.location ? [held] : rows.length ? rows : told;
       const places = [...new Set(at.map((r) => r.location).filter((p): p is string => !!p))], same = places.length === 1 && at.every((r) => r.location);
       const turned = !!wrong && places.some((p) => p.includes(wrong) || wrong.includes(p));
-      if (turned ? same : !at.length || takesPlace(at).some((r) => !r.location) || (same && setRight)) {
+      // "회사 주차장이요" tells more of "회사", and "회사요" says no more than "회사 주차장" does.
+      const holds = (whole: string, part: string) => part.split(" ").every((word) => whole.split(" ").includes(word));
+      const stated = places.find((p) => holds(p, where)), finer = same && !stated && holds(where, places[0]);
+      if (turned ? same : !at.length || takesPlace(at).some((r) => !r.location) || (same && setRight) || finer) {
         patch.location = where;
         labels.push(["장소", where]);
-      } else if (places.includes(where)) kept.push(`장소는 ‘${where}’${particle(where, "으로/로")} 적혀 있어요.`);
+      } else if (stated) kept.push(`장소는 ‘${stated}’${particle(stated, "으로/로")} 적혀 있어요.`);
       else if (same) keep(`장소는 지금 ‘${places[0]}’${particle(places[0], "으로/로")} 적혀 있어요.`, `장소는 ${isIt(where)}`);
       else kept.push("문장마다 장소가 따로 적혀 있어서 그대로 두었어요. 기록한 뒤 타임라인에서 하나씩 고칠 수 있어요.");
     }

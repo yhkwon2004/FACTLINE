@@ -227,6 +227,15 @@ function sceneIn(message: string, asked?: string): Scene | null {
   if ((ofMaterial || asked === "알게 된 경위") && scene?.where && new RegExp(MATERIAL, "i").test(scene.where)) return null;
   return scene && !(ofMaterial && scene.when && !scene.back && !liesBehind(scene.when)) ? scene : null;
 }
+/** The time told ahead of a place: "어제 저녁에 …", or what was going on then ("점심시간에 …", "학원 끝나고 …", "퇴근길에 …"). */
+function timeBefore(words: string) {
+  const first = TIME_LEAD.exec(words)?.[0] ?? "", parts = words.slice(first.length).split(/\s+/);
+  for (let n = Math.min(parts.length - 1, 4); n > 0; n--) {
+    const during = parts.slice(0, n).join(" ").replace(/에(?:는)?$/, "");
+    if (onlyWhen(during) || /^(?:[퇴출]근길|[하등][교굣]길)$/.test(during)) return first + parts.slice(0, n).join(" ") + " ";
+  }
+  return first;
+}
 function readScene(message: string, named: boolean): Scene | null {
   if (/[?？]/.test(message) || TURNED_DOWN.test(message)) return null;
   const answer = answerProper(message), pointing = POINTING.exec(answer), change = CHANGE_TO.exec(answer);
@@ -236,7 +245,7 @@ function readScene(message: string, named: boolean): Scene | null {
   if (!words || NOT_THEN.test(answer)) return null;
   const labelled = !!pointing?.[1] || !!change;
   if (onlyWhen(words) || JUST_NOW.test(words)) return { when: words, back, labelled };
-  const first = TIME_LEAD.exec(words)?.[0] ?? "", lead = WENT_THERE.test(words.slice(first.length)) ? "" : first;
+  const first = timeBefore(words), lead = WENT_THERE.test(words.slice(first.length)) ? "" : first;
   const rest = withoutDoer(words.slice(lead.length).trim());
   // "학교였어요" says where by itself, "좋은 학교였어요" says what it was like.
   const bare = named || labelled || setsRight(message) || (back && !/[은는던한운든픈쁜큰난된]\s/.test(rest));
@@ -244,7 +253,7 @@ function readScene(message: string, named: boolean): Scene | null {
   // "김민수를 만나고 회사" and "밥 먹다가 집" begin a sentence.
   if (!at || at.split(/\s+/).length > 4 || /[가-힣](?:[을를]|고|면서|다가|한테|에게|랑|하고)\s/.test(at)) return null;
   const where = readWhere(at + "에서요")?.location;
-  return where ? { ...(lead.trim() ? { when: lead.replace(/[\s,.]+$/, "") } : {}), where, back, labelled } : null;
+  return where ? { ...(lead.trim() ? { when: lead.replace(/(?:(?<=\S)에(?:는)?)?[\s,.]+$/, "") } : {}), where, back, labelled } : null;
 }
 /** The speaker says only that they did not see it themselves; how they know is still open. */
 export const notFirsthand = (message: string) => NOT_FIRSTHAND.test(message) && !readBasis(answerProper(message));

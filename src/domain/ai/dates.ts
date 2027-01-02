@@ -106,10 +106,10 @@ export const keepingHour = (day: string, told: string | null | undefined) =>
 const clockLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 const dayLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: RECORD_ZONE, year: "numeric", month: "long", day: "numeric" });
 
-/** "3시", "8시 반": told without its half of the day. It is stored as it is said, and the label says that the half is open. */
-const halfOpen = (words: string | null) => {
+/** "3시", "8시 반", "12시": told without its half of the day. It is stored as it is said, and the label says that the half is open. */
+export const halfOpen = (words: string | null) => {
   const clock = words ? CLOCK.exec(words) : null, hour = clock && !clock[1] ? clock[2].replace(/\s+/g, "") : "";
-  return !!hour && (HOURS[hour] ?? +hour) < 12;
+  return !!hour && (HOURS[hour] ?? +hour) <= 12;
 };
 
 /** When a sentence says something happened, in a few words: "2026년 12월 31일", "12월 31일 오후 7:00쯤", "시점 미확인". */
@@ -358,7 +358,7 @@ export function withHour(at: string, words: string, wrong: string | null, named:
   const read = on(words);
   if (!hourText(read.datetime)) return null;
   if (!hourText(at)) return read;
-  const had = minuteOf(at), now = minuteOf(read.datetime), taken = wrong ? on(wrong).datetime : null, whole = !halfOpen(words) && now !== 720;
+  const had = minuteOf(at), now = minuteOf(read.datetime), taken = wrong ? on(wrong).datetime : null, whole = !halfOpen(words);
   const same = (minute: number) => minute % 720 === had % 720;
   if (!named && !(hourText(taken) && same(minuteOf(taken))) && !(whole && now !== had && same(now))) return null;
   if (whole) return read;

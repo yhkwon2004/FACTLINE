@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hourText, keepingHour, parseDate, timeLabel, withHour } from "./dates";
-import { anchorOf, answeredWhen, bareAnswer, leftToAsk, onlyWhen, roughly, togetherWhen, toldWhen, wordsOf, writtenOn } from "./when";
+import { anchorOf, answeredWhen, bareAnswer, leftToAsk, onlyWhen, roughly, togetherWhen, toldWhen, WITHIN_DAY, wordsOf, writtenOn } from "./when";
 
 const TODAY = "2027-01-01";
 /** What words that count from the day they are written carry. */
@@ -159,6 +159,8 @@ describe("days in everyday words", () => {
       [seven, "저녁 8시", null, false, null], [seven, "저녁 8시", null, true, "20:00"], [seven, "저녁 8시", "7시", false, "20:00"], [seven, "저녁 8시", "저녁 7시", false, "20:00"], [seven, "저녁 8시", "5시", false, null], [seven, "저녁 8시", "회사", false, null],
       // Without its half of the day it is the one near the old, and the half alone sets the half right.
       [seven, "8시", null, true, "20:00"], [seven, "11시 반", null, true, "23:30"], [three, "4시", null, true, "04:00"], [three, "오후 3시", null, false, "15:00"], [seven, "저녁 7시", null, false, null], [seven, "7시", null, false, null],
+      // Noon and midnight told as such, and "12시" that may be either; an hour that neither half brings near is left open.
+      [seven, "낮 12시", null, true, "12:00"], [three, "낮 12시", null, true, "12:00"], [seven, "밤 12시", null, true, "23:59"], [seven, "12시", null, true, null], ["2026-12-31T14:00:00+09:00", "12시 반", null, true, "12:30"], ["2026-12-31T21:00:00+09:00", "1시", null, true, null],
       // Stored in UTC it is the same hour.
       ["2026-12-31T10:00:00.000Z", "8시", null, true, "20:00"],
     ] as const)
@@ -172,10 +174,16 @@ describe("days in everyday words", () => {
     assert.equal(keepingHour("2026-12-30T21:00:00+09:00", seven), "2026-12-30T21:00:00+09:00");
   });
 
+  it("tells a part of a day by what was going on in it from a time that names another day", () => {
+    for (const words of ["점심시간", "쉬는 시간", "퇴근할 때", "퇴근하고", "학원 끝나고", "출근길", "점심 먹고", "수업 중", "3교시", "방과 후"]) assert.ok(WITHIN_DAY.test(words), words);
+    for (const words of ["작년 여름", "이사하고 나서", "결혼 초기", "지난주", "중학교 때", "두 달 전", "명절"]) assert.ok(!WITHIN_DAY.test(words), words);
+  });
+
   it("says that the half of the day is open when an hour was told without it", () => {
     for (const [text, label] of [
       ["어제 3시에 맞았어요", "12월 31일 오전 3:00쯤 (오전·오후 확인 필요)"], ["12월 3일 3:30에 맞았어요", "12월 3일 오전 3:30쯤 (연도, 오전·오후 확인 필요)"], ["어제 열 시쯤이요", "12월 31일 오전 10:00쯤 (오전·오후 확인 필요)"],
-      ["어제 오후 3시에 맞았어요", "12월 31일 오후 3:00쯤"], ["어제 14시에 맞았어요", "12월 31일 오후 2:00쯤"], ["12월 3일에 맞았어요", "2026년 12월 3일 (연도 확인 필요)"], ["어제 맞았어요", "2026년 12월 31일"],
+      ["어제 12시에 맞았어요", "12월 31일 오후 12:00쯤 (오전·오후 확인 필요)"],
+      ["어제 낮 12시에 맞았어요", "12월 31일 오후 12:00쯤"], ["어제 오후 3시에 맞았어요", "12월 31일 오후 3:00쯤"], ["어제 14시에 맞았어요", "12월 31일 오후 2:00쯤"], ["12월 3일에 맞았어요", "2026년 12월 3일 (연도 확인 필요)"], ["어제 맞았어요", "2026년 12월 31일"],
     ] as const)
       assert.equal(timeLabel(day(text)), label, text);
   });
